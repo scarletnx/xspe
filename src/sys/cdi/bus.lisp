@@ -45,7 +45,7 @@
 (defun cdi-peek16 (a)
   (declare (type u32 a))
   (logior (ash (cdi-map-peek8 a) 8)
-          (cdi-map-peek8 (wrap 32 (+ a 1)))))
+          (cdi-map-peek8 (wrap 32 (1+ a)))))
 
 (defun cdi-peek32 (a)
   (declare (type u32 a))

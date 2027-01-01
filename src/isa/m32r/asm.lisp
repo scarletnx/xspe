@@ -81,7 +81,7 @@
                    ((eq (car s) 'imm1)
                     (unless (and (integerp v) (or (= v 1) (= v 2)))
                       (error "m32r-assemble: rac/rach shift count ~S must be 1 or 2" v))
-                    (put (second s) (- v 1)))
+                    (put (second s) (1- v)))
                    ((member (car s) '(rel8 rel16 rel24))
                     (let* ((nbits (ecase (car s) (rel8 8) (rel16 16) (rel24 24)))
                            (disp (if (symbolp v)

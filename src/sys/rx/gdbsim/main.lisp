@@ -94,7 +94,7 @@
     (declare (type u32 k))
     (loop while (and (< k +rx-slice+) (= *rx-stop* 0)) do
       (rxg-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (cond
     ((= *rx-stop* 0) +run-go+)
     ((= *rx-stop* 1) +run-exit+)

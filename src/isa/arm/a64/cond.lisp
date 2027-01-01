@@ -29,7 +29,7 @@
   `(set-x rd ,w (if (= (condition-holds cond) 1)
                     (xreg rn ,w)
                     (let ((m ,(if inv `(wrap ,w (lognot (xreg rm ,w))) `(xreg rm ,w))))
-                      ,(if inc `(wrap ,w (+ m 1)) 'm)))))
+                      ,(if inc `(wrap ,w (1+ m)) 'm)))))
 
 (defa64w csel (w) (csel-body w nil nil))
 (defa64w csinc (w) (csel-body w nil t))
@@ -73,5 +73,5 @@
   (let* ((tmp (xreg rn 32)) (msb (if (= sz 1) 15 7)))
     (set-reg-fields nzcv
                     n (bit-at tmp msb)
-                    z (b2i (= (logand tmp (- (ash 1 (+ msb 1)) 1)) 0))
-                    v (logxor (bit-at tmp (+ msb 1)) (bit-at tmp msb)))))
+                    z (b2i (= (logand tmp (- (ash 1 (1+ msb)) 1)) 0))
+                    v (logxor (bit-at tmp (1+ msb)) (bit-at tmp msb)))))

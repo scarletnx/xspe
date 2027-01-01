@@ -40,7 +40,7 @@
   (let ((m n))
     (declare (type u32 m))
     (do-gs-pages (p bp bw psm x0 y0 x1 y1)
-      (when (= (aref pages p) 0) (setf (aref pages p) 1 (aref pl m) p) (setq m (+ m 1))))
+      (when (= (aref pages p) 0) (setf (aref pages p) 1 (aref pl m) p) (setq m (1+ m))))
     m))
 
 (defun gs-pages-clear (pages pl n)
@@ -54,7 +54,7 @@
   (let ((n 0))
     (declare (type u32 n))
     (do-gs-pages (p bp bw psm x0 y0 x1 y1)
-      (when (< n 1024) (setf (aref pl n) p) (setq n (+ n 1))))
+      (when (< n 1024) (setf (aref pl n) p) (setq n (1+ n))))
     n))
 
 (defun gs-span-alone-p (bw psm x0 y0 x1 y1)
@@ -125,12 +125,12 @@
 
 (defun gs-clamp-texel (c size mode lo hi)
   (declare (type s32 c) (type u32 size mode lo hi))
-  (case mode (1 (max 0 (min c (- size 1)))) (2 (max lo (min c hi))) (t (if (and (>= c 0) (< c size)) c -1))))
+  (case mode (1 (max 0 (min c (1- size)))) (2 (max lo (min c hi))) (t (if (and (>= c 0) (< c size)) c -1))))
 
 (defun gs-texel-wrap (c size mode lo hi)
   (declare (type s32 c) (type u32 size mode lo hi))
   (case mode
-    (0 (logand c (- size 1))) (1 (max 0 (min c (- size 1))))
+    (0 (logand c (1- size))) (1 (max 0 (min c (1- size))))
     (2 (max lo (min c hi))) (t (logior (logand c lo) hi))))
 
 (defun gs-texel-floor16 (tc)

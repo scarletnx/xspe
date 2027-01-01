@@ -87,7 +87,7 @@
     (declare (type u32 k))
     (loop while (and (< k +ard-slice+) (= *ard-stop* 0)) do
       (ard-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (cond
     ((= *ard-stop* 0) +run-go+)
     ((= *ard-stop* 1) +run-exit+)

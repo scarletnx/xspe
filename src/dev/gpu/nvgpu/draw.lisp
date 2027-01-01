@@ -586,7 +586,7 @@
       (let* ((f (reg-3d ch set-vertex-stream-a-format s))
              (on (mxf :3d set-vertex-stream-a-format enable f)))
         (declare (type (unsigned-byte 32) f on))
-        (when (= on 1) (setq top (+ s 1)))
+        (when (= on 1) (setq top (1+ s)))
         (setf (gs vertex-binding s stride) (if (= on 1) (mxf :3d set-vertex-stream-a-format stride f) 0)
               (gs vertex-binding s input-rate) (if (= (mxf :3d set-vertex-stream-instance-a is-instanced
                                                             (reg-3d ch set-vertex-stream-instance-a s))

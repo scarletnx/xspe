@@ -190,9 +190,9 @@
   "the queue's slot when entry I names a queue that still is, else OBJ-MAX"
   (declare (type (unsigned-byte 32) i))
   (let ((q (aref *audio-notify-queue* i)))
-    (if (and (/= q 0) (= (aref *obj-kind* (- q 1)) obj-equeue)
-             (= (aref *obj-serial* (- q 1)) (aref *audio-notify-serial* i)))
-        (- q 1)
+    (if (and (/= q 0) (= (aref *obj-kind* (1- q)) obj-equeue)
+             (= (aref *obj-serial* (1- q)) (aref *audio-notify-serial* i)))
+        (1- q)
         obj-max)))
 
 (defun audio-notify-send ()
@@ -203,7 +203,7 @@
       (when (and (< q obj-max) (not (logtest flags cell_audio_eventflag_nomix)))
         (let ((every (* (if (logtest flags cell_audio_eventflag_decimate_2) 2 1)
                         (if (logtest flags cell_audio_eventflag_decimate_4) 4 1))))
-          (when (= (logand (logxor *audio-event-period* (aref *audio-notify-start* i)) (- every 1)) 0)
+          (when (= (logand (logxor *audio-event-period* (aref *audio-notify-start* i)) (1- every)) 0)
             (eq-send q (aref *audio-notify-source* i) cell_audio_event_mix 0
                      (if (logtest flags cell_audio_eventflag_beforemix) (aref *audio-notify-source* i) 0))))))))
 
@@ -347,7 +347,7 @@
                     (aref *audio-stage-ea* count) sea
                     (aref *audio-stage-ch* count) ch
                     (aref *audio-stage-level* count) (aref *audio-port-level* p))
-              (setq count (+ count 1))))
+              (setq count (1+ count))))
           (when written
             (guest-fill b bytes 0)
             (setf (aref *audio-port-dirty* p)
@@ -462,8 +462,8 @@
           (return))
         (when (= *audio-init* 0) (return))
         (setq *audio-last-usec* now
-              ran (+ ran 1)
-              due (min (- due 1) (audio-periods-due now)))
+              ran (1+ ran)
+              due (min (1- due) (audio-periods-due now)))
         (if (or written (= due 0) (>= ran audio-host-burst-max) (< now last-us))
             (setq last-us now last-rem 0)
             (let ((g (+ last-rem audio-host-gap-usec-x3)))
@@ -480,7 +480,7 @@
     (loop while (and (< n audio-max-catch-up) (/= *audio-init* 0)
                      (>= now (audio-period-start (+ *audio-counter* 1)))) do
       (unless (audio-period now) (return))
-      (setq n (+ n 1)))
+      (setq n (1+ n)))
     ;; far behind (the emulator was stopped): forget the missed periods without losing phase
     (when (and (/= *audio-init* 0) (>= now (audio-period-start (+ *audio-counter* 1))))
       (audio-forget (audio-periods-due now))))
@@ -725,7 +725,7 @@
       (lib:say 0 "audio: the notify event queue of key " (hex key 16) " is not set: " (udec audio-notify-max)
                " queues are set already, the most the HLE keeps")
       (return-from audio-notify-set cell_audio_error_event_queue))
-    (setf (aref *audio-notify-queue* free) (+ q 1)
+    (setf (aref *audio-notify-queue* free) (1+ q)
           (aref *audio-notify-serial* free) (aref *obj-serial* q)
           (aref *audio-notify-flags* free) flags
           (aref *audio-notify-start* free) *audio-event-period*

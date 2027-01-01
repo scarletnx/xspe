@@ -122,7 +122,7 @@
 
 (defmacro def-dfp-from (names doc bits signed)
   `(def-dfp-pair ,names ,doc (r1)
-     (let* ((v ,(if (= bits 32) '(g32 r2) '(g64 r2))) (s ,(if signed `(bit-at v ,(- bits 1)) 0)))
+     (let* ((v ,(if (= bits 32) '(g32 r2) '(g64 r2))) (s ,(if signed `(bit-at v ,(1- bits)) 0)))
        (dfp-end (dfp-from-int f (dfp-mode m3) s (if (= s 1) (wrap ,bits (- v)) v)) (set-bf f r1 res)
                 :xxc (bit-at m4 2) :xqc (xqc-of m3)))))
 (def-dfp-from (cdgtra cxgtra) "Convert from Fixed (64)" 64 t)
@@ -279,8 +279,8 @@
      (when (> l ,limit) (raise :specification))
      (let ((a (ea-bd b1 d1)) (signed (bit-at m8 3)) (n 0) (bad 0) (code 12))
        (declare (type u128 n) (type u1 bad) (type u8 code))
-       (probe-fetch a (+ l 1))
-       (dotimes (k (+ l 1))
+       (probe-fetch a (1+ l))
+       (dotimes (k (1+ l))
          (let* ((b (mem 8 (dec-addr a k))) (hi (ash b -4)) (lo (logand b 15)) (last (= k l)))
            ,(if packed
                 '(progn (when (> hi 9) (setq bad 1))
@@ -305,14 +305,14 @@
      (dfp-begin ,@(when (= f 4) '(r4)))
      (when (> l ,limit) (raise :specification))
      (let* ((a (ea-bd b1 d1)) (x (bf-reg ,f r4)) (c (dfp-coef ,f x)) (s (bfp-sign ,f x)) (signed (bit-at m8 3))
-            (digits ,(if packed '(- (* 2 (+ l 1)) signed) '(+ l 1)))
+            (digits ,(if packed '(- (* 2 (1+ l)) signed) '(1+ l)))
             (lost (b2i (and (< digits (dfp-digits ,f)) (/= (floor c (s390-pow10 (min digits 34))) 0))))
             (n (if (< digits 38) (rem c (s390-pow10 digits)) c)) (v n)
             ;; the force-plus-zero control looks at the digits stored
             (code (cond ((and (= s 1) (not (and (= n 0) (= (bit-at m8 0) 1)))) 13) ((= (bit-at m8 1) 1) 15) (t 12))))
        (declare (type u128 x c n v) (type u1 s signed lost) (type u8 digits code))
-       (probe-store a (+ l 1))
-       (dotimes (k (+ l 1))
+       (probe-store a (1+ l))
+       (dotimes (k (1+ l))
          ,(if packed
               '(let ((lo code))
                  (declare (type u8 lo))

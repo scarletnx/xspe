@@ -129,7 +129,7 @@
   (let ((root (* 255 128)))
     (declare (type u32 root))
     (setf (aref *vmu-ram* (+ root 0))  #x55555555
-          (aref *vmu-ram* (+ root 1))  #x55555555
+          (aref *vmu-ram* (1+ root))  #x55555555
           (aref *vmu-ram* (+ root 2))  #x55555555
           (aref *vmu-ram* (+ root 3))  #x55555555
           ;; 0x44: root=255, 0x46: fat=254, 0x48: fat_sz=1, 0x4A: dir=253, 0x4C: dir_sz=13, 0x50: user=200

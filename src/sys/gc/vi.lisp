@@ -180,7 +180,7 @@
              (type u16 vtr) (type (signed-byte 32) odd-last even-last))
     (cond ((= (the (signed-byte 32) hl) odd-last) (vi-field-done 0))
           ((= (the (signed-byte 32) hl) even-last) (vi-field-done 1)))
-    (setq hl (+ hl 1))
+    (setq hl (1+ hl))
     (when (>= hl total) (setq hl 0))
     (setq *vi-half-line* hl)
     (when (= (logand hl 1) 0) (setq *vi-line-start* *now*))

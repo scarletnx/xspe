@@ -159,7 +159,7 @@
     (if chroma-p
         (append '((2 0 0) (2 1 1) (2 2 2)) (loop for k from 3 to 10 collect (list k (- (ash 1 k) 2) k)) '((10 1023 11)))
         (append '((2 0 1) (2 1 2) (3 4 0) (3 5 3) (3 6 4))
-                (loop for k from 4 to 9 collect (list k (- (ash 1 k) 2) (+ k 1))) '((9 511 11)))))
+                (loop for k from 4 to 9 collect (list k (- (ash 1 k) 2) (1+ k))) '((9 511 11)))))
 
   ;; ISO/IEC 13818-2 Annex B.14 / B.15 shared length 12..16 tail (68 identical entries)
   (defparameter *ipu-dct-tail-spec*
@@ -228,14 +228,14 @@
   (if (>= asp 2)
       (setq *ipu-dma-end* 1)
       (setf (dreg 4 (+ #x40 (* #x10 asp))) (wrap 32 (+ after (* 16 qwc)))
-            (d-chcr 4) (dpb (+ asp 1) (byte 2 4) (d-chcr 4))
+            (d-chcr 4) (dpb (1+ asp) (byte 2 4) (d-chcr 4))
             (d-tadr 4) addr)))
 (definsn ipu-tag ret "- 110 ----------------------------" (:doc "the data after the tag, then back to the kept place")
   (setf (d-madr 4) after)
   (if (= asp 0)
       (setq *ipu-dma-end* 1)
-      (setf (d-chcr 4) (dpb (- asp 1) (byte 2 4) (d-chcr 4))
-            (d-tadr 4) (dreg 4 (+ #x40 (* #x10 (- asp 1)))))))
+      (setf (d-chcr 4) (dpb (1- asp) (byte 2 4) (d-chcr 4))
+            (d-tadr 4) (dreg 4 (+ #x40 (* #x10 (1- asp)))))))
 (definsn ipu-tag end "- 111 ----------------------------" (:doc "the data after the tag, and the chain ends")
   (setf (d-madr 4) after)
   (setq *ipu-dma-end* 1))
@@ -270,7 +270,7 @@
           (ipu-dma-finish)
           (return-from ipu-dma-qword 0))
         (ipu-dma-tag)
-        (setq tags (+ tags 1))))
+        (setq tags (1+ tags))))
     (let ((f (dma-flat (d-madr 4))) (to (* 16 (logand (+ *ipu-fifo-at* *ipu-ifc*) 7))))
       (declare (type (unsigned-byte 32) f to))
       (dotimes (k 16) (setf (aref *ipu-fifo* (+ to k)) (mem-read 8 (+ f k))))
@@ -330,7 +330,7 @@
   "the 32 bits at the position, the first the most significant; the buffer holds them (IPU-FILL 32)"
   (declare)
   (let* ((at (ash *ipu-bp* -3)) (shift (logand *ipu-bp* 7))
-         (v (logior (ash (aref *ipu-buf* at) 32) (ash (aref *ipu-buf* (+ at 1)) 24) (ash (aref *ipu-buf* (+ at 2)) 16)
+         (v (logior (ash (aref *ipu-buf* at) 32) (ash (aref *ipu-buf* (1+ at)) 24) (ash (aref *ipu-buf* (+ at 2)) 16)
                     (ash (aref *ipu-buf* (+ at 3)) 8) (aref *ipu-buf* (logand (+ at 4) 31)))))
     (declare (type (unsigned-byte 32) at shift) (type (unsigned-byte 64) v))
     (ldb (byte 32 (- 8 shift)) v)))
@@ -340,7 +340,7 @@
   (declare)
   (let* ((at (ash *ipu-bp* -3)) (shift (logand *ipu-bp* 7)))
     (declare (type (unsigned-byte 32) at shift))
-    (ldb (byte 8 (- 8 shift)) (logior (ash (aref *ipu-buf* at) 8) (aref *ipu-buf* (logand (+ at 1) 31))))))
+    (ldb (byte 8 (- 8 shift)) (logior (ash (aref *ipu-buf* at) 8) (aref *ipu-buf* (logand (1+ at) 31))))))
 
 (defmacro ipu-take-bytes (dst n)
   "Take bytes from the stream into array DST until *IPU-POS* reaches N -> T, or NIL if the stream ran short."
@@ -429,7 +429,7 @@
               0
               (let* ((len (ldb (byte 5 0) f)) (size (ldb (byte 8 8) f)) (negative (logbitp (- 31 len) bits)))
                 (declare (type (unsigned-byte 32) len size))
-                (ipu-advance (+ len 1))
+                (ipu-advance (1+ len))
                 (logior (if negative (wrap 32 (- size)) size) (ash len 16))))))))
 
 (defun-in-place ipu-vdec-dmvector ()
@@ -580,7 +580,7 @@
         (let ((v (ldb (byte size (- 32 len size)) bits)))
           (declare (type (unsigned-byte 32) v))
           (ipu-advance size)
-          (if (logbitp (- size 1) v) v (- v (- (ash 1 size) 1)))))))
+          (if (logbitp (1- size) v) v (- v (- (ash 1 size) 1)))))))
 
 (defun-in-place ipu-coefficient (intra)
   "the block's next coefficient from the stream, which holds 32 bits -> 1 when the block has ended, else 0 with
@@ -628,12 +628,12 @@
                 (t
                  (setq used 1
                        val (if (= intra 1) (ash (* level q) -4) (ash (* (+ (* 2 level) 1) q) -5)))
-                 (when (and (= intra 1) (= mp1 1)) (setq val (logior (- val 1) 1)))
+                 (when (and (= intra 1) (= mp1 1)) (setq val (logior (1- val) 1)))
                  (when (logbitp (- 31 after) bits) (setq val (- val)))))
           (ipu-advance (+ after used))
           (setf (aref *ipu-blk* (if (= (devfield ipu ctrl as) 1) (aref *ipu-alternate* i) (aref *ipu-zigzag* i)))
                 (max -2048 (min 2047 val)))
-          (setq *ipu-coef* (+ i 1)))))
+          (setq *ipu-coef* (1+ i)))))
     0))
 
 (defun-in-place ipu-out-drain ()
@@ -766,7 +766,7 @@
           (declare (type (signed-byte 32) c cb cr lum r g b a at))
           (cond ((and (< r th0) (< g th0) (< b th0)) (setq r 0 g 0 b 0 a 0))
                 ((and (< r th1) (< g th1) (< b th1)) (setq a #x40)))
-          (setf (aref *ipu-rgb* at) r (aref *ipu-rgb* (+ at 1)) g (aref *ipu-rgb* (+ at 2)) b
+          (setf (aref *ipu-rgb* at) r (aref *ipu-rgb* (1+ at)) g (aref *ipu-rgb* (+ at 2)) b
                 (aref *ipu-rgb* (+ at 3)) a)))))
   nil)
 
@@ -779,7 +779,7 @@
       (let* ((at (* 4 (+ (* 16 i) j)))
              (d (if (= dte 1) (aref *ipu-dither* (+ (* 4 (logand i 3)) (logand j 3))) 0))
              (r (max 0 (min 255 (+ (aref *ipu-rgb* at) d))))
-             (g (max 0 (min 255 (+ (aref *ipu-rgb* (+ at 1)) d))))
+             (g (max 0 (min 255 (+ (aref *ipu-rgb* (1+ at)) d))))
              (b (max 0 (min 255 (+ (aref *ipu-rgb* (+ at 2)) d))))
              (v (logior (ash r -3) (ash (ash g -3) 5) (ash (ash b -3) 10)
                         (if (= (aref *ipu-rgb* (+ at 3)) #x40) #x8000 0))))

@@ -298,7 +298,7 @@ to three or more ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:459-528)"
 (defmacro define-opnb-voice-registers (device array first-channel)
   `(progn
      (defdevreg ,device detune-mul (#x30 :count 16) :place (aref ,array (+ #x30 i))
-       :write ((opnb-update-pinc ,first-channel) (opnb-update-pinc ,(+ first-channel 1))))
+       :write ((opnb-update-pinc ,first-channel) (opnb-update-pinc ,(1+ first-channel))))
      (defdevreg ,device total-level    (#x40 :count 16) :place (aref ,array (+ #x40 i)))
      (defdevreg ,device scale-attack   (#x50 :count 16) :place (aref ,array (+ #x50 i)))
      (defdevreg ,device decay1         (#x60 :count 16) :place (aref ,array (+ #x60 i)))
@@ -306,7 +306,7 @@ to three or more ([MAME] 3rdparty/ymfm/src/ymfm_adpcm.cpp:459-528)"
      (defdevreg ,device level1-release (#x80 :count 16) :place (aref ,array (+ #x80 i)))
      ;; A0h..A3h fnum's low byte, A4h..A7h block and fnum's high bits
      (defdevreg ,device frequency (#xA0 :count 8) :place (aref ,array (+ #xA0 i))
-       :write ((opnb-update-pinc ,first-channel) (opnb-update-pinc ,(+ first-channel 1))))
+       :write ((opnb-update-pinc ,first-channel) (opnb-update-pinc ,(1+ first-channel))))
      (defdevreg ,device feedback-alg (#xB0 :count 4) :place (aref ,array (+ #xB0 i)))
      (defdevreg ,device pan-sens     (#xB4 :count 4) :place (aref ,array (+ #xB4 i)))))
 

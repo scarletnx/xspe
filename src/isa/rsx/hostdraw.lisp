@@ -1089,7 +1089,7 @@
                     (let ((chunk (min 256 rem)))
                       (declare (type u32 chunk))
                       (rsx-hd-m1 buf pos NV4097_DRAW_ARRAYS
-                                 (rsx-word NV4097_DRAW_ARRAYS :first cur :count (- chunk 1)))
+                                 (rsx-word NV4097_DRAW_ARRAYS :first cur :count (1- chunk)))
                       (incf cur chunk)
                       (decf rem chunk)))))
                ((NV4097_SET_BEGIN_END 0)
@@ -1142,7 +1142,7 @@
         (setq *rsx-hd-dma-pending* 1)
         (let ((out-span (if (<= lines 1)
                             line-bytes
-                            (let ((stride (rsx-hd-mul-span dst-pitch (- lines 1))))
+                            (let ((stride (rsx-hd-mul-span dst-pitch (1- lines))))
                               (declare (type u32 stride))
                               (if (> line-bytes (- #xFFFFFFFF stride)) #xFFFFFFFF (+ stride line-bytes))))))
           (declare (type u32 out-span))

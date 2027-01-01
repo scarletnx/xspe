@@ -40,7 +40,7 @@
   (let ((a (logand address #xFFFF)))
     (declare (type u16 a))
     (logior (c64-peek8 a)
-            (ash (c64-peek8 (wrap 16 (+ a 1))) 8)
+            (ash (c64-peek8 (wrap 16 (1+ a))) 8)
             (ash (c64-peek8 (wrap 16 (+ a 2))) 16)
             (ash (c64-peek8 (wrap 16 (+ a 3))) 24))))
 

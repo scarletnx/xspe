@@ -69,7 +69,7 @@
     (setf (aref (ns32k-tlb-tag cpu) slot) tag
           (aref (ns32k-tlb-pte cpu) slot) pte
           (aref (ns32k-tlb-l2a cpu) slot) l2-addr
-          (ns32k-tlb-next cpu) (logand (+ slot 1) 31)))
+          (ns32k-tlb-next cpu) (logand (1+ slot) 31)))
   0)
 
 (defun ns32k-smr (cpu mreg)
@@ -327,12 +327,12 @@
        (defun ,r16 (cpu addr)
          (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr))
          (logior (,r8 cpu addr)
-                 (ash (the (unsigned-byte 16) (,r8 cpu (n32 (+ addr 1)))) 8)))
+                 (ash (the (unsigned-byte 16) (,r8 cpu (n32 (1+ addr)))) 8)))
 
        (defun ,w16 (cpu addr v)
          (declare (type ns32k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 16) v))
          (,w8 cpu addr (logand v #xFF))
-         (,w8 cpu (n32 (+ addr 1)) (logand (ash v -8) #xFF))
+         (,w8 cpu (n32 (1+ addr)) (logand (ash v -8) #xFF))
          v)
 
        (defun ,r32 (cpu addr)
@@ -426,7 +426,7 @@
          (declare (type ns32k-cpu cpu))
          (let* ((p (ns32k-npc cpu))
                 (b (,r8 cpu p)))
-           (setf (ns32k-npc cpu) (n32 (+ p 1)))
+           (setf (ns32k-npc cpu) (n32 (1+ p)))
            b))
 
        (defun ,s-be16 (cpu)

@@ -130,7 +130,7 @@
       (declare (type u32 idx))
       (setf (aref *ultra-sym-pc* idx) pc
             (aref *ultra-sym-fn* idx) fn-id
-            *ultra-sym-count* (+ idx 1)
+            *ultra-sym-count* (1+ idx)
             (aref *ultra-at* (ash p -2)) +ultra-site-sym+)
       (setq *ultra-sites* (+ *ultra-sites* 1))
       1)))
@@ -194,7 +194,7 @@
             (addr (aref *ultra-tree-hit-addr* i)))
         (declare (type u32 pat) (type u64 addr))
         (when (< pat 254)
-          (setf (aref *ultra-at* (ash (wrap 32 addr) -2)) (wrap 8 (+ pat 1))))))
+          (setf (aref *ultra-at* (ash (wrap 32 addr) -2)) (wrap 8 (1+ pat))))))
     (setq *ultra-sites* (+ *ultra-sites* n))
     n))
 
@@ -211,9 +211,9 @@
                 ((= s +ultra-site-sym+)
                  (let ((id (ultra-sym-find pc)))
                    (declare (type u32 id))
-                   (if (= id #xFFFFFFFF) 0 (+ id 1))))
-                ((= (ultra-tree-check (- s 1) p *ultra-ram*) 1)
-                 (+ (aref +ultra-pat-fn+ (- s 1)) 1))
+                   (if (= id #xFFFFFFFF) 0 (1+ id))))
+                ((= (ultra-tree-check (1- s) p *ultra-ram*) 1)
+                 (+ (aref +ultra-pat-fn+ (1- s)) 1))
                 (t
                  (setf (aref *ultra-at* (ash p -2)) 0)
                  0))))))
@@ -229,7 +229,7 @@
           (declare (type u8 s))
           (cond ((= s 0) 0)
                 ((= s +ultra-site-sym+) +ultra-site-sym+)
-                ((= (ultra-tree-check (- s 1) p *ultra-ram*) 1) s)
+                ((= (ultra-tree-check (1- s) p *ultra-ram*) 1) s)
                 (t (setf (aref *ultra-at* (ash p -2)) 0) 0))))))
 
 (defun ultra-inline-site (pc)

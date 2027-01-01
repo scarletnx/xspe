@@ -237,7 +237,7 @@
 (defun am-slot-of (b)
   "block B as the driver's own calls number it"
   (declare (type u32 b))
-  (sext 32 (- b 1)))
+  (sext 32 (1- b)))
 (defun am-write64 (b offset v)
   (declare (type u32 b offset) (type u64 v))
   (block-write32 +am-card+ b offset (wrap 32 v))
@@ -410,7 +410,7 @@
   "the job submitted and waited for, a second at most -> 1, or 0 (said why, the GPU off)"
   (let ((align (work-align +am-card+)))
     (declare (type u32 align))
-    (loop while (/= (logand *am-ib-at* (- align 1)) 0)
+    (loop while (/= (logand *am-ib-at* (1- align)) 0)
           do (block-write32 +am-card+ 1 *am-ib-at* +pm4-nop-1dw+)
              (setq *am-ib-at* (+ *am-ib-at* 4)))
     (setq *am-jobs* (+ *am-jobs* 1))
@@ -456,7 +456,7 @@
     (am-dispatch 0 args +am-vgprs+ 16 (am-groups n) +am-group+)
     (setf (aref *am-b-ea* c) ea (aref *am-b-pitch* c) pitch (aref *am-b-w* c) w (aref *am-b-h* c) h
           (aref *am-b-at* c) at)
-    (setq *am-batch-n* (+ c 1) *am-batch-px* (+ at (* (am-groups n) +am-group+)))
+    (setq *am-batch-n* (1+ c) *am-batch-px* (+ at (* (am-groups n) +am-group+)))
     1))
 
 (defun am-fits (n)

@@ -118,7 +118,7 @@
 
 (defun dma-rd16 (h pa)
   (declare (type hda h) (type u64 pa))
-  (logior (hda-dma-read8 h pa) (ash (hda-dma-read8 h (+ pa 1)) 8)))
+  (logior (hda-dma-read8 h pa) (ash (hda-dma-read8 h (1+ pa)) 8)))
 
 (defun dma-rd32 (h pa)
   (declare (type hda h) (type u64 pa))
@@ -293,7 +293,7 @@
           (steps 0))
       (declare (type u32 rp wp steps) (type u64 base))
       (loop while (and (/= rp wp) (< steps +hda-max-verbs+)) do
-        (setq rp (logand (+ rp 1) #xFF) steps (+ steps 1))
+        (setq rp (logand (1+ rp) #xFF) steps (1+ steps))
         (let* ((cmd (dma-rd32 h (+ base (* 4 rp))))
                (cad (ldb (byte 4 28) cmd))
                (resp (hda-exec-verb h cmd)))
@@ -342,7 +342,7 @@
            (out-p (>= s +hda-out-first+)))
       (declare (type u64 bdl-base) (type u32 idx off lpib left steps))
       (loop while (and (> left 0) (< steps 64)) do
-        (setq steps (+ steps 1))
+        (setq steps (1+ steps))
         (let* ((epa (+ bdl-base (* 16 idx)))
                (bpa (dma-rd64 h epa))
                (blen (dma-rd32 h (+ epa 8)))
@@ -370,7 +370,7 @@
             (when (>= off blen)
               (when (logbitp 0 bflg)      ; IOC
                 (setf (aref (hda-sd-ctl-sts h) s) (logior (aref (hda-sd-ctl-sts h) s) +sd-sts-bcis+)))
-              (setq off 0 idx (if (>= idx lvi) 0 (+ idx 1)))))))
+              (setq off 0 idx (if (>= idx lvi) 0 (1+ idx)))))))
       (setf (aref (hda-st-bdl-idx h) s) idx
             (aref (hda-st-bdl-off h) s) off
             (aref (hda-sd-lpib h) s) lpib)

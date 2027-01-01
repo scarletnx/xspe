@@ -510,7 +510,7 @@
                (setq p pnext s snext))
               ((and (< ptag +grv-cover-tag-open+) (= stag ptag) (= sval pval))
                (if (= ptag +grv-cover-tag-form+)
-                   (setq p (+ p 1) s (+ s 1))
+                   (setq p (1+ p) s (1+ s))
                    (setq p pnext s snext)))
               (t
                (setq code +grv-cover-res-fail+)

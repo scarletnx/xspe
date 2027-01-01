@@ -137,7 +137,7 @@
 (defun voices-set (g n)
   "0Eh: N + 1 voices run, 14 to 32, and set the output's rate"
   (declare (type gus g) (type u32 n))
-  (let ((k (max 14 (min 32 (+ n 1)))))
+  (let ((k (max 14 (min 32 (1+ n)))))
     (declare (type u32 k))
     (setf (gus-voices g) k (aud-wt-voices (gus-wt g)) k)
     (gus-set-rate g (floor 617400 k)))
@@ -282,7 +282,7 @@
                       (x (logxor (logand d #xFFFF) (if (logbitp 7 val) #x8080 0))))
                   (declare (type u32 a x))
                   (when (< a (gus-ram-size g)) (setf (aref mem a) (logand x #xFF)))
-                  (when (< (+ a 1) (gus-ram-size g)) (setf (aref mem (+ a 1)) (ash x -8))))
+                  (when (< (1+ a) (gus-ram-size g)) (setf (aref mem (1+ a)) (ash x -8))))
                 (when (< (gus-dmaaddr g) (gus-ram-size g))
                   (setf (aref mem (gus-dmaaddr g)) (logxor (logand d #xFF) (if (logbitp 7 val) #x80 0)))))
             (setf (gus-dmaaddr g) (logand (+ (gus-dmaaddr g) 1) #xFFFFF))
@@ -357,8 +357,8 @@
 (defdevreg gf1 reset #x099 :place (gus-rst g) :keep #x07 :write ((reset-write g v)))
 ;; the selected voice's, read
 (defdevreg gf1 control-read (#x100 :count 2) :access :ro :read (v-control g))
-(defdevreg gf1 written-low (#x102 :count 5 :stride 2) :access :ro :read (ldb (byte 8 0) (raw g (+ 1 i))))
-(defdevreg gf1 written-high (#x103 :count 5 :stride 2) :access :ro :read (ldb (byte 8 8) (raw g (+ 1 i))))
+(defdevreg gf1 written-low (#x102 :count 5 :stride 2) :access :ro :read (ldb (byte 8 0) (raw g (1+ i))))
+(defdevreg gf1 written-high (#x103 :count 5 :stride 2) :access :ro :read (ldb (byte 8 8) (raw g (1+ i))))
 (defdevreg gf1 ramp-read (#x10C :count 6) :access :ro :read (ldb (byte 8 0) (raw g (+ 6 (ash i -1)))))
 (defdevreg gf1 volume-read (#x112 :count 2) :access :ro :read (logand (ash (of-voice aud-wt-vol g) (- 4 (* 8 i))) #xFF))
 (defdevreg gf1 position-read-high (#x114 :count 2) :access :ro

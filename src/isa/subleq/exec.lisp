@@ -29,7 +29,7 @@
          ,(format nil "the word of the instruction at PC for ~(~A~): A, B above it" m)
          (declare (type (unsigned-byte 64) pc))
          (with-isa (,isa)
-           (the (unsigned-byte ,(* 2 w)) (logior (cell pc) (ash (cell (+ pc 1)) ,w)))))
+           (the (unsigned-byte ,(* 2 w)) (logior (cell pc) (ash (cell (1+ pc)) ,w)))))
        (defun ,step (cpu)
          (declare (type subleq cpu))
          (with-isa (,isa)
@@ -48,7 +48,7 @@
            (loop
              (when (or (/= (subleq-exc cpu) +exc-none+) (>= n max)) (return n))
              (,step cpu)
-             (when (= (subleq-exc cpu) +exc-none+) (setq n (+ n 1)))))))))
+             (when (= (subleq-exc cpu) +exc-none+) (setq n (1+ n)))))))))
 
 (defmacro define-subleq-cpus ()
   `(progn ,@(mapcar (lambda (m) `(define-subleq-cpu ,m)) (subleq-models))))

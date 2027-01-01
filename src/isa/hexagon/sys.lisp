@@ -242,7 +242,7 @@
     (declare (type (unsigned-byte 8) k))
     (if (= f 0)
         0
-        (progn (loop (when (logbitp k f) (return)) (setq k (+ k 1))) k))))
+        (progn (loop (when (logbitp k f) (return)) (setq k (1+ k))) k))))
 
 ;; does valid entry E match VA in ASID? (its page: VPN rounded down to the page size)
 (defhexfn (tlb-hit (unsigned-byte 8)) ((e (unsigned-byte 64)) (asid (unsigned-byte 8)) (va (unsigned-byte 32)))
@@ -291,7 +291,7 @@
 (defhexfn tlb-index (index)
   (let ((p 1))
     (loop (when (>= p (hex-tlbn cpu)) (return)) (setq p (* p 2)))
-    (let ((i (logand index (- p 1))))
+    (let ((i (logand index (1- p))))
       (if (>= i (hex-tlbn cpu)) (- i (hex-tlbn cpu)) i))))
 
 ;; a fault of the access at VA: BADVA, the slot's BADVA0/1 and SSR's V0 V1 BVS, the exception (cpu.c set_badva_regs)

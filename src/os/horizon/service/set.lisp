@@ -855,7 +855,7 @@
   :buffers ((name #x16 (bytes #x80)))
   (when (> name-size 0)
     (dotimes (i name-size) (ww8 (+ name i) 0))
-    (let ((lim (min (- name-size 1) 127)))
+    (let ((lim (min (1- name-size) 127)))
       (declare (type (unsigned-byte 32) lim))
       (dotimes (i lim)
         (let ((b (aref *set-nickname* i)))
@@ -1053,7 +1053,7 @@
 
 (defipc-command "nn::settings::IFactorySettingsServer" 0 "GetBluetoothBdAddress"
   :outs ((out-raw (bytes #x6 2)))
-  (out-put out-raw 1 #x02) (out-put (+ out-raw 1) 1 #x00) (out-put (+ out-raw 2) 1 #x00)
+  (out-put out-raw 1 #x02) (out-put (1+ out-raw) 1 #x00) (out-put (+ out-raw 2) 1 #x00)
   (out-put (+ out-raw 3) 1 #x53) (out-put (+ out-raw 4) 1 #x58) (out-put (+ out-raw 5) 1 #x01)
   rc-ok)
 
@@ -1079,7 +1079,7 @@
 
 (defipc-command "nn::settings::IFactorySettingsServer" 6 "GetWirelessLanMacAddress"
   :outs ((out-raw (bytes #x6 2)))
-  (out-put out-raw 1 #x02) (out-put (+ out-raw 1) 1 #x00) (out-put (+ out-raw 2) 1 #x00)
+  (out-put out-raw 1 #x02) (out-put (1+ out-raw) 1 #x00) (out-put (+ out-raw 2) 1 #x00)
   (out-put (+ out-raw 3) 1 #x53) (out-put (+ out-raw 4) 1 #x58) (out-put (+ out-raw 5) 1 #x02)
   rc-ok)
 

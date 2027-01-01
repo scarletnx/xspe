@@ -289,7 +289,7 @@
                                   (grv "const" :imm isa.pica:+pica-addr-min+)
                                   (grv "const" :imm isa.pica:+pica-addr-max+)
                                   (grv "const" :imm (- reg #x20))
-                                  (aref *pg-s* (+ +pg-a0x+ (- addr 1)))))
+                                  (aref *pg-s* (+ +pg-a0x+ (1- addr)))))
                   (in (grv "ult" idx (grv "const" :imm isa.pica:+pica-uniforms+)))
                   (safe (grv "select" in idx (grv "const" :imm 0)))
                   (u (grv "cbank" (grv "or" (grv "shl" safe (grv "const" :imm 2)) (grv "const" :imm c)) :imm 0)))
@@ -313,7 +313,7 @@
          (base (if (< dest #x10) (+ 64 (* dest 4)) (* (- dest #x10) 4))))
     (declare (type u32 dest mask base))
     (when (/= (logand mask 1) 0) (pg-set-u32 base v0))
-    (when (/= (logand mask 2) 0) (pg-set-u32 (+ base 1) v1))
+    (when (/= (logand mask 2) 0) (pg-set-u32 (1+ base) v1))
     (when (/= (logand mask 4) 0) (pg-set-u32 (+ base 2) v2))
     (when (/= (logand mask 8) 0) (pg-set-u32 (+ base 3) v3)))
   nil)
@@ -335,7 +335,7 @@
 (defun pg-scope-ok (pc from to end index)
   (declare (type u32 pc from to end) (type s32 index))
   (cond ((> to isa.pica:+pica-code-words+) (pg-fail +pg-why-memory+ pc index) 0)
-        ((or (< from (+ pc 1)) (< to from) (> to end)) (pg-fail +pg-why-jump+ pc index) 0)
+        ((or (< from (1+ pc)) (< to from) (> to end)) (pg-fail +pg-why-jump+ pc index) 0)
         (t 1)))
 
 (defun pg-push-state (pc index)
@@ -379,7 +379,7 @@
              (index (isa.pica:pica-decode word))
              (tag (if (< index 0) 4 (pg-op-tag index)))
              (kind (logand tag 15)) (aux (ash tag -4))
-             (dest (pg-f index word dest)) (num (pg-f index word num)) (next (+ pc 1)))
+             (dest (pg-f index word dest)) (num (pg-f index word num)) (next (1+ pc)))
         (declare (type u32 word tag kind aux dest num next) (type s32 index))
         (case kind
           (0 ; covered lane-map instruction
@@ -436,7 +436,7 @@
                         (pg-gamma (pg-eval-cond aux index word) dest (+ dest num) 0 0 pc index))
                     (setq *pg-calls* (- *pg-calls* 1)))))
           (9 ; LOOP
-           (when (= (pg-scope-ok pc next (+ dest 1) end index) 1)
+           (when (= (pg-scope-ok pc next (1+ dest) end index) 1)
              (if (>= *pg-loops* 4) (pg-fail +pg-why-depth+ pc index)
                  (let* ((id (pg-f index word id)) (cnt (pg-int id 0)) (start (pg-int id 1)) (inc (pg-int id 2))
                         (outer-brk (aref *pg-s* +pg-brk+)) (outer-inc *pg-loop-inc*))
@@ -448,7 +448,7 @@
                        (declare (type u32 r down))
                        (dotimes (i +pg-slots+) (setf (aref *pg-s* i) (grv-arg r i (pg-slot-type i))))
                        (setq *pg-loops* (+ *pg-loops* 1) *pg-loop-inc* inc)
-                       (pg-range next (+ dest 1))
+                       (pg-range next (1+ dest))
                        (setq *pg-loops* (- *pg-loops* 1) *pg-loop-inc* outer-inc)
                        (let* ((still (pg-active))
                               (al-next (grv "select" still (grv "add" (aref *pg-s* +pg-al+) inc) (aref *pg-s* +pg-al+)))
@@ -468,7 +468,7 @@
                          (dotimes (i +pg-slots+) (setf (aref *pg-s* i) (grv-out th i (pg-slot-type i)))))
                        (setf (aref *pg-s* +pg-brk+) outer-brk)
                        (when (> *pg-loops* 0) (pg-set-u32 +pg-al+ start))
-                       (setq next (+ dest 1))))))))
+                       (setq next (1+ dest))))))))
           (10 ; JMPC / JMPU
            (when (= (pg-scope-ok pc next dest end index) 1)
              (pg-gamma (grv "bnot" (pg-eval-cond aux index word)) next dest 0 0 pc index)

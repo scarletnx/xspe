@@ -35,7 +35,7 @@
 
 (defun str-data (self)
   (declare (type (unsigned-byte 64) self))
-  (if (str-long-p self) (wr64 (+ self 16)) (+ self 1)))
+  (if (str-long-p self) (wr64 (+ self 16)) (1+ self)))
 
 (defun str-set-size (self n)
   (declare (type (unsigned-byte 64) self n))
@@ -46,7 +46,7 @@
 
 (defun str-set-long (self data cap size)
   (declare (type (unsigned-byte 64) self data cap size))
-  (ww64 self (logior (+ cap 1) 1))
+  (ww64 self (logior (1+ cap) 1))
   (ww64 (+ self 8) size)
   (ww64 (+ self 16) data)
   (ww8 (+ data size) 0)
@@ -60,7 +60,7 @@
   (declare (type (unsigned-byte 64) s))
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
-    (loop while (/= (wr8 (+ s n)) 0) do (setq n (+ n 1)))
+    (loop while (/= (wr8 (+ s n)) 0) do (setq n (1+ n)))
     n))
 
 (defun str-guest-copy (dst src n)
@@ -69,7 +69,7 @@
         ((< dst src) (dotimes (i n) (ww8 (+ dst i) (wr8 (+ src i)))))
         (t (let ((i n))
              (declare (type (unsigned-byte 64) i))
-             (loop while (> i 0) do (setq i (- i 1)) (ww8 (+ dst i) (wr8 (+ src i)))))))
+             (loop while (> i 0) do (setq i (1- i)) (ww8 (+ dst i) (wr8 (+ src i)))))))
   nil)
 
 (defun str-guest-fill (dst ch n)
@@ -102,14 +102,14 @@
     (declare (type (unsigned-byte 64) res))
     (if (> res +str-short-cap+)
         (let* ((cap (str-recommend res))
-               (p (str-buf-new (+ cap 1))))
+               (p (str-buf-new (1+ cap))))
           (declare (type (unsigned-byte 64) cap p))
           (when (= p 0) (return-from str-init-impl 0))
           (if (/= src 0) (str-guest-copy p src n) (str-guest-fill p fill n))
           (str-set-long self p cap n)
           1)
         (progn
-          (if (/= src 0) (str-guest-copy (+ self 1) src n) (str-guest-fill (+ self 1) fill n))
+          (if (/= src 0) (str-guest-copy (1+ self) src n) (str-guest-fill (1+ self) fill n))
           (ww8 self (wrap 8 (ash n 1)))
           (ww8 (+ self 1 n) 0)
           1))))
@@ -141,7 +141,7 @@
             1)
           (let* ((want (if (> new-sz (* 2 cap)) new-sz (* 2 cap)))
                  (ncap (str-recommend want))
-                 (p (str-buf-new (+ ncap 1))))
+                 (p (str-buf-new (1+ ncap))))
             (declare (type (unsigned-byte 64) want ncap p))
             (when (= p 0) (return-from str-splice-impl 0))
             (str-guest-copy p d pos)
@@ -341,7 +341,7 @@
           ((<= n cap) nil)
           (t
            (let* ((ncap (str-recommend n))
-                  (p (str-buf-new (+ ncap 1)))
+                  (p (str-buf-new (1+ ncap)))
                   (old (str-data self))
                   (sz (str-size self))
                   (was-long (if (str-long-p self) 1 0)))
@@ -460,14 +460,14 @@
                   (str-recommend (if (> want (* 2 old-cap)) want (* 2 old-cap)))
                   (- +str-max-size+ 1)))
          (rest (- old-size n-del n-copy))
-         (p (str-buf-new (+ cap 1))))
+         (p (str-buf-new (1+ cap))))
     (declare (type (unsigned-byte 64) old want cap rest p) (type (unsigned-byte 8) was-long))
     (when (= p 0) (return-from str-grow-impl 0))
     (str-guest-copy p old n-copy)
     (when (/= src 0) (str-guest-copy (+ p n-copy) src n-add))
     (str-guest-copy (+ p n-copy n-add) (+ old n-copy n-del) rest)
     (when (/= was-long 0) (str-buf-delete old))
-    (ww64 self (logior (+ cap 1) 1))
+    (ww64 self (logior (1+ cap) 1))
     (ww64 (+ self 16) p)
     (when (/= src 0)
       (ww64 (+ self 8) (+ n-copy n-add rest))
@@ -557,10 +557,10 @@
         (sz (str-size self)))
     (declare (type (unsigned-byte 64) d sz))
     (when (= sz 0) (return-from hk/string-rfind-char +str-npos+))
-    (let ((i (if (< pos sz) (+ pos 1) sz)))
+    (let ((i (if (< pos sz) (1+ pos) sz)))
       (declare (type (unsigned-byte 64) i))
       (loop while (> i 0) do
-        (setq i (- i 1))
+        (setq i (1- i))
         (when (= (wr8 (+ d i)) ch) (return-from hk/string-rfind-char i))))
     +str-npos+))
 
@@ -581,7 +581,7 @@
              (declare (type (unsigned-byte 64) i))
              (loop while (<= n (- sz i)) do
                (when (str-match-at-p (+ d i) s n) (return-from hk/string-find i))
-               (setq i (+ i 1))))
+               (setq i (1+ i))))
            +str-npos+))))
 
 (defhook string-rfind "_ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE5rfindEPKcmm"
@@ -595,7 +595,7 @@
       (loop
         (when (str-match-at-p (+ d i) s n) (return-from hk/string-rfind i))
         (when (= i 0) (return-from hk/string-rfind +str-npos+))
-        (setq i (- i 1))))))
+        (setq i (1- i))))))
 
 (defun str-in-set-p (set n ch)
   (declare (type (unsigned-byte 64) set n) (type (unsigned-byte 8) ch))
@@ -614,14 +614,14 @@
             (let ((hit (if (str-in-set-p s n (wr8 (+ d i))) 1 0)))
               (declare (type (unsigned-byte 8) hit))
               (when (= hit want-p) (return-from str-find-of i)))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           +str-npos+)
         (if (= sz 0)
             +str-npos+
-            (let ((i (if (< pos sz) (+ pos 1) sz)))
+            (let ((i (if (< pos sz) (1+ pos) sz)))
               (declare (type (unsigned-byte 64) i))
               (loop while (> i 0) do
-                (setq i (- i 1))
+                (setq i (1- i))
                 (let ((hit (if (str-in-set-p s n (wr8 (+ d i))) 1 0)))
                   (declare (type (unsigned-byte 8) hit))
                   (when (= hit want-p) (return-from str-find-of i))))

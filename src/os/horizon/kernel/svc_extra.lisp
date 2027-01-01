@@ -215,7 +215,7 @@
                      (declare (type (unsigned-byte 32) idx))
                      (setf (aref *rwreg-addr* idx) address
                            (aref *rwreg-val* idx) (logand value mask)
-                           *rwreg-n* (+ idx 1))
+                           *rwreg-n* (1+ idx))
                      (setq out-value 0)
                      rc-ok)))))))
 
@@ -274,7 +274,7 @@
         (let ((st (logand (aref *vm-state* i) #xFF)))
           (declare (type (unsigned-byte 32) st))
           (when (or (= st ms-free) (= st ms-inaccessible)) (setq ok nil)))
-        (setq i (+ i 1)))
+        (setq i (1+ i)))
       ok)))
 
 (defun das-map-impl (das-handle process-handle process-address size device-address option check-overlap)
@@ -448,6 +448,6 @@
                  (k-set-reg me 0 0)
                  (let ((words (ceiling a1 8)))
                    (dotimes (i 7)
-                     (k-set-reg me (+ 1 i) (if (< i words) (smc-next-u64) 0)))))))
+                     (k-set-reg me (1+ i) (if (< i words) (smc-next-u64) 0)))))))
           (t (k-set-reg me 0 1))))
   nil)

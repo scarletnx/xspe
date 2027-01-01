@@ -74,7 +74,7 @@
            (tc-save-upper-ctx cpu)
            (setf (aref (tricore-a cpu) 11) ret-pc
                  (aref (tricore-d cpu) 15) tin)
-           (tc-enter-handler cpu old-psw ts (tc-trap-vector cpu (logand (- code 1) 7))))))
+           (tc-enter-handler cpu old-psw ts (tc-trap-vector cpu (logand (1- code) 7))))))
   0)
 
 (defun tc-take-interrupt (cpu prio)

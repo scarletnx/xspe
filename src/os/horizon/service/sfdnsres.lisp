@@ -115,7 +115,7 @@
         (declare (type (unsigned-byte 8) c))
         (when (= c 0) (return))
         (setf (aref *net-name* i) c)
-        (setq *net-name-len* (+ i 1)))))
+        (setq *net-name-len* (1+ i)))))
   *net-name-len*)
 
 (defun dns-read-service (ea size)
@@ -131,7 +131,7 @@
           (declare (type (unsigned-byte 8) c))
           (when (= c 0) (return))
           (if (and (>= c 48) (<= c 57) (< v 65536)) (setq v (+ (* v 10) (- c 48))) (setq num 0))
-          (setq *dns-serv-n* (+ i 1)))))
+          (setq *dns-serv-n* (1+ i)))))
     (if (and (= num 1) (< v 65536))
         (progn (setq *dns-port* v) 1)
         0)))
@@ -139,7 +139,7 @@
 (defun dns-be32 (ea)
   "the big-endian u32 at EA"
   (declare (type (unsigned-byte 64) ea))
-  (logior (ash (wr8 ea) 24) (ash (wr8 (+ ea 1)) 16) (ash (wr8 (+ ea 2)) 8) (wr8 (+ ea 3))))
+  (logior (ash (wr8 ea) 24) (ash (wr8 (1+ ea)) 16) (ash (wr8 (+ ea 2)) 8) (wr8 (+ ea 3))))
 
 (defun dns-netdb (gai)
   (declare (type (unsigned-byte 32) gai))
@@ -323,11 +323,11 @@
         (let ((n 0))
           (declare (type (unsigned-byte 32) n))
           (when (and (or (= socktype 0) (= socktype bsd-sock-stream)) (or (= proto 0) (= proto 6)))
-            (dns-entries bsd-sock-stream 6 canon) (setq n (+ n 1)))
+            (dns-entries bsd-sock-stream 6 canon) (setq n (1+ n)))
           (when (and (or (= socktype 0) (= socktype bsd-sock-raw)) (= proto 0) (= *dns-serv-n* 0))
-            (dns-entries bsd-sock-raw 0 (if (= n 0) canon 0)) (setq n (+ n 1)))
+            (dns-entries bsd-sock-raw 0 (if (= n 0) canon 0)) (setq n (1+ n)))
           (when (and (or (= socktype 0) (= socktype bsd-sock-dgram)) (or (= proto 0) (= proto 17)))
-            (dns-entries bsd-sock-dgram 17 (if (= n 0) canon 0)) (setq n (+ n 1)))
+            (dns-entries bsd-sock-dgram 17 (if (= n 0) canon 0)) (setq n (1+ n)))
           (if (= n 0)
               (setq gai dns-eai-socktype)
               (dns-put 4 0))))             ; the list's end
@@ -362,14 +362,14 @@
   (let ((start 0))
     (declare (type (unsigned-byte 32) start))
     (dotimes (i k)
-      (loop (if (= (aref *dns-text* start) 0) (return) (setq start (+ start 1))))
-      (setq start (+ start 1)))
+      (loop (if (= (aref *dns-text* start) 0) (return) (setq start (1+ start))))
+      (setq start (1+ start)))
     (when (and (/= text 0) (> text-size 0))
       (let ((n 0))
         (declare (type (unsigned-byte 64) n))
-        (loop (when (or (= (aref *dns-text* (+ start n)) 0) (>= (+ n 1) text-size)) (return))
+        (loop (when (or (= (aref *dns-text* (+ start n)) 0) (>= (1+ n) text-size)) (return))
               (ww8 (+ text n) (aref *dns-text* (+ start n)))
-              (setq n (+ n 1)))
+              (setq n (1+ n)))
         (ww8 (+ text n) 0))))
   rc-ok)
 
@@ -398,7 +398,7 @@
 (defipc-command "nn::socket::resolver::IResolver" 5 "GetGaiStringErrorRequest"
   :args ((error i32))
   :buffers ((text #x6))
-  (dns-text (if (and (>= error 0) (<= error 14)) (+ dns-text-gai error) (+ dns-text-unknown 1)) text text-size))
+  (dns-text (if (and (>= error 0) (<= error 14)) (+ dns-text-gai error) (1+ dns-text-unknown)) text text-size))
 
 (defipc-command "nn::socket::resolver::IResolver" 6 "GetAddrInfoRequest"
   :args ((use-nsd-resolve b8) (cancel-handle u32) (pid pid))

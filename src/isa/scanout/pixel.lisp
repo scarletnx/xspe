@@ -55,8 +55,8 @@
     (declare (type u32 k n low))
     (set-reg data (case k
                     (0 low)
-                    (1 (logior (ash low -24) (ash (logand (word (+ n 1)) #xFFFF) 8)))
-                    (2 (logior (ash low -16) (ash (logand (word (+ n 1)) 255) 16)))
+                    (1 (logior (ash low -24) (ash (logand (word (1+ n)) #xFFFF) 8)))
+                    (2 (logior (ash low -16) (ash (logand (word (1+ n)) 255) 16)))
                     (t (ash low -8))))))
 
 (definsn scan blank "0001 0000" (:doc "the border's colour, whatever the memory holds") (set-reg rgb (reg border)))
@@ -74,11 +74,11 @@
 (defun scan-words (format stride wide high)
   "how many words of memory a picture of WIDE x HIGH pixels in FORMAT takes, its lines STRIDE apart"
   (declare (type u32 format stride wide high))
-  (let ((n (+ (* stride (- high 1)) wide)))                  ; pixels
+  (let ((n (+ (* stride (1- high)) wide)))                  ; pixels
     (declare (type u32 n))
     (cond ((= format +blank+) 0) ((= format +xrgb8888+) n)
-          ((= format +rgb888+) (+ (* stride (- high 1)) (ash (+ (* 3 wide) 3) -2)))
-          (t (ash (+ n 1) -1)))))
+          ((= format +rgb888+) (+ (* stride (1- high)) (ash (+ (* 3 wide) 3) -2)))
+          (t (ash (1+ n) -1)))))
 
 (defun scan-illegal (cpu insn)
   (declare (type scan cpu) (type (unsigned-byte 8) insn) (ignore cpu))

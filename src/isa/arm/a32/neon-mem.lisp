@@ -41,10 +41,10 @@
   `(let* ((group (bit-field insn 9 3))
           (low (bit-at insn 8))
           (sn (case group
-                (0 4) (1 (+ 1 low)) (2 3) (3 1) (4 2) (5 (- 1 low)) (t 0)))
+                (0 4) (1 (1+ low)) (2 3) (3 1) (4 2) (5 (- 1 low)) (t 0)))
           (nregs (case group
                    (1 (if (= low 0) 4 2)) (3 (if (= low 0) 3 1)) (5 2) (t 1)))
-          (inc (if (= sn 1) 1 (+ 1 low)))
+          (inc (if (= sn 1) 1 (1+ low)))
           (dd (dn-of vd d))
           (alignment (if (= sn 3)
                          (if (= (bit-at align 0) 1) 8 1)
@@ -56,7 +56,7 @@
                 (and (= group 4) (= align 3))
                 (and (= sn 3) (= (bit-at align 1) 1)))
             (raise :illegal))
-           ((or (= rn 15) (> (+ dd (* (- sn 1) inc) (- nregs 1)) 31)) (raise :unpredictable))
+           ((or (= rn 15) (> (+ dd (* (1- sn) inc) (1- nregs)) 31)) (raise :unpredictable))
            (t
             (let ((addr (r rn)))
               (if (not (neon-aligned-p addr alignment))
@@ -101,7 +101,7 @@
          (esize (* 8 ebytes)))
     `(let ((dd (dn-of vd d)) (inc ,inc) (index ,index))
        (cond (,(or undef nil) (raise :illegal))
-             ((or (= rn 15) (> (+ dd (* ,(- sn 1) inc)) 31)) (raise :unpredictable))
+             ((or (= rn 15) (> (+ dd (* ,(1- sn) inc)) 31)) (raise :unpredictable))
              (t
               (let ((addr (r rn)))
                 (if (not (neon-aligned-p addr ,align))
@@ -122,8 +122,8 @@
 (defmacro neon-ld-all (sn)
   `(let* ((dd (dn-of vd d))
           (ebytes (if (= size 3) 4 (ash 1 size)))
-          (inc ,(if (= sn 1) 1 '(+ tt 1)))
-          (nregs ,(if (= sn 1) '(+ tt 1) 1))
+          (inc ,(if (= sn 1) 1 '(1+ tt)))
+          (nregs ,(if (= sn 1) '(1+ tt) 1))
           (alignment ,(ecase sn
                         (1 '(if (= a 1) ebytes 1))
                         (2 '(if (= a 1) (* 2 ebytes) 1))
@@ -135,7 +135,7 @@
                (3 '(or (= size 3) (= a 1)))
                (4 '(and (= size 3) (= a 0))))
             (raise :illegal))
-           ((or (= rn 15) (> (+ dd (* ,(- sn 1) inc) (- nregs 1)) 31)) (raise :unpredictable))
+           ((or (= rn 15) (> (+ dd (* ,(1- sn) inc) (1- nregs)) 31)) (raise :unpredictable))
            (t
             (let ((addr (r rn)))
               (if (not (neon-aligned-p addr alignment))

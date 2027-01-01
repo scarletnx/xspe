@@ -169,7 +169,7 @@
       (return))
     (let ((line 0))
       (declare (type (unsigned-byte 8) line))
-      (loop while (not (logbitp line *iop-intr-lines*)) do (setq line (+ line 1)))
+      (loop while (not (logbitp line *iop-intr-lines*)) do (setq line (1+ line)))
       (setq *iop-intr-lines* (logand *iop-intr-lines* (lognot (ash 1 line)))
             *iop-istat* (logand *iop-istat* (lognot (ash 1 line))))
       (iop-intc-update)

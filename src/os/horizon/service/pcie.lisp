@@ -52,7 +52,7 @@
       (declare (type (unsigned-byte 32) idx))
       (setf (aref *pcie-cfg-key* idx) key
             (aref *pcie-cfg-val* idx) val)
-      (setq *pcie-cfg-n* (+ idx 1))))
+      (setq *pcie-cfg-n* (1+ idx))))
   nil)
 
 (defipc-interface "nn::pcie::detail::ILoggedStateManager" :prefix "pcie-log" :services ("pcie:log") :fallback "stub_ok")

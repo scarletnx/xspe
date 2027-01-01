@@ -44,14 +44,14 @@
   (declare (type u64 end))
   (let ((r (floor (- end *gw*) 4)))
     (cond ((= r 1) (gw #xFFFF1000))                     ; the one-dword NOP (count #x3FFF)
-          ((> r 1) (gw (pm4-header #x10 (- r 1))) (dotimes (i (- r 1)) (gw 0)))))
+          ((> r 1) (gw (pm4-header #x10 (1- r))) (dotimes (i (1- r)) (gw 0)))))
   (setq *gw* end)
   nil)
 
 (defun gw-reg (op offset n v0 v1 v2)
   "SET_*_REG (OP) of N values at OFFSET"
   (declare (type u64 op offset n v0 v1 v2))
-  (gw (pm4-header op (+ n 1))) (gw offset) (gw v0)
+  (gw (pm4-header op (1+ n))) (gw offset) (gw v0)
   (when (> n 1) (gw v1))
   (when (> n 2) (gw v2))
   nil)
@@ -204,7 +204,7 @@
   (declare (type u64 cmdbuf size payload))
   (if (or (= cmdbuf 0) (< size 2))
       #xFFFFFFFF
-      (progn (setq *gw* cmdbuf) (gw (pm4-header #x10 (- size 1))) (gw payload)
+      (progn (setq *gw* cmdbuf) (gw (pm4-header #x10 (1- size))) (gw payload)
              (gw-nop-to (+ cmdbuf (* 4 size)))
              (setq *gw* (+ cmdbuf (* 4 size)))
              0)))
@@ -238,8 +238,8 @@
   "after the flip: what the prepare-flip NOP at the end of the last buffer asks (a label, an interrupt)"
   (declare (type u64 count dcbs sizes))
   (when (> count 0)
-    (let* ((n (floor (mem-read 32 (+ sizes (* 4 (- count 1))) :le) 4))
-           (at (+ (mem-read 64 (+ dcbs (* 8 (- count 1))) :le) (* 4 (- n 64))))
+    (let* ((n (floor (mem-read 32 (+ sizes (* 4 (1- count))) :le) 4))
+           (at (+ (mem-read 64 (+ dcbs (* 8 (1- count))) :le) (* 4 (- n 64))))
            (kind (mem-read 32 (+ at 4) :le)))
       (when (>= n 64)
         (when (or (= kind #x68750778) (= kind #x68750781))          ; PrepareFlipLabel, InterruptLabel
@@ -452,7 +452,7 @@
   (let ((n (logand dwords #xFFFFFFFF)))
     (cond ((> (logand pipe #xFFFFFFFF) 6) #x80D17000)
           ((> (logand queue #xFFFFFFFF) 7) #x80D17001)
-          ((/= (logand n (wrap 32 (- n 1))) 0) #x80D17002)
+          ((/= (logand n (wrap 32 (1- n))) 0) #x80D17002)
           ((/= (logand ring #xFF) 0) #x80D17003)
           ((or (/= (logand rptr 3) 0) (> (logand priority #xFFFFFFFF) 1)) #x80D17004)
           (t (say 1 "gnm: no compute queue is mapped (sceGnmMapComputeQueueWithPriority)") #x80D170FF))))
@@ -683,7 +683,7 @@ draws at most, their count read at COUNT when it is not 0; a NOP to 16 dwords"
 ;; whose payload is its SET_CONTEXT_REG header (#xC01E0000 + offset) and value, as AnyPS5 writes them
 (defun gnm-nop-reg (offset n v0 v1)
   (declare (type u64 offset n v0 v1))
-  (gw (pm4-header #x10 (+ n 1))) (gw (+ #xC01E0000 offset)) (gw v0)
+  (gw (pm4-header #x10 (1+ n))) (gw (+ #xC01E0000 offset)) (gw v0)
   (when (> n 1) (gw v1))
   nil)
 (defhle "libSceGnmDriver" "sceGnmUpdateGsShader" :ret :i32 :args ((cmdbuf :addr) (size :u32) (regs :addr))

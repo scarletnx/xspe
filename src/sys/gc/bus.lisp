@@ -138,7 +138,7 @@
   (when (> len 0)
     (let* ((pages (isa.gx:fl-host-pages *gx*))
            ;; a range that runs off its memory's end marks nothing there
-           (last (min (+ pa (- len 1)) (if (< pa +mem1-size+) (- +mem1-size+ 1) (+ +mem2-base+ +mem2-size+ -1))))
+           (last (min (+ pa (1- len)) (if (< pa +mem1-size+) (- +mem1-size+ 1) (+ +mem2-base+ +mem2-size+ -1))))
            (i0 (isa.gx::gx-page-idx pa))
            (i1 (isa.gx::gx-page-idx last))
            (i i0)
@@ -148,7 +148,7 @@
         (when (/= (aref pages i) 0)
           (setq hit 1)
           (return))
-        (setq i (+ i 1)))
+        (setq i (1+ i)))
       (when (/= hit 0)
         (isa.gx:gx-host-write-back *gx* pa len))))
   nil)

@@ -525,7 +525,7 @@
     (declare (type (unsigned-byte 32) n))
     (dotimes (i thread-max n)
       (unless (or (= (aref *thr-state* i) thread-free) (= (aref *thr-state* i) thread-zombie))
-        (setq n (+ n 1))))))
+        (setq n (1+ n))))))
 
 (defun thread-new (entry arg stack prio core)
   "a thread, not started, with a handle -> its slot, or THREAD-MAX when no
@@ -863,7 +863,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (k +k-weak-svc-count+ n)
-      (when (> (k-weak-svc-count k) 0) (setq n (+ n 1))))))
+      (when (> (k-weak-svc-count k) 0) (setq n (1+ n))))))
 
 (defun thread-current-core (slot)
   "virtual core SLOT is currently executing on: its held core in host mode, else *THR-CORE*"
@@ -1041,7 +1041,7 @@
              (rem (aref *k-weak-yield-budget* slot)))
          (declare (type (signed-byte 64) ns) (type (unsigned-byte 16) rem))
          (cond ((or (not (sched-host-mode-p)) (> ns 0) (< ns -2) (= rem 0)) os-call-not-weak)
-               (t (setf (aref *k-weak-yield-budget* slot) (- rem 1))
+               (t (setf (aref *k-weak-yield-budget* slot) (1- rem))
                   (os-call-weak-done slot cpu pc base 7 0)))))
       (#x10 ; svcGetCurrentProcessorNumber: reads the thread's held virtual core. After another thread
             ; changes this thread's core mask with SetThreadCoreMask, this thread may observe its old
@@ -1173,7 +1173,7 @@
 (defun os-stack-sync (cpu lo size)
   "sync per-thread :stack subspace [LO, LO + SIZE) into CPU (redefined by src/rec/a64.lisp to also sync TLS)"
   (declare (type a64 cpu) (type (unsigned-byte 64) lo size))
-  (if (and (> size 0) (<= size #xFFFFFFFF) (<= lo (- #xFFFFFFFFFFFFFFFF (- size 1))))
+  (if (and (> size 0) (<= size #xFFFFFFFF) (<= lo (- #xFFFFFFFFFFFFFFFF (1- size))))
       (setf (a64-stack-neg-lo cpu) (wrap 64 (- lo))
             (a64-stack-neg-size cpu) (wrap 64 (- size)))
       (setf (a64-stack-neg-lo cpu) 0
@@ -1358,11 +1358,11 @@
                    (declare (type (unsigned-byte 8) w))
                    (cond
                      ((= w 1)
-                      (setq total (+ total 1))
+                      (setq total (1+ total))
                       (when (>= total max)
                         (return total)))
                      ((= w 2)
-                      (return (+ total 1)))
+                      (return (1+ total)))
                      (t
                       (setf (aref *k-weak-declined* slot) 1)
                       (return total)))))
@@ -1464,7 +1464,7 @@
             (loop while (/= bits 0) do
               (let ((i (+ (* word 64) (ctz 64 bits))))
                 (declare (type (unsigned-byte 32) i))
-                (setq bits (logand bits (- bits 1)))
+                (setq bits (logand bits (1- bits)))
                 (if (/= (aref *thr-state* i) thread-ready)
                     (sched-ready-bit-clear i)
                     (when (and (= (aref *k-suspended* i) 0)
@@ -1504,7 +1504,7 @@
                 (loop while (/= bits 0) do
                   (let ((i (+ (* word 64) (ctz 64 bits))))
                     (declare (type (unsigned-byte 32) i))
-                    (setq bits (logand bits (- bits 1)))
+                    (setq bits (logand bits (1- bits)))
                     (when (and (= (aref *thr-state* i) thread-ready)
                                (= (aref *k-suspended* i) 0)
                                (not (os-pick-assigned-p i)))
@@ -1530,7 +1530,7 @@
           (declare (type (unsigned-byte 32) slot))
           (when (< slot thread-max)
             (setf (aref *thr-core* slot) c)
-            (setq *k-turn* (if (= (+ c 1) +cores+) 0 (+ c 1)))
+            (setq *k-turn* (if (= (1+ c) +cores+) 0 (1+ c)))
             (return-from os-pick slot)))))))
 
 (defun os-exit-p () (= *k-exit* 1))
@@ -1953,7 +1953,7 @@
   (when (= (logand break-reason #x80000000) 0)
     (let* ((n (if (and (> size 0) (<= size #x400)) (vm-readable-len arg size) 0)) (len 0))
       (declare (type (unsigned-byte 64) n len))
-      (loop while (and (< len n) (>= (wr8 (+ arg len)) 32) (< (wr8 (+ arg len)) 127)) do (setq len (+ len 1)))
+      (loop while (and (< len n) (>= (wr8 (+ arg len)) 32) (< (wr8 (+ arg len)) 127)) do (setq len (1+ len)))
       (say 0 "nx: svcBreak, reason " (hex break-reason 8) ", info " (hex arg 10) ", " (udec size) " bytes")
       (unless (proc32-p)
         (let ((pc (wrap 64 (- (a64-pc cpu) 4)))

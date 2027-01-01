@@ -437,7 +437,7 @@
   (when (< row (win-height))
     (loop while (< x +win-w+) do
       (tia-picture-dot x row 0 0 0 0 0 1)
-      (setq x (+ x 1)))
+      (setq x (1+ x)))
     (tia-picture-line row))
   nil)
 
@@ -459,10 +459,10 @@
       (declare (type u32 row))
       (when (> *hclk* +blank-end+)
         (tia-line-stop)
-        (setq row (+ row 1)))
+        (setq row (1+ row)))
       (loop while (< row (win-height)) do
         (tia-row-over row 0)
-        (setq row (+ row 1)))))
+        (setq row (1+ row)))))
   nil)
 
 ;;; ---- the motion clocks ---------------------------------------------------------------------------
@@ -623,7 +623,7 @@
   "one colour clock: the motion engine, the beam's pixel, the collisions, the
    objects' MOTCK edges, and the line's advance [TIAHWNOTES; VCSFACTS tia.md]"
   (let* ((pos *hclk*)
-         (motck (if (>= (mod (+ pos 1) +line-clocks+) *hbrelease*) 1 0))
+         (motck (if (>= (mod (1+ pos) +line-clocks+) *hbrelease*) 1 0))
          (dark (if (>= pos *hbrelease*) 0 1)) (x (if (>= pos +blank-end+) (- pos +blank-end+) 0))
          (p0 0) (p1 0) (m0 0) (m1 0) (bl 0))
     (declare (type u16 pos x) (type u8 motck dark p0 p1 m0 m1 bl))
@@ -661,7 +661,7 @@
     (if (/= *rsync-in* 0)
         (progn (setq *rsync-in* (wrap 8 (- *rsync-in* 1)))
                (when (= *rsync-in* 0) (tia-rsync-restart)))
-        (progn (setq *hclk* (+ pos 1))
+        (progn (setq *hclk* (1+ pos))
                (when (= *hclk* +line-clocks+)
                  (tia-line-over +win-w+)
                  (tia-line-start))))

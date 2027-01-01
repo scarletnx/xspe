@@ -126,7 +126,7 @@
   "TEV stage S (0-5) into ENV-STAGE S"
   (declare (type pica-gpu g) (type gfx gfx) (type u32 s))
   (let* ((at (case s (0 #x0c0) (1 #x0c8) (2 #x0d0) (3 #x0d8) (4 #x0f0) (otherwise #x0f8)))
-         (src (pg-reg g at)) (mods (pg-reg g (+ at 1))) (ops (pg-reg g (+ at 2)))
+         (src (pg-reg g at)) (mods (pg-reg g (1+ at))) (ops (pg-reg g (+ at 2)))
          (cs0 (ldb (byte 4 0) src)) (cs1 (ldb (byte 4 4) src)) (cs2 (ldb (byte 4 8) src))
          (config (pg-reg g +r-fog-mode+)) (cop (ldb (byte 4 0) ops)) (aop (ldb (byte 4 16) ops)))
     ;; stage 0's "previous" in colour sources 0 and 1 reads source 2 instead [SCARLETNX] (tev)
@@ -190,7 +190,7 @@
   (declare (type pica-gpu g) (type gfx gfx) (type u32 u))
   (let* ((at (case u (0 +r-tex0+) (1 +r-tex1+) (otherwise +r-tex2+)))
          (fmt (ldb (byte 4 0) (pg-reg g (case u (0 +r-tex0-format+) (1 +r-tex1-format+) (otherwise +r-tex2-format+)))))
-         (border (pg-reg g at)) (size (pg-reg g (+ at 1))) (param (pg-reg g (+ at 2))) (lod (pg-reg g (+ at 3)))
+         (border (pg-reg g at)) (size (pg-reg g (1+ at))) (param (pg-reg g (+ at 2))) (lod (pg-reg g (+ at 3)))
          (address (* 8 (ldb (byte 28 0) (pg-reg g (+ at 4)))))
          (type (if (= u 0) (ldb (byte 3 28) param) 0))
          (on (if (and (logbitp u (pg-reg g +r-tex-main+)) (/= address 0) (/= type 5)) 1 0))
@@ -240,7 +240,7 @@
           (setf (gs cube-face f address)
                 (if (= f 0)
                     address
-                    (* 8 (logior (logand main (lognot #x3FFFFF)) (ldb (byte 22 0) (pg-reg g (+ +r-tex-cube+ (- f 1))))))))))
+                    (* 8 (logior (logand main (lognot #x3FFFFF)) (ldb (byte 22 0) (pg-reg g (+ +r-tex-cube+ (1- f))))))))))
       (setf (gs shadow-texture bias) (ash (ldb (byte 23 1) (pg-reg g +r-tex-shadow+)) 1))))
   nil)
 
@@ -297,7 +297,7 @@
       (let ((at (+ #x140 (* 16 n))))
         (declare (type u32 at))
         (setf (gs light n specular0) (pica-light-color (pg-reg g at))
-              (gs light n specular1) (pica-light-color (pg-reg g (+ at 1)))
+              (gs light n specular1) (pica-light-color (pg-reg g (1+ at)))
               (gs light n diffuse) (pica-light-color (pg-reg g (+ at 2)))
               (gs light n ambient) (pica-light-color (pg-reg g (+ at 3)))
               (gs light n x) (bits-f32 (pica-f16->f32 (ldb (byte 16 0) (pg-reg g (+ at 4)))))

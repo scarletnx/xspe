@@ -78,7 +78,7 @@
                  (px-image-read 1 6) (px-key 1 40) (px-cvg-dest 2 8) (px-rgb-dither 2 38)
                  (px-alpha-dither 2 36) (px-z-cmp 1 4) (px-z-upd 1 5) (px-z-prim 1 2) (px-z-mode 2 10)))
     (let ((last (if (= cycle +cycle-2+) 4 0)))
-      (setf (px-partial-reject px) (bool (and (= (aref blm (+ last 1)) 0) (= (aref blm (+ last 3)) 0)))))
+      (setf (px-partial-reject px) (bool (and (= (aref blm (1+ last)) 0) (= (aref blm (+ last 3)) 0)))))
     (setf (px-fb-addr px) (rdp-ci-addr rdp) (px-fb-width px) (rdp-ci-width rdp) (px-fb-size px) (rdp-ci-size rdp)
           (px-fb-format px) (rdp-ci-format rdp) (px-z-addr px) (rdp-z-image rdp)
           (px-clip-xh px) (rdp-scissor-xh rdp) (px-clip-yh px) (rdp-scissor-yh rdp)
@@ -208,7 +208,7 @@
 
 (defmacro fill-q-shift (c f l n)
   `(dotimes (i ,n)
-     (setf (aref ,c i) (aref ,c (+ i 1)) (aref ,f i) (aref ,f (+ i 1)) (aref ,l i) (aref ,l (+ i 1)))))
+     (setf (aref ,c i) (aref ,c (1+ i)) (aref ,f i) (aref ,f (1+ i)) (aref ,l i) (aref ,l (1+ i)))))
 
 (defun fill-q-push (px count first last reader-waiting)
   "a line of masks into the queue: a fourth pushes the oldest out, unless that one has masks and
@@ -219,7 +219,7 @@
       (fill-q-shift c f l 2)
       (setf (px-fq-len px) 2))
     (let ((n (px-fq-len px)))
-      (setf (aref c n) count (aref f n) first (aref l n) last (px-fq-len px) (+ n 1)))
+      (setf (aref c n) count (aref f n) first (aref l n) last (px-fq-len px) (1+ n)))
     nil))
 
 (defun fill-line-out (rdp y lx rx j)
@@ -239,7 +239,7 @@
               (declare (type u8 m))
               (when (< wd first-word) (return-from words))
               (when (= i 0) (setq m (logand m (ash #xFF (- first)))))
-              (when (= i (- count 1)) (setq m (logand m (ash #xFF (- 7 last)))))
+              (when (= i (1- count)) (setq m (logand m (ash #xFF (- 7 last)))))
               (fill-word rdp row wd m))))))
     nil))
 
@@ -261,7 +261,7 @@
       ;; cut by the scissor on the right: the walk runs on a word for every two pixels the edge
       ;; lies beyond, and memory is written in one burst fewer
       (when (> beyond 0)
-        (setq e (+ e (* 8 (truncate (+ beyond 1) 2))) slots (- slots 1)))
+        (setq e (+ e (* 8 (truncate (1+ beyond) 2))) slots (1- slots)))
       (let* ((masks (+ (- (ash e -3) (ash s -3)) 1)) (lines (+ (truncate masks 8) 1)))
         (loop for j from 0 while (or (< j lines) (< j slots)) do
           (when (< j lines)
@@ -293,7 +293,7 @@
            (k0 (if (<= from 0) 0 (truncate (+ from step -1) step)))
            (k1 (if (< to 0) -1 (truncate to step))))
       (declare (type s64 k0 k1))
-      (when (>= k1 w) (setq k1 (- w 1)))
+      (when (>= k1 w) (setq k1 (1- w)))
       (if (> k0 k1)
           -1
           (logior (ash (+ (px-win-x px) k0) 32) (+ (px-win-x px) k1))))))
@@ -537,7 +537,7 @@
         (dotimes (k 3) (parse-attr rdp (+ 4 k) q k 0))
         (setq q (+ q 8)))
       (when (logbitp 0 op)
-        (let ((z0 (aref cmd q)) (z1 (aref cmd (+ q 1))))
+        (let ((z0 (aref cmd q)) (z1 (aref cmd (1+ q))))
           (setf (aref (px-e-v px) 7) (sext 32 (ash z0 -32)) (aref (px-e-dx px) 7) (sext 32 z0)
                 (aref (px-e-de px) 7) (sext 32 (ash z1 -32)) (aref (px-e-dy px) 7) (sext 32 z1)))))
     nil))
@@ -573,8 +573,8 @@
       (when (or (<= xl xh) (<= yl yh))
         (return-from draw-fill-rect nil))
       (setf (px-win-on px) 1 (px-win-x px) (ash xh -2) (px-win-y px) (ash yh -2)
-            (px-win-w px) (+ (- (ash (- xl 1) -2) (ash xh -2)) 1)
-            (px-win-h px) (+ (- (ash (- yl 1) -2) (ash yh -2)) 1)
+            (px-win-w px) (+ (- (ash (1- xl) -2) (ash xh -2)) 1)
+            (px-win-h px) (+ (- (ash (1- yl) -2) (ash yh -2)) 1)
             (px-win-lo px) window-lo (px-win-hi px) window-hi)))
   (walk-edges rdp))
 

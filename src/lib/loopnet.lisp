@@ -252,7 +252,7 @@
   (let ((n 0))
     (declare (type u32 n))
     (dotimes (i +loopnet-sockets+)
-      (when (and (= (aref *ln-used* i) 1) (= (aref *ln-state* i) 3) (= (aref *ln-listener* i) l)) (setq n (+ n 1))))
+      (when (and (= (aref *ln-used* i) 1) (= (aref *ln-state* i) 3) (= (aref *ln-listener* i) l)) (setq n (1+ n))))
     n))
 
 (defun loopnet-connect (s addr port)

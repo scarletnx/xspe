@@ -71,7 +71,7 @@
 ;; (equeue, port index 0 or 1, udata): the port's handle index + 1
 (defhle "libSceVideoOut" "sceVideoOutSysAddSetModeEvent2" :ret :i32 :args ((eq :i64) (index :i32) (ud :addr))
   (let ((i (wrap 32 index)))
-    (if (> i 1) +vo-error-invalid-value+ (vo2-add-event eq (+ i 1) +vo-event-set-mode+ ud))))
+    (if (> i 1) +vo-error-invalid-value+ (vo2-add-event eq (1+ i) +vo-event-set-mode+ ud))))
 ;; the display-position event (ident 12): never added here (AnyPS5 stops there), deleting finds none
 (defhle "libSceVideoOut" "sceVideoOutDeleteDisplayPositionEvent" :ret :i32 :args ((eq :i64) (h :i32)) (vo2-delete-event eq h 12))
 

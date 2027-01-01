@@ -108,7 +108,7 @@ Raises :bdt on invalid level/index or void descriptor. *(unverified)*"
       (return-from u1100-load-breg-bdt 0))
     (let* ((addr (wrap 32 (+ (aref (u1100-bdt-base cpu) lv) (* bdi 8))))
            (w0 (u1100-word cpu addr))
-           (w1 (u1100-word cpu (+ addr 1)))
+           (w1 (u1100-word cpu (1+ addr)))
            (w2 (u1100-word cpu (+ addr 2)))
            (void-bit (bit-at w0 35))
            (gap (bit-field w0 0 3))

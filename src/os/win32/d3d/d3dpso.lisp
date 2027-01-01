@@ -76,7 +76,7 @@
   (let ((n 0))
     (declare (type u64 n))
     (loop while (and (< n limit) (/= (mem-read 8 (+ p n)) 0)) do
-      (setq n (+ n 1)))
+      (setq n (1+ n)))
     n))
 
 ;;; ---- the record: made zeroed, filled from a graphics, compute or stream description -----------------------------
@@ -211,7 +211,7 @@
   "the subobject of type TY at SRC copied into the record R -> the HRESULT (0 when stored)"
   (declare (type u64 r ty src))
   (cond ((= ty 0) (guest-move (+ r +pso-root+) src 8) 0)
-        ((<= 1 ty 6) (guest-move (+ r +pso-stage+ (* 16 (- ty 1))) src 16) 0)
+        ((<= 1 ty 6) (guest-move (+ r +pso-stage+ (* 16 (1- ty))) src 16) 0)
         ((= ty 7) (guest-move (+ r +pso-soent+) (+ src 8) 4) 0)
         ((= ty 8) (guest-move (+ r +pso-blend+) src 328) 0)
         ((= ty 9) (guest-move (+ r +pso-smask+) src 4) 0)
@@ -291,7 +291,7 @@
       (d3-note +d3-i-pso-rts+ "d3d12: a pipeline state with more than 8 render targets: the extra formats are ignored (vkd3d FIXME)"))
     (loop while (and (= h 0) (< i 8)) do
       (when (/= (pso-rtv r i) 0) (setq h +hr-e-invalidarg+))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     h))
 
 ; [WINE1123] libs/vkd3d/libs/vkd3d/state.c, d3d12_pipeline_state_init_graphics: the root signature of the desc is used;
@@ -333,7 +333,7 @@
               ((and (/= ind 0) (/= lo 0)) (setq h +hr-e-invalidarg+))
               ((and (/= be 0) (/= lo 0)) (setq h +hr-e-invalidarg+))
               (t nil)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     h))
 
 ; [WINE1123] libs/vkd3d/libs/vkd3d/state.c, d3d12_pipeline_state_init_graphics: a DSV format with no element size here is
@@ -388,7 +388,7 @@
     (cond ((and (> n 0) (= elems 0)) (setq h +hr-e-invalidarg+))
           (t (loop while (and (= h 0) (< i n)) do
                (setq h (pso-check-elem (+ elems (* 32 i))))
-               (setq i (+ i 1)))))
+               (setq i (1+ i)))))
     h))
 
 ; [WINE1123] libs/vkd3d/libs/vkd3d/state.c, d3d12_pipeline_state_init_graphics: a graphics state's root and attachments
@@ -430,7 +430,7 @@
               ((> n +d3-chunk+)
                (setq h (d3-refuse +d3-i-pso-bytes+ "d3d12: a pipeline state's shader bytecode of more than 64 KiB is not copied here (refused)" +hr-e-outofmemory+)))
               (t nil)))
-      (setq s (+ s 1)))
+      (setq s (1+ s)))
     h))
 
 ; xspe's own: the checks of a record: its kind's checks, then the shaders
@@ -463,7 +463,7 @@
                 (setq h +hr-e-outofmemory+)
                 (progn (guest-move b p n)
                        (mem-write 64 slot b :le))))))
-      (setq s (+ s 1)))
+      (setq s (1+ s)))
     h))
 
 ; xspe's own: the input elements copied (32 bytes each, the first 32) and each semantic name copied into a block of its own
@@ -486,13 +486,13 @@
               (let* ((e (+ blk (* 32 i)))
                      (name (mem-read 64 e :le))
                      (len (pso-strlen name 256))
-                     (nb (d3-alloc (+ len 1))))
+                     (nb (d3-alloc (1+ len))))
                 (declare (type u64 e name len nb))
                 (if (= nb 0)
                     (setq h +hr-e-outofmemory+)
-                    (progn (guest-move nb name (+ len 1))
+                    (progn (guest-move nb name (1+ len))
                            (mem-write 64 e nb :le))))
-              (setq i (+ i 1)))
+              (setq i (1+ i)))
             (mem-write 64 (+ r +pso-elems+) blk :le))))
     h))
 

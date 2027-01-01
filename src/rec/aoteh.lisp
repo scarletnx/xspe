@@ -103,7 +103,7 @@
     (loop while (< lo hi)
           do (let* ((mid (ash (+ lo hi) -1)) (r (aot-word (+ *aot-eh-sites* (* 16 mid)))))
                (declare (type u64 mid r))
-               (cond ((< r ra) (setq lo (+ mid 1)))
+               (cond ((< r ra) (setq lo (1+ mid)))
                      ((> r ra) (setq hi mid))
                      (t (return-from aot-eh-landing
                           (+ *aot-base* (* 8 (aot-word (+ *aot-eh-sites* 8 (* 16 mid))))))))))
@@ -138,7 +138,7 @@
   (declare (type u64 v))
   (let ((n 1))
     (declare (type u32 n))
-    (loop while (>= v 128) do (setq v (ash v -7) n (+ n 1)))
+    (loop while (>= v 128) do (setq v (ash v -7) n (1+ n)))
     n))
 
 (defun eh-pcrel (sym addend)
@@ -191,7 +191,7 @@
       (eh-pcrel *aot-eh-text-sym* pc)
       (eh-word len)
       (if (= pers 1)
-          (progn (eh-uleb 4) (eh-pcrel *aot-eh-lsda-sym* (- lsda 1)))
+          (progn (eh-uleb 4) (eh-pcrel *aot-eh-lsda-sym* (1- lsda)))
           (eh-uleb 0))
       (wrap 32 at))))
 
@@ -293,7 +293,7 @@
               (aref *aot-eh-a* k) (+ (aref *rec-eh-a* i) (if (= (aref *rec-eh-kind* i) 0) link 0))
               (aref *aot-eh-b* k) (+ (aref *rec-eh-b* i) link)
               (aref *aot-eh-pad* k) (aref *rec-eh-pad* i)
-              *aot-eh-n* (+ k 1)))))
+              *aot-eh-n* (1+ k)))))
   nil)
 
 (defun aot-eh-stub (k)
@@ -317,7 +317,7 @@
   (let ((lo (- *aot-eh-lo* 1)) (nland 0) (lsda 0) (size 0))
     (declare (type u32 lo nland lsda size))
     (dotimes (k *aot-eh-n*)
-      (when (/= (aref *aot-eh-pad* k) 0) (setq nland (+ nland 1))))
+      (when (/= (aref *aot-eh-pad* k) 0) (setq nland (1+ nland))))
     (when (> nland 0)
       ;; each call's stub, its offset from the function's start kept where its pad was
       (dotimes (k *aot-eh-n*)

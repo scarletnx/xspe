@@ -153,7 +153,7 @@
     (loop
       (when (>= i *mx-qmd-wait-n*) (return +mx-qmd-waits+))
       (when (= (aref *mx-qmd-wait-at* i) at) (return i))
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 (defun mx-qmd-wait-drop (idx)
   "remove entry IDX from the pending QMD table, preserving FIFO order"
@@ -163,8 +163,8 @@
     (dotimes (k (- n idx))
       (let ((i (+ idx k)))
         (declare (type (unsigned-byte 32) i))
-        (setf (aref *mx-qmd-wait-ch* i) (aref *mx-qmd-wait-ch* (+ i 1))
-              (aref *mx-qmd-wait-at* i) (aref *mx-qmd-wait-at* (+ i 1)))))
+        (setf (aref *mx-qmd-wait-ch* i) (aref *mx-qmd-wait-ch* (1+ i))
+              (aref *mx-qmd-wait-at* i) (aref *mx-qmd-wait-at* (1+ i)))))
     (setq *mx-qmd-wait-n* n))
   nil)
 
@@ -237,7 +237,7 @@
           (aref *mx-launch-c0* 3) gz)
     ;; 8 compute root tables (push constants), each padded to 16 bytes
     (dotimes (k +mx-root-tables+)
-      (let ((n (the (unsigned-byte 32) (mx-compute-c0rec-byte ch (+ 1 k)))))
+      (let ((n (the (unsigned-byte 32) (mx-compute-c0rec-byte ch (1+ k)))))
         (declare (type (unsigned-byte 32) n))
         (dotimes (w (min n +mx-root-words+))
           (let ((off (+ at (ash w 2))))
@@ -258,7 +258,7 @@
                 (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) wi))
                 (mx-before-read src 12)
                 (setf (aref *mx-launch-c0* wi) (mx-read32 src)
-                      (aref *mx-launch-c0* (+ wi 1)) (mx-read32 (+ src 4))
+                      (aref *mx-launch-c0* (1+ wi)) (mx-read32 (+ src 4))
                       (aref *mx-launch-c0* (+ wi 2)) (mx-read32 (+ src 8))
                       (aref *mx-launch-c0* (+ wi 3)) 0))))
           (setq at (+ at 16)))))
@@ -274,7 +274,7 @@
                 (declare (type (unsigned-byte 32) wi) (type (unsigned-byte 64) src))
                 (mx-before-read src 4)
                 (setf (aref *mx-launch-c0* wi) (mx-read32 src)
-                      (aref *mx-launch-c0* (+ wi 1)) 0))))
+                      (aref *mx-launch-c0* (1+ wi)) 0))))
           (setq at (+ at 8)))))
     (let* ((bytes (min (max total at) +mx-c0-max-bytes+))
            (words (ash (+ bytes 3) -2)))
@@ -294,7 +294,7 @@
       (when (>= i *mx-qmd-wait-n*) (return))
       (if (= (aref *mx-qmd-wait-ch* i) ch)
           (mx-qmd-wait-drop i)
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
   nil)
 
 (declaim (notinline mx-qmd-schedule mx-qmd-dep-at))
@@ -481,7 +481,7 @@
             (progn (setq *mx-dep-refused* (+ *mx-dep-refused* 1))
                    (when (mx-say-once 18)
                      (say 0 "maxwell: a QMD's dependence counter would go past its field: it stays")))
-            (let ((next (if (= up 1) (+ n 1) (- n 1))))
+            (let ((next (if (= up 1) (1+ n) (1- n))))
               (declare (type (unsigned-byte 32) next))
               (mx-write32 waddr (mxq-with dependence-counter next word))
               (when (and (= up 0) (= next 0))

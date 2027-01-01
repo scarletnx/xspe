@@ -140,7 +140,7 @@
             (unless (and (integerp bus) (> bus 0))
               (error "define-access-costs :regions: ~S has invalid :bus ~S" pages bus))
             (when w
-              (unless (and (integerp w) (> w 0) (= (logand w (- w 1)) 0))
+              (unless (and (integerp w) (> w 0) (= (logand w (1- w)) 0))
                 (error "define-access-costs :regions: :window ~S must be a positive power of two" w))
               (if (null window)
                   (setq window w)
@@ -155,7 +155,7 @@
                 (error "define-access-costs :regions: region ~D is declared twice" p))
               (push p all-pages))))
         (let* ((max-region (reduce #'max all-pages))
-               (count (+ max-region 1))
+               (count (1+ max-region))
                (missing (loop for i from 0 to max-region unless (member i all-pages) collect i))
                (table-len (* 4 count)))
           (when missing
@@ -172,8 +172,8 @@
                         do (let ((pair (list first next)))
                              (let ((slot (assoc pair sets :test #'equal)))
                                (let ((form `(setf (aref ,table ,at)
-                                                  (+ ,first-sym ,(* (- parts 1) 1) (* ,(- parts 1) ,next-sym) 1)
-                                                  (aref ,table ,(+ at 1))
+                                                  (+ ,first-sym ,(* (1- parts) 1) (* ,(1- parts) ,next-sym) 1)
+                                                  (aref ,table ,(1+ at))
                                                   (* ,parts (+ ,next-sym 1)))))
                                  (if slot
                                      (push form (cdr slot))

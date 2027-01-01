@@ -31,7 +31,7 @@
   (declare (type u32 normal translate))
   (out 0 (logior (ash *ipc-cmd* 16) (ash normal 6) translate))
   (out 1 +ok+)
-  (dotimes (k (- normal 1)) (out (+ k 2) 0))
+  (dotimes (k (1- normal)) (out (+ k 2) 0))
   nil)
 
 (defun frd-zeros-out (id n word)
@@ -41,7 +41,7 @@
     (declare (type u32 to m))
     (unless (= m 0) (guest-zero to m))
     (out word (logior (ash m 14) (ash id 10) 2))
-    (out (+ word 1) to))
+    (out (1+ word) to))
   nil)
 
 (defun frd-say-offline ()

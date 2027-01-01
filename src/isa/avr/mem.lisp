@@ -77,7 +77,7 @@
 (defavr movw (:asm "movw" (reven rd4) (reven rr4)) (:doc "Copy Register Word")
   (let ((d (ash rd4 1)) (s (ash rr4 1)))
     (set-reg gpr d (reg gpr s))
-    (set-reg gpr (+ d 1) (reg gpr (+ s 1)))))
+    (set-reg gpr (1+ d) (reg gpr (1+ s)))))
 
 (defavr ldi (:asm "ldi" (rhi rd4) (k8 k1 k0)) (:doc "Load Immediate")
   (set-reg gpr (avr-rd4) (avr-k8)))
@@ -125,7 +125,7 @@
 (defavr ld-x+ (:asm "ld-x+" rd) (:doc "Load Indirect using X and Post-Increment")
   (let ((a (avr-x-read cpu)))
     (set-reg gpr rd (avr-data-read cpu a))
-    (avr-x-write cpu (wrap 24 (+ a 1)))))
+    (avr-x-write cpu (wrap 24 (1+ a)))))
 
 (defavr ld--x (:asm "ld--x" rd) (:doc "Load Indirect using X and Pre-Decrement")
   (let ((a (wrap 24 (- (avr-x-read cpu) 1))))
@@ -135,7 +135,7 @@
 (defavr ld-y+ (:asm "ld-y+" rd) (:doc "Load Indirect using Y and Post-Increment")
   (let ((a (avr-y-read cpu)))
     (set-reg gpr rd (avr-data-read cpu a))
-    (avr-y-write cpu (wrap 24 (+ a 1)))))
+    (avr-y-write cpu (wrap 24 (1+ a)))))
 
 (defavr ld--y (:asm "ld--y" rd) (:doc "Load Indirect using Y and Pre-Decrement")
   (let ((a (wrap 24 (- (avr-y-read cpu) 1))))
@@ -145,7 +145,7 @@
 (defavr ld-z+ (:asm "ld-z+" rd) (:doc "Load Indirect using Z and Post-Increment")
   (let ((a (avr-z-read cpu)))
     (set-reg gpr rd (avr-data-read cpu a))
-    (avr-z-write cpu (wrap 24 (+ a 1)))))
+    (avr-z-write cpu (wrap 24 (1+ a)))))
 
 (defavr ld--z (:asm "ld--z" rd) (:doc "Load Indirect using Z and Pre-Decrement")
   (let ((a (wrap 24 (- (avr-z-read cpu) 1))))
@@ -169,7 +169,7 @@
 (defavr st-x+ (:asm "st-x+" rr) (:doc "Store Indirect using X and Post-Increment")
   (let ((a (avr-x-read cpu)))
     (avr-data-write cpu a (reg gpr rr))
-    (avr-x-write cpu (wrap 24 (+ a 1)))))
+    (avr-x-write cpu (wrap 24 (1+ a)))))
 
 (defavr st--x (:asm "st--x" rr) (:doc "Store Indirect using X and Pre-Decrement")
   (let ((a (wrap 24 (- (avr-x-read cpu) 1))))
@@ -179,7 +179,7 @@
 (defavr st-y+ (:asm "st-y+" rr) (:doc "Store Indirect using Y and Post-Increment")
   (let ((a (avr-y-read cpu)))
     (avr-data-write cpu a (reg gpr rr))
-    (avr-y-write cpu (wrap 24 (+ a 1)))))
+    (avr-y-write cpu (wrap 24 (1+ a)))))
 
 (defavr st--y (:asm "st--y" rr) (:doc "Store Indirect using Y and Pre-Decrement")
   (let ((a (wrap 24 (- (avr-y-read cpu) 1))))
@@ -189,7 +189,7 @@
 (defavr st-z+ (:asm "st-z+" rr) (:doc "Store Indirect using Z and Post-Increment")
   (let ((a (avr-z-read cpu)))
     (avr-data-write cpu a (reg gpr rr))
-    (avr-z-write cpu (wrap 24 (+ a 1)))))
+    (avr-z-write cpu (wrap 24 (1+ a)))))
 
 (defavr st--z (:asm "st--z" rr) (:doc "Store Indirect using Z and Pre-Decrement")
   (let ((a (wrap 24 (- (avr-z-read cpu) 1))))
@@ -209,7 +209,7 @@
   (let ((z (avr-pair-read cpu 30)))
     (set-reg gpr rd (avr-flash-read8 z))
     (when (/= inc 0)
-      (avr-pair-write cpu 30 (wrap 16 (+ z 1))))))
+      (avr-pair-write cpu 30 (wrap 16 (1+ z))))))
 
 (defavr elpm (:asm "elpm") (:doc "Extended Load Program Memory (implicit r0, RAMPZ:Z)")
   (set-reg gpr 0 (avr-flash-read8 (avr-rampz-z-read cpu))))
@@ -218,7 +218,7 @@
   (let ((addr (avr-rampz-z-read cpu)))
     (set-reg gpr rd (avr-flash-read8 addr))
     (when (/= inc 0)
-      (avr-rampz-z-write cpu (wrap 24 (+ addr 1))))))
+      (avr-rampz-z-write cpu (wrap 24 (1+ addr))))))
 
 (defavr spm (:asm "spm") (:doc "Store Program Memory")
   (avr-do-spm cpu))

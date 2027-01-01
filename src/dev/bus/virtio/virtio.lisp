@@ -260,12 +260,12 @@
   (declare (type vio d) (type u64 base len))
   (let ((k (vo-nmem d)))
     (declare (type u32 k))
-    (cond ((or (= len 0) (> (- len 1) (- #xFFFFFFFFFFFFFFFF base)))
+    (cond ((or (= len 0) (> (1- len) (- #xFFFFFFFFFFFFFFFF base)))
            (vio-refuse d +rf-setup+ "a memory region of " (hex len 16) " bytes at " (hex base 16)
                        " is empty or passes the end of the 64 bits: left out"))
           ((>= k +vio-mems+)
            (vio-refuse d +rf-setup+ "more than " (udec +vio-mems+) " memory regions: the one at " (hex base 16) " is left out"))
-          (t (setf (aref (vo-mem-base d) k) base (aref (vo-mem-len d) k) len (vo-nmem d) (+ k 1)))))
+          (t (setf (aref (vo-mem-base d) k) base (aref (vo-mem-len d) k) len (vo-nmem d) (1+ k)))))
   nil)
 
 (defun vio-mem-p (d a n)
@@ -393,7 +393,7 @@
   (when (< sel +vio-fwords+)
     (setf (aref (vo-drv d) sel) v))
   (when (= legacy 1)
-    (dotimes (k (- +vio-fwords+ 1)) (setf (aref (vo-drv d) (+ k 1)) 0)))
+    (dotimes (k (- +vio-fwords+ 1)) (setf (aref (vo-drv d) (1+ k)) 0)))
   (vio-update-order d)
   nil)
 
@@ -531,7 +531,7 @@
          (vio-refuse d +rf-setup+ "queue " (udec q) " is past the " (udec +vio-queues+) " queues described"))
         (t (when (> max +vio-qsize+)
              (vio-refuse d +rf-setup+ "a queue of " (udec max) " entries: " (udec +vio-qsize+) " are described"))
-           (setf (aref (vo-q-max d) q) (min max +vio-qsize+) (vo-nq d) (max (vo-nq d) (+ q 1)))
+           (setf (aref (vo-q-max d) q) (min max +vio-qsize+) (vo-nq d) (max (vo-nq d) (1+ q)))
            (vio-queue-clear d q)))
   nil)
 
@@ -543,7 +543,7 @@
       (vio-refuse d +rf-shm+ "more than " (udec +vio-shms+) " shared memory regions: region " (udec id) " is left out")
       (let ((k (vo-nshm d)))
         (declare (type u32 k))
-        (setf (aref (vo-shm-id d) k) id (aref (vo-shm-len d) k) len (aref (vo-shm-off d) k) 0 (vo-nshm d) (+ k 1))))
+        (setf (aref (vo-shm-id d) k) id (aref (vo-shm-len d) k) len (aref (vo-shm-off d) k) 0 (vo-nshm d) (1+ k))))
   nil)
 
 (defun vio-offer-transport (d)
@@ -642,7 +642,7 @@
       (vio-queue-clear d q)
       (let* ((n (aref (vo-q-size d) q)) (a (max align 1))
              (avail (wrap 64 (+ addr (* 16 n))))
-             (used (wrap 64 (logand (+ avail (* 2 (+ 3 n)) (- a 1)) (lognot (- a 1))))))
+             (used (wrap 64 (logand (+ avail (* 2 (+ 3 n)) (1- a)) (lognot (1- a))))))
         (declare (type u32 n a) (type u64 avail used))
         (setf (aref (vo-q-desc d) q) addr (aref (vo-q-drv d) q) avail (aref (vo-q-dev d) q) used
               (aref (vo-q-align d) q) a)
@@ -654,7 +654,7 @@
    ([VIRTIO13] 4.1.4.3.2, 2.7)"
   (declare (type vio d) (type u32 q n))
   (if (and (> n 0) (<= n (aref (vo-q-max d) q))
-           (or (vio-packed-p d) (= (logand n (- n 1)) 0)))
+           (or (vio-packed-p d) (= (logand n (1- n)) 0)))
       t
       (progn (vio-refuse d +rf-qsize+ "the driver gave queue " (udec q) " the size " (udec n) " (its maximum "
                          (udec (aref (vo-q-max d) q)) ", a power of 2 for a split ring): ignored")

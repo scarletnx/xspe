@@ -253,7 +253,7 @@
 
 (defun align-up (x a)
   (declare (type u64 x a))
-  (logand (+ x a -1) (lognot (- a 1))))
+  (logand (+ x a -1) (lognot (1- a))))
 
 (defun pe-check (f size)
   "the offset of the COFF header of the SIZE bytes at F, an x86-64 PE32+ image -> it, or a negative fmt code"
@@ -351,7 +351,7 @@
                    (when (= r fmt-ok)
                      (pe-name m path len)
                      (pe-keep m)
-                     (setq *mod-count* (+ m 1) *mod-next* (align-up (+ base isize) #x10000))
+                     (setq *mod-count* (1+ m) *mod-next* (align-up (+ base isize) #x10000))
                      (say 1 "pe: module " (udec m) " " (text (aref *mod-name* m) (aref *mod-namelen* m)) " at "
                           (hex base 8) "-" (hex (+ base isize) 8) " entry " (hex (aref *mod-entry* m) 8)
                           " own base " (hex own 1)))
@@ -362,7 +362,7 @@
   (declare (type u32 m path len))
   (let ((s 0) (dst (+ +kdata-base+ (* m 256))))
     (declare (type u32 s))
-    (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (+ i 1))))
+    (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (1+ i))))
     (let ((n (min (- len s) 255)))
       (guest-move dst (+ path s) n)
       (mem-write 8 (+ dst n) 0)
@@ -376,7 +376,7 @@
       (setf (aref *mod-exc* m) (+ base (dir-rva m +dir-exception+)) (aref *mod-exc-size* m) (dir-size m +dir-exception+)))
     (when (/= (dir-size m +dir-tls+) 0)
       (let ((d (+ base (dir-rva m +dir-tls+))) (k *tls-count*))
-        (setq *tls-count* (+ k 1))
+        (setq *tls-count* (1+ k))
         (setf (aref *mod-tls-index* m) k
               (aref *mod-tls-start* m) (guest-ref pe-tls start d) (aref *mod-tls-end* m) (guest-ref pe-tls end d)
               (aref *mod-tls-zero* m) (guest-ref pe-tls zero-fill d)
@@ -431,7 +431,7 @@
     (declare (type u32 j))
     (dotimes (i *unk-count*) (when (and (= j #xFFFFFFFF) (= (aref *unk-key* i) key)) (setq j i)))
     (when (and (= j #xFFFFFFFF) (< *unk-count* +unk-max+))
-      (setq j *unk-count* *unk-count* (+ j 1))
+      (setq j *unk-count* *unk-count* (1+ j))
       (setf (aref *unk-key* j) key (aref *unk-dll* j) dll (aref *unk-name* j) name (aref *unk-ordinal* j) ordinal
             (aref *unk-calls* j) 0))
     (if (= j #xFFFFFFFF) +exit-thunk+ (+ +thunk-base+ (* 16 (+ +hle-max+ j))))))
@@ -463,7 +463,7 @@
            (say 1 "pe: the API set " (text dll (cstr-len dll 256)) " has no host DLL in the table: its own name")))
     (loop while (/= (mem-read 64 (+ lookup (* 8 i)) :le) 0)
           do (mem-write 64 (+ iat (* 8 i)) (bind-import m dll dllh (mem-read 64 (+ lookup (* 8 i)) :le)) :le)
-             (setq i (+ i 1)))))
+             (setq i (1+ i)))))
 
 (defmacro do-imports ((m dll lookup iat) &body body)
   "BODY for each import descriptor and each delay-load descriptor of module M: DLL its name's address,

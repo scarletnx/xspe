@@ -319,7 +319,7 @@
              (ix (icdf ec (+ cb2 ec-ix))))
         (cond ((= ix 0) (setq ix (- ix (icdf ec silk-nlsf-ext-icdf))))
               ((= ix (* 2 nlsf-max-amplitude)) (setq ix (+ ix (icdf ec silk-nlsf-ext-icdf)))))
-        (setf (aref idx (+ i 1)) (- ix nlsf-max-amplitude)))))
+        (setf (aref idx (1+ i)) (- ix nlsf-max-amplitude)))))
   ;; 4.2.7.5.5: the interpolation weight, of a 20 ms frame only
   (setf (sch-nlsf-interp-coef-q2 c) (if (= (sch-nb-subfr c) 4) (icdf ec silk-nlsf-interpolation-factor-icdf) 4))
   ;; 4.2.7.6: a voiced frame's pitch lag (absolute, or against the frame before), contour and LTP filters
@@ -372,7 +372,7 @@
             (when (= (aref (sch-lbrr-flags (silk-ch1 s)) i) 0)
               (setf (silk-decode-only-middle s) (icdf ec silk-stereo-only-code-mid-icdf))))
           (silk-decode-indices c ec i 1
-                               (if (and (> i 0) (= (aref (sch-lbrr-flags c) (- i 1)) 1))
+                               (if (and (> i 0) (= (aref (sch-lbrr-flags c) (1- i)) 1))
                                    code-conditionally
                                    code-independently))
           (silk-decode-pulses c ec))))))

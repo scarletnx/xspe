@@ -848,14 +848,14 @@
         (let ((left ("std::distance" first last)) (needed n))
           (declare (type ("iter_difference_t" I) left) (type Distance needed))
           (loop while (and (op ">" needed 0) (> left 0)) do
-            (let ((pick (make ("uniform_int_distribution" ("iter_difference_t" I)) 0 (- left 1))))
+            (let ((pick (make ("uniform_int_distribution" ("iter_difference_t" I)) 0 (1- left))))
               (declare (type ("uniform_int_distribution" ("iter_difference_t" I)) pick))
               (when (op "<" (op "invoke" pick g) needed)
                 (op "=" (deref out) (deref first))
                 (op "++" out)
                 (op "--" needed)))
             (op "++" first)
-            (setq left (- left 1)))
+            (setq left (1- left)))
           (ret out))
         ;; a reservoir, which needs a random access output
         (let ((seen 0))
@@ -880,7 +880,7 @@
       (let ((count (op "-" last first)))
         (declare (type ("iter_difference_t" I) count))
         (loop while (> count 1) do
-          (setq count (- count 1))
+          (setq count (1- count))
           (let ((pick (make ("uniform_int_distribution" ("iter_difference_t" I)) 0 count)))
             (declare (type ("uniform_int_distribution" ("iter_difference_t" I)) pick))
             ("std::iter_swap" (op "+" first count) (op "+" first (op "invoke" pick g)))))))
@@ -892,7 +892,7 @@
         (loop while (> k 0) do
           (when (op "==" middle last) (ret first))
           (op "++" middle)
-          (setq k (- k 1)))
+          (setq k (1- k)))
         (ret ("std::move" middle last first))))
     (:function "shift_left" ((exec (:rref EP)) (first I) (last I) (n (:dep ("iterator_traits" I) "difference_type")))
       I
@@ -908,14 +908,14 @@
           (loop while (> k 0) do
             (when (op "==" middle first) (ret last))
             (op "--" middle)
-            (setq k (- k 1)))
+            (setq k (1- k)))
           (ret ("std::move_backward" first middle last)))
         (let ((middle first) (k n))
           (declare (type I middle) (type (:dep ("iterator_traits" I) "difference_type") k))
           (loop while (> k 0) do
             (when (op "==" middle last) (ret last))
             (op "++" middle)
-            (setq k (- k 1)))
+            (setq k (1- k)))
           ;; [first, middle) holds the elements that wait for their places, n of them
           (let ((at middle))
             (declare (type I at))
@@ -938,9 +938,9 @@
         (let ((child (+ (* 2 hole) 1)))
           (declare (type ("iter_difference_t" I) child))
           (when (>= child count) (ret))
-          (when (and (< (+ child 1) count)
-                     (op "<" (op "[]" first child) (op "[]" first (+ child 1))))
-            (setq child (+ child 1)))
+          (when (and (< (1+ child) count)
+                     (op "<" (op "[]" first child) (op "[]" first (1+ child))))
+            (setq child (1+ child)))
           (unless (op "<" (op "[]" first hole) (op "[]" first child)) (ret))
           ("std::iter_swap" (op "+" first hole) (op "+" first child))
           (setq hole child))))
@@ -951,9 +951,9 @@
         (let ((child (+ (* 2 hole) 1)))
           (declare (type ("iter_difference_t" I) child))
           (when (>= child count) (ret))
-          (when (and (< (+ child 1) count)
-                     (op "invoke" comp (op "[]" first child) (op "[]" first (+ child 1))))
-            (setq child (+ child 1)))
+          (when (and (< (1+ child) count)
+                     (op "invoke" comp (op "[]" first child) (op "[]" first (1+ child))))
+            (setq child (1+ child)))
           (unless (op "invoke" comp (op "[]" first hole) (op "[]" first child)) (ret))
           ("std::iter_swap" (op "+" first hole) (op "+" first child))
           (setq hole child))))
@@ -962,7 +962,7 @@
       (let ((i (op "-" count 1)))
         (declare (type ("iter_difference_t" I) i))
         (loop while (> i 0) do
-          (let ((parent (truncate (- i 1) 2)))
+          (let ((parent (truncate (1- i) 2)))
             (declare (type ("iter_difference_t" I) parent))
             (unless (op "<" (op "[]" first parent) (op "[]" first i)) (ret))
             ("std::iter_swap" (op "+" first parent) (op "+" first i))
@@ -972,7 +972,7 @@
       (let ((i (op "-" count 1)))
         (declare (type ("iter_difference_t" I) i))
         (loop while (> i 0) do
-          (let ((parent (truncate (- i 1) 2)))
+          (let ((parent (truncate (1- i) 2)))
             (declare (type ("iter_difference_t" I) parent))
             (unless (op "invoke" comp (op "[]" first parent) (op "[]" first i)) (ret))
             ("std::iter_swap" (op "+" first parent) (op "+" first i))
@@ -982,35 +982,35 @@
       (let ((i (truncate count 2)))
         (declare (type ("iter_difference_t" I) i))
         (loop while (> i 0) do
-          (setq i (- i 1))
+          (setq i (1- i))
           ("std::__sift_down" first count i ))))
     (:function "__make_heap" ((first I) (count ("iter_difference_t" I)) (comp (:ref Compare))) :void
       (:clause "[alg.sorting]" :template ((:type I) (:type Compare)) :constexpr t)
       (let ((i (truncate count 2)))
         (declare (type ("iter_difference_t" I) i))
         (loop while (> i 0) do
-          (setq i (- i 1))
+          (setq i (1- i))
           ("std::__sift_down" first count i comp))))
     (:function "__pop_heap" ((first I) (count ("iter_difference_t" I))) :void
       (:clause "[alg.sorting]" :template ((:type I)) :constexpr t)
       (when (> count 1)
-        ("std::iter_swap" first (op "+" first (- count 1)))
-        ("std::__sift_down" first (- count 1) 0 )))
+        ("std::iter_swap" first (op "+" first (1- count)))
+        ("std::__sift_down" first (1- count) 0 )))
     (:function "__pop_heap" ((first I) (count ("iter_difference_t" I)) (comp (:ref Compare))) :void
       (:clause "[alg.sorting]" :template ((:type I) (:type Compare)) :constexpr t)
       (when (> count 1)
-        ("std::iter_swap" first (op "+" first (- count 1)))
-        ("std::__sift_down" first (- count 1) 0 comp)))
+        ("std::iter_swap" first (op "+" first (1- count)))
+        ("std::__sift_down" first (1- count) 0 comp)))
     (:function "__sort_heap" ((first I) (count ("iter_difference_t" I))) :void
       (:clause "[alg.sorting]" :template ((:type I)) :constexpr t)
       (loop while (> count 1) do
         ("std::__pop_heap" first count )
-        (setq count (- count 1))))
+        (setq count (1- count))))
     (:function "__sort_heap" ((first I) (count ("iter_difference_t" I)) (comp (:ref Compare))) :void
       (:clause "[alg.sorting]" :template ((:type I) (:type Compare)) :constexpr t)
       (loop while (> count 1) do
         ("std::__pop_heap" first count comp)
-        (setq count (- count 1))))
+        (setq count (1- count))))
     (:function "__select" ((first I) (nth I) (last I)) :void
       (:clause "[alg.sorting]" :template ((:type I)) :constexpr t)
       (loop while (> (op "-" last first) 1) do
@@ -1192,7 +1192,7 @@
         (loop while (and (op "!=" first last) (< count room)) do
           (op "=" (op "[]" out count) (deref first))
           (op "++" first)
-          (setq count (+ count 1)))
+          (setq count (1+ count)))
         ("std::__make_heap" out count)
         (loop while (op "!=" first last) do
           (when (op "<" (deref first) (deref out))
@@ -1213,7 +1213,7 @@
         (loop while (and (op "!=" first last) (< count room)) do
           (op "=" (op "[]" out count) (deref first))
           (op "++" first)
-          (setq count (+ count 1)))
+          (setq count (1+ count)))
         ("std::__make_heap" out count comp)
         (loop while (op "!=" first last) do
           (when (op "invoke" comp (deref first) (deref out))
@@ -1296,7 +1296,7 @@
                 (progn
                   (op "++" it)
                   (op "=" first it)
-                  (setq count (- count (+ step 1))))
+                  (setq count (- count (1+ step))))
                 (setq count step))))
         (ret first)))
     (:function "lower_bound" ((first I) (last I) (value (:ref (:const T))) (comp Compare)) I
@@ -1311,7 +1311,7 @@
                 (progn
                   (op "++" it)
                   (op "=" first it)
-                  (setq count (- count (+ step 1))))
+                  (setq count (- count (1+ step))))
                 (setq count step))))
         (ret first)))
     (:function "upper_bound" ((first I) (last I) (value (:ref (:const T)))) I
@@ -1327,7 +1327,7 @@
                 (progn
                   (op "++" it)
                   (op "=" first it)
-                  (setq count (- count (+ step 1)))))))
+                  (setq count (- count (1+ step)))))))
         (ret first)))
     (:function "upper_bound" ((first I) (last I) (value (:ref (:const T))) (comp Compare)) I
       (:clause "[upper.bound]" :template ((:type I) (:type T) (:type Compare)) :constexpr t)
@@ -1342,7 +1342,7 @@
                 (progn
                   (op "++" it)
                   (op "=" first it)
-                  (setq count (- count (+ step 1)))))))
+                  (setq count (- count (1+ step)))))))
         (ret first)))
     (:function "equal_range" ((first I) (last I) (value (:ref (:const T)))) ("pair" I I)
       (:clause "[equal.range]" :template ((:type I) (:type T)) :constexpr t)
@@ -1435,7 +1435,7 @@
                 (progn
                   (op "++" it)
                   (op "=" first it)
-                  (setq count (- count (+ step 1))))
+                  (setq count (- count (1+ step))))
                 (setq count step))))
         (ret first)))
     (:function "merge" ((first1 I) (last1 I) (first2 I2) (last2 I2) (result O)) O
@@ -1669,8 +1669,8 @@
       (let ((count (op "-" last first)) (i 1))
         (declare (type ("iter_difference_t" I) count i))
         (loop while (< i count) do
-          (when (op "<" (op "[]" first (truncate (- i 1) 2)) (op "[]" first i)) (ret (op "+" first i)))
-          (setq i (+ i 1)))
+          (when (op "<" (op "[]" first (truncate (1- i) 2)) (op "[]" first i)) (ret (op "+" first i)))
+          (setq i (1+ i)))
         (ret last)))
     (:function "is_heap_until" ((exec (:rref EP)) (first I) (last I)) I
       (:clause "[is.heap]" :template ((:type EP) (:type I)) :requires ("is_execution_policy_v" ("remove_cvref_t" EP)))
@@ -1680,8 +1680,8 @@
       (let ((count (op "-" last first)) (i 1))
         (declare (type ("iter_difference_t" I) count i))
         (loop while (< i count) do
-          (when (op "invoke" comp (op "[]" first (truncate (- i 1) 2)) (op "[]" first i)) (ret (op "+" first i)))
-          (setq i (+ i 1)))
+          (when (op "invoke" comp (op "[]" first (truncate (1- i) 2)) (op "[]" first i)) (ret (op "+" first i)))
+          (setq i (1+ i)))
         (ret last)))
     (:function "is_heap_until" ((exec (:rref EP)) (first I) (last I) (comp Compare)) I
       (:clause "[is.heap]" :template ((:type EP) (:type I) (:type Compare)) :requires
@@ -2181,10 +2181,10 @@
         (let ((child (+ (* 2 hole) 1)))
           (declare (type ("iter_difference_t" I) child))
           (when (>= child count) (ret))
-          (when (and (< (+ child 1) count)
+          (when (and (< (1+ child) count)
                      (op "invoke" comp (op "invoke" proj (op "[]" first child))
-                       (op "invoke" proj (op "[]" first (+ child 1)))))
-            (setq child (+ child 1)))
+                       (op "invoke" proj (op "[]" first (1+ child)))))
+            (setq child (1+ child)))
           (unless (op "invoke" comp (op "invoke" proj (op "[]" first hole)) (op "invoke" proj (op "[]" first child)))
             (ret))
           ("ranges::iter_swap" (op "+" first hole) (op "+" first child))
@@ -2194,7 +2194,7 @@
       (let ((i (op "-" count 1)))
         (declare (type ("iter_difference_t" I) i))
         (loop while (> i 0) do
-          (let ((parent (truncate (- i 1) 2)))
+          (let ((parent (truncate (1- i) 2)))
             (declare (type ("iter_difference_t" I) parent))
             (unless (op "invoke" comp (op "invoke" proj (op "[]" first parent)) (op "invoke" proj (op "[]" first i)))
               (ret))
@@ -2205,18 +2205,18 @@
       (let ((i (truncate count 2)))
         (declare (type ("iter_difference_t" I) i))
         (loop while (> i 0) do
-          (setq i (- i 1))
+          (setq i (1- i))
           ("ranges::__sift_down" first count i comp proj))))
     (:function "__pop_heap" ((first I) (count ("iter_difference_t" I)) (comp (:ref Comp)) (proj (:ref Proj))) :void
       (:clause "[alg.sorting]" :template ((:type I) (:type Comp) (:type Proj)) :constexpr t)
       (when (> count 1)
-        ("ranges::iter_swap" first (op "+" first (- count 1)))
-        ("ranges::__sift_down" first (- count 1) 0 comp proj)))
+        ("ranges::iter_swap" first (op "+" first (1- count)))
+        ("ranges::__sift_down" first (1- count) 0 comp proj)))
     (:function "__sort_heap" ((first I) (count ("iter_difference_t" I)) (comp (:ref Comp)) (proj (:ref Proj))) :void
       (:clause "[alg.sorting]" :template ((:type I) (:type Comp) (:type Proj)) :constexpr t)
       (loop while (> count 1) do
         ("ranges::__pop_heap" first count comp proj)
-        (setq count (- count 1))))
+        (setq count (1- count))))
     (:function "__select" ((first I) (nth I) (last I) (comp (:ref Comp)) (proj (:ref Proj))) :void
       (:clause "[alg.sorting]" :template ((:type I) (:type Comp) (:type Proj)) :constexpr t)
       (loop while (> (op "-" last first) 1) do
@@ -2329,7 +2329,7 @@
           (loop while (> n 0) do
             (op "invoke" f (op "invoke" proj (deref first)))
             (op "++" first)
-            (setq n (- n 1)))
+            (setq n (1- n)))
           (ret (make ("for_each_n_result" I Fun) ("std::move" first) ("std::move" f)))))
       (:object "find" (:clause "[alg.find]")
         (:call ((first I) (last S) (value (:ref (:const T))) (proj Proj :default (make Proj))) I
@@ -2666,7 +2666,7 @@
               (declare (type I i) (type ("iter_difference_t" I) n))
               (loop while (and (< n count) (op "!=" i last) (op "invoke" pred (op "invoke" proj (deref i)) value)) do
                 (op "++" i)
-                (setq n (+ n 1)))
+                (setq n (1+ n)))
               (when (= n count) (ret (make ("subrange" I) first i)))
               (when (op "==" i last) (ret (make ("subrange" I) i i)))
               (op "=" first i)
@@ -2916,7 +2916,7 @@
             (op "=" (deref result) (deref first))
             (op "++" result)
             (op "++" first)
-            (setq n (- n 1)))
+            (setq n (1- n)))
           (ret (make ("in_out_result" I O) first result))))
       (:object "copy_backward" (:clause "[alg.copy]")
         (:call ((first I1) (last S1) (result I2)) ("copy_backward_result" I1 I2)
@@ -3115,7 +3115,7 @@
           (loop while (> n 0) do
             (op "=" (deref first) value)
             (op "++" first)
-            (setq n (- n 1)))
+            (setq n (1- n)))
           (ret first)))
       (:object "generate" (:clause "[alg.generate]")
         (:call ((first O) (last S) (gen F)) O
@@ -3137,7 +3137,7 @@
           (loop while (> n 0) do
             (op "=" (deref first) (op "invoke" gen))
             (op "++" first)
-            (setq n (- n 1)))
+            (setq n (1- n)))
           (ret first)))
       (:object "remove" (:clause "[alg.remove]")
         (:call ((first I) (last S) (value (:ref (:const T))) (proj Proj :default (make Proj))) ("subrange" I)
@@ -3380,14 +3380,14 @@
             (let ((left ("ranges::distance" first last)) (needed n))
               (declare (type ("iter_difference_t" I) left needed))
               (loop while (and (> needed 0) (> left 0)) do
-                (let ((pick (make ("uniform_int_distribution" ("iter_difference_t" I)) 0 (- left 1))))
+                (let ((pick (make ("uniform_int_distribution" ("iter_difference_t" I)) 0 (1- left))))
                   (declare (type ("uniform_int_distribution" ("iter_difference_t" I)) pick))
                   (when (op "<" (op "invoke" pick g) needed)
                     (op "=" (deref out) (deref first))
                     (op "++" out)
-                    (setq needed (- needed 1))))
+                    (setq needed (1- needed))))
                 (op "++" first)
-                (setq left (- left 1)))
+                (setq left (1- left)))
               (ret out))
             ;; a reservoir, which needs a random access output
             (let ((seen 0))
@@ -3395,7 +3395,7 @@
               (loop while (and (op "!=" first last) (< seen n)) do
                 (op "=" (op "[]" out seen) (deref first))
                 (op "++" first)
-                (setq seen (+ seen 1)))
+                (setq seen (1+ seen)))
               (let ((total seen))
                 (declare (type ("iter_difference_t" I) total))
                 (loop while (op "!=" first last) do
@@ -3405,7 +3405,7 @@
                       (declare (type ("iter_difference_t" I) at))
                       (when (< at n) (op "=" (op "[]" out at) (deref first)))))
                   (op "++" first)
-                  (setq total (+ total 1))))
+                  (setq total (1+ total))))
               (ret (op "+" out seen)))))
         (:call ((r (:rref R)) (out O) (n ("range_difference_t" R)) (g (:rref Gen))) O
           (:template ((:type R :is "input_range") (:type O :is "weakly_incrementable") (:type Gen)) :requires
@@ -3421,7 +3421,7 @@
             (let ((count (op "-" end first)))
               (declare (type ("iter_difference_t" I) count))
               (loop while (> count 1) do
-                (setq count (- count 1))
+                (setq count (1- count))
                 (let ((pick (make ("uniform_int_distribution" ("iter_difference_t" I)) 0 count)))
                   (declare (type ("uniform_int_distribution" ("iter_difference_t" I)) pick))
                   ("ranges::iter_swap" (op "+" first count) (op "+" first (op "invoke" pick g))))))
@@ -3439,7 +3439,7 @@
             (loop while (> k 0) do
               (when (op "==" middle last) (ret (make ("subrange" I) first first)))
               (op "++" middle)
-              (setq k (- k 1)))
+              (setq k (1- k)))
             (ret (make ("subrange" I) first (field ("ranges::move" middle last first) "out")))))
         (:call ((r (:rref R)) (n ("range_difference_t" R))) ("borrowed_subrange_t" R)
           (:template ((:type R :is "forward_range")) :constexpr t :requires ("permutable" ("iterator_t" R)))
@@ -3456,14 +3456,14 @@
                 (loop while (> k 0) do
                   (when (op "==" middle first) (ret (make ("subrange" I) end end)))
                   (op "--" middle)
-                  (setq k (- k 1)))
+                  (setq k (1- k)))
                 (ret (make ("subrange" I) (field ("ranges::move_backward" first middle end) "out") end)))
               (let ((middle first) (k n))
                 (declare (type I middle) (type ("iter_difference_t" I) k))
                 (loop while (> k 0) do
                   (when (op "==" middle end) (ret (make ("subrange" I) end end)))
                   (op "++" middle)
-                  (setq k (- k 1)))
+                  (setq k (1- k)))
                 ;; [first, middle) holds the elements that wait for their places, n of them
                 (let ((at middle))
                   (declare (type I at))
@@ -3546,7 +3546,7 @@
             (loop while (and (op "!=" first last) (< count room)) do
               (op "=" (op "[]" result_first count) (deref first))
               (op "++" first)
-              (setq count (+ count 1)))
+              (setq count (1+ count)))
             ("ranges::__make_heap" result_first count comp proj2)
             (loop while (op "!=" first last) do
               (when (op "invoke" comp (op "invoke" proj1 (deref first)) (op "invoke" proj2 (deref result_first)))
@@ -3635,7 +3635,7 @@
                     (progn
                       (op "++" it)
                       (op "=" first it)
-                      (setq count (- count (+ step 1))))
+                      (setq count (- count (1+ step))))
                     (setq count step))))
             (ret first)))
         (:call ((r (:rref R)) (value (:ref (:const T))) (comp Comp :default (make Comp))
@@ -3665,7 +3665,7 @@
                     (progn
                       (op "++" it)
                       (op "=" first it)
-                      (setq count (- count (+ step 1)))))))
+                      (setq count (- count (1+ step)))))))
             (ret first)))
         (:call ((r (:rref R)) (value (:ref (:const T))) (comp Comp :default (make Comp))
                  (proj Proj :default (make Proj))) ("borrowed_iterator_t" R)
@@ -3810,7 +3810,7 @@
                     (progn
                       (op "++" it)
                       (op "=" first it)
-                      (setq count (- count (+ step 1))))
+                      (setq count (- count (1+ step))))
                     (setq count step))))
             (ret first)))
         (:call ((r (:rref R)) (pred Pred) (proj Proj :default (make Proj))) ("borrowed_iterator_t" R)
@@ -4076,9 +4076,9 @@
           (let ((count ("ranges::distance" first last)) (i 1))
             (declare (type ("iter_difference_t" I) count i))
             (loop while (< i count) do
-              (when (op "invoke" comp (op "invoke" proj (op "[]" first (truncate (- i 1) 2)))
+              (when (op "invoke" comp (op "invoke" proj (op "[]" first (truncate (1- i) 2)))
                       (op "invoke" proj (op "[]" first i))) (ret (op "+" first i)))
-              (setq i (+ i 1)))
+              (setq i (1+ i)))
             (ret ("ranges::next" first last))))
         (:call ((r (:rref R)) (comp Comp :default (make Comp)) (proj Proj :default (make Proj)))
           ("borrowed_iterator_t" R)

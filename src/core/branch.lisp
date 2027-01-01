@@ -86,7 +86,7 @@
        (list :p (/ (float taken 1.0d0) (float total 1.0d0))
              :source :measured :reason :count))
       (turns-p
-       (list :p (/ (float (- turns 1) 1.0d0) (float turns 1.0d0))
+       (list :p (/ (float (1- turns) 1.0d0) (float turns 1.0d0))
              :source :counted :reason :turns))
       (guard
        (list :p +branch-guard-p+ :source :guessed :reason :guard))

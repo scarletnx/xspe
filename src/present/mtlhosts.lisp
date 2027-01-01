@@ -184,15 +184,15 @@
   nil)
 
 (defhost host-mtlp-put16 ((offset u32) (value u32)) nil
-  (when (< (+ offset 1) 65536)
+  (when (< (1+ offset) 65536)
     (setf (aref *ref-mtl-upload* offset) (ldb (byte 8 0) value)
-          (aref *ref-mtl-upload* (+ offset 1)) (ldb (byte 8 8) value)))
+          (aref *ref-mtl-upload* (1+ offset)) (ldb (byte 8 8) value)))
   nil)
 
 (defhost host-mtlp-put32 ((offset u32) (value u32)) nil
   (when (< (+ offset 3) 65536)
     (setf (aref *ref-mtl-upload* offset) (ldb (byte 8 0) value)
-          (aref *ref-mtl-upload* (+ offset 1)) (ldb (byte 8 8) value)
+          (aref *ref-mtl-upload* (1+ offset)) (ldb (byte 8 8) value)
           (aref *ref-mtl-upload* (+ offset 2)) (ldb (byte 8 16) value)
           (aref *ref-mtl-upload* (+ offset 3)) (ldb (byte 8 24) value)))
   nil)

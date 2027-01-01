@@ -445,7 +445,7 @@
   (let ((chain (aref *jc-ea* c)) (n 0))
     (declare (type (unsigned-byte 32) n))
     (loop while (and (= (aref *jc-state* c) jcs-ready) (< n 64)) do
-      (setq n (+ n 1))
+      (setq n (1+ n))
       (let ((list (aref *jc-list* c)))
         (if (/= list 0)
             ;; within a JOBLIST: its jobs one by one, then the command after it
@@ -453,7 +453,7 @@
               (if (>= i (mem-read 32 list))
                   (progn (setf (aref *jc-list* c) 0) (jc-advance chain))
                   (if (jc-run-job c (+ (wrap 32 (mem-read 64 (+ list 8))) (* i (mem-read 32 (+ list 4)))))
-                      (setf (aref *jc-list-i* c) (+ i 1))
+                      (setf (aref *jc-list-i* c) (1+ i))
                       (setq n 64))))
             (let* ((pc (wrap 32 (mem-read 64 (+ chain jc-pc))))
                    (cmd (mem-read 64 pc))

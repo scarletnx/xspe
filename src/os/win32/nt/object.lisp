@@ -122,7 +122,7 @@
       (let ((s (mod (+ *obj-hint* k) +obj-max+)))
         (when (and (= r 0) (= (aref *obj-kind* s) 0))
           (setf (aref *obj-kind* s) kind (aref *obj-payload* s) payload (aref *obj-access* s) access)
-          (setq *obj-hint* (wrap 32 (+ s 1)) r (* 4 (+ s 1))))))
+          (setq *obj-hint* (wrap 32 (1+ s)) r (* 4 (1+ s))))))
     r))
 
 (defun obj-kind (h)
@@ -141,7 +141,7 @@
   (let ((n 0))
     (declare (type u32 n))
     (dotimes (s +obj-max+)
-      (when (and (= (aref *obj-kind* s) kind) (= (aref *obj-payload* s) payload)) (setq n (+ n 1))))
+      (when (and (= (aref *obj-kind* s) kind) (= (aref *obj-payload* s) payload)) (setq n (1+ n))))
     n))
 
 (defun obj-close (h)

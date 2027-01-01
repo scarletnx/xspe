@@ -80,7 +80,7 @@
          (n (host-arg (aref *opt-hd* k) p 4000)))
     (declare (type u32 u p) (type (signed-byte 32) n))
     (when (and (> n 0) (/= (dev.storage.ata:ata-set-disk c u p (wrap 32 n)) 0))
-      (dev.storage.ata:ata-set-overlay c u (ash (+ k 1) +overlay-span-bits+))
+      (dev.storage.ata:ata-set-overlay c u (ash (1+ k) +overlay-span-bits+))
       (dev.storage.ata:ata-store c u k p (wrap 32 n) (aref *opt-hd-rw* k))))
   nil)
 
@@ -88,9 +88,9 @@
   "Reserve sparse wide space for IDE disk overlays."
   (let ((top 0))
     (declare (type u32 top))
-    (dotimes (k 4) (unless (= (aref *opt-hd* k) +no-arg+) (setq top (+ k 1))))
+    (dotimes (k 4) (unless (= (aref *opt-hd* k) +no-arg+) (setq top (1+ k))))
     (when (> top 0)
-      (host-wmem-reserve (max 39 (+ +overlay-span-bits+ (integer-length (+ top 1)))))))
+      (host-wmem-reserve (max 39 (+ +overlay-span-bits+ (integer-length (1+ top)))))))
   nil)
 
 (defun ide-open ()

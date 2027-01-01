@@ -927,7 +927,7 @@
       (gx-mem (gx-f isa.x86::mov.r/m32.r32) 0 +gx-rdi+ (gx-frame (+ +gf-ctl+ +gx-ctl-bools+)) 0 0))
     ;; what is read later to its slot: the boundary before the return
     (gx-boundary)
-    (gx-emit (gx-f isa.x86::mov.r32.imm32) 0 0 0 (+ id 1))
+    (gx-emit (gx-f isa.x86::mov.r32.imm32) 0 0 0 (1+ id))
     (let ((j (gx-jump (gx-f isa.x86::jmp.rel32))))
       (declare (type u32 j))
       ;; the exit's place is known at the end: a fix-up to code position 0 marks it
@@ -984,12 +984,12 @@
       (when (and (grv-live-p x) (= (aref *grv-p-absorbed* x) 0))
         (let ((k (aref *grv-kind* x)))
           (declare (type u32 k))
-          (setq n (+ n 1))
+          (setq n (1+ n))
           (unless (and (or (= (aref *grv-region* x) r) (= (aref *grv-kind-hoist* k) 1))
                        (= (aref *grv-kind-effect* k) 0)
                        (or (= (gx-has-plan k) 1) (= (gx-remat-p x) 1) (= k (grv-kind "out")) (= k (grv-kind "arg"))))
             (setq ok 0))))
-      (setq x (+ x 1)))
+      (setq x (1+ x)))
     ;; a branch costs what about four of the arms' nodes do (a taken jump and its test, mispredicted now
     ;; and then): arms of more than that are run only where some lane takes them
     (if (and (= ok 1) (<= n 8)) 1 0)))
@@ -1039,7 +1039,7 @@
         (gx-op isa.x86::vpand.ymm.ymm.ymm/m256 t2 p m)
         (gx-store-slot t2 st)
         (gx-op isa.x86::vpxor.ymm.ymm.ymm/m256 m m t2)
-        (gx-store-slot m (+ st 1))
+        (gx-store-slot m (1+ st))
         (gx-unpin-release p) (gx-unpin-release m) (gx-unpin-release t2)))
     (setq *gx-depth* (+ *gx-depth* 1))
     (gx-boundary)
@@ -1049,8 +1049,8 @@
     (gx-boundary)
     (when (= *gx-mode* 1)
       (gx-land j)
-      (setq j (gx-skip-if-none (+ st 1))))
-    (setq *gx-exec* (+ st 1)))
+      (setq j (gx-skip-if-none (1+ st))))
+    (setq *gx-exec* (1+ st)))
   :gamma-end ((pv)
     (gx-boundary)
     (when (= *gx-mode* 1) (gx-land j))
@@ -1183,7 +1183,7 @@
       ;; the dispatch: edx k + 1 goes on after call out k
       (gx-land d)
       (dotimes (c (min *gx-ncall* +gx-calls-max+))
-        (gx-emit (gx-f isa.x86::cmp.r/m32.imm32) 0 2 0 (+ c 1))
+        (gx-emit (gx-f isa.x86::cmp.r/m32.imm32) 0 2 0 (1+ c))
         (gx-emit (gx-f isa.x86::je.rel32) 0 0 0 0)
         (gx-fix (aref *gx-resume* c)))
       (gx-emit (gx-f isa.x86::mov.r32.imm32) 0 0 0 0)

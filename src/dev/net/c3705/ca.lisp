@@ -107,7 +107,7 @@
                     (aref *ca-names* (+ (* u 16) 10)) #xD7 (aref *ca-names* (+ (* u 16) 11)) #xD9
                     (aref *ca-names* (+ (* u 16) 12)) #xD4 (aref *ca-names* (+ (* u 16) 13)) #xE3
                     (aref *ca-names* (+ (* u 16) 14)) #xF1)
-              (setq *ca-count* (+ u 1))
+              (setq *ca-count* (1+ u))
               u)))))
 
 (defun c3705-set-subareas (u loc rmt)
@@ -164,7 +164,7 @@
       (let* ((k (q-head-slot u)) (o (* k +q-slot+)) (len (aref *ca-qlen* k)) (n (+ +bufpd+ len)))
         (declare (type u32 k o len n))
         (setf (aref *css-buf* 0) +bufpd+)
-        (dotimes (i (- +bufpd+ 1)) (setf (aref *css-buf* (+ i 1)) 0))
+        (dotimes (i (- +bufpd+ 1)) (setf (aref *css-buf* (1+ i)) 0))
         (dotimes (i len) (setf (aref *css-buf* (+ +bufpd+ i)) (aref *ca-q* (+ o i))))
         (setf (aref *ca-qhead* u) (+ (aref *ca-qhead* u) 1))
         (when (>= *fmt-verbose* 2) (piu-say u +bufpd+ len 1))
@@ -218,7 +218,7 @@
 (definsn ca-ccw sense "00000100" (:doc "04 Sense: the sense byte")
   (ca-host-is-there u)
   (setf (aref *css-buf* 0) (aref *ca-sense* u))
-  (logior +ok+ (ash (- count 1) 8)))
+  (logior +ok+ (ash (1- count) 8)))
 (definsn ca-ccw no-op "00000011" (:doc "03 No-Op: immediate")
   (logior +ok+ +css-immed+))
 (definsn ca-ccw write-start-0 "00110001" (:doc "31 Write Start 0")
@@ -263,7 +263,7 @@
           (when (and (> (q-count u) 0) (< n 10)
                      (or (= n 0) (>= now (+ (aref *ca-asked* u) 50000 (* n 100000))))
                      (= (css-attention (aref *ca-addr* u)) 1))
-            (setf (aref *ca-unack* u) (+ n 1) (aref *ca-asked* u) now)))
+            (setf (aref *ca-unack* u) (1+ n) (aref *ca-asked* u) now)))
         (setf (aref *ca-due* u) (+ now (ca-delay u))))
       (setq next (min next (aref *ca-due* u))))
     next))

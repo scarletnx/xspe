@@ -53,7 +53,7 @@
   (let ((n (rd32 +shared-page+)))
     (declare (type u32 n))
     (shared-time (+ +shared-page+ (if (logbitp 0 n) #x20 #x40)))
-    (wr32 +shared-page+ (wrap 32 (+ n 1))))
+    (wr32 +shared-page+ (wrap 32 (1+ n))))
   nil)
 
 (defun hle-say-summary ()

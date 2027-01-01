@@ -107,8 +107,8 @@
         (setf (aref (rcnt-mode b) i) (logior (aref (rcnt-mode b) i) #x1000))
         (when (logbitp 5 m) (rcnt-irq b i)))
       (setf (aref (rcnt-count b) i)
-            (cond ((and zret (<= c tg)) (mod end (+ tg 1)))
-                  ((and zret (>= end rc)) (mod (- end top 1) (+ tg 1)))  ; wrapped, then from 0 to the target
+            (cond ((and zret (<= c tg)) (mod end (1+ tg)))
+                  ((and zret (>= end rc)) (mod (- end top 1) (1+ tg)))  ; wrapped, then from 0 to the target
                   (t (logand end top))))))
   nil)
 

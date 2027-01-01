@@ -335,7 +335,7 @@
         (progn (setf (aud-evq-refused q) (+ (aud-evq-refused q) 1)) 1)
         (let ((i (logand (+ (aud-evq-head q) n) 63)))
           (setf (aref (aud-evq-at q) i) at (aref (aud-evq-op q) i) op (aref (aud-evq-arg q) i) arg
-                (aref (aud-evq-val q) i) val (aud-evq-n q) (+ n 1))
+                (aref (aud-evq-val q) i) val (aud-evq-n q) (1+ n))
           0))))
 
 (defmacro aud-ev-due ((q now op arg val) &body body)
@@ -418,7 +418,7 @@
                (aud-sat16 (aref h 3))
                (let* ((p (ash g 3))
                       (acc (+ (* (aref *aud-sinc16* p) (aref h 0))
-                              (* (aref *aud-sinc16* (+ p 1)) (aref h 1))
+                              (* (aref *aud-sinc16* (1+ p)) (aref h 1))
                               (* (aref *aud-sinc16* (+ p 2)) (aref h 2))
                               (* (aref *aud-sinc16* (+ p 3)) (aref h 3))
                               (* (aref *aud-sinc16* (+ p 4)) (aref h 4))
@@ -449,7 +449,7 @@
            (if (= g 0)
                (setq ol (aud-sat16 (aref hl 3)) or (aud-sat16 (aref hr 3)))
                (let* ((p (ash g 3))
-                      (c0 (aref *aud-sinc16* p)) (c1 (aref *aud-sinc16* (+ p 1)))
+                      (c0 (aref *aud-sinc16* p)) (c1 (aref *aud-sinc16* (1+ p)))
                       (c2 (aref *aud-sinc16* (+ p 2))) (c3 (aref *aud-sinc16* (+ p 3)))
                       (c4 (aref *aud-sinc16* (+ p 4))) (c5 (aref *aud-sinc16* (+ p 5)))
                       (c6 (aref *aud-sinc16* (+ p 6))) (c7 (aref *aud-sinc16* (+ p 7)))

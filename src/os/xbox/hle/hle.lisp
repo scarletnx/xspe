@@ -182,7 +182,7 @@
            (loop while (< lo hi)
                  do (let* ((mid (floor (+ lo hi) 2)) (x (aref *hle-key-sorted* mid)))
                       (cond ((= x key) (setq r (aref *hle-key-index* mid) lo hi))
-                            ((< x key) (setq lo (+ mid 1)))
+                            ((< x key) (setq lo (1+ mid)))
                             (t (setq hi mid)))))
            r))
        (defun hle-dll-p (dllh)

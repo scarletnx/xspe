@@ -291,9 +291,9 @@
         (declare (type s32 ki xi nu))
         (setq u nu)
         (when (< i 9)
-          (setf (aref *tms5220-x* (+ i 1))
+          (setf (aref *tms5220-x* (1+ i))
                 (max -32768 (min 32767 (+ xi (ash (* ki u) -9)))))))
-      (setq i (- i 1))))
+      (setq i (1- i))))
   (setf (aref *tms5220-x* 0) u)
   u)
 

@@ -55,7 +55,7 @@
         ((and (/= isa-base 0) (>= pa isa-base) (< pa (+ isa-base #x10000)))
          (isa-io-read (- pa isa-base) size))
         ;; Boot NOR / CFI flash
-        ((and (/= fl-base 0) (>= pa fl-base) (<= (- pa fl-base) (- fl-size 1)))
+        ((and (/= fl-base 0) (>= pa fl-base) (<= (- pa fl-base) (1- fl-size)))
          (let ((off (- pa fl-base)))
            (declare (type u32 off))
            (if (> (pflash-size *flash*) 0)
@@ -107,7 +107,7 @@
            (pci-cfg-write *pci-host-cfg* (logand *pci-cfg-addr* #xFC) val #xFFFFFFFF)))
         ((and (/= isa-base 0) (>= pa isa-base) (< pa (+ isa-base #x10000)))
          (isa-io-write (- pa isa-base) size val))
-        ((and (/= fl-base 0) (>= pa fl-base) (<= (- pa fl-base) (- fl-size 1)))
+        ((and (/= fl-base 0) (>= pa fl-base) (<= (- pa fl-base) (1- fl-size)))
          (when (> (pflash-size *flash*) 0)
            (pflash-write *flash* (- pa fl-base) (min size 4) val)))
         (t (setq *unmapped* (+ *unmapped* 1))))))

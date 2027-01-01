@@ -118,10 +118,10 @@
                         (cond ((= *cpu-rip-set* 1) (setq *cpu-rip-set* 0))
                               ((= *cpu-stopped* 1) (setq r +cpu-stop+))
                               (t (setf (isa.x86:x86-rip c) (cpu-pop)))))))
-                 ((and (= (mem-read 8 pc) #x0F) (= (mem-read 8 (+ pc 1)) #x05))
+                 ((and (= (mem-read 8 pc) #x0F) (= (mem-read 8 (1+ pc)) #x05))
                   (setf (aref sys.x64::*cpu-trail* (wrap 4 sys.x64::*cpu-trail-n*)) pc
                         sys.x64::*cpu-trail-n* (wrap 32 (+ sys.x64::*cpu-trail-n* 1)))
-                  (setq k (+ k 1) *orbis-syscalls* (wrap 64 (+ *orbis-syscalls* 1)))
+                  (setq k (1+ k) *orbis-syscalls* (wrap 64 (+ *orbis-syscalls* 1)))
                   (orbis-syscall-enter c)
                   (cond ((= *cpu-rip-set* 1) (setq *cpu-rip-set* 0))
                         ((= *cpu-stopped* 1) (setq r +cpu-stop+))
@@ -130,7 +130,7 @@
                   (let ((s (isa.x86:x86-step c)))
                     (setf (aref sys.x64::*cpu-trail* (wrap 4 sys.x64::*cpu-trail-n*)) pc
                           sys.x64::*cpu-trail-n* (wrap 32 (+ sys.x64::*cpu-trail-n* 1)))
-                    (setq k (+ k 1))
+                    (setq k (1+ k))
                     (unless (or (= s isa.x86:+x86-ok+)
                                 (and (= s isa.x86:+x86-fault+) (= (sys.x64:cpu-fault) 1)))
                       (say-stop s)

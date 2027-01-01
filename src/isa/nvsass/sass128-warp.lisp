@@ -104,7 +104,7 @@
          (let* ((any (= b79 1))
                 (pair (= b73 1))
                 (lo (reg gpr ra))
-                (hi (if pair (reg gpr (if (< ra 255) (+ ra 1) 255)) 0))
+                (hi (if pair (reg gpr (if (< ra 255) (1+ ra) 255)) 0))
                 (lane-bit (ash 1 (logand (,lane-fn cpu) 31)))
                 (active (if (/= ,wact 0) ,wact lane-bit))
                 (m (if (= ,wact 0)

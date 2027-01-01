@@ -72,7 +72,7 @@
 (defun vd-tmu-selected (chip tmu)
   "does the chip field CHIP select TMU? (0: every chip; bit 1 TREX0, bit 2 TREX1: [SST1] 5)"
   (declare (type u8 chip tmu))
-  (or (= chip 0) (logbitp (+ tmu 1) chip)))
+  (or (= chip 0) (logbitp (1+ tmu) chip)))
 
 ;;; ---- the iterated parameters ([SST1] 5.3 - 5.14) ------------------------------------------
 ;;; the integer registers at #x008 - #x07C, the float ones at #x088 - #x0FC (each its integer
@@ -281,7 +281,7 @@
           (alocal (vd-source (vd-field fbzColorPath cca-localselect fcp) :local-a)))
       (vd-set-stage n other local aother alocal (gfx-code combine-source previous)
                     (gfx-code combine-source previous-alpha) (vd-cc-color fcp) (vd-cc-alpha fcp)))
-    (setf (gs stage count) (+ n 1))))
+    (setf (gs stage count) (1+ n))))
 
 (defvd fbzColorPath
   (vd-store "fbzColorPath")
@@ -405,11 +405,11 @@
   (declare (type vd vd) (type u8 slot) (type u32 v))
   (let ((n (* 2 slot)))
     (setf (aref (vd-fogtab vd) n) (logior (ash (ldb (byte 8 8) v) 8) (ldb (byte 8 0) v))
-          (aref (vd-fogtab vd) (+ n 1)) (logior (ash (ldb (byte 8 24) v) 8) (ldb (byte 8 16) v)))
+          (aref (vd-fogtab vd) (1+ n)) (logior (ash (ldb (byte 8 24) v) 8) (ldb (byte 8 16) v)))
     (setf (gfx-ref (vd-gfx vd) fog-table n value) (ldb (byte 8 8) v)
           (gfx-ref (vd-gfx vd) fog-table n delta) (ldb (byte 8 0) v)
-          (gfx-ref (vd-gfx vd) fog-table (+ n 1) value) (ldb (byte 8 24) v)
-          (gfx-ref (vd-gfx vd) fog-table (+ n 1) delta) (ldb (byte 8 16) v)))
+          (gfx-ref (vd-gfx vd) fog-table (1+ n) value) (ldb (byte 8 24) v)
+          (gfx-ref (vd-gfx vd) fog-table (1+ n) delta) (ldb (byte 8 16) v)))
   nil)
 
 (defvd fogTable

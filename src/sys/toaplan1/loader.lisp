@@ -19,7 +19,7 @@
   (when (< n 8) (return-from rom-load-bytes -1))
   (if (and (>= n 20)
            (= (mem-read 8 buf) #x54)         ; 'T'
-           (= (mem-read 8 (+ buf 1)) #x50)   ; 'P'
+           (= (mem-read 8 (1+ buf)) #x50)   ; 'P'
            (= (mem-read 8 (+ buf 2)) #x31)   ; '1'
            (= (mem-read 8 (+ buf 3)) #x21))  ; '!'
       (let* ((l68k (min #x80000 (tp1-rd-le32 buf 4)))

@@ -37,7 +37,7 @@
           (mfp-timer-b-pulse))
         ;; HBlank interrupt (IPL 2) each scanline
         (setq *hbl-pending* 1)
-        (let ((next (+ line 1)))
+        (let ((next (1+ line)))
           (declare (type u16 next))
           (if (>= next +lines-per-frame+)
               (progn
@@ -118,7 +118,7 @@
 (defun st-peek16 (a)
   (declare (type u32 a))
   (logior (ash (st-peek8 a) 8)
-          (st-peek8 (logand (+ a 1) #xFFFFFF))))
+          (st-peek8 (logand (1+ a) #xFFFFFF))))
 
 ;;; ---- M68K bus callbacks (src/isa/m68k/bus.lisp) -------------------------------------
 

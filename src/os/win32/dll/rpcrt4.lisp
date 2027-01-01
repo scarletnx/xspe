@@ -47,7 +47,7 @@
         (declare (type u32 i))
         (loop while (and (< i 16) (= r 0)) do
           (setq r (rpc-uuid-cmp-u32 (rpc-uuid-field u1 i) (rpc-uuid-field u2 i))
-                i (+ i 1)))))
+                i (1+ i)))))
     r))
 
 (defwin32-stdcall "UuidCreate" :ret :i32 :args ((uuid :addr)) :win-ret win-rpc_status :win-args (win-uuid*)

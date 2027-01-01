@@ -17,7 +17,7 @@
     (setf (aref (c6x-pk-word cpu) n) word
           (aref (c6x-pk-pc cpu) n) pc
           (aref (c6x-pk-flag cpu) n) flags
-          (c6x-pk-n cpu) (+ n 1))
+          (c6x-pk-n cpu) (1+ n))
     0))
 
 (defc6xfn fetch-packet ()
@@ -72,8 +72,8 @@
         (loop while (< i n) do
           (c6x-mem-w8 cpu (c6x-circ addr (wrap 32 (+ addr i)) mask)
                       (logand (wrap 32 (ash val (- (* 8 i)))) #xFF))
-          (setq i (+ i 1))))
-      (setq k (+ k 1)))
+          (setq i (1+ i))))
+      (setq k (1+ k)))
     (setf (c6x-sq-n cpu) 0)
     0))
 
@@ -85,7 +85,7 @@
        (let ((,i (ctz 32 left)))
          (declare (type (unsigned-byte 32) ,i))
          ,@body
-         (setq left (logand left (- left 1)))))))
+         (setq left (logand left (1- left)))))))
 
 (defc6xfn same-gie (idx)
   "CSR.GIE is TSR.GIE and CSR.PGIE is ITSR.GIE: after a write of register IDX the other one follows."
@@ -136,8 +136,8 @@
     (setf (aref (c6x-lq-word cpu) at) word
           (aref (c6x-lq-lat0 cpu) at) (c6x-lat0 cpu)
           (aref (c6x-lq-lat1 cpu) at) (c6x-lat1 cpu)
-          (aref (c6x-lq-n cpu) slot) (+ n 1)
-          (c6x-left cpu) (max (c6x-left cpu) (+ lag 1)))
+          (aref (c6x-lq-n cpu) slot) (1+ n)
+          (c6x-left cpu) (max (c6x-left cpu) (1+ lag)))
     0))
 
 ;;; ---- The loop buffer (loop.lisp) ----
@@ -162,5 +162,5 @@
   (let* ((c (min (c6x-lp-fc cpu) 47)) (n (logand (aref (c6x-lp-n cpu) c) 7)))
     (setf (aref (c6x-lp-word cpu) (+ (* c 8) n)) word
           (aref (c6x-lp-ipc cpu) (+ (* c 8) n)) (aref (c6x-pk-pc cpu) k)
-          (aref (c6x-lp-n cpu) c) (+ n 1))
+          (aref (c6x-lp-n cpu) c) (1+ n))
     0))

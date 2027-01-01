@@ -41,7 +41,7 @@
                      (or (digit-char-p (char tok 1)) (eql 0 (search "ubyte" tok))))
             (push (if (char= (char tok 0) #\f) (parse-integer tok :start 1) 0) out))
           (when (= end (length s)) (return (nreverse out)))
-          (setq at (+ end 1))))))
+          (setq at (1+ end))))))
 
   (defun amd-moves-float-p (name)
     "does NAME move bits, on which a float's modifiers are valid all the same? \"Floating-point modifiers are valid for this

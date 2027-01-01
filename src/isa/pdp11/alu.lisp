@@ -101,11 +101,11 @@
   n (sign-of sz res) z (zero-p res) v 0 c 1)
 
 (defunary (inc incb) "INC(B) dst: dst <- dst + 1; N Z V, C kept" (x res)
-  (+ x 1)
+  (1+ x)
   n (sign-of sz res) z (zero-p res) v (b2i (= res (ash 1 (1- sz)))))
 
 (defunary (dec decb) "DEC(B) dst: dst <- dst - 1; N Z V, C kept" (x res)
-  (- x 1)
+  (1- x)
   n (sign-of sz res) z (zero-p res) v (b2i (= res (1- (ash 1 (1- sz))))))
 
 (defunary (neg negb) "NEG(B) dst: dst <- -dst; N Z V C (C 0 for 0)" (x res)

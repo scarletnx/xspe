@@ -113,7 +113,7 @@
         (mem-write 32 (+ this 8) n :le) n)))
 (defwin32-cdecl "$concrt$Sched$Release" :ret :u32 :args ((this :addr))
   (if (= this 0) 0
-      (let* ((c (mem-read 32 (+ this 8) :le)) (n (if (> c 1) (- c 1) 1)))
+      (let* ((c (mem-read 32 (+ this 8) :le)) (n (if (> c 1) (1- c) 1)))
         (mem-write 32 (+ this 8) n :le) n)))
 (defwin32-cdecl "$concrt$Sched$Noop" :ret :void :args ((this :addr)) nil)
 (defwin32-cdecl "$concrt$Sched$Zero" :ret :addr :args ((this :addr)) 0)
@@ -135,7 +135,7 @@
       (setf (aref *concrt-cs-used* slot) 1
             (aref *concrt-cs-owner* slot) 0
             (aref *concrt-cs-count* slot) 0))
-    (when (/= obj 0) (mem-write 64 obj (+ slot 1) :le))
+    (when (/= obj 0) (mem-write 64 obj (1+ slot) :le))
     obj))
 
 (defun concrt-cs-slot (obj)
@@ -145,8 +145,8 @@
       +concrt-slot-max+
       (let ((id (mem-read 64 obj :le)))
         (declare (type (unsigned-byte 64) id))
-        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-cs-used* (- id 1)) 1))
-            (wrap 32 (- id 1))
+        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-cs-used* (1- id)) 1))
+            (wrap 32 (1- id))
             (progn (concrt-cs-alloc obj)
                    (let ((id2 (mem-read 64 obj :le)))
                      (declare (type (unsigned-byte 64) id2))
@@ -159,7 +159,7 @@
     (let ((id (mem-read 64 obj :le)))
       (declare (type (unsigned-byte 64) id))
       (when (and (>= id 1) (<= id +concrt-slot-max+))
-        (let ((s (wrap 32 (- id 1))))
+        (let ((s (wrap 32 (1- id))))
           (declare (type (unsigned-byte 32) s))
           (setf (aref *concrt-cs-used* s) 0 (aref *concrt-cs-owner* s) 0 (aref *concrt-cs-count* s) 0)))
       (mem-write 64 obj 0 :le)))
@@ -214,7 +214,7 @@
         (setq slot (wrap 32 i))))
     (when (< slot +concrt-slot-max+)
       (setf (aref *concrt-ev-used* slot) 1 (aref *concrt-ev-sig* slot) 0))
-    (when (/= obj 0) (mem-write 64 obj (+ slot 1) :le))
+    (when (/= obj 0) (mem-write 64 obj (1+ slot) :le))
     obj))
 
 (defun concrt-ev-slot (obj)
@@ -224,8 +224,8 @@
       +concrt-slot-max+
       (let ((id (mem-read 64 obj :le)))
         (declare (type (unsigned-byte 64) id))
-        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-ev-used* (- id 1)) 1))
-            (wrap 32 (- id 1))
+        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-ev-used* (1- id)) 1))
+            (wrap 32 (1- id))
             +concrt-slot-max+))))
 
 (defun concrt-ev-free (obj)
@@ -301,7 +301,7 @@
         (setq slot (wrap 32 i))))
     (when (< slot +concrt-slot-max+)
       (setf (aref *concrt-rw-used* slot) 1 (aref *concrt-rw-writer* slot) 0 (aref *concrt-rw-readers* slot) 0))
-    (when (/= obj 0) (mem-write 64 obj (+ slot 1) :le))
+    (when (/= obj 0) (mem-write 64 obj (1+ slot) :le))
     obj))
 
 (defun concrt-rw-slot (obj)
@@ -311,8 +311,8 @@
       +concrt-slot-max+
       (let ((id (mem-read 64 obj :le)))
         (declare (type (unsigned-byte 64) id))
-        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-rw-used* (- id 1)) 1))
-            (wrap 32 (- id 1))
+        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-rw-used* (1- id)) 1))
+            (wrap 32 (1- id))
             (progn (concrt-rw-alloc obj)
                    (let ((id2 (mem-read 64 obj :le)))
                      (declare (type (unsigned-byte 64) id2))
@@ -324,7 +324,7 @@
     (let ((id (mem-read 64 obj :le)))
       (declare (type (unsigned-byte 64) id))
       (when (and (>= id 1) (<= id +concrt-slot-max+))
-        (let ((s (wrap 32 (- id 1))))
+        (let ((s (wrap 32 (1- id))))
           (declare (type (unsigned-byte 32) s))
           (setf (aref *concrt-rw-used* s) 0 (aref *concrt-rw-writer* s) 0 (aref *concrt-rw-readers* s) 0)))
       (mem-write 64 obj 0 :le)))
@@ -388,7 +388,7 @@
         (setq slot (wrap 32 i))))
     (when (< slot +concrt-slot-max+)
       (setf (aref *concrt-cv-used* slot) 1 (aref *concrt-cv-gen* slot) 0))
-    (when (/= obj 0) (mem-write 64 obj (+ slot 1) :le))
+    (when (/= obj 0) (mem-write 64 obj (1+ slot) :le))
     obj))
 
 (defun concrt-cv-slot (obj)
@@ -398,8 +398,8 @@
       +concrt-slot-max+
       (let ((id (mem-read 64 obj :le)))
         (declare (type (unsigned-byte 64) id))
-        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-cv-used* (- id 1)) 1))
-            (wrap 32 (- id 1))
+        (if (and (>= id 1) (<= id +concrt-slot-max+) (= (aref *concrt-cv-used* (1- id)) 1))
+            (wrap 32 (1- id))
             +concrt-slot-max+))))
 
 (defun concrt-cv-free (obj)
@@ -495,7 +495,7 @@
                  (= (aref *concrt-wt-cv* i) cv)
                  (or (= all-p 1) (= woke 0)))
         (setf (aref *concrt-wt-woken* i) 1)
-        (setq woke (+ woke 1))))
+        (setq woke (1+ woke))))
     (when (> woke 0) (thread-wake +wait-keyed+ cv)))
   nil)
 
@@ -517,7 +517,7 @@
         (lim (mem-read 32 (+ obj 4) :le)))
     (declare (type (unsigned-byte 32) cur lim))
     (if (< cur lim)
-        (progn (mem-write 32 (+ obj 0) (+ cur 1) :le) 1)
+        (progn (mem-write 32 (+ obj 0) (1+ cur) :le) 1)
         (progn
           (let ((fn (mem-read 64 (+ obj 8) :le)))
             (declare (type (unsigned-byte 64) fn))
@@ -583,7 +583,7 @@
       0
       (let ((v x) (r 0))
         (declare (type (unsigned-byte 64) v r))
-        (loop while (> v 1) do (setq v (ash v -1) r (+ r 1)))
+        (loop while (> v 1) do (setq v (ash v -1) r (1+ r)))
         r)))
 
 ;;; ---- Exported ConcRT functions ([WINESRC] dlls/concrt140/concrt140.spec) --------------------------

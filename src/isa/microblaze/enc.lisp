@@ -13,12 +13,12 @@
     (feature-case
       (:little-endian
        (setf (aref code pos) (ldb (byte 8 0) word)
-             (aref code (+ pos 1)) (ldb (byte 8 8) word)
+             (aref code (1+ pos)) (ldb (byte 8 8) word)
              (aref code (+ pos 2)) (ldb (byte 8 16) word)
              (aref code (+ pos 3)) (ldb (byte 8 24) word)))
       (t
        (setf (aref code pos) (ldb (byte 8 24) word)
-             (aref code (+ pos 1)) (ldb (byte 8 16) word)
+             (aref code (1+ pos)) (ldb (byte 8 16) word)
              (aref code (+ pos 2)) (ldb (byte 8 8) word)
              (aref code (+ pos 3)) (ldb (byte 8 0) word)))))
   (+ pos 4))

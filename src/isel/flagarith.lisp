@@ -34,14 +34,14 @@
 ;; sum's differs [HD13, 2-13], for c of 1 bit (the 6502's ADC's V)
 (defrewrite add-overflow-cin-signs (w a b c)
   (add-overflow w a b c)
-  (bit-at (logand (logxor (wrap w a) (wrap w (+ a b c))) (logxor (wrap w b) (wrap w (+ a b c)))) (- w 1))
+  (bit-at (logand (logxor (wrap w a) (wrap w (+ a b c))) (logxor (wrap w b) (wrap w (+ a b c)))) (1- w))
   :widths ((c 1)))
 
 ;; the signed overflow of a - b - (1 - c): the operands' signs differ and
 ;; the difference's differs from a's [HD13, 2-13] (the 6502's SBC's V)
 (defrewrite sub-overflow-borrow-signs (w a b c)
   (sub-overflow w a b (- 1 c))
-  (bit-at (logand (logxor (wrap w a) (wrap w b)) (logxor (wrap w a) (wrap w (- a b (- 1 c))))) (- w 1))
+  (bit-at (logand (logxor (wrap w a) (wrap w b)) (logxor (wrap w a) (wrap w (- a b (- 1 c))))) (1- w))
   :widths ((c 1)))
 
 ;; equality as two orders (the 6502's CMP's Z)

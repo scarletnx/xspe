@@ -321,7 +321,7 @@
                                       ((= st +dec-overflow+) (poly-overflow))
                                       ((= (reg-field psl fu) 0) (setq acc 0))
                                       (t (poly-underflow) (setq acc 0 und 1)))))
-                            (setq k (- k 1) a (wrap 32 (+ a ,bytes)))))
+                            (setq k (1- k) a (wrap 32 (+ a ,bytes)))))
                  ,@(ecase fmt
                      (:dec-f `((set-reg r 0 acc) (set-reg r 1 0) (set-reg r 2 0) (set-reg r 3 a)))
                      ((:dec-d :dec-g)

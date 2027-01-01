@@ -27,7 +27,7 @@
   "Big-endian 16-bit read at A."
   (declare (type u16 a))
   (let ((hi (sm8500-rd8 a))
-        (lo (sm8500-rd8 (wrap 16 (+ a 1)))))
+        (lo (sm8500-rd8 (wrap 16 (1+ a)))))
     (declare (type u8 hi lo))
     (logior (ash hi 8) lo)))
 
@@ -35,7 +35,7 @@
   "Big-endian 16-bit write at A."
   (declare (type u16 a) (type u16 v))
   (sm8500-wr8 a (wrap 8 (ash v -8)))
-  (sm8500-wr8 (wrap 16 (+ a 1)) (wrap 8 v))
+  (sm8500-wr8 (wrap 16 (1+ a)) (wrap 8 v))
   nil)
 
 (defun sm8500-data-rd8 (cpu a)
@@ -58,7 +58,7 @@
   (let* ((pc (sm8500-pc cpu))
          (v (sm8500-rd8 pc)))
     (declare (type u16 pc) (type u8 v))
-    (setf (sm8500-pc cpu) (wrap 16 (+ pc 1)))
+    (setf (sm8500-pc cpu) (wrap 16 (1+ pc)))
     v))
 
 (defun sm8500-fetch16 (cpu)
@@ -90,7 +90,7 @@
   (let ((a (sm8500-wreg-addr cpu r)))
     (declare (type u8 a))
     (logior (ash (sm8500-rd8 a) 8)
-            (sm8500-rd8 (wrap 8 (+ a 1))))))
+            (sm8500-rd8 (wrap 8 (1+ a))))))
 
 (defun sm8500-set-rr (cpu r v)
   "Write 16-bit big-endian working register pair RR(r):RR(r+1)."
@@ -98,7 +98,7 @@
   (let ((a (sm8500-wreg-addr cpu r)))
     (declare (type u8 a))
     (sm8500-wr8 a (wrap 8 (ash v -8)))
-    (sm8500-wr8 (wrap 8 (+ a 1)) (wrap 8 v)))
+    (sm8500-wr8 (wrap 8 (1+ a)) (wrap 8 v)))
   nil)
 
 ;;; ---- PS1 Flag Helpers (C Z S V D H B I) --------------------------------------------------------
@@ -156,14 +156,14 @@
     (t (sm8500-logic8 cpu (logxor a b)))))
 
 (defsemantics sm8500 sm8500-inc8 ((a u8))
-  (let* ((res (wrap 8 (+ a 1)))
+  (let* ((res (wrap 8 (1+ a)))
          (v (b2i (= a #x7F))))
     (declare (type u8 res v))
     (set-reg-fields ps1 zf (b2i (= res 0)) sf (bit-at res 7) vf v)
     res))
 
 (defsemantics sm8500 sm8500-dec8 ((a u8))
-  (let* ((res (wrap 8 (- a 1)))
+  (let* ((res (wrap 8 (1- a)))
          (v (b2i (= a #x80))))
     (declare (type u8 res v))
     (set-reg-fields ps1 zf (b2i (= res 0)) sf (bit-at res 7) vf v)

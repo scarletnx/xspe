@@ -279,7 +279,7 @@
     (declare (type (unsigned-byte 32) u mask))
     (if (and (= (ldb (byte 1 valid-bit) u) 1)
              (= (logandc2 ea mask) (logandc2 (logand u #xFFFE0000) mask)))
-        (let ((l (aref (ppu-spr cpu) (+ spr-u 1))))
+        (let ((l (aref (ppu-spr cpu) (1+ spr-u))))
           (declare (type (unsigned-byte 32) l))
           (logior (logandc2 (logand l #xFFFE0000) mask) (logand ea mask)))
         +ppc-no-bat+)))

@@ -226,7 +226,7 @@
             (return-from fdt-name-intern new)))
         (when (and (= (aref *name-len* id) len) (fdt-bytes-eq (aref *name-ea* id) ea len))
           (return-from fdt-name-intern id))
-        (setq slot (logand (+ slot 1) (- +fdt-name-slots+ 1)))))))
+        (setq slot (logand (1+ slot) (- +fdt-name-slots+ 1)))))))
 
 ;; (fdt-name-lit "s"): the id of the literal name S
 (defmacro fdt-name-lit (s)
@@ -291,7 +291,7 @@
   (let ((name (fdt-copy ea len)) (n *node-n*))
     (declare (type u32 name n))
     (when (and (= name 0) (> len 0)) (return-from fdt-node-add 0))
-    (setq *node-n* (+ n 1))
+    (setq *node-n* (1+ n))
     (setf (aref *node-parent* n) parent (aref *node-child* n) 0 (aref *node-last* n) 0 (aref *node-next* n) 0
           (aref *node-prop* n) 0 (aref *node-plast* n) 0 (aref *node-name-ea* n) name
           (aref *node-name-len* n) len (aref *node-flags* n) 0)
@@ -382,7 +382,7 @@
   (declare (type u32 n))
   (let ((d 0) (m n))
     (declare (type u32 d m))
-    (loop while (/= (aref *node-parent* m) 0) do (setq d (+ d 1) m (aref *node-parent* m)))
+    (loop while (/= (aref *node-parent* m) 0) do (setq d (1+ d) m (aref *node-parent* m)))
     d))
 
 (defun fdt-node-path (n ea max)
@@ -406,7 +406,7 @@
           (declare (type u32 k))
           (setq end (- end k))
           (guest-move (+ ea end) (aref *node-name-ea* m) k)
-          (setq end (- end 1))
+          (setq end (1- end))
           (mem-write 8 (+ ea end) 47)
           (setq m (aref *node-parent* m)))))
     len))
@@ -424,11 +424,11 @@
   (loop while (< i len) do
     (let ((j i))
       (declare (type u32 j))
-      (loop while (and (< j len) (/= (mem-read 8 (+ ea j)) 47)) do (setq j (+ j 1)))
+      (loop while (and (< j len) (/= (mem-read 8 (+ ea j)) 47)) do (setq j (1+ j)))
       (when (> j i)
         (setq n (if (= loose 1) (fdt-child-loose n (+ ea i) (- j i)) (fdt-child n (+ ea i) (- j i))))
         (when (= n 0) (return-from fdt-path-rest 0)))
-      (setq i (+ j 1))))
+      (setq i (1+ j))))
   n)
 
 (defun fdt-path-walk (ea len loose)
@@ -678,7 +678,7 @@
       (setq *fdt-next-phandle* (+ *fdt-next-phandle* 1)))
     (let ((ph *fdt-next-phandle*))
       (declare (type u32 ph))
-      (setq *fdt-next-phandle* (+ ph 1))
+      (setq *fdt-next-phandle* (1+ ph))
       (when (/= *fdt-phandle-style* 0) (fdt-phandle-prop n *name-linux-phandle* ph))
       (when (/= *fdt-phandle-style* 1) (fdt-phandle-prop n *name-phandle* ph))
       (if (fdt-failed) 0 ph))))

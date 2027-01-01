@@ -143,7 +143,7 @@ C's HALF values start at C * +VB-HALF+, zeroed"
                   (when (= (vb-power-fits classes words temp) 1)   ; TEMP >= classes^words: no such classes
                     (incf (rs-odd-codewords rs))
                     (return-from vb-residue-decode nil))
-                  (do ((i (- words 1) (- i 1))) ((< i 0))
+                  (do ((i (1- words) (1- i))) ((< i 0))
                     (declare (type s32 i))
                     (when (< (+ i count) partitions)
                       (setf (aref (rs-class rs) (+ (* j partitions) i count)) (mod temp classes)))

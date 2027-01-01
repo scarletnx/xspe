@@ -212,7 +212,7 @@
 (defun apu-read (byte)
   "the sound's register halfword at BYTE"
   (declare (type u32 byte))
-  (logior (apu-read8 byte) (ash (apu-read8 (+ byte 1)) 8)))
+  (logior (apu-read8 byte) (ash (apu-read8 (1+ byte)) 8)))
 
 (defun apu-write8 (byte v)
   "the byte V written to the sound's register at BYTE (060h-09Fh): ignored with the sound off, but SOUNDCNT_X,
@@ -227,7 +227,7 @@
   "the bits MASK selects of V written to the sound's register halfword at BYTE (060h-09Eh), each byte apart"
   (declare (type u32 byte) (type u16 v mask))
   (when (/= (logand mask #xFF) 0) (apu-write8 byte (logand v #xFF)))
-  (when (/= (logand mask #xFF00) 0) (apu-write8 (+ byte 1) (ash v -8)))
+  (when (/= (logand mask #xFF00) 0) (apu-write8 (1+ byte) (ash v -8)))
   nil)
 
 (defun apu-fifo-write (byte width v)

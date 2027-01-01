@@ -582,7 +582,7 @@
   (let ((addr (logand (ceva-get-ax cpu ax) #x3FFFF)))
     (with-isa (ceva)
       (let* ((h (mem 16 (ash addr 1)))
-             (l (mem 16 (ash (+ addr 1) 1))))
+             (l (mem 16 (ash (1+ addr) 1))))
         (setf (ceva-npc cpu) (logand (logior l (ash h 16)) #x3FFFF))))))
 
 (defceva mov_29 (:asm abl ararp) (ceva-write-ararp cpu ararp (ceva-read-abl cpu abl)))

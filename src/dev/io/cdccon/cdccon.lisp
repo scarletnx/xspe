@@ -89,7 +89,7 @@
                            (ash (logand (cdccon-crt-sel d) 1) 27))))
         (declare (type u32 entry))
         (setf (aref (cdccon-draw-list d) n) entry
-              (cdccon-draw-cnt d) (+ n 1)))))
+              (cdccon-draw-cnt d) (1+ n)))))
   nil)
 
 (defun ccon-lpt-push (d b)
@@ -150,7 +150,7 @@
         (declare (type u32 slot base))
         (dotimes (i 80)
           (setf (aref col-arr i) (aref (cdccon-cdp-buf d) (+ base i))))
-        (setf (cdccon-cdp-h d) (logand (+ slot 1) 15)
+        (setf (cdccon-cdp-h d) (logand (1+ slot) 15)
               (cdccon-cdp-n d) (- (cdccon-cdp-n d) 1))
         1)))
 
@@ -162,7 +162,7 @@
       (let* ((h (cdccon-lpt-h d))
              (b (aref (cdccon-lpt-buf d) h)))
         (declare (type u32 h b))
-        (setf (cdccon-lpt-h d) (logand (+ h 1) 2047)
+        (setf (cdccon-lpt-h d) (logand (1+ h) 2047)
               (cdccon-lpt-n d) (- (cdccon-lpt-n d) 1))
         (+ b 256))))
 
@@ -224,7 +224,7 @@
            (let* ((h (cdccon-kbd-h d))
                   (ch (aref (cdccon-kbd d) h)))
              (declare (type u32 h ch))
-             (setf (cdccon-kbd-h d) (logand (+ h 1) 63)
+             (setf (cdccon-kbd-h d) (logand (1+ h) 63)
                    (cdccon-kbd-n d) (- (cdccon-kbd-n d) 1))
              (when (= (cdccon-kbd-n d) 0) (setf (dev-irq d) 0))
              ch)))
@@ -235,11 +235,11 @@
                   (col (cdccon-cdr-col d))
                   (w (aref (cdccon-cdr-buf d) (+ (* slot 80) col))))
              (declare (type u32 slot col w))
-             (if (< (+ col 1) 80)
-                 (setf (cdccon-cdr-col d) (+ col 1))
+             (if (< (1+ col) 80)
+                 (setf (cdccon-cdr-col d) (1+ col))
                  (setf (cdccon-cdr-col d) 0
                        (cdccon-cdr-active d) 0
-                       (cdccon-cdr-h d) (logand (+ slot 1) 15)
+                       (cdccon-cdr-h d) (logand (1+ slot) 15)
                        (cdccon-cdr-n d) (- (cdccon-cdr-n d) 1)))
              (logand w #xFFF))))
       (t 0))))
@@ -274,8 +274,8 @@
                 (col (cdccon-cdp-col d)))
            (declare (type u32 slot col))
            (setf (aref (cdccon-cdp-buf d) (+ (* slot 80) col)) (wrap 16 w))
-           (if (< (+ col 1) 80)
-               (setf (cdccon-cdp-col d) (+ col 1))
+           (if (< (1+ col) 80)
+               (setf (cdccon-cdp-col d) (1+ col))
                (setf (cdccon-cdp-col d) 0
                      (cdccon-cdp-active d) 0
                      (cdccon-cdp-n d) (+ (cdccon-cdp-n d) 1))))))

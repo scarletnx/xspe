@@ -132,7 +132,7 @@
           ((symbolp f) nil)
           ((integerp f)
            (push (logand f #xFF) out)
-           (setq pc (+ pc 1)))
+           (setq pc (1+ pc)))
           (t
            (let ((mn (m6800-asm-sym (first f)))
                  (mode (second f))
@@ -142,7 +142,7 @@
                 (let ((op (cdr (assoc mn *m6800-inh-ops*))))
                   (unless op (error "m6800-assemble: unknown :inh ~S" mn))
                   (push op out)
-                  (setq pc (+ pc 1))))
+                  (setq pc (1+ pc))))
                (:rel8
                 (let* ((op (cdr (assoc mn *m6800-rel8-ops*)))
                        (target (m6800-asm-resolve arg labels))

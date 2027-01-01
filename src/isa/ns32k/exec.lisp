@@ -33,7 +33,7 @@
              0
              (let* ((pc (ns32k-pc cpu))
                     (b0 (,r8 cpu pc))
-                    (b1 (,r8 cpu (n32 (+ pc 1))))
+                    (b1 (,r8 cpu (n32 (1+ pc))))
                     (b2 (,r8 cpu (n32 (+ pc 2))))
                     (w24 (logior (the (unsigned-byte 32) b0)
                                  (ash (the (unsigned-byte 32) b1) 8)
@@ -67,7 +67,7 @@
              (ns32k-set-flag cpu +psr-p+ 1))
            ;; Fetch 3-byte instruction header via MMU
            (let* ((b0 (,r8 cpu pc))
-                  (b1 (if (= (ns32k-exc cpu) 0) (,r8 cpu (n32 (+ pc 1))) 0))
+                  (b1 (if (= (ns32k-exc cpu) 0) (,r8 cpu (n32 (1+ pc))) 0))
                   (b2 (if (= (ns32k-exc cpu) 0) (,r8 cpu (n32 (+ pc 2))) 0))
                   (w24 (logior (the (unsigned-byte 32) b0)
                                (ash (the (unsigned-byte 32) b1) 8)
@@ -93,7 +93,7 @@
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (ns32k-stop cpu) 0))
                  do (,step cpu)
-                    (setq k (+ k 1)))
+                    (setq k (1+ k)))
            k))
        (defun ,run-s (cpu n)
          "execute up to N instructions in system mode; return count executed"
@@ -102,7 +102,7 @@
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (ns32k-stop cpu) 0))
                  do (,step-s cpu)
-                    (setq k (+ k 1)))
+                    (setq k (1+ k)))
            k)))))
 
 (defmacro define-ns32k-cpus ()

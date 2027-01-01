@@ -138,7 +138,7 @@
            (tilt (* 0.04 (- (float (mod v 4)) 1.5))) (d 1e9))
        (declare (type single-float arch th tilt d))
        (dotimes (k 8)
-         (let* ((t0 (/ (float k) 8.0)) (t1 (/ (float (+ k 1)) 8.0))
+         (let* ((t0 (/ (float k) 8.0)) (t1 (/ (float (1+ k)) 8.0))
                 (x0 (/ (* (mm-mix 0.20 1.02 t0) ar) 1.125)) (x1 (/ (* (mm-mix 0.20 1.02 t1) ar) 1.125))
                 (y0 (+ (- 0.42 (* arch (sin (* mm-pi t0)))) (* tilt (- t0 0.5))))
                 (y1 (+ (- 0.42 (* arch (sin (* mm-pi t1)))) (* tilt (- t1 0.5))))
@@ -251,13 +251,13 @@
       (let ((v (aref *mm-ch* (+ (* 16 ch) i))))
         (declare (type (unsigned-byte 32) v))
         (setq lo (min lo v) hi (max hi v))))
-    (setf (aref *mm-blk* out) hi (aref *mm-blk* (+ out 1)) lo)
+    (setf (aref *mm-blk* out) hi (aref *mm-blk* (1+ out)) lo)
     (if (= hi lo)
         (dotimes (i 6) (setf (aref *mm-blk* (+ out 2 i)) 0))
         (progn
           (setf (aref *mm-pal* 0) hi (aref *mm-pal* 1) lo)
           (loop for k from 2 below 8
-                do (setf (aref *mm-pal* k) (floor (+ (* (- 8 k) hi) (* (- k 1) lo) 3) 7)))
+                do (setf (aref *mm-pal* k) (floor (+ (* (- 8 k) hi) (* (1- k) lo) 3) 7)))
           (dotimes (i 16)
             (let ((best 0) (bd 999) (v (aref *mm-ch* (+ (* 16 ch) i))))
               (declare (type (unsigned-byte 32) best bd v))
@@ -287,7 +287,7 @@
     (declare (type (unsigned-byte 32) a b best swap) (type single-float len2))
     (dotimes (i 16) (setf (aref *mm-blk* i) 0))
     (dotimes (i 16)
-      (loop for j from (+ i 1) below 16 do
+      (loop for j from (1+ i) below 16 do
         (let ((d 0))
           (declare (type (unsigned-byte 32) d))
           (dotimes (k 4)
@@ -346,8 +346,8 @@
   (declare (type (unsigned-byte 32) rows0 rows))
   (let ((bh 0))
     (declare (type (unsigned-byte 32) bh))
-    (loop while (and (< bh 4) (< (ash 8 bh) rows0)) do (setq bh (+ bh 1)))
-    (loop while (and (> bh 0) (<= rows (floor (ash 8 bh) 2))) do (setq bh (- bh 1)))
+    (loop while (and (< bh 4) (< (ash 8 bh) rows0)) do (setq bh (1+ bh)))
+    (loop while (and (> bh 0) (<= rows (floor (ash 8 bh) 2))) do (setq bh (1- bh)))
     bh))
 
 (defun mm-tex-bpb (fmt)

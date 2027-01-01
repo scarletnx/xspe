@@ -48,7 +48,7 @@
   (let ((i 0))
     (declare (type u64 i))
     (loop while (<= (+ i 8) n) do (mem-write 64 (+ p i) 0 :le) (setq i (+ i 8)))
-    (loop while (< i n) do (mem-write 8 (+ p i) 0) (setq i (+ i 1)))))
+    (loop while (< i n) do (mem-write 8 (+ p i) 0) (setq i (1+ i)))))
 
 (defun kfree-add (p n)
   "the block of N bytes at P free: merged with a free block it touches, or a cursor lowered"
@@ -98,10 +98,10 @@
   (declare (type u64 size a))
   (dotimes (i *kf-count* 0)
     (let* ((s (aref *kf-start* i)) (l (aref *kf-len* i))
-           (p0 (logand (+ s (- a 1)) (lognot (- a 1))))
+           (p0 (logand (+ s (1- a)) (lognot (1- a))))
            ;; Keep returned start addresses outside SCE_KERNEL_ERROR_ (#x80020000..#x8002FFFF)
            (p (if (and (>= p0 #x80020000) (< p0 #x80030000))
-                  (logand (+ #x80030000 (- a 1)) (lognot (- a 1)))
+                  (logand (+ #x80030000 (1- a)) (lognot (1- a)))
                   p0)))
       (declare (type u64 s l p0 p))
       (when (<= (+ p size) (+ s l))
@@ -126,7 +126,7 @@
               (setf (aref *kf-start* i) (aref *kf-start* *kf-count*) (aref *kf-len* i) (aref *kf-len* *kf-count*))
               (when (< s p) (kfree-add s (- p s)))
               (when (> (+ s l) (+ p n)) (kfree-add (+ p n) (- (+ s l) (+ p n)))))
-            (setq i (+ i 1))))))
+            (setq i (1+ i))))))
   nil)
 
 (defun kmem-alloc (size align)
@@ -136,11 +136,11 @@
   (declare (type u64 size align))
   (let* ((a (max align 16))
          (p0 (kmem-from-free size a))
-         (p1 (logand (+ *kmem-next* (- a 1)) (lognot (- a 1))))
-         (p2-raw (logand (+ *kmem2-next* (- a 1)) (lognot (- a 1))))
+         (p1 (logand (+ *kmem-next* (1- a)) (lognot (1- a))))
+         (p2-raw (logand (+ *kmem2-next* (1- a)) (lognot (1- a))))
          ;; Keep returned start addresses outside SCE_KERNEL_ERROR_ (#x80020000..#x8002FFFF)
          (p2 (if (and (>= p2-raw #x80020000) (< p2-raw #x80030000))
-                 (logand (+ #x80030000 (- a 1)) (lognot (- a 1)))
+                 (logand (+ #x80030000 (1- a)) (lognot (1- a)))
                  p2-raw))
          (fit1 (<= (+ p1 size) +kmem-end+)) (fit2 (<= (+ p2 size) +kmem2-end+))
          (p (cond ((/= p0 0) p0)
@@ -272,16 +272,16 @@
    ([FPPS4] ps4_map_mm.pas: 16 KiB aligned non-zero length, power-of-two alignment)"
   (declare (type u64 len align type out))
   (cond ((or (= out 0) (= len 0) (/= (logand len #x3FFF) 0)) #x80020016)              ; EINVAL
-        ((and (/= align 0) (/= (logand align (- align 1)) 0)) #x80020016)            ; EINVAL
+        ((and (/= align 0) (/= (logand align (1- align)) 0)) #x80020016)            ; EINVAL
         ((>= *db-count* +dblocks+) #x8002000C)                                       ; ENOMEM
-        (t (let* ((a (max #x4000 align)) (off (logand (+ *dm-next* (- a 1)) (lognot (- a 1)))))
+        (t (let* ((a (max #x4000 align)) (off (logand (+ *dm-next* (1- a)) (lognot (1- a)))))
              (declare (type u64 a off))
              (if (> (+ off len) +direct-memory-size+)
                  #x8002000C                                                          ; ENOMEM
                  (let ((i *db-count*))
                    (setf (aref *db-start* i) off (aref *db-len* i) len (aref *db-type* i) (wrap 32 type)
                          (aref *db-addr* i) 0 (aref *db-own* i) 0 (aref *db-shared* i) 0)
-                   (setq *db-count* (+ i 1) *dm-next* (+ off len))
+                   (setq *db-count* (1+ i) *dm-next* (+ off len))
                    (mem-write 64 out off :le)
                    0))))))
 
@@ -377,7 +377,7 @@
       (setf (aref *vr-start* i) start (aref *vr-end* i) (+ start len) (aref *vr-offset* i) offset
             (aref *vr-prot* i) (wrap 32 prot) (aref *vr-kind* i) (wrap 32 kind) (aref *vr-name* i) name
             (aref *vr-alias* i) (wrap 8 aliased))
-      (setq *vr-count* (min +vranges+ (+ i 1)))))
+      (setq *vr-count* (min +vranges+ (1+ i)))))
   nil)
 
 (defun vrange-add (start len offset prot kind name)
@@ -527,7 +527,7 @@
 ;; takes *addr as it is ([FPPS4] ps4_map_mm.pas: 16 KiB aligned length, power-of-two alignment)
 (defhle "libkernel" "sceKernelReserveVirtualRange" :ret :i32 :args ((addr :addr) (len :usize) (flags :i32) (align :usize))
   (cond ((or (= addr 0) (= len 0) (/= (logand len #x3FFF) 0)) #x80020016)
-        ((and (/= align 0) (/= (logand align (- align 1)) 0)) #x80020016)
+        ((and (/= align 0) (/= (logand align (1- align)) 0)) #x80020016)
         (t (let ((p (if (and (logbitp 4 flags) (/= (mem-read 64 addr :le) 0))
                         (progn (kmem-claim (mem-read 64 addr :le) len) (mem-read 64 addr :le))
                         (kmem-alloc len (if (= align 0) #x4000 align)))))
@@ -559,7 +559,7 @@
    ENOMEM ([FPPS4] ps4_map_mm.pas)"
   (declare (type u64 addr len prot flags offset align name))
   (when (or (= addr 0) (= len 0) (/= (logand len #x3FFF) 0) (logbitp 63 offset) (/= (logand offset #x3FFF) 0)
-            (and (/= align 0) (/= (logand align (- align 1)) 0)))
+            (and (/= align 0) (/= (logand align (1- align)) 0)))
     (return-from direct-map #x80020016))
   (let* ((i (direct-block offset)) (want (mem-read 64 addr :le)) (fixed (and (logbitp 4 flags) (/= want 0)))
          (p 0) (aliased 0))
@@ -865,12 +865,12 @@
       (loop while (and (= more 1) (< start len))
             do (let ((end start))
                  (declare (type u32 end))
-                 (loop while (and (< end len) (/= (mem-read 8 (+ buf end)) 47)) do (setq end (+ end 1)))
+                 (loop while (and (< end len) (/= (mem-read 8 (+ buf end)) 47)) do (setq end (1+ end)))
                  (when (= (host-exists buf end) 0)
                    (let ((k 0) (found 0) (cl (- end start)))
                      (declare (type u32 k found cl))
                      (loop while (and (= found 0) (< k 65536))
-                           do (let ((r (host-file-dirent buf (- start 1) k name 255)))
+                           do (let ((r (host-file-dirent buf (1- start) k name 255)))
                                 (if (<= r 0)
                                     (setq k 65536)
                                     (progn
@@ -884,9 +884,9 @@
                                           (when (= same 1)
                                             (guest-move (+ buf start) name cl)
                                             (setq found 1))))
-                                      (setq k (+ k 1))))))
+                                      (setq k (1+ k))))))
                      (when (= found 0) (setq more 0))))
-                 (setq start (+ end 1)))))))
+                 (setq start (1+ end)))))))
 
 (defun fs-path (path m)
   "the host-fs path of guest path PATH under mount M in the staging area -> its address;
@@ -963,7 +963,7 @@
                             (aref *fd-kind* fd) +fd-dirent+)
                       (setq r fd))))
                ((< h 0) (setq r (fs-errno h)))
-               (t (setf (aref *fd-host* fd) (+ h 1) (aref *fd-pos* fd) 0 (aref *fd-size* fd) 0
+               (t (setf (aref *fd-host* fd) (1+ h) (aref *fd-pos* fd) 0 (aref *fd-size* fd) 0
                         (aref *fd-kind* fd) +fd-fs+)
                   (setq r fd)))))
       (t
@@ -971,7 +971,7 @@
          (say 2 "kernel: open " (text (wrap 32 path) (cstr-len (wrap 32 path) 1024)) " -> " (dec h))
          (when (= h -6) (setq r -24))                                ; the host's handles all taken: EMFILE
          (when (>= h 0)
-           (setf (aref *fd-host* fd) (+ h 1) (aref *fd-pos* fd) 0
+           (setf (aref *fd-host* fd) (1+ h) (aref *fd-pos* fd) 0
                  (aref *fd-size* fd) (max 0 (host-file-size h)) (aref *fd-kind* fd) +fd-app+)
            (setq r fd)))))
     (setq *stage-top* top)
@@ -1013,7 +1013,7 @@
                  (declare (type u64 rv))
                  (loop while (< i n) do
                    (mem-write 8 (+ buf i) (logand rv #xFF))
-                   (setq rv (ash rv -8) i (+ i 1)))))
+                   (setq rv (ash rv -8) i (1+ i)))))
              n))
           ((>= k +fd-dev-dmem+) 0)
           (t (let ((r (if (= k +fd-fs+)
@@ -1089,7 +1089,7 @@
             (loop while (and (= more 1) (= full 0))
                   do (let* ((i (aref *fd-pos* fd))
                             (e (cond ((< i 2)
-                                      (mem-write 8 name 46) (mem-write 8 (+ name 1) 46)
+                                      (mem-write 8 name 46) (mem-write 8 (1+ name) 46)
                                       (+ i 1 +host-fs-dirent-dir+))
                                      (t (host-fs-dirent (wrap 32 path) (wrap 32 (aref *fd-size* fd)) (wrap 32 (- i 2))
                                                         (wrap 32 name) 255)))))
@@ -1101,13 +1101,13 @@
                                  (setq full 1)
                                  (progn
                                    (guest-zero (wrap 32 at) (wrap 32 rec))
-                                   (mem-write 32 at (+ i 1) :le)
+                                   (mem-write 32 at (1+ i) :le)
                                    (mem-write 16 (+ at 4) rec :le)
                                    (mem-write 8 (+ at 6) (if (/= (logand e +host-fs-dirent-dir+) 0) 4 8))
                                    (mem-write 8 (+ at 7) k)
                                    (dotimes (j k) (mem-write 8 (+ at 8 j) (mem-read 8 (+ name j))))
                                    (setq used (+ used rec))
-                                   (setf (aref *fd-pos* fd) (+ i 1))))))))
+                                   (setf (aref *fd-pos* fd) (1+ i))))))))
             (setq *stage-top* top)
             (if (and (= used 0) (= full 1)) (kerr -22) used)))))
 
@@ -1204,7 +1204,7 @@
   (let ((m (mem-read 64 ti :le)) (off (mem-read 64 (+ ti 8) :le)))
     (if (or (= m 0) (> m *mod-count*))
         0
-        (wrap 64 (+ (- (isa.x86:x86-fsbase cpu) (aref *mod-tls-offset* (- m 1))) off)))))
+        (wrap 64 (+ (- (isa.x86:x86-fsbase cpu) (aref *mod-tls-offset* (1- m))) off)))))
 
 ;; (path argc argv flags opt *result): load the module (a game's: /app0/...), link it, start it ->
 ;; its id (the module's index + 1). The start runs as guest code after this call: the HLE returns
@@ -1226,7 +1226,7 @@
   (declare (type u64 path))
   (let* ((len (cstr-len (wrap 32 path) 1024)) (s 0) (r -1))
     (declare (type u32 len s) (type (signed-byte 32) r))
-    (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (+ i 1))))
+    (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (1+ i))))
     (dotimes (m *mod-count*)
       (when (and (< r 0) (= (aref *mod-namelen* m) (- len s)))
         (let ((same 1))
@@ -1258,7 +1258,7 @@
          (p (if (>= old 0) 0 (app-path path))) (m (if (>= old 0) -1 (module-load p *app-path-len*))))
     (setq *stage-top* top)
     (cond
-      ((>= old 0) (if (= id 1) (+ old 1) 0))
+      ((>= old 0) (if (= id 1) (1+ old) 0))
       ((< m 0)
        (say 1 "kernel: no module " (text (wrap 32 path) (cstr-len (wrap 32 path) 256)))
        #x80020002)
@@ -1267,7 +1267,7 @@
          (module-say mm)
          (link-module mm)
          (say 1 "orbis: start " (text (wrap 32 (aref *mod-name* mm)) (aref *mod-namelen* mm)) " at " (hex a 8))
-         (setq *start-id* (if (= id 1) (+ mm 1) 0))
+         (setq *start-id* (if (= id 1) (1+ mm) 0))
          (cpu-push 0)
          (cpu-push (+ +thunk-base+ (* 16 (hle-resolve 0 (orbis-nid "_kit_start_done")))))
          (cpu-push a)
@@ -1279,7 +1279,7 @@
   (if (or (= out 0) (= count 0))
       #x8002000E
       (let ((k (min n *mod-count*)))
-        (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (+ i 1) :le))
+        (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (1+ i) :le))
         (mem-write 64 count *mod-count* :le)
         (if (< n *mod-count*) #x8002000C 0))))
 (defhle "libkernel" "sceKernelIsModuleLoaded" :ret :i32 :args ((name :addr))

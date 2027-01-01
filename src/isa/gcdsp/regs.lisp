@@ -159,15 +159,15 @@
   "$arR + 1, wrapped by $wrR"
   (declare (type gcdsp cpu) (type (unsigned-byte 2) r))
   (with-isa (gcdsp)
-    (let* ((ar (reg ar r)) (wr (reg wr r)) (nar (+ ar 1)))
-      (if (> (logxor nar ar) (ash (logior wr 1) 1)) (wrap 16 (- nar (+ wr 1))) (wrap 16 nar)))))
+    (let* ((ar (reg ar r)) (wr (reg wr r)) (nar (1+ ar)))
+      (if (> (logxor nar ar) (ash (logior wr 1) 1)) (wrap 16 (- nar (1+ wr))) (wrap 16 nar)))))
 
 (defun ar-dec (cpu r)
   "$arR - 1, wrapped by $wrR"
   (declare (type gcdsp cpu) (type (unsigned-byte 2) r))
   (with-isa (gcdsp)
     (let* ((ar (reg ar r)) (wr (reg wr r)) (nar (+ ar wr)))
-      (if (> (logand (logxor nar ar) (ash (logior wr 1) 1)) wr) (wrap 16 (- nar (+ wr 1))) (wrap 16 nar)))))
+      (if (> (logand (logxor nar ar) (ash (logior wr 1) 1)) wr) (wrap 16 (- nar (1+ wr))) (wrap 16 nar)))))
 
 (defun ar-add (cpu r ix)
   "$arR + IX (a 16-bit pattern read signed), wrapped by $wrR"
@@ -176,7 +176,7 @@
     (let* ((ar (reg ar r)) (wr (reg wr r)) (i (sext 16 ix)) (iu (wrap 32 i))
            (mx (ash (logior wr 1) 1)) (nar (wrap 32 (+ ar i))) (dar (logand (logxor nar ar iu) mx)))
       (if (>= i 0)
-          (if (> dar wr) (wrap 16 (- nar (+ wr 1))) (wrap 16 nar))
+          (if (> dar wr) (wrap 16 (- nar (1+ wr))) (wrap 16 nar))
           (if (<= (logand (logxor (wrap 32 (+ nar wr 1)) nar) dar) wr) (wrap 16 (+ nar wr 1)) (wrap 16 nar))))))
 
 (defun ar-sub (cpu r ix)
@@ -188,7 +188,7 @@
            (dar (logand (logxor nar ar (wrap 32 (lognot i))) mx)))
       ;; IX negative and not -#x8000: as an addition that grows
       (if (> iu #xFFFF8000)
-          (if (> dar wr) (wrap 16 (- nar (+ wr 1))) (wrap 16 nar))
+          (if (> dar wr) (wrap 16 (- nar (1+ wr))) (wrap 16 nar))
           (if (<= (logand (logxor (wrap 32 (+ nar wr 1)) nar) dar) wr) (wrap 16 (+ nar wr 1)) (wrap 16 nar))))))
 
 ;;; ---- stacks [GCDSPUM] 2.3 ------------------------------------------------------------
@@ -202,8 +202,8 @@
     (if (>= n (stack-depth k))
         (setf (gcdsp-refused cpu) +refused-stack+ (gcdsp-faddr cpu) (+ 12 k) (gcdsp-exc cpu) +exc-refused+)
         (progn
-          (when (> n 0) (setf (aref (gcdsp-stk cpu) (+ (* 8 k) (- n 1))) (aref (gcdsp-st cpu) k)))
-          (setf (aref (gcdsp-st cpu) k) v (aref (gcdsp-sn cpu) k) (+ n 1))))
+          (when (> n 0) (setf (aref (gcdsp-stk cpu) (+ (* 8 k) (1- n))) (aref (gcdsp-st cpu) k)))
+          (setf (aref (gcdsp-st cpu) k) v (aref (gcdsp-sn cpu) k) (1+ n))))
     nil))
 
 (defun stack-pop (cpu k)
@@ -215,7 +215,7 @@
                0)
         (progn
           (setf (aref (gcdsp-st cpu) k) (if (> n 1) (aref (gcdsp-stk cpu) (+ (* 8 k) (- n 2))) 0)
-                (aref (gcdsp-sn cpu) k) (- n 1))
+                (aref (gcdsp-sn cpu) k) (1- n))
           v))))
 
 (defmacro push-stack (k v) `(progn (stack-push cpu ,k (wrap 16 ,v)) (exit-if-refused)))

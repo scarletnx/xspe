@@ -149,7 +149,7 @@
           (loop while (< lo hi) do
             (let* ((mid (ash (+ lo hi) -1)) (at (+ sub 16 (* 12 mid))))
               (cond ((< code (ttf-u32 f at)) (setq hi mid))
-                    ((> code (ttf-u32 f (+ at 4))) (setq lo (+ mid 1)))
+                    ((> code (ttf-u32 f (+ at 4))) (setq lo (1+ mid)))
                     (t (let ((g (wrap 32 (+ (ttf-u32 f (+ at 8)) (- code (ttf-u32 f at))))))
                          (return-from ttf-glyph (if (< g (ttf-glyphs f)) g 0))))))))
         (when (< code 65536)
@@ -160,7 +160,7 @@
             ;; the first segment that ends at CODE or after it
             (loop while (< lo hi) do
               (let ((mid (ash (+ lo hi) -1)))
-                (if (< (ttf-u16 f (+ ends (* 2 mid))) code) (setq lo (+ mid 1)) (setq hi mid))))
+                (if (< (ttf-u16 f (+ ends (* 2 mid))) code) (setq lo (1+ mid)) (setq hi mid))))
             (when (< lo (ash seg2 -1))
               (let* ((i (* 2 lo)) (start (ttf-u16 f (+ starts i))) (delta (ttf-u16 f (+ deltas i)))
                      (range (ttf-u16 f (+ ranges i))) (g 0))
@@ -195,7 +195,7 @@
     (declare (type s64 x y))
     (loop
       (let* ((col (ash (if right x (- (max x (+ x1 1)) 1)) -8))
-             (edge (* 256 (if right (+ col 1) col)))
+             (edge (* 256 (if right (1+ col) col)))
              (last (if right (<= x1 edge) (>= x1 edge)))
              (nx (if last x1 edge))
              (ny (if last y1 (+ y0 (floor (* (- y1 y0) (- edge x0)) (- x1 x0)))))
@@ -222,8 +222,8 @@
          (down (< ay by)) (x ax) (y ay))
     (declare (type s64 ox oy ax ay bx by x y))
     (loop
-      (let* ((row (ash (if down y (- y 1)) -8))
-             (edge (* 256 (if down (+ row 1) row)))
+      (let* ((row (ash (if down y (1- y)) -8))
+             (edge (* 256 (if down (1+ row) row)))
              (last (if down (<= by edge) (>= by edge)))
              (ny (if last by edge))
              (nx (if last bx (+ ax (floor (* (- bx ax) (- edge ay)) (- by ay))))))
@@ -239,11 +239,11 @@
   (let ((off (max (abs (+ (- x0 (* 2 x1)) x2)) (abs (+ (- y0 (* 2 y1)) y2)))) (s 0) (x x0) (y y0))
     (declare (type s64 off x y) (type u32 s))
     ;; the middle of the curve is OFF / 4 from the line, and each halving divides that by 4
-    (loop while (and (> off 16) (< s 8)) do (setq off (ash off -2) s (+ s 1)))
+    (loop while (and (> off 16) (< s 8)) do (setq off (ash off -2) s (1+ s)))
     (let ((n (ash 1 s)) (nn (ash 1 (* 2 s))))
       (declare (type u32 n nn))
       (dotimes (i n)
-        (let* ((k (+ i 1)) (j (- n k)) (a (* j j)) (b (* 2 j k)) (c (* k k))
+        (let* ((k (1+ i)) (j (- n k)) (a (* j j)) (b (* 2 j k)) (c (* k k))
                (nx (floor (+ (* a x0) (* b x1) (* c x2)) nn))
                (ny (floor (+ (* a y0) (* b y1) (* c y2)) nn)))
           (declare (type s64 k j a b c nx ny))
@@ -289,7 +289,7 @@
   "the lines and curves of an outline of CONTOURS closed lines. A point (x, y) of the font is at
    (XX x + YX y + DX, XY x + YY y + DY) in 1/65536 of 1/256 of a pixel"
   (declare (type ttf f) (type u32 at contours) (type s64 xx xy yx yy dx dy))
-  (let* ((ends (+ at 10)) (points (+ 1 (ttf-u16 f (+ ends (* 2 (- contours 1))))))
+  (let* ((ends (+ at 10)) (points (+ 1 (ttf-u16 f (+ ends (* 2 (1- contours))))))
          (flags (+ ends (* 2 contours) 2 (ttf-u16 f (+ ends (* 2 contours)))))
          (xs flags) (ys 0) (i 0) (x 0) (y 0) (flag 0) (repeat 0))
     (declare (type u64 ends flags xs ys) (type u32 points i flag repeat) (type s32 x y))
@@ -298,8 +298,8 @@
     (let ((bytes 0))
       (declare (type u64 bytes))
       (loop while (< i points) do
-        (setq flag (ttf-u8 f xs) repeat (if (logbitp 3 flag) (ttf-u8 f (+ xs 1)) 0))
-        (let ((count (min (+ repeat 1) (- points i))))
+        (setq flag (ttf-u8 f xs) repeat (if (logbitp 3 flag) (ttf-u8 f (1+ xs)) 0))
+        (let ((count (min (1+ repeat) (- points i))))
           (setq bytes (+ bytes (* count (cond ((logbitp 1 flag) 1) ((logbitp 4 flag) 0) (t 2))))
                 xs (+ xs (if (logbitp 3 flag) 2 1))
                 i (+ i count))))
@@ -313,9 +313,9 @@
         (declare (type u32 end begun bent skipped) (type s64 sx sy cx cy qx qy fx fy))
         (loop while (< i end) do
           (if (> repeat 0)
-              (setq repeat (- repeat 1))
-              (progn (setq flag (ttf-u8 f flags) flags (+ flags 1))
-                     (when (logbitp 3 flag) (setq repeat (ttf-u8 f flags) flags (+ flags 1)))))
+              (setq repeat (1- repeat))
+              (progn (setq flag (ttf-u8 f flags) flags (1+ flags))
+                     (when (logbitp 3 flag) (setq repeat (ttf-u8 f flags) flags (1+ flags)))))
           (ttf-step x xs 1 4)
           (ttf-step y ys 2 5)
           (let ((px (ash (+ (* xx x) (* yx y) dx) -16)) (py (ash (+ (* xy x) (* yy y) dy) -16)))
@@ -327,7 +327,7 @@
                   ((logbitp 0 flag) (setq begun 1 sx px sy py cx px cy py))
                   ((= skipped 0) (setq skipped 1 fx px fy py))
                   (t (setq begun 1 sx (ash (+ fx px) -1) sy (ash (+ fy py) -1) cx sx cy sy bent 1 qx px qy py))))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
         (when (= begun 1)
           (when (= skipped 1) (ttf-beside fx fy))
           (if (= bent 1) (ttf-curve cx cy qx qy sx sy) (ttf-line cx cy sx sy))))))
@@ -365,7 +365,7 @@
         (when (= #x800 (logand flags #x1800)) ; its offset is scaled too
           (let ((sx (ash (+ (* a mx) (* c my)) -14)) (sy (ash (+ (* b mx) (* d my)) -14)))
             (setq mx sx my sy)))
-        (let ((r (ttf-part f part (+ depth 1)
+        (let ((r (ttf-part f part (1+ depth)
                            (ash (+ (* xx a) (* yx b)) -14) (ash (+ (* xy a) (* yy b)) -14)
                            (ash (+ (* xx c) (* yx d)) -14) (ash (+ (* xy c) (* yy d)) -14)
                            (+ (* xx mx) (* yx my) dx) (+ (* xy mx) (* yy my) dy))))

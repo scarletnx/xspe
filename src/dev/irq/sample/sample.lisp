@@ -31,7 +31,7 @@
         (let ((idx (ctz 32 vis)))
           (setf (sample-irq-active ic) (logior (sample-irq-active ic) (ash 1 idx)))
           (update-irq-line ic)
-          (+ idx 1)))))
+          (1+ idx)))))
 
 (defun complete (ic line)
   (declare (type sample-irq ic) (type u32 line))

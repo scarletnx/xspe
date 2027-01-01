@@ -150,7 +150,7 @@
               (/= (arc-lp-end cpu) 0))
          (let ((cnt (aref (arc-gpr cpu) 60)))
            (cond ((> cnt 1)
-                  (setf (aref (arc-gpr cpu) 60) (wrap 32 (- cnt 1))
+                  (setf (aref (arc-gpr cpu) 60) (wrap 32 (1- cnt))
                         (arc-pc cpu) (arc-lp-start cpu)))
                  ((= cnt 1)
                   (setf (aref (arc-gpr cpu) 60) 0

@@ -135,6 +135,6 @@
 (defun hs-peek32 (addr)
   (declare (type u32 addr))
   (logior (hs-bus-peek8 addr)
-          (ash (hs-bus-peek8 (wrap 32 (+ addr 1))) 8)
+          (ash (hs-bus-peek8 (wrap 32 (1+ addr))) 8)
           (ash (hs-bus-peek8 (wrap 32 (+ addr 2))) 16)
           (ash (hs-bus-peek8 (wrap 32 (+ addr 3))) 24)))

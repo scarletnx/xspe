@@ -275,7 +275,7 @@
            (let ((ct (aref *dsp-ct* dst)))
              (declare (type u8 ct))
              (setf (aref *dsp-ram* (logior (ash dst 6) ct)) imm
-                   (aref *dsp-ct* dst) (logand (+ ct 1) #x3F))))
+                   (aref *dsp-ct* dst) (logand (1+ ct) #x3F))))
           ((= dst 4) (setq *dsp-rx* imm))
           ((= dst 5) (setq *dsp-p* (scudsp-sext32-to-48 imm)))
           ((= dst 6) (setq *dsp-ra0* (logand imm #x1FFFFFF)))
@@ -302,7 +302,7 @@
                              (v (logand (aref *dsp-ram* (logior (ash sb 6) ct)) #xFF)))
                         (declare (type u8 sb ct) (type u32 v))
                         (when (logbitp 2 ir)
-                          (setf (aref *dsp-ct* sb) (logand (+ ct 1) #x3F)))
+                          (setf (aref *dsp-ct* sb) (logand (1+ ct) #x3F)))
                         v)))
          (cnt (if (= raw-cnt 0) 256 raw-cnt))
          (addr (logand (ash (if (= dir 1) *dsp-wa0* *dsp-ra0*) 2) #x07FFFFFC))
@@ -325,7 +325,7 @@
                    (let ((ct (aref *dsp-ct* drw)))
                      (declare (type u8 ct))
                      (setf (aref *dsp-ram* (logior (ash drw 6) ct)) w
-                           (aref *dsp-ct* drw) (logand (+ ct 1) #x3F))))
+                           (aref *dsp-ct* drw) (logand (1+ ct) #x3F))))
                   ((= drw 4)
                    (setf (aref *dsp-prg* *dsp-pc*) w)
                    (setq *dsp-pc* (logand (+ *dsp-pc* 1) #xFF))))))
@@ -343,7 +343,7 @@
                   (let ((ct (aref *dsp-ct* drw)))
                     (declare (type u8 ct))
                     (setq w (aref *dsp-ram* (logior (ash drw 6) ct)))
-                    (setf (aref *dsp-ct* drw) (logand (+ ct 1) #x3F))))
+                    (setf (aref *dsp-ct* drw) (logand (1+ ct) #x3F))))
                 (if (= bus 2)
                     (progn
                       (sat-write16 addr (ldb (byte 16 16) w))

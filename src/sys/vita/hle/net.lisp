@@ -110,14 +110,14 @@
       (progn (vnet-woken) 0)
       (vnet-answer v)))
 
-(defun sock-of (id) (declare (type u32 id)) (if (and (>= id 1) (<= id 32) (net-socket-p (- id 1))) (- id 1) 32))
+(defun sock-of (id) (declare (type u32 id)) (if (and (>= id 1) (<= id 32) (net-socket-p (1- id))) (1- id) 32))
 (defun p2p-p (s) (declare (type u32 s)) (or (= (aref *sk-type* s) 6) (= (aref *sk-type* s) 10)))
 
 (defun sa-in (s at len)
   "the SceNetSockaddrIn at AT (LEN bytes) as the state's call's address, its virtual port the sub-port of a
    P2P socket S -> T; NIL when it is shorter than 16 bytes or not AF_INET (2)"
   (declare (type u32 s at len))
-  (if (or (= at 0) (< len 16) (/= (mem-read 8 (+ at 1)) 2))
+  (if (or (= at 0) (< len 16) (/= (mem-read 8 (1+ at)) 2))
       nil
       (progn (net-addr-v4 (mem-read 32 (+ at 4) :be) (mem-read 16 (+ at 2) :be))
              (when (p2p-p s) (setq *net-sub* (mem-read 16 (+ at 8) :be)))
@@ -130,7 +130,7 @@
   (unless (= at 0)
     (guest-zero at 16)
     (mem-write 8 at 16)
-    (mem-write 8 (+ at 1) 2)
+    (mem-write 8 (1+ at) 2)
     (mem-write 16 (+ at 2) *net-port* :be)
     (mem-write 32 (+ at 4) (net-v4) :be)
     (mem-write 16 (+ at 8) *net-sub* :be)
@@ -153,12 +153,12 @@
         (declare (type u32 v part parts digits ok i))
         (loop (let ((c (mem-read 8 (+ src i))))
                 (cond ((and (>= c 48) (<= c 57) (< digits 3))
-                       (setq part (+ (* part 10) (- c 48)) digits (+ digits 1)))
+                       (setq part (+ (* part 10) (- c 48)) digits (1+ digits)))
                       ((and (or (= c 46) (= c 0)) (> digits 0) (<= part 255) (< parts 4))
-                       (setq v (logior (ash v 8) part) parts (+ parts 1) part 0 digits 0))
+                       (setq v (logior (ash v 8) part) parts (1+ parts) part 0 digits 0))
                       (t (setq ok 0)))
                 (when (or (= c 0) (= ok 0)) (return))
-                (setq i (+ i 1))))
+                (setq i (1+ i))))
         (if (and (= ok 1) (= parts 4)) (progn (mem-write 32 dst v :be) 1) 0))))
 
 ;; sceNetInetNtop(af, src, dst, size): the dotted quad -> DST, or 0 (ENOSPC) when it does not fit
@@ -168,10 +168,10 @@
       (let* ((top *stage-top*) (b (stage-alloc 16)) (n 0))
         (declare (type u32 n))
         (dotimes (k 4)
-          (unless (= k 0) (mem-write 8 (+ b n) 46) (setq n (+ n 1)))
+          (unless (= k 0) (mem-write 8 (+ b n) 46) (setq n (1+ n)))
           (setq n (+ n (put-udec (+ b n) (mem-read 8 (+ src k))))))
         (mem-write 8 (+ b n) 0)
-        (let ((r (if (> (+ n 1) size) (progn (net-fail #x8041011C) 0) (progn (guest-move dst b (+ n 1)) dst))))
+        (let ((r (if (> (1+ n) size) (progn (net-fail #x8041011C) 0) (progn (guest-move dst b (1+ n)) dst))))
           (setq *stage-top* top)
           r))))
 
@@ -191,7 +191,7 @@
                (net-open +net-inet+ (cond ((= type 6) 2) ((= type 10) 1) (t type)) protocol))))
     (declare (type u32 s))
     (unless (= s +net-fail+) (setf (aref *sk-type* s) type))
-    (if (= s +net-fail+) (vnet-answer s) (progn (vnet-woken) (+ s 1)))))
+    (if (= s +net-fail+) (vnet-answer s) (progn (vnet-woken) (1+ s)))))
 
 (defvhle "sceNetSocketClose" :ret :u32 :args ((id :u32))
   (let ((s (sock-of id))) (if (= s 32) (net-fail +net-ebadf+) (vnet-answer (net-close s)))))
@@ -276,7 +276,7 @@
               (progn (setf (aref *sk-type* e) (aref *sk-type* s))
                      (sa-write at len-at)
                      (vnet-woken)
-                     (+ e 1)))))))
+                     (1+ e)))))))
 
 ;;; ---- epoll: 8, by ID; 32 watches each (a socket's ID, its events, its two data words) -------------------
 
@@ -286,7 +286,7 @@
 (defparameter *ep-events* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *ep-d0* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *ep-d1* (make-array 256 :element-type 'u32 :initial-element 0))
-(defun ep-of (id) (declare (type u32 id)) (if (and (>= id 1) (<= id 8) (= (aref *ep-used* (- id 1)) 1)) (- id 1) 8))
+(defun ep-of (id) (declare (type u32 id)) (if (and (>= id 1) (<= id 8) (= (aref *ep-used* (1- id)) 1)) (1- id) 8))
 
 (defvhle "sceNetEpollCreate" :ret :u32 :args ((name-arg :u32) (flags :u32))
   (let ((e 8))
@@ -294,7 +294,7 @@
     (dotimes (i 8) (when (and (= e 8) (= (aref *ep-used* i) 0)) (setq e i)))
     (if (= e 8)
         (net-fail +net-emfile+)
-        (progn (setf (aref *ep-used* e) 1) (dotimes (w 32) (setf (aref *ep-sock* (+ (* e 32) w)) 0)) (+ e 1)))))
+        (progn (setf (aref *ep-used* e) 1) (dotimes (w 32) (setf (aref *ep-sock* (+ (* e 32) w)) 0)) (1+ e)))))
 (defvhle "sceNetEpollDestroy" :ret :u32 :args ((id :u32))
   (let ((e (ep-of id))) (if (= e 8) (net-fail +net-ebadf+) (progn (setf (aref *ep-used* e) 0) 0))))
 (defvhle "sceNetEpollAbort" :ret :u32 :args ((id :u32)) (let ((e (ep-of id))) (if (= e 8) (net-fail +net-ebadf+) (progn (thread-wake +w-epoll+ 0) 0))))
@@ -347,7 +347,7 @@
                       (mem-write 32 to got :le)
                       (mem-write 32 (+ to #x18) (aref *ep-d0* k) :le)
                       (mem-write 32 (+ to #x1C) (aref *ep-d1* k) :le)
-                      (setq ready (+ ready 1))))))))
+                      (setq ready (1+ ready))))))))
           (cond ((or (> ready 0) (= timeout 0) (= (thread-timed-out-p) 1)) ready)
                 ((= (thread-block +w-epoll+ 0 (if (logbitp 31 timeout) 0 timeout)) 1) 0)
                 (t 0))))))
@@ -393,7 +393,7 @@
     (declare (type u32 k))
     (loop for i from from below 8 do (when (and (= k 8) (/= (aref *netctl-cb* i) 0)) (setq k i)))
     (when (< k 8)
-      (hle-tail-call (aref *netctl-cb* k) ret +cont-netctl+ (+ k 1) 0 1 (aref *netctl-arg* k) 0 0))
+      (hle-tail-call (aref *netctl-cb* k) ret +cont-netctl+ (1+ k) 0 1 (aref *netctl-arg* k) 0 0))
     0))
 ;; the state changed once, from none to disconnected: the first check tells the callbacks then registered
 (defvhle "sceNetCtlCheckCallback" :ret :u32 :args ()

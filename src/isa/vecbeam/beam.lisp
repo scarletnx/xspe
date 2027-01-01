@@ -42,7 +42,7 @@
   "V held to half a screen of SIZE dots on either side of its centre"
   `(let ((half (ash (reg ,size) 5)) (value ,v))
      (declare (type s32 half value))
-     (max (- half) (min value (- half 1)))))
+     (max (- half) (min value (1- half)))))
 
 (definsn beam zero "00 0 - -"
   (:doc "the integrators are held at 0: the beam is at the centre")

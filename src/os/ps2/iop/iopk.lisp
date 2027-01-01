@@ -171,7 +171,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun iop-lib-trap-base (lib)
     "IOP trap base address for HLE library LIB (1..21)"
-    (+ +iop-trap-base+ (* 4 (+ +iop-trap-first-lib+ (* 128 (- lib 1))))))
+    (+ +iop-trap-base+ (* 4 (+ +iop-trap-first-lib+ (* 128 (1- lib))))))
 
   (defun iop-arg-form (place)
     (ecase (first place)
@@ -236,7 +236,7 @@
       (let ((i *iop-libs-used*))
         (setf (aref *iop-lib-n0* i) n0 (aref *iop-lib-n1* i) n1 (aref *iop-lib-ver* i) ver
               (aref *iop-lib-table* i) table (aref *iop-lib-count* i) count (aref *iop-lib-hle* i) hle)
-        (setq *iop-libs-used* (+ i 1))
+        (setq *iop-libs-used* (1+ i))
         i)))
 
 (defun iop-lib-find (n0 n1 major)
@@ -314,7 +314,7 @@
 (defun iop-gap-end (k)
   "the end of the gap after block K (the next block's start, or the memory's end)"
   (declare (type (unsigned-byte 32) k))
-  (if (< (+ k 1) *iop-blks*) (aref *iop-blk-start* (+ k 1)) +iop-size+))
+  (if (< (1+ k) *iop-blks*) (aref *iop-blk-start* (1+ k)) +iop-size+))
 
 (defun iop-alloc (mode size addr)
   "AllocSysMemory(MODE, SIZE, ADDR): 0 the lowest room, 1 the highest, 2 at ADDR -> the block's address, or 0.
@@ -335,8 +335,8 @@
         0
         (progn
           (loop for j from *iop-blks* downto (+ after 2) do
-            (setf (aref *iop-blk-start* j) (aref *iop-blk-start* (- j 1)) (aref *iop-blk-size* j) (aref *iop-blk-size* (- j 1))))
-          (setf (aref *iop-blk-start* (+ after 1)) at (aref *iop-blk-size* (+ after 1)) n)
+            (setf (aref *iop-blk-start* j) (aref *iop-blk-start* (1- j)) (aref *iop-blk-size* j) (aref *iop-blk-size* (1- j))))
+          (setf (aref *iop-blk-start* (1+ after)) at (aref *iop-blk-size* (1+ after)) n)
           (setq *iop-blks* (+ *iop-blks* 1))
           at))))
 
@@ -345,12 +345,12 @@
   (declare (type (unsigned-byte 32) addr))
   (let ((k 0))
     (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k *iop-blks*) (/= (aref *iop-blk-start* k) addr)) do (setq k (+ k 1)))
+    (loop while (and (< k *iop-blks*) (/= (aref *iop-blk-start* k) addr)) do (setq k (1+ k)))
     (if (or (= k 0) (>= k *iop-blks*))
         -1
         (progn
           (loop for j from k below (- *iop-blks* 1) do
-            (setf (aref *iop-blk-start* j) (aref *iop-blk-start* (+ j 1)) (aref *iop-blk-size* j) (aref *iop-blk-size* (+ j 1))))
+            (setf (aref *iop-blk-start* j) (aref *iop-blk-start* (1+ j)) (aref *iop-blk-size* j) (aref *iop-blk-size* (1+ j))))
           (setq *iop-blks* (- *iop-blks* 1))
           0))))
 
@@ -359,7 +359,7 @@
   (declare (type (unsigned-byte 32) addr))
   (let ((k 0))
     (declare (type (unsigned-byte 32) k))
-    (loop while (and (< k *iop-blks*) (/= (aref *iop-blk-start* k) addr)) do (setq k (+ k 1)))
+    (loop while (and (< k *iop-blks*) (/= (aref *iop-blk-start* k) addr)) do (setq k (1+ k)))
     (if (or (= k 0) (>= k *iop-blks*)) (wrap 32 -1) (aref *iop-blk-size* k))))
 
 (defun iop-free-sizes (largest)
@@ -406,7 +406,7 @@
                        (say 0 "iop: more than 8 HI16 relocations before a LO16: the module does not load (-201)")
                        (return-from iop-relocate +ke-illegal-object+))
                      (setf (aref *iop-hi16-at* hi-n) off)
-                     (setq hi-n (+ hi-n 1)))
+                     (setq hi-n (1+ hi-n)))
                   (6 (let* ((w (ram-read32 a)) (lo (sext 16 (logand w #xFFFF))))
                        (ram-write32 a (logior (logand w #xFFFF0000) (logand (+ lo base) #xFFFF)))
                        (dotimes (j hi-n)
@@ -465,7 +465,7 @@
     (declare (type (unsigned-byte 32) s end n))
     (loop while (and (<= (+ s 8) end) (/= (ram-read32 s) 0) (= (ash (ram-read32 (+ s 4)) -26) 9)
                      (or (= (ram-read32 s) #x03E00008) (= (ash (ram-read32 s) -26) 2))) do
-      (setq s (+ s 8) n (+ n 1)))
+      (setq s (+ s 8) n (1+ n)))
     (and (> n 0) (<= (+ s 8) end) (= (ram-read32 s) 0) (= (ram-read32 (+ s 4)) 0))))
 
 (defun iop-load-module (elf size)
@@ -546,7 +546,7 @@
       (say 0 "iop: no room for module " (udec id) "'s start thread: it does not start (-400)")
       (return-from iop-start-module +ke-no-memory+))
     ;; the arguments at the stack's top: the strings, then argv; sp under them
-    (let* ((i (- id 1)) (top (+ stack 4096)) (argv (- top 512)) (p (+ argv 256)) (argc 1) (n0 (min path-len 200)))
+    (let* ((i (1- id)) (top (+ stack 4096)) (argv (- top 512)) (p (+ argv 256)) (argc 1) (n0 (min path-len 200)))
       (declare (type (unsigned-byte 32) i top argv p argc n0))
       (guest-move (iop-flat p) path n0)
       (iop-bus-write 8 (+ p n0) 0)
@@ -559,7 +559,7 @@
             (iop-mem-write32 (+ argv (* 4 argc)) p)
             (guest-move (iop-flat p) (+ args k) n)
             (iop-bus-write 8 (+ p n) 0)
-            (setq p (+ p n 1) k (+ k n 1) argc (+ argc 1)))))
+            (setq p (+ p n 1) k (+ k n 1) argc (1+ argc)))))
       (iop-mem-write32 (+ argv (* 4 argc)) 0)
       (setf (aref *ithr-status* th) +ths-dormant+ (aref *ithr-iprio* th) 8 (aref *ithr-attr* th) #x02000000
             (aref *ithr-option* th) 0 (aref *ithr-entry* th) (aref *iop-mod-entry* i) (aref *ithr-stack* th) stack
@@ -577,10 +577,10 @@
   (let* ((c *iop-cur*) (id (if (= c 0) 0 (aref *ithr-option* c))))
     (declare (type (unsigned-byte 32) c id))
     (unless (or (= id 0) (> id *iop-mods*))
-      (setf (aref *iop-mod-start* (- id 1)) v)
+      (setf (aref *iop-mod-start* (1- id)) v)
       (when (>= *kern-log* 1)
         (say 0 "iop: module " (udec id) "'s start returned " (hex v 8)))
-      (when (= (logand v 3) 1) (iop-free (aref *iop-mod-base* (- id 1))))
+      (when (= (logand v 3) 1) (iop-free (aref *iop-mod-base* (1- id))))
       (iop-loadfile-done id v)
       ;; the IRX given as the program: its start's return ends the run
       (when (= id *boot-irx-id*)
@@ -600,7 +600,7 @@
       (let* ((n0 (iop-mem32 (+ table 12))) (n1 (iop-mem32 (+ table 16)))
              (ver (logand (iop-mem32 (+ table 8)) #xFFFF)) (old (iop-lib-find n0 n1 (ash ver -8))) (count 0))
         (declare (type (signed-byte 32) old) (type (unsigned-byte 32) count))
-        (loop while (and (< count 512) (/= (iop-mem32 (+ table 20 (* 4 count))) 0)) do (setq count (+ count 1)))
+        (loop while (and (< count 512) (/= (iop-mem32 (+ table 20 (* 4 count))) 0)) do (setq count (1+ count)))
         (cond ((and (>= old 0) (<= (logand ver #xFF) (logand (aref *iop-lib-ver* old) #xFF))) +ke-library-found+)
               ((>= old 0)
                (setf (aref *iop-lib-ver* old) ver (aref *iop-lib-table* old) table (aref *iop-lib-count* old) count
@@ -654,7 +654,7 @@
     (declare (type (unsigned-byte 32) dst n))
     (loop while (and (/= (iop-mem32 dst) 0) (< dst (+ +iop-bootmodes+ (* 4 +iop-bootmodes-words+)))) do
       (setq dst (+ dst (* 4 (+ (ldb (byte 8 24) (iop-mem32 dst)) 1)))))
-    (when (<= (+ (- dst +iop-bootmodes+) (* 4 (+ n 1))) (* 4 +iop-bootmodes-words+))
+    (when (<= (+ (- dst +iop-bootmodes+) (* 4 (1+ n))) (* 4 +iop-bootmodes-words+))
       (dotimes (i n) (iop-mem-write32 (+ dst (* 4 i)) (iop-mem32 (+ b (* 4 i)))))
       (iop-mem-write32 (+ dst (* 4 n)) 0)
       (iop-mem-write32 #x3F4 dst)))
@@ -677,7 +677,7 @@
     (loop
       (let ((x (iop-bus-read 8 (+ a i))) (y (iop-bus-read 8 (+ b i))))
         (when (or (/= x y) (= x 0)) (return (- x y)))
-        (setq i (+ i 1))))))
+        (setq i (1+ i))))))
 
 (defun iop-dma-irq (ch)
   "DMA channel CH's interrupt code: #x20-#x26 for 0-6, #x28-#x2D for 7-12, #x27 being the bus error's ([PS2SDK]
@@ -894,7 +894,7 @@
   (if (/= *iop-fmt-va* 0)
       (let ((v (iop-mem32 *iop-fmt-va*))) (setq *iop-fmt-va* (+ *iop-fmt-va* 4)) v)
       (let ((k *iop-fmt-slot*))
-        (setq *iop-fmt-slot* (+ k 1))
+        (setq *iop-fmt-slot* (1+ k))
         (if (< k 4) (iop-gpr (+ 4 k)) (iop-mem32 (+ (iop-gpr 29) (* 4 k)))))))
 
 (declaim (type (simple-array (unsigned-byte 8) (16)) *iop-digits*))
@@ -909,17 +909,17 @@
     (unless (and (= prec 0) (= v 0))
       (loop (let ((d (mod x base)))
               (setf (aref *iop-digits* n) (if (< d 10) (+ 48 d) (+ (if (= upper 1) 55 87) d)))
-              (setq n (+ n 1) x (floor x base))
+              (setq n (1+ n) x (floor x base))
               (when (= x 0) (return)))))
     (let* ((zeros (if (and (/= prec #xFFFFFFFF) (> prec n)) (- prec n) 0))
            (len (+ n zeros (if (= sign 0) 0 1))))
       (declare (type (unsigned-byte 32) zeros len))
-      (when (and (= left 0) (= z 0)) (loop while (< len width) do (iop-out-byte 32) (setq len (+ len 1))))
+      (when (and (= left 0) (= z 0)) (loop while (< len width) do (iop-out-byte 32) (setq len (1+ len))))
       (unless (= sign 0) (iop-out-byte sign))
-      (when (and (= left 0) (= z 1)) (loop while (< len width) do (iop-out-byte 48) (setq len (+ len 1))))
+      (when (and (= left 0) (= z 1)) (loop while (< len width) do (iop-out-byte 48) (setq len (1+ len))))
       (dotimes (k zeros) (iop-out-byte 48))
-      (loop while (> n 0) do (setq n (- n 1)) (iop-out-byte (aref *iop-digits* n)))
-      (when (= left 1) (loop while (< len width) do (iop-out-byte 32) (setq len (+ len 1))))))
+      (loop while (> n 0) do (setq n (1- n)) (iop-out-byte (aref *iop-digits* n)))
+      (when (= left 1) (loop while (< len width) do (iop-out-byte 32) (setq len (1+ len))))))
   nil)
 
 (defun iop-format (fmt)
@@ -932,7 +932,7 @@
     (declare (type (unsigned-byte 32) p))
     (loop
       (let ((c (iop-bus-read 8 p)))
-        (setq p (+ p 1))
+        (setq p (1+ p))
         (cond ((= c 0) (return))
               ((/= c 37) (iop-out-byte c))
               (t (let ((left 0) (zero 0) (plus 0) (width 0) (prec #xFFFFFFFF) (f 0))
@@ -941,17 +941,17 @@
                            (cond ((= x 45) (setq left 1)) ((= x 48) (setq zero 1)) ((= x 43) (setq plus 1))
                                  ((or (= x 32) (= x 35)))
                                  (t (return))))
-                         (setq p (+ p 1)))
+                         (setq p (1+ p)))
                    (if (= (iop-bus-read 8 p) 42)
-                       (setq width (iop-next-arg) p (+ p 1))
+                       (setq width (iop-next-arg) p (1+ p))
                        (loop while (and (>= (iop-bus-read 8 p) 48) (<= (iop-bus-read 8 p) 57)) do
-                         (setq width (+ (* width 10) (- (iop-bus-read 8 p) 48)) p (+ p 1))))
+                         (setq width (+ (* width 10) (- (iop-bus-read 8 p) 48)) p (1+ p))))
                    (when (= (iop-bus-read 8 p) 46)
-                     (setq p (+ p 1) prec 0)
+                     (setq p (1+ p) prec 0)
                      (loop while (and (>= (iop-bus-read 8 p) 48) (<= (iop-bus-read 8 p) 57)) do
-                       (setq prec (+ (* prec 10) (- (iop-bus-read 8 p) 48)) p (+ p 1))))
-                   (loop while (or (= (iop-bus-read 8 p) 108) (= (iop-bus-read 8 p) 104)) do (setq p (+ p 1)))
-                   (setq f (iop-bus-read 8 p) p (+ p 1))
+                       (setq prec (+ (* prec 10) (- (iop-bus-read 8 p) 48)) p (1+ p))))
+                   (loop while (or (= (iop-bus-read 8 p) 108) (= (iop-bus-read 8 p) 104)) do (setq p (1+ p)))
+                   (setq f (iop-bus-read 8 p) p (1+ p))
                    (case f
                      ((100 105) (let ((v (iop-next-arg)))
                                   (if (logbitp 31 v)
@@ -979,7 +979,7 @@
    -> the bytes put out"
   (declare (type (unsigned-byte 8) mode) (type (unsigned-byte 32) first-slot))
   (setq *iop-out-mode* mode *iop-out-n* 0 *iop-fmt-va* 0 *iop-fmt-slot* first-slot *iop-out* (iop-gpr 4))
-  (iop-format (iop-gpr (+ 4 (- first-slot 1))))
+  (iop-format (iop-gpr (+ 4 (1- first-slot))))
   (when (= mode 1) (iop-bus-write 8 (+ *iop-out* *iop-out-n*) 0))
   *iop-out-n*)
 
@@ -1007,15 +1007,15 @@
       0
       (let ((p s) (neg 0) (b (if (or (< base 2) (> base 36)) 10 base)) (v 0))
         (declare (type (unsigned-byte 32) p neg b v))
-        (loop while (= (logand (iop-ctype (iop-bus-read 8 p)) #x08) #x08) do (setq p (+ p 1)))
-        (loop while (= (iop-bus-read 8 p) 45) do (setq p (+ p 1) neg (logxor neg 1)))
+        (loop while (= (logand (iop-ctype (iop-bus-read 8 p)) #x08) #x08) do (setq p (1+ p)))
+        (loop while (= (iop-bus-read 8 p) 45) do (setq p (1+ p) neg (logxor neg 1)))
         (let ((c (iop-bus-read 8 p)))
           (if (= c 48)
-              (let ((d (iop-bus-read 8 (+ p 1))))
-                (setq p (+ p 1))
-                (cond ((or (= d 88) (= d 120)) (setq p (+ p 1) b 16))
-                      ((or (= d 66) (= d 98)) (setq p (+ p 1) b 2))))
-              (when (or (= c 79) (= c 111)) (setq p (+ p 1) b 8))))
+              (let ((d (iop-bus-read 8 (1+ p))))
+                (setq p (1+ p))
+                (cond ((or (= d 88) (= d 120)) (setq p (1+ p) b 16))
+                      ((or (= d 66) (= d 98)) (setq p (1+ p) b 2))))
+              (when (or (= c 79) (= c 111)) (setq p (1+ p) b 8))))
         (loop
           (let* ((c (iop-bus-read 8 p))
                  (d (cond ((and (>= c 48) (<= c 57)) (- c 48))
@@ -1023,7 +1023,7 @@
                           ((and (>= c 97) (<= c 122)) (- c 87))
                           (t 9999999))))
             (when (>= d b) (return))
-            (setq v (wrap 32 (+ (* v b) d)) p (+ p 1))))
+            (setq v (wrap 32 (+ (* v b) d)) p (1+ p))))
         (unless (= endp 0) (iop-bus-write 32 endp p))
         (if (= neg 1) (wrap 32 (- 0 v)) v))))
 
@@ -1039,7 +1039,7 @@
       (loop (let ((d (iop-bus-read 8 (+ set k))))
               (when (= d 0) (return))
               (when (= d c) (setq r t) (return))
-              (setq k (+ k 1)))))
+              (setq k (1+ k)))))
     r))
 
 (defun iop-strtok (s delim)
@@ -1050,16 +1050,16 @@
   (let ((p (if (= s 0) *iop-strtok* s)) (tok 0))
     (declare (type (unsigned-byte 32) p tok))
     (unless (= p 0)
-      (loop while (and (/= (iop-bus-read 8 p) 0) (iop-in-set (iop-bus-read 8 p) delim)) do (setq p (+ p 1)))
+      (loop while (and (/= (iop-bus-read 8 p) 0) (iop-in-set (iop-bus-read 8 p) delim)) do (setq p (1+ p)))
       (if (= (iop-bus-read 8 p) 0)
           (setq *iop-strtok* 0)
           (progn
             (setq tok p)
             (loop while (and (/= (iop-bus-read 8 p) 0) (not (iop-in-set (iop-bus-read 8 p) delim))) do
-              (setq p (+ p 1)))
+              (setq p (1+ p)))
             (if (= (iop-bus-read 8 p) 0)
                 (setq *iop-strtok* 0)
-                (progn (iop-bus-write 8 p 0) (setq *iop-strtok* (+ p 1)))))))
+                (progn (iop-bus-write 8 p 0) (setq *iop-strtok* (1+ p)))))))
     tok))
 
 ;; a jmp_buf's 12 words: ra, sp, fp, s0-s7, gp (Play!'s Iop_Sysclib JMP_BUF [PLAY]; 12 words in [PS2SDK] setjmp.h)
@@ -1125,7 +1125,7 @@
 
 (defiop "sysclib" ("strcat")
   (let ((n (cstr-len (iop-cstr dst) #x100000)) (m (cstr-len (iop-cstr src) #x100000)))
-    (guest-move (+ (iop-cstr dst) n) (iop-cstr src) (+ m 1))
+    (guest-move (+ (iop-cstr dst) n) (iop-cstr src) (1+ m))
     dst))
 
 (defiop "sysclib" ("strchr" "index")
@@ -1134,7 +1134,7 @@
     (loop (let ((c (iop-bus-read 8 (+ s k))))
             (when (= c (logand ch #xFF)) (setq r (+ s k)) (return))
             (when (= c 0) (return))
-            (setq k (+ k 1))))
+            (setq k (1+ k))))
     r))
 
 (defiop "sysclib" ("strcmp")
@@ -1142,7 +1142,7 @@
 
 (defiop "sysclib" ("strcpy")
   (let ((n (cstr-len (iop-cstr src) #x100000)))
-    (guest-move (iop-cstr dst) (iop-cstr src) (+ n 1))
+    (guest-move (iop-cstr dst) (iop-cstr src) (1+ n))
     dst))
 
 (defiop "sysclib" ("rindex" "strrchr")
@@ -1151,7 +1151,7 @@
     (loop (let ((c (iop-bus-read 8 (+ s k))))
             (when (= c (logand ch #xFF)) (setq r (+ s k)))
             (when (= c 0) (return))
-            (setq k (+ k 1))))
+            (setq k (1+ k))))
     r))
 
 (defiop "sysclib" ("strlen")
@@ -1164,7 +1164,7 @@
       (let ((x (iop-bus-read 8 (+ a k))) (y (iop-bus-read 8 (+ b k))))
         (when (/= x y) (setq r (- x y)) (return))
         (when (= x 0) (return))
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     r))
 
 (defiop "sysclib" ("strncpy")

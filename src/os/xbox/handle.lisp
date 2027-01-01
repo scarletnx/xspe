@@ -37,7 +37,7 @@
   (dotimes (i +handle-count+ 0)
     (when (= (aref *hk-kind* i) +hk-free+)
       (setf (aref *hk-kind* i) kind (aref *hk-obj* i) obj)
-      (return (* 4 (+ i 1))))))
+      (return (* 4 (1+ i))))))
 
 (defun handle-index (h)
   "the table's index of handle H, or -1 when H is not a handle of the table"

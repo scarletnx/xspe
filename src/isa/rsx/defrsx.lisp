@@ -107,7 +107,7 @@
       (error "~A: ~S is not a method address" name base))
     (unless (and (integerp stride) (>= stride 4) (= (logcount stride) 1))
       (error "~A: the stride ~S is not a power of two" name stride))
-    (unless (<= (+ base (* (- count 1) stride)) #xFFFC)
+    (unless (<= (+ base (* (1- count) stride)) #xFFFC)
       (error "~A: elements beyond the method space" name))
     (dotimes (i count)
       (let ((m (rsx-method-at (+ base (* i stride)))))

@@ -75,7 +75,7 @@
              (let ((k (min iso-sector (- n done))))
                (when (< (chd-read-bytes (+ (* (the u64 s) *iso-chd-stride*) *iso-raw-skip*) (+ ea done) k) 0)
                  (return-from iso-read-raw fmt-e-io))
-               (setq done (+ done k) s (+ s 1))))
+               (setq done (+ done k) s (1+ s))))
            0)))
     ((= *iso-raw-size* iso-sector)
      (if (= (host-file-read *iso-handle* (* (the u64 lba) iso-sector) ea n) n) 0 fmt-e-io))
@@ -86,7 +86,7 @@
          (let ((k (min iso-sector (- n done))))
            (unless (= (host-file-read *iso-handle* (+ (* (the u64 s) *iso-raw-size*) *iso-raw-skip*) (+ ea done) k) k)
              (return-from iso-read-raw fmt-e-io))
-           (setq done (+ done k) s (+ s 1))))
+           (setq done (+ done k) s (1+ s))))
        0))))
 
 (defun iso-read (lba n ea)
@@ -203,7 +203,7 @@
     (declare (type u32 at count))
     (loop while (< at nlen) do
       (when (iso-name-end-p n nlen at unit) (return))
-      (setq at (+ at unit) count (+ count 1)))
+      (setq at (+ at unit) count (1+ count)))
     count))
 
 (defun iso-dirent (lba size index name max)
@@ -233,7 +233,7 @@
                   (mem-write 8 (+ name i) (if (<= c #xFF) c 63))))
               (setq *iso-file-dir* (if (logbitp 1 flags) 1 0))
               (return-from iso-dirent (the s32 k))))
-          (setq seen (+ seen 1)))
+          (setq seen (1+ seen)))
         (loop while (and (logbitp 7 (mem-read 8 (+ dir off 25)))
                          (< (setq off (iso-next-record dir off size)) size)))
         (when (< off size)
@@ -250,14 +250,14 @@
     (loop while (< start len) do
       (let ((end start))
         (declare (type u32 end))
-        (loop while (and (< end len) (/= (mem-read 8 (+ path end)) 47)) do (setq end (+ end 1)))
+        (loop while (and (< end len) (/= (mem-read 8 (+ path end)) 47)) do (setq end (1+ end)))
         (let ((rec (iso-find-in-dir lba size (+ path start) (- end start))))
           (when (= rec 0) (return-from iso-lookup fmt-e-notfound))
           (setq lba (mem-read 32 (+ rec 6)) size *iso-rec-size* mtime *iso-rec-mtime*
                 dir (if (logbitp 1 (mem-read 8 (+ rec 25))) 1 0))
           (when (and (< end len) (not (logbitp 1 (mem-read 8 (+ rec 25)))))
             (return-from iso-lookup fmt-e-notfound)))
-        (setq start (+ end 1))))
+        (setq start (1+ end))))
     (setq *iso-file-lba* lba *iso-file-size* size *iso-file-mtime* mtime *iso-file-dir* dir)
     0))
 
@@ -308,7 +308,7 @@
       (declare (type u32 s))
       (loop while (and (< s 32) (< s *iso-sectors*)) do
         (when (< (iso-read-raw s iso-sector d) 0) (return-from iso-read-volume fmt-e-io))
-        (unless (bytes= (+ d 1) "CD001") (return))
+        (unless (bytes= (1+ d) "CD001") (return))
         (when (= (mem-read 8 d) 255) (return))
         (when (and (= (mem-read 8 d) 2) (= (mem-read 8 (+ d 88)) 37) (= (mem-read 8 (+ d 89)) 47)
                    (let ((e (mem-read 8 (+ d 90)))) (or (= e 64) (= e 67) (= e 69))))
@@ -317,7 +317,7 @@
                 *iso-root-mtime* (iso-record-mtime (+ d 156))
                 *iso-joliet* 1)
           (return))
-        (setq s (+ s 1)))))
+        (setq s (1+ s)))))
   0)
 
 (defun iso-volume-name-length ()
@@ -325,5 +325,5 @@
    descriptor in *ISO-BUF*) without its trailing spaces"
   (let ((n 32))
     (declare (type u32 n))
-    (loop while (and (> n 0) (= (mem-read 8 (+ *iso-buf* 40 n -1)) 32)) do (setq n (- n 1)))
+    (loop while (and (> n 0) (= (mem-read 8 (+ *iso-buf* 40 n -1)) 32)) do (setq n (1- n)))
     n))

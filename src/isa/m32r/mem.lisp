@@ -88,7 +88,7 @@
   (let ((addr (reg gpr r2))
         (val (wrap 8 (reg gpr r1))))
     (set-mem 8 addr val)
-    (set-reg gpr r2 (wrap 32 (+ addr 1)))))
+    (set-reg gpr r2 (wrap 32 (1+ addr)))))
 
 ;;; ---- atomic lock / unlock -------------------------------------------------
 

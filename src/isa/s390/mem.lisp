@@ -114,7 +114,7 @@
       (set-g32 r (mem 32 addr))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 (defs390 lmy (:since :zarch) (:doc "Load Multiple (32, long disp)")
   (probe-fetch (ea-by b1 dl dh) (* 4 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-by b1 dl dh)) (r r1))
@@ -122,7 +122,7 @@
       (set-g32 r (mem 32 addr))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 (defs390 lmg (:since :zarch) (:doc "Load Multiple (64)")
   (probe-fetch (ea-by b1 dl dh) (* 8 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-by b1 dl dh)) (r r1))
@@ -130,7 +130,7 @@
       (set-g64 r (mem 64 addr))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 8))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 (defs390 stm (:since :s360) (:doc "Store Multiple (32)")
   (probe-store (ea-bd b1 d1) (* 4 (+ (logand (- r2 r1) 15) 1)))
@@ -139,7 +139,7 @@
       (set-mem 32 addr (g32 r))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 (defs390 stmy (:since :zarch) (:doc "Store Multiple (32, long disp)")
   (probe-store (ea-by b1 dl dh) (* 4 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-by b1 dl dh)) (r r1))
@@ -147,7 +147,7 @@
       (set-mem 32 addr (g32 r))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 (defs390 stmg (:since :zarch) (:doc "Store Multiple (64)")
   (probe-store (ea-by b1 dl dh) (* 8 (+ (logand (- r2 r1) 15) 1)))
   (let ((addr (ea-by b1 dl dh)) (r r1))
@@ -155,7 +155,7 @@
       (set-mem 64 addr (g64 r))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 8))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 ;;; ---- Move Immediate & SS Storage-to-Storage --------------------------------
 
@@ -166,7 +166,7 @@
 (defs390 mvghi (:since :zarch) (:doc "Move Halfword Immediate (64s)") (set-mem 64 (ea-bd b1 d1) (wrap 64 (sext 16 i2))))
 
 (defs390 mvc (:since :s360) (:doc "Move Characters (SS)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)))
     (with-ar b2 (probe-fetch a2 n))
     (probe-store a1 n)
     (dotimes (k n)
@@ -174,7 +174,7 @@
                (with-ar b2 (mem 8 (s390-mask-addr cpu (wrap 64 (+ a2 k)))))))))
 
 (defs390 clc (:since :s360) (:doc "Compare Logical Characters (SS)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)) (cc 0))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)) (cc 0))
     (dotimes (k n)
       (when (= cc 0)
         (let ((x1 (mem 8 (s390-mask-addr cpu (wrap 64 (+ a1 k)))))
@@ -183,7 +183,7 @@
     (set-cc cc)))
 
 (defs390 nc (:since :s360) (:doc "AND Characters (SS)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)) (nz 0))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)) (nz 0))
     (with-ar b2 (probe-fetch a2 n))
     (probe-store a1 n)
     (dotimes (k n)
@@ -194,7 +194,7 @@
     (set-cc nz)))
 
 (defs390 oc (:since :s360) (:doc "OR Characters (SS)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)) (nz 0))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)) (nz 0))
     (with-ar b2 (probe-fetch a2 n))
     (probe-store a1 n)
     (dotimes (k n)
@@ -205,7 +205,7 @@
     (set-cc nz)))
 
 (defs390 xc (:since :s360) (:doc "XOR Characters (SS)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)) (nz 0))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)) (nz 0))
     (with-ar b2 (probe-fetch a2 n))
     (probe-store a1 n)
     (dotimes (k n)
@@ -276,7 +276,7 @@
     (set-cc cc)))
 
 (defs390 tr (:since :s360) (:doc "Translate (SS)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)))
     (probe-store a1 n)
     ;; of a table over two blocks only the bytes used are accessed (7-39): they are tried first
     (when (crosses-block-p a2 256)
@@ -289,7 +289,7 @@
         (set-mem 8 p (with-ar b2 (mem 8 (s390-mask-addr cpu (wrap 64 (+ a2 idx))))))))))
 
 (defs390 trt (:since :s360) (:doc "Translate and Test (SS)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)) (cc 0))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)) (cc 0))
     (dotimes (k n)
       (when (= cc 0)
         (let* ((p (s390-mask-addr cpu (wrap 64 (+ a1 k))))
@@ -301,7 +301,7 @@
                   ((= (s390-amode cpu) 24) (set-g32 1 (logior (logand (g32 1) #xFF000000) p)))
                   (t (set-g32 1 p)))
             (set-g32 2 (logior (logand (g32 2) #xFFFFFF00) fn))
-            (setq cc (if (= (+ k 1) n) 2 1))))))
+            (setq cc (if (= (1+ k) n) 2 1))))))
     (set-cc cc)))
 
 ;;; ---- Byte-reverse loads and stores -----------------------------------------

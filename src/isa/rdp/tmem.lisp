@@ -40,11 +40,11 @@
 
 (defmacro tmem-word (rdp w)
   `(let ((i (* (logand ,w #x7FF) 2)) (tm (rdp-tmem ,rdp)))
-     (logior (ash (aref tm i) 8) (aref tm (+ i 1)))))
+     (logior (ash (aref tm i) 8) (aref tm (1+ i)))))
 
 (defmacro set-tmem-word (rdp w v)
   `(let ((i (* (logand ,w #x7FF) 2)) (tm (rdp-tmem ,rdp)) (x ,v))
-     (setf (aref tm i) (ldb (byte 8 8) x) (aref tm (+ i 1)) (ldb (byte 8 0) x))))
+     (setf (aref tm i) (ldb (byte 8 8) x) (aref tm (1+ i)) (ldb (byte 8 0) x))))
 
 ;;; ---- loads ----------------------------------------------------------------------------------
 
@@ -109,7 +109,7 @@
       (loop for row from row0 to row1 do
         (let* ((index (wrap 32 (+ (* (rdp-ti-width rdp) row) x0)))
                (src (wrap 32 (+ (rdp-ti-addr rdp)
-                                (if (= isize +siz-4+) (ash index -1) (ash index (- isize 1))))))
+                                (if (= isize +siz-4+) (ash index -1) (ash index (1- isize))))))
                (s (wrap 32 s0))
                (tc (wrap 32 (+ t0 (* (- row row0) #x200000)))))
           (declare (type u32 index src s tc))
@@ -245,7 +245,7 @@
          (set-colour dst off (- y #x80) (- y #x80) y y)))
       ((= fmt +fmt-yuv+)                ; 16 and 32 bits
        (let ((uv (tmem-word rdp (logand (logxor (ash (+ (ash base 3) s-uv) -1) (* 2 odd)) #x3FF))))
-         (setf (aref dst off) (- (ash uv -8) #x80) (aref dst (+ off 1)) (- (logand uv #xFF) #x80))
+         (setf (aref dst off) (- (ash uv -8) #x80) (aref dst (1+ off)) (- (logand uv #xFF) #x80))
          (if (or (= size +siz-16+) (logbitp 0 s))
              (let ((y (aref (rdp-tmem rdp) (logior #x800 (logand (logxor (+ (ash base 3) s) (* 4 odd)) #x7FF)))))
                (setf (aref dst (+ off 2)) y (aref dst (+ off 3)) y))
@@ -431,11 +431,11 @@
                 (bilerp
                  (fetch-point rdp tile si ti 0 0)
                  (setf (aref cc o) (logand (aref tp 0) #x1FF)
-                       (aref cc (+ o 1)) (logand (aref tp 1) #x1FF)
+                       (aref cc (1+ o)) (logand (aref tp 1) #x1FF)
                        (aref cc (+ o 2)) (aref tp 2) (aref cc (+ o 3)) (aref tp 3)))
                 (t
                  (if convert
-                     (set-colour tp 0 (sign9 (aref cc po)) (sign9 (aref cc (+ po 1))) (sign9 (aref cc (+ po 2)))
+                     (set-colour tp 0 (sign9 (aref cc po)) (sign9 (aref cc (1+ po))) (sign9 (aref cc (+ po 2)))
                                  (aref cc (+ po 3)))
                      (fetch-point rdp tile si ti 0 0))
                  (let ((r (aref tp 0)) (g (aref tp 1)) (b (aref tp 2)))
@@ -460,9 +460,9 @@
                 (fetch-quad rdp tile si sdiff ti tdiff upper upperrg)
                 (progn
                   (dotimes (k 16) (setf (aref tp k) 0))
-                  (set-colour tp 0 (sign9 (aref cc po)) (sign9 (aref cc (+ po 1))) (sign9 (aref cc (+ po 2)))
+                  (set-colour tp 0 (sign9 (aref cc po)) (sign9 (aref cc (1+ po))) (sign9 (aref cc (+ po 2)))
                               (aref cc (+ po 3)))
-                  (set-colour tp 12 (sign9 (aref cc po)) (sign9 (aref cc (+ po 1))) (sign9 (aref cc (+ po 2)))
+                  (set-colour tp 12 (sign9 (aref cc po)) (sign9 (aref cc (1+ po))) (sign9 (aref cc (+ po 2)))
                               (aref cc (+ po 3)))))
             (cond ((and bilerp (not convert))
                    (dotimes (ch 2)
@@ -470,7 +470,7 @@
                    (loop for ch from 2 below 4 do
                      (setf (aref cc (+ o ch)) (bilerp3 tp ch sfrac tfrac (on upper) center))))
                   (bilerp
-                   (let ((pr (sign9 (aref cc po))) (pg (sign9 (aref cc (+ po 1)))) (pb (sign9 (aref cc (+ po 2)))))
+                   (let ((pr (sign9 (aref cc po))) (pg (sign9 (aref cc (1+ po)))) (pb (sign9 (aref cc (+ po 2)))))
                      (dotimes (ch 2)
                        (setf (aref cc (+ o ch)) (bilerp-prev tp ch pr pg pb (on upperrg) centerrg)))
                      (loop for ch from 2 below 4 do
@@ -478,7 +478,7 @@
                   (t
                    ;; luma from the corner of the luma triangle, chroma from the chroma triangle's
                    (let* ((yo (if (on upper) 12 0)) (uo (if (on upperrg) 12 0))
-                          (y (aref tp (+ yo 2))) (u (aref tp uo)) (v (aref tp (+ uo 1))))
+                          (y (aref tp (+ yo 2))) (u (aref tp uo)) (v (aref tp (1+ uo))))
                      (set-colour cc o (+ y (ash (+ (* k0 v) #x80) -8)) (+ y (ash (+ (* k1 u) (* k2 v) #x80) -8))
                                  (+ y (ash (+ (* k3 u) #x80) -8)) y))))
             (dotimes (k 4)

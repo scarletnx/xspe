@@ -120,7 +120,7 @@
                                   (ash (if (= (spi-dir bus) 1) r (logand b #xFF)) (* 8 (spi-log-n bus))))))
                   (setf (spi-log-n bus) (+ (spi-log-n bus) 1)))
                 (when (= (spi-slave-inc bus i kind) 1)
-                  (setf (aref (spi-ptr bus) i) (logand (+ reg 1) #x7F)))
+                  (setf (aref (spi-ptr bus) i) (logand (1+ reg) #x7F)))
                 r))))))
 
 (defun spi-slave-write (bus i kind reg v)

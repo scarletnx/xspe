@@ -20,7 +20,7 @@
 
 (defmacro sat-s (w v)
   (let ((g (gensym "V")))
-    `(let ((,g ,v)) (max ,(- (ash 1 (- w 1))) (min ,(1- (ash 1 (- w 1))) ,g)))))
+    `(let ((,g ,v)) (max ,(- (ash 1 (1- w))) (min ,(1- (ash 1 (1- w))) ,g)))))
 (defmacro sat-u (w v)
   (let ((g (gensym "V")))
     `(let ((,g ,v)) (max 0 (min ,(1- (ash 1 w)) ,g)))))
@@ -63,7 +63,7 @@
 (defmacro pavgsub-body (m)
   (let ((w (mm-width m)))
     `(mm-target (lanes ,w (gr r2) (gr r3)
-                  (let ((s (wrap ,(+ w 1) (- x y)))) (logior (ash s -1) (logand s 1)))))))
+                  (let ((s (wrap ,(1+ w) (- x y)))) (logior (ash s -1) (logand s 1)))))))
 (defia64 ("pavgsub1" "pavgsub2") (:r1 :r2 :r3) (pavgsub-body %m))
 
 ;;; pcmp (A9): all ones where x = y (.eq) or x > y signed (.gt)
@@ -120,7 +120,7 @@
 (defmacro pshl-body (m o)
   (let ((w (mm-width m)))
     `(let ((n ,(if (has-o o :r3) `(gr r3) `(count5i8))))
-       (mm-target (if (> n ,(- w 1)) 0 (lanes ,w (gr r2) 0 (ash x n)))
+       (mm-target (if (> n ,(1- w)) 0 (lanes ,w (gr r2) 0 (ash x n)))
                   ,(if (has-o o :r3) '(logior (gnat r2) (gnat r3)) '(gnat r2))))))
 (defia64 ("pshl2" "pshl4") (:r1 :r2 :r3) (pshl-body %m %o))
 (defia64 ("pshl2" "pshl4") (:r1 :r2 :ccnt5) (pshl-body %m %o))
@@ -131,7 +131,7 @@
   (let ((w (mm-width m)))
     `(let ((n (min ,w ,(if (has-o o :r2) `(gr r2) 'count5b))))
        (mm-target (lanes ,w (gr r3) 0
-                    ,(if (has-c c :u) `(ash x (- n)) `(ash (sext ,w x) (- (min n ,(- w 1))))))
+                    ,(if (has-c c :u) `(ash x (- n)) `(ash (sext ,w x) (- (min n ,(1- w))))))
                   ,(if (has-o o :r2) '(logior (gnat r2) (gnat r3)) '(gnat r3))))))
 (defia64 ("pshr2" "pshr4") (:r1 :r3 :r2) (pshr-body %c %m %o))
 (defia64 ("pshr2" "pshr4") (:r1 :r3 :cnt5) (pshr-body %c %m %o))
@@ -139,7 +139,7 @@
 ;;; mix (I2): the left (odd) or right (even) elements of r2 and r3,
 ;;; interleaved, r2's above
 (defmacro mix-body (c m)
-  (let* ((w (mm-width m)) (n (floor 64 w)) (start (if (has-c c :l) (- n 1) (- n 2))))
+  (let* ((w (mm-width m)) (n (floor 64 w)) (start (if (has-c c :l) (1- n) (- n 2))))
     `(let ((a (gr r2)) (b (gr r3)))
        (mm-target ,(mm-concat w (loop for i from start downto 0 by 2 append (list `(el a ,w ,i) `(el b ,w ,i))))))))
 (defia64 ("mix1" "mix2" "mix4") (:r1 :r2 :r3) (mix-body %c %m))
@@ -171,14 +171,14 @@
   (let* ((w (mm-width m)) (h (floor w 2)) (n (floor 64 w))
          (sat (lambda (v) (if (has-c c :uss) `(sat-u ,h (sext ,w ,v)) `(sat-s ,h (sext ,w ,v))))))
     `(let ((a (gr r2)) (b (gr r3)))
-       (mm-target ,(mm-concat h (append (loop for i from (- n 1) downto 0 collect (funcall sat `(el b ,w ,i)))
-                                        (loop for i from (- n 1) downto 0 collect (funcall sat `(el a ,w ,i)))))))))
+       (mm-target ,(mm-concat h (append (loop for i from (1- n) downto 0 collect (funcall sat `(el b ,w ,i)))
+                                        (loop for i from (1- n) downto 0 collect (funcall sat `(el a ,w ,i)))))))))
 (defia64 ("pack2" "pack4") (:r1 :r2 :r3) (pack-body %c %m))
 
 ;;; unpack (I2): the high (.h) or low (.l) halves' elements of r2 and r3,
 ;;; interleaved, r2's above
 (defmacro unpack-body (c m)
-  (let* ((w (mm-width m)) (n (floor 64 w)) (from (if (has-c c :h) (- n 1) (- (floor n 2) 1))))
+  (let* ((w (mm-width m)) (n (floor 64 w)) (from (if (has-c c :h) (1- n) (- (floor n 2) 1))))
     `(let ((a (gr r2)) (b (gr r3)))
        (mm-target ,(mm-concat w (loop for i from from downto (- from (floor n 2) -1)
                                       append (list `(el a ,w ,i) `(el b ,w ,i))))))))

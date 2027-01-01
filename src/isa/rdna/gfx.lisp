@@ -123,12 +123,12 @@
 (defun rdna-gfx-put32 (code pc w)
   (declare (type (simple-array (unsigned-byte 32) (32768)) code) (type u32 pc w))
   (setf (aref code pc) w)
-  (+ pc 1))
+  (1+ pc))
 
 (defun rdna-gfx-put64 (code pc w)
   (declare (type (simple-array (unsigned-byte 32) (32768)) code) (type u32 pc) (type u64 w))
   (setf (aref code pc) (wrap 32 w)
-        (aref code (+ pc 1)) (wrap 32 (ash w -32)))
+        (aref code (1+ pc)) (wrap 32 (ash w -32)))
   (+ pc 2))
 
 (defun rdna-gfx-emit-vop1 (code pc base vdst src0)
@@ -282,7 +282,7 @@
                 (setq pc (rdna-gfx-emit-vop1 code pc (rdna-gfx-enc v_mov_b32) 4 242))
                 (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w0 +gfx-exp-pos0+ 15 0 1 0)))
                 (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w1 1 2 3 4)))
-                (setf (aref code br-vtx) (logior (logand (aref code br-vtx) #xFFFF0000) (logand (- pc (+ br-vtx 1)) #xFFFF)))
+                (setf (aref code br-vtx) (logior (logand (aref code br-vtx) #xFFFF0000) (logand (- pc (1+ br-vtx)) #xFFFF)))
                 (setq pc (rdna-gfx-emit-sopp code pc (rdna-gfx-enc s_endpgm) 0))
                 (setq *rdna-gfx-last-vgprs* 8 *rdna-gfx-last-sgprs* 20)
                 pc))
@@ -295,11 +295,11 @@
          (when (> nvary 15) (return-from rdna-build-gfx-vs 0))
          ,(cond
             (g10
-             `(let ((pc 0) (stride (* (+ 1 nvary) 16)) (maxv (+ 4 (* 4 (+ 1 nvary)))))
+             `(let ((pc 0) (stride (* (1+ nvary) 16)) (maxv (+ 4 (* 4 (1+ nvary)))))
                 (declare (type u32 pc stride maxv))
                 (setq pc (rdna-gfx-mov-v-imm code pc 2 stride))
                 (setq pc (rdna-gfx-emit-vop3 code pc (rdna-gfx-enc-vop3 v_mul_lo_u32) 1 (+ 256 0) (+ 256 2) 128))
-                (dotimes (k (+ 1 nvary))
+                (dotimes (k (1+ nvary))
                   (setq pc (rdna-gfx-put64 code pc
                                            (logior (rdna-gfx-enc global_load_dwordx4)
                                                    (logand (* 16 k) ,off-mask)
@@ -312,12 +312,12 @@
                   (let ((vb (+ 8 (* 4 k))))
                     (declare (type u32 vb))
                     (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w0 (+ +gfx-exp-param0+ k) 15 0 0 0)))
-                    (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w1 vb (+ vb 1) (+ vb 2) (+ vb 3))))))
+                    (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w1 vb (1+ vb) (+ vb 2) (+ vb 3))))))
                 (setq pc (rdna-gfx-emit-sopp code pc (rdna-gfx-enc s_endpgm) 0))
                 (setq *rdna-gfx-last-vgprs* maxv *rdna-gfx-last-sgprs* 8)
                 pc))
             (g11
-             `(let ((pc 0) (br-vtx 0) (stride (* (+ 1 nvary) 16)) (maxv (+ 8 (* 4 (+ 1 nvary)))))
+             `(let ((pc 0) (br-vtx 0) (stride (* (1+ nvary) 16)) (maxv (+ 8 (* 4 (1+ nvary)))))
                 (declare (type u32 pc br-vtx stride maxv))
                 ;; Merged ES+GS ABI: s3=merged_wave_info, s5=gs_attr_offset, s[8:9]=vtx_va,
                 ;; s[12:15]=attr_ring V# (srsrc=3 when nvary>0), v0=passthrough prim, v5=vertex_id.
@@ -342,7 +342,7 @@
                 (setq pc (rdna-gfx-emit-sopp code pc (rdna-gfx-enc s_cbranch_execz) 0))
                 (setq pc (rdna-gfx-mov-v-imm code pc 7 stride))
                 (setq pc (rdna-gfx-emit-vop3 code pc (rdna-gfx-enc-vop3 v_mul_lo_u32) 7 (+ 256 5) (+ 256 7) 128))
-                (dotimes (k (+ 1 nvary))
+                (dotimes (k (1+ nvary))
                   (setq pc (rdna-gfx-put64 code pc
                                            (logior (rdna-gfx-enc global_load_dwordx4)
                                                    (logand (* 16 k) ,off-mask)
@@ -374,7 +374,7 @@
                 ;; Position export (last export after attr ring waitcnt, avoiding GFX11 has_attr_ring_wait_bug)
                 (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w0 +gfx-exp-pos0+ 15 0 1 0)))
                 (setq pc (rdna-gfx-put32 code pc (rdna-gfx-exp-w1 8 9 10 11)))
-                (setf (aref code br-vtx) (logior (logand (aref code br-vtx) #xFFFF0000) (logand (- pc (+ br-vtx 1)) #xFFFF)))
+                (setf (aref code br-vtx) (logior (logand (aref code br-vtx) #xFFFF0000) (logand (- pc (1+ br-vtx)) #xFFFF)))
                 (setq pc (rdna-gfx-emit-sopp code pc (rdna-gfx-enc s_endpgm) 0))
                 (setq *rdna-gfx-last-vgprs* maxv *rdna-gfx-last-sgprs* 24)
                 pc))

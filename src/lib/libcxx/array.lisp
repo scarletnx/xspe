@@ -43,14 +43,14 @@
           (declare (type :size i))
           (loop while (< i N) do
             (op "=" (deref (p+ (@ "elems_") i)) u)
-            (setq i (+ i 1)))))
+            (setq i (1+ i)))))
       (:method "swap" ((y (:ref "array"))) :void
         (:constexpr t :noexcept ("is_nothrow_swappable_v" T))
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i N) do
             (adl "swap" (:using "std::swap") (deref (p+ (@ "elems_") i)) (deref (p+ (field y "elems_") i)))
-            (setq i (+ i 1)))))
+            (setq i (1+ i)))))
       (:method "begin" () "iterator" (:constexpr t :noexcept t) (ret (@ "elems_")))
       (:method "begin" () "const_iterator" (:constexpr t :const t :noexcept t) (ret (@ "elems_")))
       (:method "end" () "iterator" (:constexpr t :noexcept t) (ret (p+ (@ "elems_") N)))
@@ -81,8 +81,8 @@
         (ret (deref (p+ (@ "elems_") pos))))
       (:method "front" () "reference" (:constexpr t) (ret (deref (@ "elems_"))))
       (:method "front" () "const_reference" (:constexpr t :const t) (ret (deref (@ "elems_"))))
-      (:method "back" () "reference" (:constexpr t) (ret (deref (p+ (@ "elems_") (- N 1)))))
-      (:method "back" () "const_reference" (:constexpr t :const t) (ret (deref (p+ (@ "elems_") (- N 1)))))
+      (:method "back" () "reference" (:constexpr t) (ret (deref (p+ (@ "elems_") (1- N)))))
+      (:method "back" () "const_reference" (:constexpr t :const t) (ret (deref (p+ (@ "elems_") (1- N)))))
       (:method "data" () (:ptr T) (:constexpr t :noexcept t) (ret (@ "elems_")))
       (:method "data" () (:ptr (:const T)) (:constexpr t :const t :noexcept t) (ret (@ "elems_"))))
 

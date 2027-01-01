@@ -86,7 +86,7 @@
   (:asm "MASKMOVQ mm1, mm2") (:page "MASKMOVQ") (:opsize 32) (:cpuid :sse)
   (x86-mmx-enter)
   (when (= (bit-at mask 7) 1) (set-mem 8 rdi (wrap 8 src)))
-  (when (= (bit-at mask 15) 1) (set-mem 8 (wrap 64 (+ rdi 1)) (bit-field src 8 8)))
+  (when (= (bit-at mask 15) 1) (set-mem 8 (wrap 64 (1+ rdi)) (bit-field src 8 8)))
   (when (= (bit-at mask 23) 1) (set-mem 8 (wrap 64 (+ rdi 2)) (bit-field src 16 8)))
   (when (= (bit-at mask 31) 1) (set-mem 8 (wrap 64 (+ rdi 3)) (bit-field src 24 8)))
   (when (= (bit-at mask 39) 1) (set-mem 8 (wrap 64 (+ rdi 4)) (bit-field src 32 8)))

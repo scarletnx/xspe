@@ -233,8 +233,8 @@
   (declare (type vec4 a b) (type (unsigned-byte 3) n))
   (let ((s (fmul :f32 :rne (lane 32 a 0) (lane 32 b 0))))
     (declare (type u32 s))
-    (dotimes (k (- n 1) s)
-      (setq s (fadd :f32 :rne s (fmul :f32 :rne (lane 32 a (+ k 1)) (lane 32 b (+ k 1))))))))
+    (dotimes (k (1- n) s)
+      (setq s (fadd :f32 :rne s (fmul :f32 :rne (lane 32 a (1+ k)) (lane 32 b (1+ k))))))))
 
 (defun f32-floor (x)
   "the float bits of floor(X) (X float bits): exact, -0 kept"
@@ -530,12 +530,12 @@
          ,(format nil "~(~A~) register I as a vec4" name)
          (declare (type shade sh) (type u32 i))
          (let ((a (,slot sh)) (b (* 4 i)))
-           (logior (ash (aref a b) 96) (ash (aref a (+ b 1)) 64) (ash (aref a (+ b 2)) 32) (aref a (+ b 3)))))
+           (logior (ash (aref a b) 96) (ash (aref a (1+ b)) 64) (ash (aref a (+ b 2)) 32) (aref a (+ b 3)))))
        (defun ,set (sh i v)
          ,(format nil "~(~A~) register I := V" name)
          (declare (type shade sh) (type u32 i) (type vec4 v))
          (let ((a (,slot sh)) (b (* 4 i)))
-           (setf (aref a b) (lane 32 v 0) (aref a (+ b 1)) (lane 32 v 1)
+           (setf (aref a b) (lane 32 v 0) (aref a (1+ b)) (lane 32 v 1)
                  (aref a (+ b 2)) (lane 32 v 2) (aref a (+ b 3)) (lane 32 v 3)))
          nil))))
 
@@ -636,8 +636,8 @@
     (6 (rmw-op :umin 32 old val))
     (7 (rmw-op :umax 32 old val))
     (8 val)
-    (9 (if (>= old val) 0 (wrap 32 (+ old 1))))
-    (10 (if (or (= old 0) (> old val)) val (wrap 32 (- old 1))))
+    (9 (if (>= old val) 0 (wrap 32 (1+ old))))
+    (10 (if (or (= old 0) (> old val)) val (wrap 32 (1- old))))
     (t val)))
 
 (defvar *shade-atomic-readonly* nil

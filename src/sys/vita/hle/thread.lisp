@@ -275,7 +275,7 @@
       (when (and (= (aref *thr-state* i) +thr-blocked+) (= (aref *thr-wait-kind* i) kind)
                  (= (aref *thr-wait-obj* i) obj))
         (setf (aref *thr-state* i) +thr-run+ (aref *thr-wake-at* i) 0)
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun thread-wake-one (kind obj)
@@ -332,7 +332,7 @@
           (if (= o +max-objects+)
               (progn (when (/= stack 0) (mem-free stack)) +kerr-no-memory+)
               (progn
-                (when (= i *thr-count*) (setq *thr-count* (wrap 32 (+ i 1))))
+                (when (= i *thr-count*) (setq *thr-count* (wrap 32 (1+ i))))
                 (setf (aref *obj-a* o) i
                       (aref *thr-state* i) +thr-dormant+ (aref *thr-uid* i) (obj-uid o) (aref *thr-entry* i) entry
                       (aref *thr-prio* i) prio (aref *thr-attr* i) attr (aref *thr-stack* i) stack
@@ -647,7 +647,7 @@
   (declare (type u32 ckind cobj o mkind mkey timeout))
   (let ((i *cur-thread*))
     (case (thread-phase)
-      (0 (if (/= (aref *obj-a* o) (+ i 1))
+      (0 (if (/= (aref *obj-a* o) (1+ i))
              (if (= mkind +w-mutex+) +kerr-mutex-not-owned+ +kerr-lwmutex-not-owned+)
              (progn
                (setf (aref *thr-saved* i) (aref *obj-b* o) (aref *obj-a* o) 0 (aref *obj-b* o) 0
@@ -655,12 +655,12 @@
                (thread-wake mkind mkey)
                (if (= (thread-block-once ckind cobj (wait-end (timeout-usec timeout))) 1)
                    0
-                   (progn (setf (aref *obj-a* o) (+ i 1) (aref *obj-b* o) (aref *thr-saved* i)) 0)))))
+                   (progn (setf (aref *obj-a* o) (1+ i) (aref *obj-b* o) (aref *thr-saved* i)) 0)))))
       (t
        (when (and (= (thread-phase) 1) (= (thread-timed-out-p) 1)) (setf (aref *thr-result* i) +kerr-wait-timeout+))
        (set-thread-phase 2)
        (if (= (aref *obj-a* o) 0)
-           (progn (setf (aref *obj-a* o) (+ i 1) (aref *obj-b* o) (aref *thr-saved* i))
+           (progn (setf (aref *obj-a* o) (1+ i) (aref *obj-b* o) (aref *thr-saved* i))
                   (set-thread-phase 0)
                   (aref *thr-result* i))
            (progn (thread-block mkind mkey 0) 0))))))

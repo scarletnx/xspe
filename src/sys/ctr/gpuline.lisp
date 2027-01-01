@@ -11,7 +11,7 @@
 (defun xfer-plain-p (va size)
   "is [VA, VA + SIZE) all in the linear heap's window or all in VRAM's, and mapped?"
   (declare (type u32 va size))
-  (let ((last (wrap 32 (+ va (- size 1)))))
+  (let ((last (wrap 32 (+ va (1- size)))))
     (declare (type u32 last))
     (and (>= last va)
          (or (and (linear-p va) (linear-p last))

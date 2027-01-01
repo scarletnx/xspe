@@ -532,7 +532,7 @@
     (let ((n (length ops))
           (vec (make-array (length ops))))
       (loop for o in ops for i from 0
-            do (let* ((id (if (> (po-id o) 0) (po-id o) (+ i 1)))
+            do (let* ((id (if (> (po-id o) 0) (po-id o) (1+ i)))
                       (tg (or (po-target-group o)
                               (passplan-infer-target-group (po-kind o) (po-accesses o)))))
                  (setf (aref vec i)
@@ -561,7 +561,7 @@
     (let ((n (length vec)) (edges nil))
       (dotimes (i n)
         (let ((oi (aref vec i)))
-          (loop for j from (+ i 1) below n
+          (loop for j from (1+ i) below n
                 for oj = (aref vec j)
                 do (dolist (a (po-accesses oi))
                      (dolist (b (po-accesses oj))
@@ -570,7 +570,7 @@
                            ;; prune only when an intervening op k strictly full-overwrites the
                            ;; overlapping resource (breaking direct dataflow from i to j)
                            (let ((killed nil))
-                             (loop for k from (+ i 1) below j
+                             (loop for k from (1+ i) below j
                                    for ok = (aref vec k)
                                    do (dolist (c (po-accesses ok))
                                         (when (and (pass-access-any-covers-p c a)
@@ -609,7 +609,7 @@
     "T when written access ACC of op IDX is never read by any later live op before a live pure full-overwrite,
      and is not live at frame end. Returns (values dead-p reason-string)"
     (let ((n (length vec)))
-      (loop for j from (+ idx 1) below n
+      (loop for j from (1+ idx) below n
             when (aref alive j)
               do (let ((oj (aref vec j)))
                    ;; check reads before overwrites within the same op (e.g. :read-write reads first!)
@@ -639,7 +639,7 @@
            (changed t))
       (loop while changed do
         (setq changed nil)
-        (loop for i from (- n 1) downto 0
+        (loop for i from (1- n) downto 0
               when (and (aref alive i)
                         (member (po-kind (aref vec i)) '(:clear :fill :write-back)))
                 do (let* ((oi (aref vec i))
@@ -729,7 +729,7 @@
             (values (nreverse picked) tot cov))
           ;; Exact bitmask DP over requirement submasks 0..FULL-MASK (arbitrary candidate count)
           (let* ((inf 1000000000)
-                 (n-states (+ full-mask 1))
+                 (n-states (1+ full-mask))
                  (dp (make-array n-states :initial-element inf))
                  (cnt (make-array n-states :initial-element inf))
                  (prev (make-array n-states :initial-element nil)))
@@ -833,7 +833,7 @@
                (out nil))
           (dotimes (w nworkers (nreverse out))
             (let* ((rem (- total-bytes offset))
-                   (wb (if (= w (- nworkers 1)) rem (min rem bytes-per-worker))))
+                   (wb (if (= w (1- nworkers)) rem (min rem bytes-per-worker))))
               (when (> wb 0)
                 (let ((res-tile-b (min wb tile-cap))
                       (w-tiles (max 1 (ceiling wb tile-cap)))
@@ -1103,7 +1103,7 @@
                       (when (pa-writes-p a)
                         (let ((fm (cdr (assoc (pa-res a) final-residency :test #'equal))))
                           (when (and fm
-                                     (not (loop for j from (+ i 1) below n
+                                     (not (loop for j from (1+ i) below n
                                                 thereis (some (lambda (b) (and (equal (pa-res b) (pa-res a))
                                                                                (pa-writes-p b)))
                                                               (po-accesses (aref vec j))))))
@@ -1133,9 +1133,9 @@
               ;; Exact branch-and-bound when state space is bounded (n <= 10)
               (if (<= n 10)
                   (let ((cur (make-array n :initial-element nil))
-                        (suffix-lb (make-array (+ n 1) :initial-element 0)))
-                    (loop for i from (- n 1) downto 0
-                          do (setf (aref suffix-lb i) (+ (aref suffix-lb (+ i 1)) (cdar (aref unary i)))))
+                        (suffix-lb (make-array (1+ n) :initial-element 0)))
+                    (loop for i from (1- n) downto 0
+                          do (setf (aref suffix-lb i) (+ (aref suffix-lb (1+ i)) (cdar (aref unary i)))))
                     (labels ((dfs (idx acc)
                                (when (>= (+ acc (aref suffix-lb idx)) best-cost)
                                  (return-from dfs nil))
@@ -1152,9 +1152,9 @@
                                          (let ((mu (passplan-engine-memory host (aref cur (first ed)))))
                                            (incf ec-add (passplan-transfer-cost host mu me (fourth ed)))))
                                        (let ((next-acc (+ acc c ec-add)))
-                                         (when (< (+ next-acc (aref suffix-lb (+ idx 1))) best-cost)
+                                         (when (< (+ next-acc (aref suffix-lb (1+ idx))) best-cost)
                                            (setf (aref cur idx) e)
-                                           (dfs (+ idx 1) next-acc))))))))
+                                           (dfs (1+ idx) next-acc))))))))
                       (dfs 0 0)))
                   ;; Iterative deterministic coordinate-descent min-cut for larger DAGs
                   (let ((improved t) (sweeps 0))
@@ -1560,7 +1560,7 @@
            (step-arr (coerce steps 'vector))
            (op->step (make-hash-table :test 'eql))
            (id->idx (make-hash-table :test 'eql))
-           (boundary-masks (make-array (+ m 1) :initial-element 0))
+           (boundary-masks (make-array (1+ m) :initial-element 0))
            (barriers nil)
            (transfers nil)
            (total-b 0)
@@ -1588,7 +1588,7 @@
                                                (and (equal (getf tr :res) (pe-res e))
                                                     (eq (getf tr :from-mem) ma)
                                                     (eq (getf tr :to-mem) mb)
-                                                    (> (getf tr :before-step) (+ sa 1))))
+                                                    (> (getf tr :before-step) (1+ sa))))
                                              transfers)))
                       (unless (or already
                                   (find-if (lambda (tr)
@@ -1600,14 +1600,14 @@
                           (let ((xbc (if (> xm 0) (getf (passplan-barrier-cover host xm) :cost) 0)))
                             (incf total-x (max 0 (- xc xbc)))
                             (setq needed-mask (logior needed-mask xm))
-                            (push (list :before-step (+ si 1)
+                            (push (list :before-step (1+ si)
                                         :res (pe-res e)
                                         :from-mem ma :to-mem mb
                                         :bytes eb :cost (max 0 (- xc xbc))
                                         :domains (passplan-mask-domains xm)
                                         :edge e)
                                   step-xfers))))))
-                  (loop for b from (+ sa 1) below si
+                  (loop for b from (1+ sa) below si
                         when (and (null b-flush) (/= (logand (aref boundary-masks b) pb) 0))
                           do (setq b-flush b))
                   (when b-flush
@@ -1627,7 +1627,7 @@
             (let ((cov (passplan-barrier-cover host needed-mask)))
               (setf (aref boundary-masks si) (getf cov :mask))
               (incf total-b (getf cov :cost))
-              (push (list :before-step (+ si 1)
+              (push (list :before-step (1+ si)
                           :primitives (getf cov :primitives)
                           :domains (getf cov :domains)
                           :required-domains (passplan-mask-domains needed-mask)
@@ -1672,7 +1672,7 @@
             (dotimes (i m)
               (unless (aref used i)
                 (let ((grp (list i)))
-                  (loop for j from (+ i 1) below m
+                  (loop for j from (1+ i) below m
                         when (and (not (aref used j))
                                   (every (lambda (g)
                                            (and (passplan-engines-async-p host
@@ -1959,7 +1959,7 @@
               (dotimes (i live-n)
                 (let* ((oi (aref live-vec i))
                        (pi-pos (gethash (po-id oi) op-pos)))
-                  (loop for j from (+ i 1) below live-n
+                  (loop for j from (1+ i) below live-n
                         for oj = (aref live-vec j)
                         for pj-pos = (gethash (po-id oj) op-pos)
                         do (dolist (a (po-accesses oi))
@@ -1977,11 +1977,11 @@
               ;; 4. Barrier & cache-domain coverage check over every live DAG edge
               (let* ((m (length steps))
                      (step-arr (coerce steps 'vector))
-                     (bmasks (make-array (+ m 1) :initial-element 0)))
+                     (bmasks (make-array (1+ m) :initial-element 0)))
                 ;; Recompute each barrier's actual mask from host declaration when host is available
                 (dolist (b barriers)
                   (let* ((bs (getf b :before-step))
-                         (idx (and (integerp bs) (- bs 1)))
+                         (idx (and (integerp bs) (1- bs)))
                          (bm 0))
                     (when (and idx (>= idx 0) (< idx m))
                       (if h
@@ -2042,8 +2042,8 @@
                                                               (eq (getf tr :from-mem) ma)
                                                               (eq (getf tr :to-mem) mb)
                                                               (integerp bs)
-                                                              (> bs (+ sa 1))
-                                                              (<= bs (+ sb 1)))))
+                                                              (> bs (1+ sa))
+                                                              (<= bs (1+ sb)))))
                                                      (getf plan :transfers))))
                                  (unless found
                                    (fail :missing-transfer
@@ -2055,7 +2055,7 @@
                                 (cb (passplan-domain-bit (pe-cons-domain e)))
                                 (b-flush nil)
                                 (b-inv nil))
-                           (loop for b from (+ sa 1) to sb
+                           (loop for b from (1+ sa) to sb
                                  when (and (null b-flush) (/= (logand (aref bmasks b) pb) 0))
                                    do (setq b-flush b))
                            (when b-flush
@@ -2468,7 +2468,7 @@
   (declare (type u64 bytes chunk-bytes))
   (cond ((= bytes 0) 0)
         ((= chunk-bytes 0) 1)
-        (t (let ((c (+ (floor (- bytes 1) chunk-bytes) 1)))
+        (t (let ((c (+ (floor (1- bytes) chunk-bytes) 1)))
              (declare (type u64 c))
              (if (> c #xFFFFFFFF) #xFFFFFFFF (logand c #xFFFFFFFF))))))
 
@@ -2481,7 +2481,7 @@
                       (ash usable-cap -1)
                       usable-cap))
              (eff (if (> cap 0) cap 1))
-             (tcnt (+ (floor (- bytes 1) eff) 1)))
+             (tcnt (+ (floor (1- bytes) eff) 1)))
         (declare (type u64 cap eff tcnt))
         (cond ((< tcnt 2) 2)
               ((> tcnt #xFFFFFFFF) #xFFFFFFFF)
@@ -2759,9 +2759,9 @@
       (dotimes (i k)
         (when (= (aref (ppe-knee env) i) n) (setq dup t)))
       (unless dup
-        (loop while (and (> k 0) (> (aref (ppe-knee env) (- k 1)) n))
-              do (setf (aref (ppe-knee env) k) (aref (ppe-knee env) (- k 1)))
-                 (setq k (- k 1)))
+        (loop while (and (> k 0) (> (aref (ppe-knee env) (1- k)) n))
+              do (setf (aref (ppe-knee env) k) (aref (ppe-knee env) (1- k)))
+                 (setq k (1- k)))
         (setf (aref (ppe-knee env) k) n
               (ppe-nknee env) (+ (ppe-nknee env) 1)))))
   nil)
@@ -2791,7 +2791,7 @@
       (when (and (> cap 0) (> item-in 0) (>= cap fixed-in))
         (pp-rt-env-knee env (+ (floor (- cap fixed-in) item-in) 1) max-n))
       (when (and (> minb 0) (> item-in 0) (> minb fixed-in))
-        (pp-rt-env-knee env (floor (+ (- minb fixed-in) (- item-in 1)) item-in) max-n))))
+        (pp-rt-env-knee env (floor (+ (- minb fixed-in) (1- item-in)) item-in) max-n))))
   (let ((k 0) (lo 1))
     (declare (type u32 k) (type u64 lo))
     (loop while (<= lo max-n)
@@ -2813,13 +2813,13 @@
                             (setq b a))
                           (let ((s (ppe-nseg env)))
                             (declare (type u32 s))
-                            (when (or (= s 0) (/= (aref (ppe-dom env) (- s 1)) d))
+                            (when (or (= s 0) (/= (aref (ppe-dom env) (1- s)) d))
                               (when (< s +pp-rt-max-segs+)
                                 (setf (aref (ppe-from env) s) n
                                       (aref (ppe-dom env) s) d
-                                      (ppe-nseg env) (+ s 1)))))
-                          (setq n (+ b 1))))
-               (setq lo (+ hi 1) k (+ k 1)))))
+                                      (ppe-nseg env) (1+ s)))))
+                          (setq n (1+ b))))
+               (setq lo (1+ hi) k (1+ k)))))
   (ppe-nseg env))
 
 (defun pp-rt-pick-domain (tbl op-kind items bytes src-mem dst-mem)
@@ -2880,7 +2880,7 @@
           (aref (ppd-op-xfer-in dag) i) 0
           (aref (ppd-op-xfer-out dag) i) 0
           (aref (ppd-op-bmask dag) i) 0
-          (ppd-nops dag) (+ i 1))
+          (ppd-nops dag) (1+ i))
     i))
 
 (defun pp-rt-dag-eval-cost (dag tbl)
@@ -2936,7 +2936,7 @@
             (ro (aref (ppd-op-res-out dag) i)))
         (declare (type u32 k ro))
         (when (and (/= ro 0) (or (= k +pp-op-clear+) (= k +pp-op-fill+)))
-          (let ((j (+ i 1)) (dead 0) (stop 0))
+          (let ((j (1+ i)) (dead 0) (stop 0))
             (declare (type u32 j) (type u8 dead stop))
             (loop while (and (< j n) (= stop 0)) do
               (cond ((= (aref (ppd-op-res-in dag) j) ro)
@@ -2944,7 +2944,7 @@
                     ((and (= (aref (ppd-op-res-out dag) j) ro)
                           (logbitp 0 (aref (ppd-op-flags dag) j)))
                      (setq dead 1 stop 1))
-                    (t (setq j (+ j 1)))))
+                    (t (setq j (1+ j)))))
             (setf (aref (ppd-op-dead dag) i) dead)))))
     ;; 2. Build direct RAW/WAR/WAW hazard edges between live ops
     (setf (ppd-nedges dag) 0)
@@ -2953,7 +2953,7 @@
         (let ((ri (aref (ppd-op-res-in dag) i))
               (ro (aref (ppd-op-res-out dag) i))
               (bi (aref (ppd-op-bytes dag) i))
-              (j (+ i 1))
+              (j (1+ i))
               (stop 0))
           (declare (type u32 ri ro j) (type u64 bi) (type u8 stop))
           (loop while (and (< j n) (= stop 0)) do
@@ -2975,12 +2975,12 @@
                           (aref (ppd-edge-to dag) ne) j
                           (aref (ppd-edge-bytes dag) ne) eb
                           (aref (ppd-edge-kind dag) ne) ek
-                          (ppd-nedges dag) (+ ne 1))
+                          (ppd-nedges dag) (1+ ne))
                     (when (= ek 1)
                       (setf (aref (ppd-op-in-mem dag) j) #xFFFFFFFF))
                     (when (and (/= ek 2) (logbitp 0 (aref (ppd-op-flags dag) j)))
                       (setq stop 1))))))
-            (setq j (+ j 1))))))
+            (setq j (1+ j))))))
     ;; 3. Initialise each live op to its cheapest legal domain (or pinned domain)
     (dotimes (i n)
       (when (= (aref (ppd-op-dead dag) i) 0)
@@ -2998,7 +2998,7 @@
           (sweep 0) (changed 1))
       (declare (type u64 best-cost) (type u32 sweep) (type u8 changed))
       (loop while (and (= changed 1) (< sweep 12)) do
-        (setq changed 0 sweep (+ sweep 1))
+        (setq changed 0 sweep (1+ sweep))
         (dotimes (i n)
           (when (and (= (aref (ppd-op-dead dag) i) 0)
                      (not (logbitp 1 (aref (ppd-op-flags dag) i))))

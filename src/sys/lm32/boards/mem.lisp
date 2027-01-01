@@ -45,6 +45,6 @@
 (defun lmb-peek32 (addr)
   (declare (type u32 addr))
   (logior (ash (lm32b-map-peek8 addr) 24)
-          (ash (lm32b-map-peek8 (wrap 32 (+ addr 1))) 16)
+          (ash (lm32b-map-peek8 (wrap 32 (1+ addr))) 16)
           (ash (lm32b-map-peek8 (wrap 32 (+ addr 2))) 8)
           (lm32b-map-peek8 (wrap 32 (+ addr 3)))))

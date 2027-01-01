@@ -33,11 +33,11 @@
       (loop while (and (< p end) (= stop 0)) do
         (let ((ty (wr8 p)) (n 0) (shift 0) (more 1))
           (declare (type (unsigned-byte 64) n shift more ty))
-          (setq p (+ p 1))
+          (setq p (1+ p))
           (loop while (and (< p end) (< shift 35) (= more 1)) do
             (let ((b (wr8 p)))
               (declare (type (unsigned-byte 64) b))
-              (setq n (logior n (ash (logand b #x7F) shift)) shift (+ shift 7) p (+ p 1))
+              (setq n (logior n (ash (logand b #x7F) shift)) shift (+ shift 7) p (1+ p))
               (when (= (logand b #x80) 0) (setq more 0))))
           (if (> n (- end p))
               (setq stop 1)
@@ -54,7 +54,7 @@
       ;; the newlines and NULs at the text's end go. The text is staged in the flat space, where the log reads it
       (loop while (and (> tn 0) (/= buf 0)
                        (or (= (mem-read 8 (+ buf tn -1)) 10) (= (mem-read 8 (+ buf tn -1)) 0)))
-            do (setq tn (- tn 1)))
+            do (setq tn (1- tn)))
       (when (and (> tn 0) (/= buf 0))
         (let ((fbuf (if (= fn 0) 0 (stage-alloc (wrap 32 fn)))))
           (declare (type (unsigned-byte 32) fbuf))

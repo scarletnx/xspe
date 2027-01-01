@@ -154,7 +154,7 @@
     (when (< line +screen-h+)
       (lspc-render-line line))
     (z80-catch-up)
-    (setq line (+ line 1))
+    (setq line (1+ line))
     (when (= line +screen-h+)
       ;; VBlank begins: raise level 1 IRQ, tick auto-animation, watchdog and complete frame
       (setq *irq-pending* (logior *irq-pending* 4)

@@ -109,7 +109,7 @@
         (setf (aref *ac-cb* k) (aref *ac-cb* i) (aref *ac-dst* k) (aref *ac-dst* i) (aref *ac-len* k) (aref *ac-len* i)
               (aref *ac-off* k) (aref *ac-off* i) (aref *ac-id* k) (aref *ac-id* i) (aref *ac-at* k) (aref *ac-at* i)
               (aref *ac-kind* k) (aref *ac-kind* i))
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     (setq *ac-count* k)
     (apr-sg-clear cb)))
 
@@ -179,7 +179,7 @@
               (setf (aref *ac-cb* k) cb (aref *ac-id* k) (wrap 32 id) (aref *ac-dst* k) dst
                     (aref *ac-len* k) size (aref *ac-off* k) off (aref *ac-at* k) (wrap 32 at)
                     (aref *ac-kind* k) +ac-read+)
-              (setq *ac-count* (+ k 1))
+              (setq *ac-count* (1+ k))
               (apr-sg-set cb id (+ dst size) (+ off size))
               0)))))
 
@@ -224,7 +224,7 @@
                    (setf (aref *ac-cb* k) cb (aref *ac-id* k) (wrap 32 id) (aref *ac-dst* k) dst
                          (aref *ac-len* k) len (aref *ac-off* k) 0 (aref *ac-at* k) (wrap 32 at)
                          (aref *ac-kind* k) (wrap 32 kind))
-                   (setq *ac-count* (+ k 1))
+                   (setq *ac-count* (1+ k))
                    0))))))
 
 (defun apr-write-size (v)
@@ -413,7 +413,7 @@
 (defun apr-path-to (id ea)
   "file ID's guest path, NUL-terminated, at EA"
   (declare (type u32 id) (type u64 ea))
-  (let ((n (aref *apr-plen* (- id 1))) (b (* (- id 1) +apr-path-max+)))
+  (let ((n (aref *apr-plen* (1- id))) (b (* (1- id) +apr-path-max+)))
     (dotimes (i n) (mem-write 8 (+ ea i) (aref *apr-path* (+ b i))))
     (mem-write 8 (+ ea n) 0)))
 
@@ -428,7 +428,7 @@
         (let ((same 1))
           (declare (type u32 same))
           (dotimes (i n) (when (/= (aref *apr-path* (+ (* j +apr-path-max+) i)) (mem-read 8 (+ path i))) (setq same 0)))
-          (when (= same 1) (setq r (+ j 1))))))
+          (when (= same 1) (setq r (1+ j))))))
     (let ((fd (file-open path 0)))
       (cond ((< fd 0) fd)
             ((and (= r 0) (or (>= n +apr-path-max+) (>= *apr-count* +apr-files+))) (fd-close fd) -12)   ; ENOMEM
@@ -438,7 +438,7 @@
                  (let ((j *apr-count*))
                    (dotimes (i n) (setf (aref *apr-path* (+ (* j +apr-path-max+) i)) (mem-read 8 (+ path i))))
                    (setf (aref *apr-plen* j) n)
-                   (setq *apr-count* (+ j 1) r (+ j 1))))
+                   (setq *apr-count* (1+ j) r (1+ j))))
                r)))))
 
 ;; (paths* count *ids *sizes *error-index): each path's id and size; at the first that fails, its

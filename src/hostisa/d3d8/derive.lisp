@@ -118,7 +118,7 @@
   (declare (type d8 g) (type gfx gfx))
   (let ((n 0) (tf (d8-tfactor g)))
     (declare (type u32 n tf))
-    (loop while (and (< n 4) (/= (aref (d8-color-op g) n) 1)) do (setq n (+ n 1)))
+    (loop while (and (< n 4) (/= (aref (d8-color-op g) n) 1)) do (setq n (1+ n)))
     (setf (gs env-stage count) n
           (gs env-buffer color) 0)
     (dotimes (s n)

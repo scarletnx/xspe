@@ -168,7 +168,7 @@
                  (off (- sub (+ ,base (* 16 imgdec-dec-max)))))
              (if (and (/= d 255) (>= sub (+ ,base (* 16 imgdec-dec-max)))
                       (< off (* 16 imgdec-stream-max)) (= (logand off 15) 0)
-                      (= (aref ,owner (ash off -4)) (+ d 1)))
+                      (= (aref ,owner (ash off -4)) (1+ d)))
                  (ash off -4)
                  255)))
 
@@ -237,8 +237,8 @@
                  (,fail-mac ,err-arg ,destroy-name "mainHandle " (hex main 8) " is no decoder")
                  (progn
                    (dotimes (j imgdec-stream-max)
-                     (when (= (aref ,owner j) (+ d 1))
-                       (setq left (+ left 1))
+                     (when (= (aref ,owner j) (1+ d))
+                       (setq left (1+ left))
                        (,close-slot-fn j)))
                    (when (/= left 0)
                      (lib:say 0 ,(concatenate 'string module ": " destroy-name ": closes the ")
@@ -281,7 +281,7 @@
                   (cond
                     ((/= e cell_ok) e)
                     ,@(when on-open-check (list on-open-check))
-                    (t (setf (aref ,owner j) (+ d 1) (aref ,stage j) 0)
+                    (t (setf (aref ,owner j) (1+ d) (aref ,stage j) 0)
                        (mem-write 32 sub (+ ,base (* 16 (+ imgdec-dec-max j))))
                        (mem-write 32 info 0)
                        cell_ok)))))))

@@ -194,7 +194,7 @@
     (if (>= k +eg-cells+)
         (egk-fail +full-cells+)
         (progn
-          (setf (egs cell-next) (+ k 1) (egs car k) car (egs aux k) aux (egs cdr k) cdr)
+          (setf (egs cell-next) (1+ k) (egs car k) car (egs aux k) aux (egs cdr k) cdr)
           k))))
 
 ;;; ---- classes --------------------------------------------------------------------------------
@@ -252,19 +252,19 @@
     (loop while (and (= hit 0) (= (egs table-at slot) (egs generation)) (/= (egs table slot) 0))
           do (if (egk-node-same (- (egs table slot) 1) op len x)
                  (setq hit (egs table slot))
-                 (setq slot (logand (+ slot 1) (- +eg-table+ 1)))))
+                 (setq slot (logand (1+ slot) (- +eg-table+ 1)))))
     (cond ((/= hit 0) hit)
           ((= make 0) 0)
           ((>= (egs node-next) +eg-nodes+) (egk-fail +full-nodes+))
           (t (let ((n (egs node-next)))
                (declare (type u32 n))
-               (setf (egs node-next) (+ n 1)
+               (setf (egs node-next) (1+ n)
                      (egs node-op n) op (egs node-len n) len (egs node-arg n) x
                      (egs node-class n) 0 (egs node-info n) 0 (egs node-konst n) 0 (egs node-width n) 0
                      (egs node-mark n) 0 (egs node-seen n) 0
-                     (egs table slot) (+ n 1) (egs table-at slot) (egs generation))
+                     (egs table slot) (1+ n) (egs table-at slot) (egs generation))
                (when (/= op 0) (setf (egs arg-next) (+ x len)))
-               (+ n 1))))))
+               (1+ n))))))
 
 (defun egk-canon (n)
   "node N with each operand's root in place of the operand (EG-CANON)"
@@ -280,7 +280,7 @@
                 (setf (egs args (+ to i)) (egk-root (egs args (+ from i)))))
               (let ((hit (egk-node (egs node-op n) len to 1)))
                 (declare (type u32 hit))
-                (if (= hit 0) n (- hit 1))))))))
+                (if (= hit 0) n (1- hit))))))))
 
 ;;; ---- analyses -------------------------------------------------------------------------------
 
@@ -361,7 +361,7 @@
                               (declare (type u32 ks))
                               (when (/= ks 0)
                                 (setq found t)
-                                (setq w (egs kvalue (- ks 1)))
+                                (setq w (egs kvalue (1- ks)))
                                 (when (< w 0) (setq w #x7FFFFFFF)))))
                           (setq k (egs cdr k)))))))
           ((= rule +width-bit+) (setq w 1))
@@ -369,7 +369,7 @@
            (dotimes (i len)
              (let ((wa (egk-width-of (egs args (+ at i)))))
                (declare (type u32 wa))
-               (when (and (/= wa 0) (or (< w 0) (< (- wa 1) w))) (setq w (- wa 1))))))
+               (when (and (/= wa 0) (or (< w 0) (< (1- wa) w))) (setq w (1- wa))))))
           ((= rule +width-or+)
            (let ((all (> len 0)))
              (dotimes (i len)
@@ -377,13 +377,13 @@
                  (declare (type u32 wa))
                  (if (= wa 0)
                      (setq all nil)
-                     (when (> (- wa 1) w) (setq w (- wa 1))))))
+                     (when (> (1- wa) w) (setq w (1- wa))))))
              (unless all (setq w -1))))
           ((and (= rule +width-ash+) (>= len 2))
-           (let ((k2 (egk-konst-of (egs args (+ at 1)))) (wa (egk-width-of (egs args at))))
+           (let ((k2 (egk-konst-of (egs args (1+ at)))) (wa (egk-width-of (egs args at))))
              (declare (type u32 k2 wa))
              (when (and (/= k2 0) (/= wa 0))
-               (setq w (+ (- wa 1) (egs kvalue (- k2 1))))
+               (setq w (+ (1- wa) (egs kvalue (- k2 1))))
                (when (< w 0) (setq w 0))))))
     (cond ((< w 0) 0)
           ((>= w #x7FFFFFFF) (egk-odd-width c w))
@@ -418,8 +418,8 @@
         (if (>= c +eg-classes+)
             (egk-fail +full-classes+)
             (progn
-              (setf (egs next) (+ c 1) (egs count) (+ (egs count) 1)
-                    (egs node-class n) (+ c 1)
+              (setf (egs next) (1+ c) (egs count) (+ (egs count) 1)
+                    (egs node-class n) (1+ c)
                     (egs parent c) c (egs live c) 1
                     (egs uses c) 0 (egs uses-end c) 0
                     (egs konst c) 0 (egs static c) 0 (egs width c) 0 (egs best-at c) 0 (egs mark c) 0)
@@ -480,12 +480,12 @@
     (declare (type u32 n stamp kept))
     (loop while (and (/= k 0) (< n +eg-classes+))
           do (setf (egs found-class n) (egk-root (egs car k)))
-             (setq n (+ n 1) k (egs cdr k)))
+             (setq n (1+ n) k (egs cdr k)))
     ;; from the end: the first time a root is met is its last place
     (let ((i n))
       (declare (type u32 i))
       (loop while (> i 0)
-            do (setq i (- i 1))
+            do (setq i (1- i))
                (let ((c (egs found-class i)))
                  (declare (type u32 c))
                  (if (or (>= c (egs next)) (/= (egs mark c) stamp))
@@ -494,7 +494,7 @@
     (dotimes (j n)
       (when (/= (egs found-class j) +eg-unbound+)
         (setf (egs found-class kept) (egs found-class j))
-        (setq kept (+ kept 1))))
+        (setq kept (1+ kept))))
     (setf (egs found) kept)
     kept))
 
@@ -503,10 +503,10 @@
   (let ((n 0) (c (egs next)))
     (declare (type u32 n c))
     (loop while (> c 0)
-          do (setq c (- c 1))
+          do (setq c (1- c))
              (when (/= (egs live c) 0)
                (setf (egs found-class n) c)
-               (setq n (+ n 1))))
+               (setq n (1+ n))))
     (setf (egs found) n)
     n))
 
@@ -597,7 +597,7 @@
                                           (setq size (+ size (egs best-size a)))
                                           (setq known nil)))))
                                 (when (and known (or (/= (egs best-at c) now) (< size (egs best-size c))))
-                                  (setf (egs best-at c) now (egs best c) (+ node 1) (egs best-size c) size)
+                                  (setf (egs best-at c) now (egs best c) (1+ node) (egs best-size c) size)
                                   (setq changed t))))
                             (setq k (egs cdr k)))))))))
 
@@ -655,10 +655,10 @@
                       (let ((n (egk-node 0 0 x 1)))
                         (declare (type u32 n))
                         (when (/= n 0)
-                          (if (= (egs node-info (- n 1)) 0)
-                              (progn (setf (egs ask-x) x (egs result) (- n 1))
+                          (if (= (egs node-info (1- n)) 0)
+                              (progn (setf (egs ask-x) x (egs result) (1- n))
                                      (setq status +eg-ask-leaf+))
-                              (egk-push (egk-add-node (- n 1)))))))
+                              (egk-push (egk-add-node (1- n)))))))
                      (t
                       (let* ((len (egs ins-len pc)) (to (egs arg-next)) (base (- (egs sp) len)))
                         (declare (type u32 len to base))
@@ -671,13 +671,13 @@
                               (let ((n (egk-node x len to 1)))
                                 (declare (type u32 n))
                                 (when (/= n 0)
-                                  (let ((c (egk-add-node (- n 1))))
+                                  (let ((c (egk-add-node (1- n))))
                                     (declare (type u32 c))
                                     (egk-push c)
                                     (when (/= (egs frame) 0)
-                                      (setf (egs ask-class) c (egs ask-x) (- n 1))
+                                      (setf (egs ask-class) c (egs ask-x) (1- n))
                                       (setq status +eg-ask-fold+))))))))))
-               (when (/= status +eg-ask-leaf+) (setf (egs pc) (+ pc 1)))))
+               (when (/= status +eg-ask-leaf+) (setf (egs pc) (1+ pc)))))
     status))
 
 ;;; ---- matching ---------------------------------------------------------------------------------
@@ -688,7 +688,7 @@
     (declare (type u32 b))
     (if (>= b +eg-arena+)
         (egk-fail +full-arena+)
-        (progn (setf (egs bind-next) (+ b 1) (egs bind-slot b) slot (egs bind-value b) value (egs bind-rest b) rest)
+        (progn (setf (egs bind-next) (1+ b) (egs bind-slot b) slot (egs bind-value b) value (egs bind-rest b) rest)
                b))))
 
 (defun egk-list (binding rest)
@@ -697,7 +697,7 @@
     (declare (type u32 l))
     (if (>= l +eg-arena+)
         (egk-fail +full-arena+)
-        (progn (setf (egs list-next) (+ l 1) (egs list-car l) binding (egs list-cdr l) rest)
+        (progn (setf (egs list-next) (1+ l) (egs list-car l) binding (egs list-cdr l) rest)
                l))))
 
 (defun egk-bound (slot b)
@@ -739,7 +739,7 @@
                                       (= (egk-mentions p (egs bind-slot x)) 0)))
                        do (setq x (egs bind-rest x) y (egs bind-rest y)))
                  (when (and (= x 0) (= y 0)) (setq same 1))))
-             (when (= same 0) (setq i (+ i 1))))
+             (when (= same 0) (setq i (1+ i))))
     i))
 
 (defun egk-match (p c b)
@@ -759,12 +759,12 @@
           ((= kind +pat-int+)
            (let ((k (egk-konst-of r)))
              (declare (type u32 k))
-             (if (and (/= k 0) (= (egs kleaf (- k 1)) x)) (egk-list b 0) 0)))
+             (if (and (/= k 0) (= (egs kleaf (1- k)) x)) (egk-list b 0) 0)))
           ((= kind +pat-leaf+)
            ;; the leaf's node is in the class it was added to, whatever that was merged into
            (let ((n (egk-node 0 0 x 0)))
              (declare (type u32 n))
-             (if (and (/= n 0) (/= (egs node-class (- n 1)) 0) (= (egk-root (- (egs node-class (- n 1)) 1)) r))
+             (if (and (/= n 0) (/= (egs node-class (1- n)) 0) (= (egk-root (- (egs node-class (1- n)) 1)) r))
                  (egk-list b 0)
                  0)))
           (t
@@ -843,7 +843,7 @@
     (declare (type u32 i))
     (if (>= i +eg-todo+)
         (egk-fail +full-todo+)
-        (progn (setf (egs todo-next) (+ i 1) (egs todo-class i) c (egs todo-from i) from (egs todo-to i) to
+        (progn (setf (egs todo-next) (1+ i) (egs todo-class i) c (egs todo-from i) from (egs todo-to i) to
                      (egs todo-values i) values)
                0))))
 
@@ -865,7 +865,7 @@
     (declare (type u32 i))
     (if (>= i +eg-program+)
         (egk-fail +full-program+)
-        (progn (setf (egs ins-next) (+ i 1) (egs ins-kind i) kind (egs ins-x i) x (egs ins-len i) len)
+        (progn (setf (egs ins-next) (1+ i) (egs ins-kind i) kind (egs ins-x i) x (egs ins-len i) len)
                i))))
 
 (defun egk-candidates (p)
@@ -898,7 +898,7 @@
                    (when (/= (egk-merge (egs todo-class i) (egs stack 0)) 0) (setf (egs changed) 1))
                    (setf (egs walk-step) 2)))
                (when (= (egs walk-step) 2)
-                 (setf (egs walk-step) 0 (egs apply-at) (+ i 1)))))
+                 (setf (egs walk-step) 0 (egs apply-at) (1+ i)))))
     (when (and (= status +eg-done+) (>= (egs apply-at) (egs todo-next))) (setf (egs job) +job-none+))
     status))
 
@@ -997,7 +997,7 @@
   (declare (type u32 c))
   (let ((k (egk-konst-of c)))
     (declare (type u32 k))
-    (if (= k 0) 0 (+ (egs kleaf (- k 1)) 1))))
+    (if (= k 0) 0 (+ (egs kleaf (1- k)) 1))))
 (egc-entry egc-static "static" (c) (declare (type u32 c)) (egk-static-of c))
 (egc-entry egc-width "width" (c) (declare (type u32 c)) (egk-width-of c))
 (egc-entry egc-nodes "nodes" (c)
@@ -1066,8 +1066,8 @@
         (declare (type u32 k))
         (if (>= k +eg-consts+)
             (egk-fail +full-consts+)
-            (setf (egs konst-next) (+ k 1) (egs kleaf k) (egs node-arg n) (egs kvalue k) value (egs klength k) length
-                  (egs node-konst n) (+ k 1)))))
+            (setf (egs konst-next) (1+ k) (egs kleaf k) (egs node-arg n) (egs kvalue k) value (egs klength k) length
+                  (egs node-konst n) (1+ k)))))
     0))
 
 (egc-entry egc-tell-const "tell_const" (leaf value length)
@@ -1078,8 +1078,8 @@
     (if (>= k +eg-consts+)
         (egk-fail +full-consts+)
         (progn
-          (setf (egs konst-next) (+ k 1) (egs kleaf k) leaf (egs kvalue k) value (egs klength k) length
-                (egs konst (egs ask-class)) (+ k 1))
+          (setf (egs konst-next) (1+ k) (egs kleaf k) leaf (egs kvalue k) value (egs klength k) length
+                (egs konst (egs ask-class)) (1+ k))
           0))))
 
 (egc-entry egc-tell-hook "tell_hook" (slot value)
@@ -1090,7 +1090,7 @@
     (declare (type u32 i))
     (when (< i +eg-hooks+)
       (setf (egs hook-slot i) slot (egs hook-value i) value (egs hook-x i) (egs ask-x)
-            (egs hook-class i) (egs ask-class) (egs hook-binding i) (egs ask-binding) (egs hooks) (+ i 1)))
+            (egs hook-class i) (egs ask-class) (egs hook-binding i) (egs ask-binding) (egs hooks) (1+ i)))
     0))
 
 (egc-entry egc-instruction "instruction" (kind x len)
@@ -1131,7 +1131,7 @@
     (if (or (>= p +eg-patterns+) (> (+ (egs kid-next) len) +eg-patterns+))
         (egk-fail +full-patterns+)
         (progn
-          (setf (egs pat-next) (+ p 1) (egs pat-kind p) kind (egs pat-x p) x (egs pat-len p) len
+          (setf (egs pat-next) (1+ p) (egs pat-kind p) kind (egs pat-x p) x (egs pat-len p) len
                 (egs pat-kid p) (egs kid-next))
           (setf (egs kid-next) (+ (egs kid-next) len))
           p))))
@@ -1209,7 +1209,7 @@
                   (declare (type u32 l))
                   (loop while (and (/= l 0) (< n limit))
                         do (egk-todo-binding c from to slots (egs list-car l))
-                           (setq n (+ n 1) l (egs list-cdr l)))))))))
+                           (setq n (1+ n) l (egs list-cdr l)))))))))
     n))
 
 (egc-entry egc-todo-wraps "todo_wraps" ()
@@ -1233,10 +1233,10 @@
                                  (x (egs args (+ (egs node-arg n) 1))))
                              (declare (type u32 kw x))
                              (when (and (/= kw 0) (/= (egk-width-of x) 0)
-                                        (<= (- (egk-width-of x) 1) (egs kvalue (- kw 1))))
+                                        (<= (- (egk-width-of x) 1) (egs kvalue (1- kw))))
                                (let ((at (egk-instruction +ins-class+ x 0)))
                                  (declare (type u32 at))
-                                 (egk-todo c at (+ at 1) 0)))))
+                                 (egk-todo c at (1+ at) 0)))))
                          (setq k (egs cdr k))))))
           0))))
 
@@ -1248,12 +1248,12 @@
       (let* ((c (egs found-class i)) (k (egs konst c)))
         (declare (type u32 c k))
         (when (/= k 0)
-          (let ((n (egk-node 0 0 (egs kleaf (- k 1)) 0)))
+          (let ((n (egk-node 0 0 (egs kleaf (1- k)) 0)))
             (declare (type u32 n))
-            (unless (and (/= n 0) (/= (egs node-class (- n 1)) 0) (= (egk-root (- (egs node-class (- n 1)) 1)) c))
-              (let ((at (egk-instruction +ins-leaf+ (egs kleaf (- k 1)) 0)))
+            (unless (and (/= n 0) (/= (egs node-class (1- n)) 0) (= (egk-root (- (egs node-class (1- n)) 1)) c))
+              (let ((at (egk-instruction +ins-leaf+ (egs kleaf (1- k)) 0)))
                 (declare (type u32 at))
-                (egk-todo c at (+ at 1) 0)))))))
+                (egk-todo c at (1+ at) 0)))))))
     0))
 
 (egc-entry egc-apply "apply" (limit)

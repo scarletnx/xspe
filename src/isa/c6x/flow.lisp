@@ -51,7 +51,7 @@
 (defc6x bdec.s (:doc "bdec.S disp10, dst (branch and decrement while dst >= 0)")
   (let ((v (rf s dst)))
     (when (>= (sext 32 v) 0)
-      (set-rf0! s dst (wrap 32 (- v 1)))
+      (set-rf0! s dst (wrap 32 (1- v)))
       (c6x-branch cpu (mcall pc-rel (sext 10 src) 2) +br-plain+))))
 (defc6x bpos.s (:doc "bpos.S disp10, dst (branch if dst >= 0)")
   (when (>= (sext 32 (rf s dst)) 0)

@@ -270,7 +270,7 @@
          (prev-steps isa.nvmme:*mme2-steps*))
     (declare (type (unsigned-byte 32) d prev-unit prev-ch prev-next prev-n prev-fidx prev-fn prev-fslot prev-steps)
              (type (unsigned-byte 8) prev-comp))
-    (setq *mx-mme2-depth* (+ d 1)
+    (setq *mx-mme2-depth* (1+ d)
           *mx-mme2-unit* d
           *mx-mme2-fifo-slot* d
           *mx-mme2-ch* ch

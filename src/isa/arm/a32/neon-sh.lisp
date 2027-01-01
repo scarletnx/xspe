@@ -47,7 +47,7 @@
 ;; the same, rounded: plus the last bit shifted out
 (defmacro rshr-elem (esize x sh u)
   `(cond ((> ,sh ,esize) 0)
-         ((= ,sh ,esize) (if (= ,u 1) (bit-at ,x ,(- esize 1)) 0))
+         ((= ,sh ,esize) (if (= ,u 1) (bit-at ,x ,(1- esize)) 0))
          ((= ,u 1) (+ (ash ,x (- ,sh)) (bit-at ,x (- ,sh 1))))
          (t (+ (ash (sext ,esize ,x) (- ,sh)) (bit-at ,x (- ,sh 1))))))
 ;; X shifted left by SH (0 or more): 0 from ESIZE up
@@ -63,7 +63,7 @@
              ((= ,s 0) (wrap ,esize ,x))
              ((>= ,s ,esize)
               (set-qc)
-              (if (= ,du 1) ,(- (ash 1 esize) 1) (if (< ,x 0) ,(- (ash 1 (- esize 1))) ,(- (ash 1 (- esize 1)) 1))))
+              (if (= ,du 1) ,(- (ash 1 esize) 1) (if (< ,x 0) ,(- (ash 1 (1- esize))) ,(- (ash 1 (1- esize)) 1))))
              ((= ,du 1)
               (if (/= (ash ,x (- ,s ,esize)) 0)
                   (progn (set-qc) ,(- (ash 1 esize) 1))
@@ -71,7 +71,7 @@
              (t (let ((,hi (ash ,x (- (+ ,s 1) ,esize))))
                   (if (or (= ,hi 0) (= ,hi -1))
                       (wrap ,esize (ash (wrap ,esize ,x) ,s))
-                      (progn (set-qc) (if (< ,x 0) ,(- (ash 1 (- esize 1))) ,(- (ash 1 (- esize 1)) 1))))))))))
+                      (progn (set-qc) (if (< ,x 0) ,(- (ash 1 (1- esize))) ,(- (ash 1 (1- esize)) 1))))))))))
 
 ;;; ---- by immediate ----------------------------------------------------------------------
 

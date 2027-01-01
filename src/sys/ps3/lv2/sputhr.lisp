@@ -159,7 +159,7 @@
 (defparameter *spt-spuq-eq* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
 ;; queue slot + 1 an SPU thread waits on in stop 0x110 (receive_event), 0 when not waiting,
 ;; or SPT-WAIT-CANCELED when its queue was force-destroyed while the SPU was mid-turn
-(defconstant spt-wait-canceled (+ obj-max 1))
+(defconstant spt-wait-canceled (1+ obj-max))
 (defparameter *spt-wait-eq* (make-array 96 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (declaim (type (unsigned-byte 8) *spt-late-said*))
@@ -240,7 +240,7 @@
    place (SPT-SENT-PUT)"
   (declare (type (unsigned-byte 32) t1 v))
   (let ((n (aref *spt-mb-count* t1)))
-    (setf (aref *spt-mb* (+ (* t1 5) (min n 4))) v (aref *spt-mb-count* t1) (min 5 (+ n 1)))
+    (setf (aref *spt-mb* (+ (* t1 5) (min n 4))) v (aref *spt-mb-count* t1) (min 5 (1+ n)))
     nil))
 
 (defun spt-snr-keep (t1 k v)
@@ -269,8 +269,8 @@
         (dotimes (k 2)
           (when (logbitp k (aref *spt-snr-set* t1))
             (if (logbitp k (aref *spt-snr-cfg* t1))
-                (isa.spu:spu-or-signal cpu (+ k 1) (aref *spt-snr* (+ (* t1 2) k)))
-                (isa.spu:spu-write-signal cpu (+ k 1) (aref *spt-snr* (+ (* t1 2) k))))))
+                (isa.spu:spu-or-signal cpu (1+ k) (aref *spt-snr* (+ (* t1 2) k)))
+                (isa.spu:spu-write-signal cpu (1+ k) (aref *spt-snr* (+ (* t1 2) k))))))
         (setf (aref *spt-mb-count* t1) 0 (aref *spt-snr-set* t1) 0)
         (spu-wake slot))))
   nil)
@@ -332,7 +332,7 @@
   "SIZE bytes between CPU's local store at LSA and PEER's at AT"
   (declare (type isa.spu:spu cpu peer) (type (unsigned-byte 32) lsa at size))
   (dotimes (i size)
-    (let ((a (logand (+ lsa i) (- spu-ls-size 1))) (b (+ at i)))
+    (let ((a (logand (+ lsa i) (1- spu-ls-size))) (b (+ at i)))
       (if get
           (setf (aref (isa.spu:spu-ls cpu) a) (aref (isa.spu:spu-ls peer) b))
           (setf (aref (isa.spu:spu-ls peer) b) (aref (isa.spu:spu-ls cpu) a)))))
@@ -477,8 +477,8 @@
              ;; an sndsig's LSA is not checked before this: the word wraps at the local store's end
              (dotimes (i 4)
                (setq v (logior (wrap 32 (ash v 8))
-                               (aref (isa.spu:spu-ls cpu) (logand (+ lsa i) (- spu-ls-size 1))))))
-             (spt-signal-from-spu t1 (- snr 1) v (spu-slot-of cpu)))
+                               (aref (isa.spu:spu-ls cpu) (logand (+ lsa i) (1- spu-ls-size))))))
+             (spt-signal-from-spu t1 (1- snr) v (spu-slot-of cpu)))
            0))))
 
 ;;; ---- images ----------------------------------------------------------------------------------
@@ -538,13 +538,13 @@
             (progn
               (unless (= filesz 0)
                 (spu-seg-put (+ segs (* n spu-segment-size)) sys_spu_segment_type_copy vaddr filesz (wrap 32 (+ elf off)))
-                (setq n (+ n 1)))
+                (setq n (1+ n)))
               (when (> memsz filesz)
                 (spu-seg-put (+ segs (* n spu-segment-size)) sys_spu_segment_type_fill (wrap 32 (+ vaddr filesz))
                              (- memsz filesz) 0)
-                (setq n (+ n 1))))
+                (setq n (1+ n))))
             (progn (spu-seg-put (+ segs (* n spu-segment-size)) sys_spu_segment_type_info 0 #x20 (wrap 32 (+ elf off #x14)))
-                   (setq n (+ n 1))))))))
+                   (setq n (1+ n))))))))
 
 (defun spu-elf-size (elf)
   "the bytes of ELF its program headers reach: the largest offset + file size"
@@ -699,9 +699,9 @@
   (let ((free 0) (want 0))
     (declare (type (unsigned-byte 32) free want))
     (dotimes (i (aref *spug-num* g))
-      (when (= (aref *spt-state* (+ (* g spug-thr-max) i)) spt-ready) (setq want (+ want 1))))
+      (when (= (aref *spt-state* (+ (* g spug-thr-max) i)) spt-ready) (setq want (1+ want))))
     (when (= want 0) (return-from spug-launch nil))
-    (dotimes (s spu-max) (when (= (aref *spu-state* s) spu-free) (setq free (+ free 1))))
+    (dotimes (s spu-max) (when (= (aref *spu-state* s) spu-free) (setq free (1+ free))))
     (when (< free want) (return-from spug-launch nil))
     (dotimes (i (aref *spug-num* g))
       (let ((t1 (+ (* g spug-thr-max) i)))
@@ -752,16 +752,16 @@
 (defun sputhr-eq-waiters (s)
   "number of running SPU threads parked in stop 0x110 on event queue slot S"
   (declare (type (unsigned-byte 32) s))
-  (let ((n 0) (want (+ s 1)))
+  (let ((n 0) (want (1+ s)))
     (declare (type (unsigned-byte 32) n want))
     (dotimes (t1 spt-max n)
       (when (and (= (aref *spt-state* t1) spt-running) (= (aref *spt-wait-eq* t1) want))
-        (setq n (+ n 1))))))
+        (setq n (1+ n))))))
 
 (defun sputhr-eq-cancel (s)
   "force-destroy event queue slot S: wake every SPU thread parked on it with CELL_ECANCELED"
   (declare (type (unsigned-byte 32) s))
-  (let ((want (+ s 1)))
+  (let ((want (1+ s)))
     (declare (type (unsigned-byte 32) want))
     (dotimes (t1 spt-max)
       (when (= (aref *spt-wait-eq* t1) want)
@@ -786,7 +786,7 @@
           (progn (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
                  (setf (aref *spt-wait-eq* t1) 0)
                  (spu-go slot (isa.spu:spu-pc (spu-cpu slot))))
-          (let ((q (- wq 1)))
+          (let ((q (1- wq)))
             (cond ((/= (aref *obj-kind* q) obj-equeue)
                    (isa.spu:spu-write-in-mbox (spu-cpu slot) cell_ecanceled)
                    (setf (aref *spt-wait-eq* t1) 0)
@@ -915,7 +915,7 @@
                     (isa.spu:spu-write-in-mbox cpu cell_ebusy)
                     (spu-go slot (isa.spu:spu-pc cpu)))
                    (t
-                    (setf (aref *spt-wait-eq* t1) (+ q 1))))))
+                    (setf (aref *spt-wait-eq* t1) (1+ q))))))
           (t (spt-exception t1 g cpu spt-exception-signal code)))))
 
 (defun sputhr-spu-events (slot)
@@ -1068,8 +1068,8 @@
                            (aref *spt-entry* t1) entry (aref *spt-segs* t1) segs
                            (aref *spt-nsegs* t1) n (aref *spt-exit* t1) 0)
                      (dotimes (r 4) (setf (aref *spt-args* (+ (* t1 4) r)) (mem-read 64 (+ arg (* 8 r)))))
-                     (setf (aref *spug-init* g) (+ i 1))
-                     (when (= (+ i 1) (aref *spug-num* g)) (setf (aref *spug-state* g) spug-initialized))
+                     (setf (aref *spug-init* g) (1+ i))
+                     (when (= (1+ i) (aref *spug-num* g)) (setf (aref *spug-state* g) spug-initialized))
                      (mem-write 32 thread (spt-id t1))
                      cell_ok)))))))
 
@@ -1194,7 +1194,7 @@
   (declare (type (unsigned-byte 32) write id lsa type))
   (let ((t1 (spt-find id)))
     (cond ((or (>= lsa spu-ls-size) (not (or (= type 1) (= type 2) (= type 4) (= type 8)))
-               (/= (logand lsa (- type 1)) 0))
+               (/= (logand lsa (1- type)) 0))
            cell_einval)
           ((= t1 spt-max) cell_esrch)
           ((/= (aref *spug-state* (floor t1 spug-thr-max)) spug-running) cell_estat)

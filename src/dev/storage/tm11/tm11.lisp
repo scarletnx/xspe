@@ -50,21 +50,21 @@
 (defun tap-rd32 (m ea pos)
   (declare (type blk m) (type u32 ea) (type u64 pos))
   (logior (tap-rd8 m ea pos)
-          (ash (tap-rd8 m ea (+ pos 1)) 8)
+          (ash (tap-rd8 m ea (1+ pos)) 8)
           (ash (tap-rd8 m ea (+ pos 2)) 16)
           (ash (tap-rd8 m ea (+ pos 3)) 24)))
 
 (defun tap-wr32 (m ea pos v)
   (declare (type blk m) (type u32 ea v) (type u64 pos))
   (tap-wr8 m ea pos (logand v #xFF))
-  (tap-wr8 m ea (+ pos 1) (ldb (byte 8 8) v))
+  (tap-wr8 m ea (1+ pos) (ldb (byte 8 8) v))
   (tap-wr8 m ea (+ pos 2) (ldb (byte 8 16) v))
   (tap-wr8 m ea (+ pos 3) (ldb (byte 8 24) v))
   nil)
 
 (defun tap-even (n)
   (declare (type u32 n))
-  (logand (+ n 1) #xFFFFFFFE))
+  (logand (1+ n) #xFFFFFFFE))
 
 ;;; =============================================================================================
 ;;; Part 1: TM11 / TU10 Magnetic Tape Controller
@@ -275,7 +275,7 @@
              (cond
                ((= hdr +tap-tm+)
                 (setf (aref (tm11-pos tm) u) (+ p 4))
-                (setq cnt (- cnt 1) err +mts-eof+)
+                (setq cnt (1- cnt) err +mts-eof+)
                 (return))
                ((= hdr +tap-eom+)
                 (setf (aref (tm11-eot tm) u) 1)
@@ -285,7 +285,7 @@
                 (let ((rlen (min (logand hdr #x00FFFFFF) +tap-max-rec+)))
                   (declare (type u32 rlen))
                   (setf (aref (tm11-pos tm) u) (+ p 4 (tap-even rlen) 4))
-                  (setq cnt (- cnt 1)))))))
+                  (setq cnt (1- cnt)))))))
          (setf (tm11-brc tm) (logand (- #x10000 cnt) #xFFFF))
          (tm-finish tm err)))
       ((= fn +tm-fn-spacer+)
@@ -302,13 +302,13 @@
                (cond
                  ((= trl +tap-tm+)
                   (setf (aref (tm11-pos tm) u) (- p 4))
-                  (setq cnt (- cnt 1) err +mts-eof+)
+                  (setq cnt (1- cnt) err +mts-eof+)
                   (return))
                  (t
                   (let ((step (+ 4 (tap-even (min (logand trl #x00FFFFFF) +tap-max-rec+)) 4)))
                     (declare (type u32 step))
                     (setf (aref (tm11-pos tm) u) (if (>= p step) (- p step) 0))
-                    (setq cnt (- cnt 1))))))))
+                    (setq cnt (1- cnt))))))))
          (setf (tm11-brc tm) (logand (- #x10000 cnt) #xFFFF))
          (tm-finish tm err)))
       (t (tm-finish tm +mts-ilc+))))
@@ -409,12 +409,12 @@
 
 (defun ts-rd16 (ts pa)
   (declare (type ts11 ts) (type u64 pa))
-  (logior (ts11-dma-read8 ts pa) (ash (ts11-dma-read8 ts (+ pa 1)) 8)))
+  (logior (ts11-dma-read8 ts pa) (ash (ts11-dma-read8 ts (1+ pa)) 8)))
 
 (defun ts-wr16 (ts pa v)
   (declare (type ts11 ts) (type u64 pa) (type u32 v))
   (ts11-dma-write8 ts pa (logand v #xFF))
-  (ts11-dma-write8 ts (+ pa 1) (ldb (byte 8 8) v))
+  (ts11-dma-write8 ts (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun ts-ensure-stage (ts)
@@ -565,7 +565,7 @@
                 (cond
                   ((= rhdr +tap-tm+)
                    (setf (ts11-pos ts) (+ p 4))
-                   (setq rem (- rem 1) xs0 +xs0-tmk+ tc 1) (return))
+                   (setq rem (1- rem) xs0 +xs0-tmk+ tc 1) (return))
                   ((= rhdr +tap-eom+)
                    (setf (ts11-eot ts) 1)
                    (setq xs0 +xs0-eot+ tc 1) (return))
@@ -573,7 +573,7 @@
                    (let ((rlen (min (logand rhdr #x00FFFFFF) +tap-max-rec+)))
                      (declare (type u32 rlen))
                      (setf (ts11-pos ts) (+ p 4 (tap-even rlen) 4))
-                     (setq rem (- rem 1)))))))
+                     (setq rem (1- rem)))))))
             (ts-write-msg ts hdr xs0 rem tc ie)))
          (t                              ; Space records reverse
           (let ((rem cnt) (xs0 0) (tc 0))
@@ -586,11 +586,11 @@
                   (declare (type u32 trl))
                   (if (= trl +tap-tm+)
                       (progn (setf (ts11-pos ts) (- p 4))
-                             (setq rem (- rem 1) xs0 +xs0-tmk+ tc 1) (return))
+                             (setq rem (1- rem) xs0 +xs0-tmk+ tc 1) (return))
                       (let ((step (+ 4 (tap-even (min (logand trl #x00FFFFFF) +tap-max-rec+)) 4)))
                         (declare (type u32 step))
                         (setf (ts11-pos ts) (if (>= p step) (- p step) 0))
-                        (setq rem (- rem 1)))))))
+                        (setq rem (1- rem)))))))
             (ts-write-msg ts hdr xs0 rem tc ie)))))
       (t (ts-write-msg ts hdr 0 0 0 ie))))
   nil)

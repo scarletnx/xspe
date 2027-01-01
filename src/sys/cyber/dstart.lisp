@@ -40,7 +40,7 @@
   (declare (type u32 i w))
   (when (< i 16)
     (setf (aref *panel* i) (logand w #o7777))
-    (setq *panel-count* (max *panel-count* (+ i 1))))
+    (setq *panel-count* (max *panel-count* (1+ i))))
   nil)
 
 (declaim (type (simple-array u32 (16)) *panel-679* *panel-669*))

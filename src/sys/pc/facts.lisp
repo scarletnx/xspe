@@ -218,7 +218,7 @@
                          (progn (loop for c across s do (push (min 126 (char-code c)) bytes))
                                 (push n strs) (push (length s) strs)
                                 (incf n (length s)) (incf sn)
-                                (setf (gethash s ids) (- sn 1))))))
+                                (setf (gethash s ids) (1- sn))))))
             (str "")
             (dolist (row (pc-rows))
               (let ((v0 vn) (l0 ln) (c0 cn) (missing (row-missing row)) (cpus (row-cpus row)))
@@ -314,7 +314,7 @@
 (defun str-ea (s)
   "string S of *PC-STR*, copied to staging memory (0 terminated)"
   (declare (type u32 s))
-  (let* ((o (aref *pc-str* (* 2 s))) (n (aref *pc-str* (+ (* 2 s) 1))) (ea (stage-alloc (+ n 1))))
+  (let* ((o (aref *pc-str* (* 2 s))) (n (aref *pc-str* (+ (* 2 s) 1))) (ea (stage-alloc (1+ n))))
     (declare (type u32 o n ea))
     (dotimes (k n) (mem-write 8 (+ ea k) (aref *pc-text* (+ o k))))
     (mem-write 8 (+ ea n) 0)

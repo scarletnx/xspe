@@ -253,7 +253,7 @@
       +isadma-none+
       (let* ((pa (isadma-addr d ch))
              (v (cond ((= (ldb (byte 2 2) (aref (isadma-modereg d) ch)) 0) 0)
-                      ((>= ch 4) (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (+ pa 1)) 8)))
+                      ((>= ch 4) (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (1+ pa)) 8)))
                       (t (dev-dma-read8 pa)))))
         (declare (type u32 pa v))
         (logior v (dma-step d ch)))))
@@ -268,5 +268,5 @@
         (declare (type u32 pa))
         (unless (= (ldb (byte 2 2) (aref (isadma-modereg d) ch)) 0)
           (dev-dma-write8 pa (logand v #xFF))
-          (when (>= ch 4) (dev-dma-write8 (+ pa 1) (ldb (byte 8 8) v))))
+          (when (>= ch 4) (dev-dma-write8 (1+ pa) (ldb (byte 8 8) v))))
         (dma-step d ch))))

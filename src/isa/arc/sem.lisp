@@ -282,7 +282,7 @@
   (declare (type arc cpu) (type (unsigned-byte 8) dst ff) (type (unsigned-byte 32) b sh))
   (let* ((n (logand sh 31))
          (res (ash (wrap 32 b) (- n)))
-         (c (if (= n 0) (bit-at (arc-status cpu) 9) (bit-at b (- n 1)))))
+         (c (if (= n 0) (bit-at (arc-status cpu) 9) (bit-at b (1- n)))))
     (arc-w cpu dst res)
     (when (/= ff 0) (arc-set-znc cpu res c))
     nil))
@@ -291,7 +291,7 @@
   (declare (type arc cpu) (type (unsigned-byte 8) dst ff) (type (unsigned-byte 32) b sh))
   (let* ((n (logand sh 31))
          (res (wrap 32 (ash (sext 32 b) (- n))))
-         (c (if (= n 0) (bit-at (arc-status cpu) 9) (bit-at b (- n 1)))))
+         (c (if (= n 0) (bit-at (arc-status cpu) 9) (bit-at b (1- n)))))
     (arc-w cpu dst res)
     (when (/= ff 0) (arc-set-znc cpu res c))
     nil))
@@ -301,7 +301,7 @@
   (let* ((n (logand sh 31))
          (v (wrap 32 b))
          (res (if (= n 0) v (logior (ash v (- n)) (wrap 32 (ash v (- 32 n))))))
-         (c (if (= n 0) (bit-at (arc-status cpu) 9) (bit-at v (- n 1)))))
+         (c (if (= n 0) (bit-at (arc-status cpu) 9) (bit-at v (1- n)))))
     (arc-w cpu dst res)
     (when (/= ff 0) (arc-set-znc cpu res c))
     nil))
@@ -316,7 +316,7 @@
         31
         (progn
           (loop while (and (< n 31) (= (bit-at x (- 30 n)) 0))
-                do (setf n (+ n 1)))
+                do (setf n (1+ n)))
           n))))
 
 (defun arc-norm16 (v)
@@ -330,7 +330,7 @@
         15
         (progn
           (loop while (and (< n 15) (= (bit-at x (- 14 n)) 0))
-                do (setf n (+ n 1)))
+                do (setf n (1+ n)))
           n))))
 
 (defun arc-ffs32 (cpu dst v ff)
@@ -342,7 +342,7 @@
       (let ((n 0))
         (declare (type (unsigned-byte 32) n))
         (loop while (and (< n 32) (= (bit-at v n) 0))
-              do (setf n (+ n 1)))
+              do (setf n (1+ n)))
         (arc-w cpu dst n)
         (when (/= ff 0) (arc-set-zncv cpu n 0 0))))
   nil)
@@ -356,7 +356,7 @@
       (let ((n 31))
         (declare (type (signed-byte 32) n))
         (loop while (and (> n 0) (= (bit-at v n) 0))
-              do (setf n (- n 1)))
+              do (setf n (1- n)))
         (arc-w cpu dst (wrap 32 n))
         (when (/= ff 0) (arc-set-zncv cpu (wrap 32 n) 0 0))))
   nil)

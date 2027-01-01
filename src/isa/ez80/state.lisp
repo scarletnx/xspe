@@ -127,8 +127,8 @@
          (b (mem-read 8 addr :le)))
     (setf (ez80-npc cpu)
           (if (/= (ez80-adl cpu) 0)
-              (logand (+ addr 1) #xFFFFFF)
-              (logior (ash (ez80-mbase cpu) 16) (logand (+ addr 1) #xFFFF))))
+              (logand (1+ addr) #xFFFFFF)
+              (logior (ash (ez80-mbase cpu) 16) (logand (1+ addr) #xFFFF))))
     b))
 
 (defun ez80-next-nn (cpu)
@@ -179,7 +179,7 @@
   (declare (type ez80 cpu))
   (let* ((sp (ez80-spl cpu))
          (b (mem-read 8 sp :le)))
-    (setf (ez80-spl cpu) (logand (+ sp 1) #xFFFFFF))
+    (setf (ez80-spl cpu) (logand (1+ sp) #xFFFFFF))
     b))
 
 (defun ez80-push-sps8 (cpu b)
@@ -195,7 +195,7 @@
   (let* ((sp (ez80-sps cpu))
          (ea (logior (ash (ez80-mbase cpu) 16) sp))
          (b (mem-read 8 ea :le)))
-    (setf (ez80-sps cpu) (logand (+ sp 1) #xFFFF))
+    (setf (ez80-sps cpu) (logand (1+ sp) #xFFFF))
     b))
 
 (defun ez80-push-word (cpu val)

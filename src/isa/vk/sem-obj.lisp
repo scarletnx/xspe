@@ -212,7 +212,7 @@
     (if (< idx 32)
         (let ((sz (vk-in info :size))
               (usage (vk-in info :usage)))
-          (setf (vkm-buf-count vk) (+ idx 1)
+          (setf (vkm-buf-count vk) (1+ idx)
                 (vkm-buf-alive vk) (logior (vkm-buf-alive vk) (ash 1 idx))
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-buf-size vk) idx) sz
@@ -238,7 +238,7 @@
   (let ((idx (vkm-img-count vk)))
     (if (< idx 32)
         (progn
-          (setf (vkm-img-count vk) (+ idx 1)
+          (setf (vkm-img-count vk) (1+ idx)
                 (vkm-img-alive vk) (logior (vkm-img-alive vk) (ash 1 idx))
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-img-format vk) idx) (vk-in info :format)
@@ -277,7 +277,7 @@
   (let ((idx (vkm-dsl-count vk)))
     (if (< idx 16)
         (let ((bc (vk-in info :binding-count)))
-          (setf (vkm-dsl-count vk) (+ idx 1)
+          (setf (vkm-dsl-count vk) (1+ idx)
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-dsl-binding-count vk) idx) bc
                 (aref (vkm-dsl-size vk) idx) (* (max 1 bc) 32))
@@ -293,7 +293,7 @@
     (if (< idx 16)
         (let ((n (min (vk-in info :descriptor-update-entry-count) 8))
               (entries (vk-in info :p-descriptor-update-entries)))
-          (setf (vkm-dut-count vk) (+ idx 1)
+          (setf (vkm-dut-count vk) (1+ idx)
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-dut-entry-count vk) idx) n)
           (when (/= entries 0)
@@ -328,7 +328,7 @@
   (let ((idx (vkm-pc-count vk)))
     (if (< idx 16)
         (progn
-          (setf (vkm-pc-count vk) (+ idx 1)
+          (setf (vkm-pc-count vk) (1+ idx)
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-pc-size vk) idx) (ldb (byte 32 0) (vk-in info :initial-data-size)))
           (when (/= cache 0)
@@ -342,7 +342,7 @@
   (dotimes (i count)
     (let ((idx (vkm-compute-pipe-count vk)))
       (when (< idx 16)
-        (setf (vkm-compute-pipe-count vk) (+ idx 1)
+        (setf (vkm-compute-pipe-count vk) (1+ idx)
               (vkm-live-count vk) (+ (vkm-live-count vk) 1)
               (aref (vkm-compute-pipe-module vk) idx)
               (vk-in infos i :stage.module))
@@ -356,7 +356,7 @@
   (let ((idx (vkm-rp-count vk)))
     (if (< idx 16)
         (progn
-          (setf (vkm-rp-count vk) (+ idx 1)
+          (setf (vkm-rp-count vk) (1+ idx)
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-rp-att-count vk) idx) (vk-in info :attachment-count)
                 (aref (vkm-rp-subpass-count vk) idx) (vk-in info :subpass-count))
@@ -371,7 +371,7 @@
   (let ((idx (vkm-rp-count vk)))
     (if (< idx 16)
         (progn
-          (setf (vkm-rp-count vk) (+ idx 1)
+          (setf (vkm-rp-count vk) (1+ idx)
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-rp-att-count vk) idx) (vk-in info :attachment-count)
                 (aref (vkm-rp-subpass-count vk) idx) (vk-in info :subpass-count))
@@ -386,7 +386,7 @@
   (let ((idx (vkm-fb-count vk)))
     (if (< idx 16)
         (progn
-          (setf (vkm-fb-count vk) (+ idx 1)
+          (setf (vkm-fb-count vk) (1+ idx)
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-fb-width vk) idx) (vk-in info :width)
                 (aref (vkm-fb-height vk) idx) (vk-in info :height)
@@ -403,7 +403,7 @@
   (let ((idx (vkm-event-count vk)))
     (if (< idx 32)
         (progn
-          (setf (vkm-event-count vk) (+ idx 1)
+          (setf (vkm-event-count vk) (1+ idx)
                 (aref (vkm-event-carrier vk) idx) (vk-new-carrier vk "vkCreateEvent")
                 (vkm-event-alive vk) (logior (vkm-event-alive vk) (ash 1 idx))
                 (vkm-event-signaled vk)
@@ -420,7 +420,7 @@
   (let ((idx (vkm-fence-count vk)))
     (if (< idx 32)
         (let ((signaled (/= (logand (vk-in info :flags) (vk-value VK_FENCE_CREATE_SIGNALED_BIT)) 0)))
-          (setf (vkm-fence-count vk) (+ idx 1)
+          (setf (vkm-fence-count vk) (1+ idx)
                 (aref (vkm-fence-carrier vk) idx) (vk-new-carrier vk "vkCreateFence")
                 (vkm-fence-alive vk) (logior (vkm-fence-alive vk) (ash 1 idx))
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1))
@@ -439,7 +439,7 @@
   (let ((idx (vkm-sem-count vk)))
     (if (< idx 32)
         (let ((tc (vk-chain vk-mem info VkSemaphoreTypeCreateInfo)))
-          (setf (vkm-sem-count vk) (+ idx 1)
+          (setf (vkm-sem-count vk) (1+ idx)
                 (aref (vkm-sem-carrier vk) idx) (vk-new-carrier vk "vkCreateSemaphore")
                 (vkm-sem-alive vk) (logior (vkm-sem-alive vk) (ash 1 idx))
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1))
@@ -463,7 +463,7 @@
   (let ((idx (vkm-qp-count vk)))
     (if (< idx 16)
         (let ((cnt (min (vk-in info :query-count) 32)))
-          (setf (vkm-qp-count vk) (+ idx 1)
+          (setf (vkm-qp-count vk) (1+ idx)
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-qp-type vk) idx) (vk-in info :query-type)
                 (aref (vkm-qp-qcount vk) idx) cnt)
@@ -503,7 +503,7 @@
   (let ((idx (vkm-sc-count vk)))
     (if (< idx 8)
         (let ((n (max 2 (min (vk-in info :min-image-count) 8))))
-          (setf (vkm-sc-count vk) (+ idx 1)
+          (setf (vkm-sc-count vk) (1+ idx)
                 (vkm-sc-alive vk) (logior (vkm-sc-alive vk) (ash 1 idx))
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-sc-image-count vk) idx) n
@@ -723,7 +723,7 @@
   (let ((idx (vkm-mem-count vk)))
     (if (< idx 32)
         (progn
-          (setf (vkm-mem-count vk) (+ idx 1)
+          (setf (vkm-mem-count vk) (1+ idx)
                 (vkm-mem-alive vk) (logior (vkm-mem-alive vk) (ash 1 idx))
                 (vkm-live-count vk) (+ (vkm-live-count vk) 1)
                 (aref (vkm-mem-size vk) idx) (vk-in info :allocation-size)
@@ -1549,7 +1549,7 @@
       (setf (aref (vkm-pd-slot vk) n) slot
             (aref (vkm-pd-obj vk) n) object-handle
             (aref (vkm-pd-val vk) n) data
-            (vkm-pd-count vk) (+ n 1))))
+            (vkm-pd-count vk) (1+ n))))
   (vk-value VK_SUCCESS))
 
 (defvk vkGetPrivateData (device object-type object-handle slot p-data)

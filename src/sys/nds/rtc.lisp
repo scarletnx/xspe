@@ -144,7 +144,7 @@
 (defun rtc-alarm-p (a)
   "alarm A (0, 3 its first byte) matches *CLOCK-BYTES*: the day of the week, the hour, the minute it names"
   (declare (type u8 a))
-  (let ((day (aref *rtc-alarms* a)) (hour (aref *rtc-alarms* (+ a 1))) (minute (aref *rtc-alarms* (+ a 2))))
+  (let ((day (aref *rtc-alarms* a)) (hour (aref *rtc-alarms* (1+ a))) (minute (aref *rtc-alarms* (+ a 2))))
     (and (or (not (logbitp 7 day)) (= (logand day 7) (aref *clock-bytes* 3)))
          (or (not (logbitp 7 hour)) (= (logand hour #x7F) (aref *clock-bytes* 4)))
          (or (not (logbitp 7 minute)) (= (logand minute #x7F) (aref *clock-bytes* 5))))))
@@ -209,7 +209,7 @@
         (hour (unbcd (logand (aref *rtc-date* 4) #x3F))))
     (declare (type u32 year month day hour))
     (when (> day (month-days year month))
-      (setq day 1 month (+ month 1)))            ; December has 31: never past it
+      (setq day 1 month (1+ month)))            ; December has 31: never past it
     (when (and (not (logbitp 1 *rtc-status1*)) (logbitp 6 (aref *rtc-date* 4))) (setq hour (+ hour 12)))
     (let* ((ut (encode-universal-time (unbcd (aref *rtc-date* 6)) (unbcd (aref *rtc-date* 5))
                                       hour day month (+ 2000 year) 0))
@@ -315,7 +315,7 @@
   "byte *RTC-IN-POS* (from 1) of a write command"
   (declare (type u8 v))
   (let ((n *rtc-in-pos*))
-    (when (and (>= n 1) (<= n 8)) (rtc-reg-write (+ (logand *rtc-cmd* #x70) (- n 1)) v)))
+    (when (and (>= n 1) (<= n 8)) (rtc-reg-write (+ (logand *rtc-cmd* #x70) (1- n)) v)))
   nil)
 
 (defun rtc-byte-in (v)

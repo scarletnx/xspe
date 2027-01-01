@@ -59,7 +59,7 @@
     (let* ((n (xcom-arity name)) (sym (intern (format nil "HLE/~A" (string-upcase name)) :os.xbox)))
       (unless (xdll-proto "xgameruntime.dll" name) (error "xcom: ~A has no prototype in the table" name))
       `(defxhle "xgameruntime.dll" ,(xcom-thunk-name "flat" name) :ret :u64 :args ()
-         (com-shift ,(+ n 1))
+         (com-shift ,(1+ n))
          (,sym)
          (gpr 0)))))
 
@@ -71,7 +71,7 @@
     (declare (type u64 sp))
     (when (>= nargs 5) (setf (gpr 9) (mem-read 64 (+ sp 40) :le)))
     (dotimes (j (if (> nargs 5) (- nargs 5) 0))
-      (mem-write 64 (+ sp 40 (* 8 j)) (mem-read 64 (+ sp 40 (* 8 (+ j 1))) :le) :le)))
+      (mem-write 64 (+ sp 40 (* 8 j)) (mem-read 64 (+ sp 40 (* 8 (1+ j))) :le) :le)))
   nil)
 
 (defmacro defxarea (area ids &rest slots)

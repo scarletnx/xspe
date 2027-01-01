@@ -234,7 +234,7 @@
            (loop while (< lo hi)
                  do (let* ((mid (floor (+ lo hi) 2)) (x (aref *hle-nid-sorted* mid)))
                       (cond ((= x nid) (setq r (aref *hle-nid-index* mid) lo hi))
-                            ((< x nid) (setq lo (+ mid 1)))
+                            ((< x nid) (setq lo (1+ mid)))
                             (t (setq hi mid)))))
            r))
        (defun hle-todo-p (index)

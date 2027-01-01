@@ -184,7 +184,7 @@
              (declare (type (:ptr (:ptr "node")) fresh) (type (:ptr "node") p last) (type :size i))
              (loop while (< i n) do
                ("construct_at" (p+ fresh i) (null-ptr))
-               (setq i (+ i 1)))
+               (setq i (1+ i)))
              (when (not (nullp (@ "slots_"))) ("slot_traits::deallocate" a (@ "slots_") (@ "buckets_")))
              (op "=" (@ "slots_") fresh)
              (op "=" (@ "buckets_") n)
@@ -512,7 +512,7 @@
            (declare (type (:ptr "node") p) (type :size n))
            (loop while (and (not (nullp p)) (op "invoke" (@ "eq_")
                                              (mcall this "key_of" (field (deref p) "value")) k)) do
-             (setq n (+ n 1))
+             (setq n (1+ n))
              (setq p (field (deref p) "next")))
            (ret n)))
        (:method "count" ((k (:ref (:const K)))) "size_type" (:template ((:type K)) :requires
@@ -522,7 +522,7 @@
            (declare (type (:ptr "node") p) (type :size n))
            (loop while (and (not (nullp p)) (op "invoke" (@ "eq_")
                                              (mcall this "key_of" (field (deref p) "value")) k)) do
-             (setq n (+ n 1))
+             (setq n (1+ n))
              (setq p (field (deref p) "next")))
            (ret n)))
        (:method "bucket_count" () :size (:const t :noexcept t) (ret (@ "buckets_")))
@@ -536,7 +536,7 @@
          (let ((i (mcall this "begin" n)) (c 0))
            (declare (type "const_local_iterator" i) (type :size c))
            (loop while (op "!=" i (mcall this "end" n)) do
-             (setq c (+ c 1))
+             (setq c (1+ c))
              (op "++" i))
            (ret c)))
        (:method "begin" ((n :size)) "local_iterator" ()

@@ -128,7 +128,7 @@
                         (setq more nil))
                       (when more
                         (mcall (deref sb) "sbumpc")
-                        (setq n (+ n 1))))
+                        (setq n (1+ n))))
                     (when (= n 0) (setq state (op "|" state "ios_base::failbit")))))
               (:catch :all
                 (mcall this "set_quiet" (op "|" state "ios_base::badbit"))
@@ -218,7 +218,7 @@
                         (when (scall traits "eq_int_type" (mcall (mcall this "rdbuf") "sputc" x)
                                (scall traits "eof"))
                           (setq more nil))
-                        (setq i (+ i 1))))))
+                        (setq i (1+ i))))))
                 (unless more (setq state "ios_base::failbit"))
                 (mcall this "width" 0))
               (:catch :all

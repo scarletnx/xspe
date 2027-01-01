@@ -78,7 +78,7 @@
       ;; Check ISO 9660 Primary Volume Descriptor 'CD001' at sector 16 (byte 32768)
       (when (and (= *pip-disc-kind* +disc-raw+)
                  (= (blk-read *pip-cd-blk* 16 buf) 1))
-        (when (and (= (mem-read 8 (+ buf 1)) #x43)
+        (when (and (= (mem-read 8 (1+ buf)) #x43)
                    (= (mem-read 8 (+ buf 2)) #x44)
                    (= (mem-read 8 (+ buf 3)) #x30)
                    (= (mem-read 8 (+ buf 4)) #x30)
@@ -131,9 +131,9 @@
     (declare (type u32 i))
     (case size
       (1 (aref *pip-nvram* i))
-      (2 (logior (ash (aref *pip-nvram* i) 8) (aref *pip-nvram* (logand (+ i 1) #x1FFFF))))
+      (2 (logior (ash (aref *pip-nvram* i) 8) (aref *pip-nvram* (logand (1+ i) #x1FFFF))))
       (t (logior (ash (aref *pip-nvram* i) 24)
-                 (ash (aref *pip-nvram* (logand (+ i 1) #x1FFFF)) 16)
+                 (ash (aref *pip-nvram* (logand (1+ i) #x1FFFF)) 16)
                  (ash (aref *pip-nvram* (logand (+ i 2) #x1FFFF)) 8)
                  (aref *pip-nvram* (logand (+ i 3) #x1FFFF)))))))
 
@@ -144,9 +144,9 @@
     (case size
       (1 (setf (aref *pip-nvram* i) (wrap 8 val)))
       (2 (setf (aref *pip-nvram* i) (ldb (byte 8 8) val)
-               (aref *pip-nvram* (logand (+ i 1) #x1FFFF)) (ldb (byte 8 0) val)))
+               (aref *pip-nvram* (logand (1+ i) #x1FFFF)) (ldb (byte 8 0) val)))
       (t (setf (aref *pip-nvram* i) (ldb (byte 8 24) val)
-               (aref *pip-nvram* (logand (+ i 1) #x1FFFF)) (ldb (byte 8 16) val)
+               (aref *pip-nvram* (logand (1+ i) #x1FFFF)) (ldb (byte 8 16) val)
                (aref *pip-nvram* (logand (+ i 2) #x1FFFF)) (ldb (byte 8 8) val)
                (aref *pip-nvram* (logand (+ i 3) #x1FFFF)) (ldb (byte 8 0) val)))))
   nil)

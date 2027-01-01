@@ -109,7 +109,7 @@
                (t (setq upper (+ upper s50) lower (+ lower s48))))
          ;; the 98-bit one's complement adder: carry into the upper half, the end-around carry
          (setq upper (+ upper (ash lower -48)) lower (logand lower +m48+))
-         (setq lower (+ lower (ash (+ upper (ash (+ lower 1) -48)) -50)))
+         (setq lower (+ lower (ash (+ upper (ash (1+ lower) -48)) -50)))
          (setq upper (logand (+ upper (ash lower -48)) +m50+) lower (logand lower +m48+))
          (let ((rs (if (logbitp 49 upper) +m60+ 0)))
            (declare (type (unsigned-byte 64) rs))
@@ -118,13 +118,13 @@
                (cond ((and (= f175 1) (< exp (- #o1717))) 0)
                      (t
                       (when (/= (ash upper -48) 0)
-                        (setq lower (logior (ash (logand upper 1) 47) (ash lower -1)) exp (+ exp 1)))
+                        (setq lower (logior (ash (logand upper 1) 47) (ash lower -1)) exp (1+ exp)))
                       (if (< exp (- #o1717))
                           0
                           (logxor (logior (ash (f60-bias (- exp 48)) 48) (logand lower +m48+)) rs))))
                (progn
                  (when (/= (ash upper -48) 0)
-                   (setq upper (ash upper -1) exp (+ exp 1)))
+                   (setq upper (ash upper -1) exp (1+ exp)))
                  (logand (logxor (logior (ash (f60-bias exp) 48) upper) rs) +m60+)))))))))
 
 ;;; ---- the product: 40 to 42 ---------------------------------------------------------
@@ -156,7 +156,7 @@
                         ((and (= f175 1) (<= x (- #o1777))) 0)
                         (t
                          (when (and (= norm 1) (= (ash upper -47) 0))
-                           (setq lower (logand (ash lower 1) +m48+) x (- x 1)))
+                           (setq lower (logand (ash lower 1) +m48+) x (1- x)))
                          (if (> x #o1777)
                              (f60-ovfl s)
                              (let ((b (f60-bias x)))
@@ -165,7 +165,7 @@
                         ((and (= f175 1) (<= (+ x 48) (- #o1777))) 0)
                         (t
                          (when (and (= norm 1) (= (ash upper -47) 0))
-                           (setq upper (logior (ash upper 1) (logand (ash lower -47) 1)) x (- x 1)))
+                           (setq upper (logior (ash upper 1) (logand (ash lower -47) 1)) x (1- x)))
                          (if (> x #o1717)
                              (f60-ovfl s)
                              (let ((b (f60-bias (+ x 48))))
@@ -192,7 +192,7 @@
              (let ((x (- (f60-unbias e1) (f60-unbias e2))) (rb 0))
                (declare (type (signed-byte 32) x) (type (unsigned-byte 64) rb))
                (when (< c1 c2)
-                 (setq c1 (ash c1 1) x (- x 1))
+                 (setq c1 (ash c1 1) x (1- x))
                  (when (= round 1) (setq rb 1)))
                (if (> x #o2056)
                    (f60-ovfl s)
@@ -203,7 +203,7 @@
                          (progn
                            (dotimes (n 48)
                              (setq q (ash q 1))
-                             (when (>= c1 c2) (setq c1 (- c1 c2) q (+ q 1)))
+                             (when (>= c1 c2) (setq c1 (- c1 c2) q (1+ q)))
                              (if (= round 1)
                                  (setq c1 (logior (ash c1 1) rb) rb (- 1 rb))
                                  (setq c1 (ash c1 1))))
@@ -223,7 +223,7 @@
           (t
            ;; the shift, the round bit entering first: a half below the
            ;; coefficient, worth 2^(n-1) after n shifts
-           (let ((c (logand (logior (ash c n) (if (and (= round 1) (> n 0)) (ash 1 (- n 1)) 0)) +m48+))
+           (let ((c (logand (logior (ash c n) (if (and (= round 1) (> n 0)) (ash 1 (1- n)) 0)) +m48+))
                  (b (f60-bias (- (f60-unbias e) n))))
              (declare (type (unsigned-byte 64) c) (type (signed-byte 32) b))
              (values (if (< b 0) 0 (logxor (logior (ash (logand b #o7777) 48) c) s)) n))))))

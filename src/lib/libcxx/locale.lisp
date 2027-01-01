@@ -216,19 +216,19 @@
            (declare (type :ptrdiff i))
            (loop while (< i (p- high low)) do
              (op "=" (deref (p+ vec i)) (deref (p+ (mcall this "table") (to-uc (deref (p+ low i))))))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (ret high)))
        (:method "scan_is" ((m "ctype_base::mask") (low (:ptr (:const :char))) (high
                 (:ptr (:const :char)))) (:ptr (:const :char)) (:const t)
          (let ((i 0))
            (declare (type :ptrdiff i))
-           (loop while (and (< i (p- high low)) (not (mcall this "is" m (deref (p+ low i))))) do (setq i (+ i 1)))
+           (loop while (and (< i (p- high low)) (not (mcall this "is" m (deref (p+ low i))))) do (setq i (1+ i)))
            (ret (p+ low i))))
        (:method "scan_not" ((m "ctype_base::mask") (low (:ptr (:const :char))) (high
                 (:ptr (:const :char)))) (:ptr (:const :char)) (:const t)
          (let ((i 0))
            (declare (type :ptrdiff i))
-           (loop while (and (< i (p- high low)) (mcall this "is" m (deref (p+ low i)))) do (setq i (+ i 1)))
+           (loop while (and (< i (p- high low)) (mcall this "is" m (deref (p+ low i)))) do (setq i (1+ i)))
            (ret (p+ low i))))
        (:method "toupper" ((c :char)) :char (:const t) (ret (mcall this "do_toupper" c)))
        (:method "toupper" ((low (:ptr :char)) (high (:ptr (:const :char)))) (:ptr (:const :char)) (:const t) (ret
@@ -759,7 +759,7 @@
            (loop while (and (< i n) (< i k)) do
              (when (op "<" (deref (p+ low1 i)) (deref (p+ low2 i))) (ret (- 0 1)))
              (when (op "<" (deref (p+ low2 i)) (deref (p+ low1 i))) (ret 1))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (cond ((< n k) (ret (- 0 1))) ((> n k) (ret 1)) (t (ret 0)))))
        (:method "do_transform" ((low (:ptr (:const charT))) (high (:ptr (:const charT)))) ("basic_string" charT)
                 (:const t :virtual t) (ret (make ("basic_string" charT) low high)))

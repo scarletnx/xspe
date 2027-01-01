@@ -197,7 +197,7 @@
             (ww64 (+ dst 8) (aref *pdm-acct-ev-uid-hi* idx))
             (ww32 (+ dst 16) (aref *pdm-acct-ev-kind* idx))
             (ww32 (+ dst 20) (wrap 32 (floor (aref *pdm-acct-ev-ts* idx) 1000000)))
-            (setq written (+ written 1))))))
+            (setq written (1+ written))))))
     (out-put out-raw 4 written))
   rc-ok)
 
@@ -251,7 +251,7 @@
                 (setq dup t)))
             (unless dup
               (ww64 (+ buf0 (* written 8)) app)
-              (setq written (+ written 1)))))))
+              (setq written (1+ written)))))))
     (out-put out-raw 4 written))
   rc-ok)
 
@@ -355,7 +355,7 @@
                 (ww64 dst (aref *pdm-ev-id* idx))
                 (ww32 (+ dst 8) (aref *pdm-ev-kind* idx))
                 (ww32 (+ dst 12) (wrap 32 (floor (aref *pdm-ev-ts* idx) 1000000)))
-                (setq written (+ written 1))))))))
+                (setq written (1+ written))))))))
     (out-put out-raw 4 written))
   rc-ok)
 
@@ -377,7 +377,7 @@
         (dotimes (i live)
           (let ((idx (mod (+ oldest i) pdm-events-max)))
             (when (= (aref *pdm-ev-id* idx) app)
-              (setq launches (+ launches 1)))))
+              (setq launches (1+ launches)))))
         (ww64 dst app)
         (ww64 (+ dst 8) (* launches 1000000000))
         (ww64 (+ dst 16) launches)))
@@ -397,7 +397,7 @@
     (dotimes (i live)
       (let ((idx (mod (+ oldest i) pdm-events-max)))
         (when (= (aref *pdm-ev-id* idx) app-id)
-          (setq launches (+ launches 1) last-ts (aref *pdm-ev-ts* idx))
+          (setq launches (1+ launches) last-ts (aref *pdm-ev-ts* idx))
           (when (= first-ts 0) (setq first-ts (aref *pdm-ev-ts* idx))))))
     (out-put out-raw 8 app-id)
     (out-put (+ out-raw 8) 4 (floor first-ts 1000000))

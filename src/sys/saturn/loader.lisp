@@ -98,7 +98,7 @@
         (sat-write8 (wrap 32 (+ #x060002A0 k)) (sat-read8 (wrap 32 (+ #x060020E0 k)))))
       ;; Read ISO 9660 PVD at FAD 166 (LBA 16)
       (cdisc-read-user (+ 150 16) sec)
-      (unless (and (= (mem-read 8 sec) 1) (bytes= (+ sec 1) "CD001"))
+      (unless (and (= (mem-read 8 sec) 1) (bytes= (1+ sec) "CD001"))
         (say 0 "saturn: missing ISO 9660 PVD at FAD 166")
         (return-from saturn-boot-disc fmt-e-format))
       ;; Locate first regular file (file ID 2, after '.' and '..') in root directory

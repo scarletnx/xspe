@@ -67,7 +67,7 @@
     (declare (type (unsigned-byte 64) n))
     (when (/= at 0)
       (if (= step 1)
-          (loop while (and (< n +hv-bytes+) (/= (wr8 (+ at n)) 0)) do (setq n (+ n 1)))
+          (loop while (and (< n +hv-bytes+) (/= (wr8 (+ at n)) 0)) do (setq n (1+ n)))
           (loop while (and (< n +hv-bytes+) (/= (wr32 (+ at n)) 0)) do (setq n (+ n 4)))))
     n))
 
@@ -128,7 +128,7 @@
       (let ((w 0) (i 0))
         (declare (type (unsigned-byte 64) w) (type (unsigned-byte 32) i))
         (loop while (< i n) do
-          (setq w (logior w (wrap 64 (ash (the (unsigned-byte 64) (wr8 (+ at i))) (* 8 (logand i 7))))) i (+ i 1)))
+          (setq w (logior w (wrap 64 (ash (the (unsigned-byte 64) (wr8 (+ at i))) (* 8 (logand i 7))))) i (1+ i)))
         w)))
 
 (defun hv-keep-before ()
@@ -137,7 +137,7 @@
       (declare (type (unsigned-byte 64) at n i) (type (unsigned-byte 32) w))
       (loop while (< i n) do
         (setf (aref *hv-before* w) (hv-word (+ at i) (- n i)))
-        (setq i (+ i 8) w (+ w 1)))))
+        (setq i (+ i 8) w (1+ w)))))
   nil)
 
 (defun hv-keep-own ()
@@ -146,7 +146,7 @@
       (declare (type (unsigned-byte 64) at n i) (type (unsigned-byte 32) w))
       (loop while (< i n) do
         (setf (aref *hv-own* w) (hv-word (+ at i) (- n i)))
-        (setq i (+ i 8) w (+ w 1)))))
+        (setq i (+ i 8) w (1+ w)))))
   nil)
 
 (defun hv-put-back ()
@@ -154,7 +154,7 @@
   (let ((p *hv-n*))
     (declare (type (unsigned-byte 32) p))
     (loop while (> p 0) do
-      (setq p (- p 1))
+      (setq p (1- p))
       (let ((at (aref *hv-at* p)) (n (aref *hv-len* p)) (w (aref *hv-word* p)) (i 0))
         (declare (type (unsigned-byte 64) at n i) (type (unsigned-byte 32) w))
         (loop while (< i n) do
@@ -163,8 +163,8 @@
               (let ((v (aref *hv-before* w)) (j 0))
                 (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) j))
                 (loop while (< (+ i j) n) do
-                  (ww8 (+ at i j) (wrap 8 (ash v (- (* 8 (logand j 7)))))) (setq j (+ j 1)))))
-          (setq i (+ i 8) w (+ w 1))))))
+                  (ww8 (+ at i j) (wrap 8 (ash v (- (* 8 (logand j 7)))))) (setq j (1+ j)))))
+          (setq i (+ i 8) w (1+ w))))))
   nil)
 
 ;;; ---- the judge ---------------------------------------------------------------------------------------------------
@@ -249,7 +249,7 @@
                   (say 0 " leaves " (hex (wrap 8 (ash now (- b))) 2) " at " (hex (+ at i (ash b -3)) 10) ", byte "
                        (udec (+ i (ash b -3))) " of the " (udec n) " it may write, the program's own code "
                        (hex (wrap 8 (ash was (- b))) 2))))))
-          (setq i (+ i 8) w (+ w 1)))))
+          (setq i (+ i 8) w (1+ w)))))
     (if (= same 1)
         (setf (aref *hv-agreed* k) (wrap 64 (+ (aref *hv-agreed* k) 1)))
         (progn (setf (aref *hv-differed* k) (wrap 64 (+ (aref *hv-differed* k) 1)))
@@ -265,7 +265,7 @@
         (let ((a (aref *hv-agreed* k)) (d (aref *hv-differed* k)))
           (declare (type (unsigned-byte 64) a d))
           (when (/= (+ a d) 0)
-            (setq agreed (wrap 64 (+ agreed a)) differed (wrap 64 (+ differed d)) functions (+ functions 1))
+            (setq agreed (wrap 64 (+ agreed a)) differed (wrap 64 (+ differed d)) functions (1+ functions))
             (host-write-string "hooks:   ")
             (hook-say-name k)
             (say 0 ": " (udec a) " agreed, " (udec d) " differed"))))

@@ -119,13 +119,13 @@
 ;;; the operand stack, at an offset from sp (-1: the top slot)
 (defmacro stack-u32 (k) `(reg slot (wrap 16 (+ (reg sp) ,k))))
 (defmacro stack-u64 (k)
-  `(logior (reg slot (wrap 16 (+ (reg sp) ,k))) (ash (reg slot (wrap 16 (+ (reg sp) ,(+ k 1)))) 32)))
+  `(logior (reg slot (wrap 16 (+ (reg sp) ,k))) (ash (reg slot (wrap 16 (+ (reg sp) ,(1+ k)))) 32)))
 (defmacro set-stack-u32 (k v) `(set-reg slot (wrap 16 (+ (reg sp) ,k)) ,v))
 (defmacro set-stack-u64 (k v)
   (let ((g (gensym "V")))
     `(let ((,g ,v))
        (set-reg slot (wrap 16 (+ (reg sp) ,k)) (wrap 32 ,g))
-       (set-reg slot (wrap 16 (+ (reg sp) ,(+ k 1))) (ldb (byte 32 32) ,g)))))
+       (set-reg slot (wrap 16 (+ (reg sp) ,(1+ k))) (ldb (byte 32 32) ,g)))))
 (defmacro move-sp (d) (if (eql d 0) nil `(set-reg sp (wrap 16 (+ (reg sp) ,d)))))
 
 ;;; the local variables of the current frame [JVMS21] 2.6.1

@@ -928,8 +928,8 @@
             (hi (- (integer-length inv) 1))
             (mbz (- 31 hi))
             (mez (- 31 lo))
-            (mb (logand (+ mez 1) 31))
-            (me (logand (- mbz 1) 31)))
+            (mb (logand (1+ mez) 31))
+            (me (logand (1- mbz) 31)))
        (declare (type u32 inv) (type u8 lo hi mbz mez mb me))
        (rec-ppc (ppcw rlwinm :rs src :ra dst :sh 0 :mb mb :me me :rc 0))
        (rec-ppc-clrldi dst dst 32)))
@@ -1268,10 +1268,10 @@
   (declare (type u32 i) (type u64 insn step))
   (rec-mov-imm +ppc-a1+ (if (= *rec-insn-bytes* 8) insn (ldb (byte 32 0) insn)))
   (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-fb-stub* 0)
-           (< *rec-native-before* 128) (< (+ i 1) 256))
+           (< *rec-native-before* 128) (< (1+ i) 256))
       (progn
         (setq *rec-br-kept* 0)
-        (rec-mov-imm +ppc-t2+ (logior (ash *rec-native-before* 8) (+ i 1)))
+        (rec-mov-imm +ppc-t2+ (logior (ash *rec-native-before* 8) (1+ i)))
         (rec-emit-entry-pair-or-imm rec-ppc-base-mem rec-ppc-ctx +ppc-ip0+ +ppc-ip1+
           (if (= *rec-step-pos* 1) +rec-ent-ppc-fb-pos+ +rec-ent-ppc-fb+)
           (if (= *rec-step-pos* 1) *rec-ppc-fb-pos-stub* *rec-ppc-fb-stub*) step)
@@ -1688,7 +1688,7 @@
         "allocate a volatile scalar FPR temporary from f0..f13"
         (let ((i 0))
           (declare (type u8 i))
-          (loop (when (or (logbitp i *rec-ffree*) (>= i 14)) (return)) (setq i (+ i 1)))
+          (loop (when (or (logbitp i *rec-ffree*) (>= i 14)) (return)) (setq i (1+ i)))
           (when (>= i 14) (rec-scratch-exhausted 1) (setq i 0))
           (setq *rec-ffree* (logand *rec-ffree* (lognot (ash 1 i))))
           i))

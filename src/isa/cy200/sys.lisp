@@ -70,7 +70,7 @@ INT-MASK, and EXC-CODE. Flushes APT on ASID or PTB change. Returns 1."
         (let ((nv (cy200-pkg-rd base i)))
           (cy200-pkg-wr base i (aref regs i))
           (setf (aref regs i) nv))
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     (setf (aref regs 0) 0)
     ;; Save outgoing control words
     (cy200-pkg-wr base 256 (cy200-df cpu))

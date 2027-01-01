@@ -60,7 +60,7 @@
 (defun c8-read (c reg)
   "the dword at REG (aligned)"
   (declare (type cfg8 c) (type u32 reg))
-  (logior (aref (c8-v c) reg) (ash (aref (c8-v c) (+ reg 1)) 8)
+  (logior (aref (c8-v c) reg) (ash (aref (c8-v c) (1+ reg)) 8)
           (ash (aref (c8-v c) (+ reg 2)) 16) (ash (aref (c8-v c) (+ reg 3)) 24)))
 
 (defun c8-byte (c off) (declare (type cfg8 c) (type u32 off)) (aref (c8-v c) (logand off 255)))
@@ -127,7 +127,7 @@
 (defun pmc-cfg-read (reg)
   "the dword at REG (aligned)"
   (declare (type u32 reg))
-  (logior (pmc-regs-read reg) (ash (pmc-regs-read (+ reg 1)) 8)
+  (logior (pmc-regs-read reg) (ash (pmc-regs-read (1+ reg)) 8)
           (ash (pmc-regs-read (+ reg 2)) 16) (ash (pmc-regs-read (+ reg 3)) 24)))
 
 (defun pmc-cfg-write (reg v mask)

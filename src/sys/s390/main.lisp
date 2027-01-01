@@ -71,11 +71,11 @@
       (when (> n 0)
         (let ((s 0))
           (declare (type u32 s))
-          (dotimes (i (+ n 1))
+          (dotimes (i (1+ n))
             (when (or (= i n) (= (mem-read 8 (+ p i)) 59))
               (when (and (> i s) (= (con-add-reply (+ p s) (- i s)) 0))
                 (say 0 "s390: the rule " (text (+ p s) (- i s)) " is refused (TEXT=REPLY, at most 16)"))
-              (setq s (+ i 1))))))))
+              (setq s (1+ i))))))))
   nil)
 
 (defun machine-boot ()

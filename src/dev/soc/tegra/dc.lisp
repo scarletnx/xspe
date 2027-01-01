@@ -255,7 +255,7 @@
             (when (and (/= fmt 0) (or (= kind +dc-kind-pitch+) (= kind +dc-kind-block+)) (> ww 0) (> wh 0))
               (when (= first-valid +dc-max-wins+)
                 (setq first-valid w))
-              (setq valid-n (+ valid-n 1))
+              (setq valid-n (1+ valid-n))
               (let ((ex (+ (ldb (byte 13 0) pos) ww))
                     (ey (+ (ldb (byte 13 16) pos) wh)))
                 (declare (type u32 ex ey))
@@ -336,7 +336,7 @@
   "CMD_STATE_CONTROL written: the activation requests of W's windows taken at once, and the surface seen again"
   (declare (type tegra-dc d) (type u32 w))
   (dotimes (k 4)
-    (when (logbitp (+ k 1) w)
+    (when (logbitp (1+ k) w)
       (dotimes (i +dc-win-words+)
         (setf (aref (tdc-act d) (+ (* k +dc-win-words+) i)) (aref (tdc-asm d) (+ (* k +dc-win-words+) i))))))
   ;; the requests read 0, the update bits stay
@@ -653,7 +653,7 @@
                          (h-off-raw (tdc-active d w +dc-winbuf-h-off+))
                          ;; With H_DIRECTION=1, both (w-1)*bpp ([LINUXDC] dc.c) and w*bpp-1 (*unverified*: seen from firmware)
                          ;; align down to the first byte of the rightmost pixel.
-                         (h-off (if (= h-dir 1) (logand h-off-raw (lognot (- bpp 1))) h-off-raw))
+                         (h-off (if (= h-dir 1) (logand h-off-raw (lognot (1- bpp))) h-off-raw))
                          (v-off (tdc-active d w +dc-winbuf-v-off+)))
                     (declare (type u32 bpp pre pre-hb pre-v src-w src-h h-init v-init dda
                                    h-inc-raw v-inc-raw h-inc v-inc h-dir v-dir scan-col block-p
@@ -665,8 +665,8 @@
                           (aref *tdc-p-py0* n)    py0
                           (aref *tdc-p-px1* n)    (+ px0 ww)
                           (aref *tdc-p-py1* n)    (+ py0 wh)
-                          (aref *tdc-p-srcw* n)   (- src-w 1)
-                          (aref *tdc-p-srch* n)   (- src-h 1)
+                          (aref *tdc-p-srcw* n)   (1- src-w)
+                          (aref *tdc-p-srch* n)   (1- src-h)
                           (aref *tdc-p-hinit* n)  (+ h-init +dc-dda-half+)
                           (aref *tdc-p-vinit* n)  (+ v-init +dc-dda-half+)
                           (aref *tdc-p-hinc* n)   h-inc
@@ -682,11 +682,11 @@
                           (aref *tdc-p-sel* n)    nomatch
                           (aref *tdc-p-depth* n)  (ldb (byte 8 0) ctrl)
                           (aref *tdc-p-wid* n)    w)
-                    (setq n (+ n 1))))))))))
+                    (setq n (1+ n))))))))))
     ;; Sort back-to-front: larger WINDOW_LAYER_DEPTH first (behind); equal depths put higher window index behind
     ;; so lower window index (A > B > C > D) stays on top (*unverified against T210 TRM*).
     (dotimes (i n)
-      (let ((j (+ i 1)))
+      (let ((j (1+ i)))
         (declare (type u32 j))
         (loop while (< j n) do
           (let ((di (aref *tdc-p-depth* i)) (dj (aref *tdc-p-depth* j))
@@ -694,12 +694,12 @@
             (declare (type u32 di dj wi wj))
             (when (or (< di dj) (and (= di dj) (< wi wj)))
               (tdc-plan-swap i j)))
-          (setq j (+ j 1)))))
+          (setq j (1+ j)))))
     ;; Drop any windows completely hidden behind a full-panel opaque window.
     (let ((base-idx 0) (k n))
       (declare (type u32 base-idx k))
       (loop while (> k 0) do
-        (setq k (- k 1))
+        (setq k (1- k))
         (when (and (= (aref *tdc-p-bmode* k) +dc-bmode-opaque+)
                    (= (aref *tdc-p-px0* k) 0) (= (aref *tdc-p-py0* k) 0)
                    (>= (aref *tdc-p-px1* k) pw) (>= (aref *tdc-p-py1* k) ph))
@@ -861,7 +861,7 @@
     (loop while (< start count) do
       (when (tdc-win-hits-p start px py)
         (setq acc (tdc-blend-slot start (tdc-win-sample m start px py) acc)))
-      (setq start (+ start 1)))
+      (setq start (1+ start)))
     acc))
 
 (defun tdc-pixel (d m px py)

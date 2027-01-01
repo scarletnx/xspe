@@ -291,14 +291,14 @@
         (loop for off from 0 below total by 2 do
           (let* ((log-a (+ org off))
                  (phys-off (- (cevax-lmap log-a) org)))
-            (when (and (>= phys-off 0) (< (+ phys-off 1) total))
+            (when (and (>= phys-off 0) (< (1+ phys-off) total))
               (setf (aref buf phys-off) #xA0
-                    (aref buf (+ phys-off 1)) #x3C))))
+                    (aref buf (1+ phys-off)) #x3C))))
         (dolist (item items)
           (let ((a (car item))
                 (cells (cevax-form-cells (cdr item) (car item) labels)))
             (loop for c in cells for k from 0 do
               (let ((phys-off (- (cevax-lmap (+ a (* 2 k))) org)))
                 (setf (aref buf phys-off) (logand c #xFF)
-                      (aref buf (+ phys-off 1)) (logand (ash c -8) #xFF))))))
+                      (aref buf (1+ phys-off)) (logand (ash c -8) #xFF))))))
         (loop for i below total collect (aref buf i))))))

@@ -340,8 +340,8 @@
             (when (and (= (aref *ar-manual* o) 0) (= (aref *ar-state* o) audren-started) (< n ard-slots))
               (setf (aref *ar-tick-o* n) o
                     (aref *ar-tick-slot* n) (aref *ar-slot* o))
-              (setq n (+ n 1)))
-            (setq seen (+ seen 1))
+              (setq n (1+ n)))
+            (setq seen (1+ seen))
             (when (>= seen *ar-open-count*) (return))))))
     n))
 
@@ -361,7 +361,7 @@
         (when (= (aref *ar-open* o) 1)
           (when (= (aref *ar-manual* o) 0)
             (event-signal (aref *ar-ev* o)))
-          (setq seen (+ seen 1))
+          (setq seen (1+ seen))
           (when (>= seen *ar-open-count*) (return))))))
   (setq *audren-next* (+ *audren-next* audren-frame-us))
   (when (> now (+ *audren-next* (* audren-behind-max audren-frame-us)))
@@ -575,7 +575,7 @@
                 (aref *ai-nrel* slot) 0
                 (aref *ai-nqueued* slot) 0)
           (audin-write-name name-out name-out-size)
-          (setq *ai-made* (+ o 1) *ai-ch-made* ch)
+          (setq *ai-made* (1+ o) *ai-ch-made* ch)
           rc-ok)))))
 
 (defun audin-release-all (s)
@@ -632,7 +632,7 @@
       (ww64 (+ tags (* n 8)) (aref *ai-tag* (+ base (aref *ai-first* s))))
       (setf (aref *ai-first* s) (mod (+ (aref *ai-first* s) 1) audin-buffers)
             (aref *ai-nrel* s) (- (aref *ai-nrel* s) 1))
-      (setq n (+ n 1)))
+      (setq n (1+ n)))
     n))
 
 (defmacro audio-give-iface (var iface)
@@ -675,7 +675,7 @@
 
 (defun audren-align (v a)
   (declare (type (unsigned-byte 64) v a))
-  (logand (wrap 64 (+ v (- a 1))) (wrap 64 (lognot (- a 1)))))
+  (logand (wrap 64 (+ v (1- a))) (wrap 64 (lognot (1- a)))))
 
 (defmacro audren-add (var v) `(setq ,var (wrap 64 (+ ,var ,v))))
 
@@ -685,7 +685,7 @@
   (let* ((samples (wr32 (+ p 4))) (mix-buffers (wr32 (+ p 8))) (sub-mixes (wr32 (+ p 12)))
          (voices (wr32 (+ p 16))) (sinks (wr32 (+ p 20))) (effects (wr32 (+ p 24))) (perf (wr32 (+ p 28)))
          (splitters (wr32 (+ p 36))) (dests (wr32 (+ p 40))) (rev (audren-revision (wr32 (+ p 48))))
-         (mixes (+ sub-mixes 1)) (size 0))
+         (mixes (1+ sub-mixes)) (size 0))
     (declare (type (unsigned-byte 64) samples mix-buffers sub-mixes voices sinks effects perf splitters dests mixes
                    size)
              (type (unsigned-byte 32) rev))
@@ -712,7 +712,7 @@
     (when (>= rev 9) (audren-add size (* effects #x80)))
     (when (/= perf 0)
       (audren-add size (audren-align (wrap 64 (+ (* (+ #x18 (* (+ voices effects sinks mixes 1) #x18) (* 100 #x18))
-                                                    (+ perf 1))
+                                                    (1+ perf))
                                                  #xC0))
                                      #x100)))
     (audren-add size (+ #x18000 (* (- #x40 1) 2)))          ; the command buffer
@@ -769,7 +769,7 @@
                             (aref *ar-drop* o) audio-volume-one (aref *ar-work* o) work
                             (aref *ar-work-size* o) work-size (aref *ar-frames* o) 0)
                       (setq *ar-open-count* (+ *ar-open-count* 1)
-                            *ar-made* (+ o 1))
+                            *ar-made* (1+ o))
                       (when (and (audren-thread-active-p) (= manual 0))
                         (let ((now (clock-now)))
                           (declare (type (unsigned-byte 64) now))
@@ -870,7 +870,7 @@
 ;; started renderer and signals each renderer's event (ScarletNX's audio_clock)
 (defun audren-tick (now)
   (declare (type (unsigned-byte 64) now))
-  (dotimes (k (+ audren-behind-max 1))
+  (dotimes (k (1+ audren-behind-max))
     (when (>= now *audren-next*)
       (audren-wait-dsp)
       (when (>= now *audren-next*)
@@ -932,7 +932,7 @@
         (when (sync-waiting-event-p (aref *ar-ev* o))
           (setq found 1)
           (return))
-        (setq seen (+ seen 1))
+        (setq seen (1+ seen))
         (when (>= seen *ar-open-count*) (return))))
     (if (= found 1)
         (if (and (audren-thread-active-p) (/= *ar-dsp-busy* 0))
@@ -1030,7 +1030,7 @@
         (setf (aref *ao-head-played* s) 0
               (aref *ao-nrel* s) (+ (aref *ao-nrel* s) 1)
               (aref *ao-nqueued* s) (- (aref *ao-nqueued* s) 1))
-        (setq released (+ released 1))))
+        (setq released (1+ released))))
     (when (= (aref *ao-nqueued* s) 0)
       (setf (aref *ao-t0* s) now (aref *ao-t0-frames* s) 0))
     (when (and (> released 0) (/= (aref *ao-ev* s) event-max))
@@ -1116,7 +1116,7 @@
                 (aref *ao-t0-frames* slot) 0
                 (aref *ao-played* slot) 0)
           (audout-write-name name-out name-out-size)
-          (setq *ao-made* (+ o 1) *ao-ch-made* ch)
+          (setq *ao-made* (1+ o) *ao-ch-made* ch)
           rc-ok)))))
 
 (defun audout-append (s tag buf buf-size)
@@ -1169,7 +1169,7 @@
       (ww64 (+ tags (* n 8)) (aref *ao-tag* (+ base (aref *ao-first* s))))
       (setf (aref *ao-first* s) (mod (+ (aref *ao-first* s) 1) audout-buffers)
             (aref *ao-nrel* s) (- (aref *ao-nrel* s) 1))
-      (setq n (+ n 1)))
+      (setq n (1+ n)))
     n))
 
 (defipc-command "nn::audio::detail::INativeAudioManager" 0 "GetAudioInManager"
@@ -1632,7 +1632,7 @@
   (let ((slot hwopus-max-decoders) (free 0))
     (declare (type (unsigned-byte 32) slot free))
     (dotimes (i hwopus-max-decoders) (when (and (= slot hwopus-max-decoders) (= (aref *hwopus-used* i) 0)) (setq slot i)))
-    (dotimes (i hwopus-pool) (when (= (aref *hwopus-dec-used* i) 0) (setq free (+ free 1))))
+    (dotimes (i hwopus-pool) (when (= (aref *hwopus-dec-used* i) 0) (setq free (1+ free))))
     (when (or (= slot hwopus-max-decoders) (< streams 1) (> streams free))
       (return-from hwopus-open hwopus-max-decoders))
     (let ((ms (aref *hwopus-ms* slot)) (s 0))
@@ -1640,7 +1640,7 @@
       (dotimes (i hwopus-pool)
         (when (and (< s streams) (= (aref *hwopus-dec-used* i) 0))
           (setf (aref *hwopus-dec-used* i) 1 (aref (oms-dec ms) s) i)
-          (setq s (+ s 1))))
+          (setq s (1+ s))))
       (setf (oms-streams ms) streams (aref *hwopus-used* slot) 1)
       (unless (= (if (= multi 1)
                      (opus-ms-init ms *hwopus-dec* rate channels streams coupled map-ea)
@@ -1676,7 +1676,7 @@
     (declare (type (unsigned-byte 32) multi channels))
     (setq *hwopus-consumed* 0 *hwopus-samples* 0)
     (when (or (< in-size 8) (= in 0)) (return-from hwopus-decode-slot rc-codec-lib-opus-invalid-packet))
-    (let* ((size (logior (ash (wr8 in) 24) (ash (wr8 (+ in 1)) 16) (ash (wr8 (+ in 2)) 8) (wr8 (+ in 3))))
+    (let* ((size (logior (ash (wr8 in) 24) (ash (wr8 (1+ in)) 16) (ash (wr8 (+ in 2)) 8) (wr8 (+ in 3))))
            (rng (logior (ash (wr8 (+ in 4)) 24) (ash (wr8 (+ in 5)) 16) (ash (wr8 (+ in 6)) 8) (wr8 (+ in 7))))
            (pkt (ldb (byte +aspace-bits+ 0) (+ in 8)))
            (want 0) (n 0))

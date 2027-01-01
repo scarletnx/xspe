@@ -77,7 +77,7 @@
   (let ((v (aref (sb-mixreg b) reg)))
     (declare (type u32 v))
     (setf (aref (sb-mixreg b) new) (ash (+ 1 (* 2 (ash v -4))) 3)
-          (aref (sb-mixreg b) (+ new 1)) (ash (+ 1 (* 2 (logand v #xF))) 3)))
+          (aref (sb-mixreg b) (1+ new)) (ash (+ 1 (* 2 (logand v #xF))) 3)))
   nil)
 
 ;;; The registers behind the index at 2x4h, from the Pro on. One with no line here keeps the byte written; the SB16's own
@@ -89,7 +89,7 @@
   "the Pro's register REG: the SB16 reads it from the levels of its PAIR (left, right), and writes both"
   `(defdevreg mixer ,name ,reg :place (aref (sb-mixreg b) ,reg)
      :read (if (= (sb-version b) +sb-16+)
-               (logior (ash (ash (aref (sb-mixreg b) ,pair) -4) 4) (ash (aref (sb-mixreg b) ,(+ pair 1)) -4))
+               (logior (ash (ash (aref (sb-mixreg b) ,pair) -4) 4) (ash (aref (sb-mixreg b) ,(1+ pair)) -4))
                (aref (sb-mixreg b) ,reg))
      :write ((when (= (sb-version b) +sb-16+) (pro-pair b ,reg ,pair)))))
 

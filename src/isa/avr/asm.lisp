@@ -174,4 +174,4 @@
     (let ((at origin))
       (dolist (w (avr-assemble program origin) at)
         (avr-flash-write16 at w)
-        (setq at (+ at 1))))))
+        (setq at (1+ at))))))

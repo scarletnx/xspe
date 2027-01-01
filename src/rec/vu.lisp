@@ -435,7 +435,7 @@
                   (let ((r (aref *vu-rec-ready* (+ (* 4 (ash x -4)) l))))
                     (when (> r now) (setq now r))))))))
         (when (and (logbitp 54 s) (> q now)) (setq now q))
-        (when (and (logbitp 55 s) (> (- p 1) now)) (setq now (- p 1)))
+        (when (and (logbitp 55 s) (> (1- p) now)) (setq now (1- p)))
         (setf (aref *vu-rec-t* j) now)
         (dotimes (k 2)
           (let ((x (ldb (byte 9 (+ 36 (* 9 k))) s)))
@@ -447,7 +447,7 @@
           (unless (= lat 0) (setq q (+ now lat))))
         (let ((lat (vu-rec-efu-latency (aref *vu-rec-w* j))))
           (unless (= lat 0) (setq p (+ now lat))))
-        (setq at (+ now 1)))))
+        (setq at (1+ now)))))
   nil)
 
 (declaim (type (simple-array u32 (1024)) *vu-rec-checks*) (type u32 *vu-rec-nchecks*))
@@ -495,7 +495,7 @@
         (when (and (= efu 0) (logbitp 55 s))
           (setq efu 1)
           (let ((skip (rec-sched-cmp-u8-ne (vu-off p-pending) 1)))
-            (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off p-ready) (+ now 1)))
+            (vu-rec-note-check (rec-sched-cmp-base-gt (vu-off p-ready) (1+ now)))
             (rec-patch-rel32 skip)))
         (dotimes (k 2)
           (let ((x (ldb (byte 9 (+ 36 (* 9 k))) s)))
@@ -546,13 +546,13 @@
 (defun vu-rec-seen-p (p n)
   "does the fast way's pair P of N load the flags of 4 cycles before?"
   (declare (type u32 p n))
-  (or (= p 0) (= p (- n 1)) (logbitp 4 (vu-rec-lower-fact (aref *vu-rec-w* p)))))
+  (or (= p 0) (= p (1- n)) (logbitp 4 (vu-rec-lower-fact (aref *vu-rec-w* p)))))
 
 (defun vu-rec-hist-live-p (j c n)
   "is the flags ring's write for cycle C (less C0) of the fast way's pair J of N read before it is written again?"
   (declare (type u32 j c n))
   (or (= j 0)
-      (>= (+ c 3) (aref *vu-rec-t* (- n 1)))
+      (>= (+ c 3) (aref *vu-rec-t* (1- n)))
       (let ((r nil))
         (dotimes (p n)
           (when (and (= (aref *vu-rec-t* p) (+ c 4)) (vu-rec-seen-p p n)) (setq r t)))
@@ -564,22 +564,22 @@
   "is what the upper of the fast way's pair J of N writes to MAC written again before the flags ring takes it for a
    read (VU-REC-HIST-LIVE-P)? No later block is looked at: the block's last write stays"
   (declare (type u32 j n))
-  (let ((k (+ j 1)) (dead nil) (live (vu-rec-hist-live-p j (aref *vu-rec-t* j) n)))
+  (let ((k (1+ j)) (dead nil) (live (vu-rec-hist-live-p j (aref *vu-rec-t* j) n)))
     (declare (type u32 k))
     (loop
       (when (or live (>= k n)) (return))
-      (let* ((now (aref *vu-rec-t* k)) (c (+ (aref *vu-rec-t* (- k 1)) 1))
+      (let* ((now (aref *vu-rec-t* k)) (c (+ (aref *vu-rec-t* (1- k)) 1))
              (ui (isa.vu::vu-decode-upper (ldb (byte 32 32) (aref *vu-rec-w* k)))))
         (declare (type u32 now c) (type (signed-byte 32) ui))
         ;; the cycles pair K waited take the flags of before it (VU-REC-EMIT-FAST-PAIR)
         (when (> (- now c) 4) (setq c (- now 4)))
         (loop while (< c now) do
           (when (vu-rec-hist-live-p k c n) (setq live t))
-          (setq c (+ c 1)))
+          (setq c (1+ c)))
         (when live (return))
         (when (and (>= ui 0) (= (aref *vu-rec-upper-mac* ui) 1)) (setq dead t) (return))
         (when (vu-rec-hist-live-p k now n) (setq live t))
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     dead))
 
 (defun vu-rec-flags-dead (j n)
@@ -593,7 +593,7 @@
    *vu-rec-lanes*"
   (declare (type u32 j n))
   (setf (aref *vu-rec-lanes* 0) 0 (aref *vu-rec-lanes* 1) 0)
-  (loop for k from (+ j 1) below n do
+  (loop for k from (1+ j) below n do
     (let ((s (aref *vu-rec-s* k)))
       (declare (type u64 s))
       (dotimes (h 2)
@@ -829,10 +829,10 @@
   "the fast way's J-th pair W of N (S its S word, PC its address): the timing at its schedule's cycles
    (*vu-rec-t*), the upper's and the lower's bare entries"
   (declare (type u32 j n pc) (type u64 w s))
-  (let* ((now (aref *vu-rec-t* j)) (before (if (= j 0) 0 (+ (aref *vu-rec-t* (- j 1)) 1)))
+  (let* ((now (aref *vu-rec-t* j)) (before (if (= j 0) 0 (+ (aref *vu-rec-t* (1- j)) 1)))
          (waited (- now before)) (upper (ldb (byte 32 32) w)) (lower (ldb (byte 32 0) w))
          (ui (isa.vu::vu-decode-upper upper)) (li (vu-rec-lower-index w)) (facts (vu-rec-lower-fact w))
-         (first (= j 0)) (last (= j (- n 1)))
+         (first (= j 0)) (last (= j (1- n)))
          (keep (logbitp 63 s)) (vfd (+ (vu-off vf) (* 16 (ldb (byte 5 56) s)))))
     (declare (type u32 now before waited upper lower vfd) (type (signed-byte 32) ui li) (type u8 facts))
     ;; ---- VU-PAIR-ISSUE
@@ -841,7 +841,7 @@
       (declare (type u32 c))
       (loop while (< c now) do
         (when (vu-rec-hist-live-p j c n) (vu-rec-flags-to-hist c))
-        (setq c (+ c 1))))
+        (setq c (1+ c))))
     ;; the flags it reads: those of 4 cycles before
     (when (or first last (logbitp 4 facts))
       (rec-sched-ring32-idx now 3)
@@ -853,7 +853,7 @@
       (vu-rec-emit-q-land now))
     ;; P the same: before a pair of the EFU (S's bit 55), which waited for the cycle before it, or one that reads P
     (when (or first last (logbitp 55 s) (logbitp 7 facts))
-      (vu-rec-emit-p-land (if (logbitp 55 s) (+ now 1) now)))
+      (vu-rec-emit-p-land (if (logbitp 55 s) (1+ now) now)))
     ;; the branch rule's window less the cycles gone
     (setq *vu-rec-bk-owed* (+ *vu-rec-bk-owed* waited 1))
     (when (or first last (logbitp 3 facts))
@@ -906,19 +906,19 @@
         (rec-sched-retire-pc (vu-off npc) (vu-off tpc) (vu-off nnpc) +vu-rec-pc-mask+)
         (setq *vu-rec-pc-owed* (+ *vu-rec-pc-owed* 1)))
     (when (or first last)
-      (rec-sched-store-base (vu-off cycle) (+ now 1))
-      (rec-sched-add-u64 (vu-off steps) (if first 1 (- n 1)))
+      (rec-sched-store-base (vu-off cycle) (1+ now))
+      (rec-sched-add-u64 (vu-off steps) (if first 1 (1- n)))
       ;; the pair after an E bit's ends the program
       (let ((go (rec-sched-cmp-u8-ne (vu-off running) 2)))
         (rec-sched-store-u8 (vu-off running) 0)
-        (vu-rec-exit (+ j 1))
+        (vu-rec-exit (1+ j))
         (rec-patch-rel32 go)))
     ;; E: the next pair is the last
     (when (logbitp 62 w) (rec-sched-store-u8 (vu-off running) 2))
     ;; on to the next pair, else the block is left (the first pair's tpc: npc may not have been its pc + 8)
     (when (and first (not last))
       (let ((next (rec-sched-cmp-u32-eq (vu-off tpc) (logand (+ pc 8) +vu-rec-pc-mask+))))
-        (vu-rec-exit (+ j 1))
+        (vu-rec-exit (1+ j))
         (rec-patch-rel32 next))))
   nil)
 
@@ -929,7 +929,7 @@
   (dotimes (k 2)
     (rec-sched-call3 (if (= k 0) (vu-rec-up-address w) (vu-rec-lo-address w)) w s))
   (let ((stay (rec-sched-branch-ret-z)))
-    (rec-sched-exit (+ j 1))
+    (rec-sched-exit (1+ j))
     (rec-patch-rel32 stay))
   nil)
 
@@ -970,7 +970,7 @@
       (let ((w (vu-rec-fetch mem (logand (+ pc (* 8 n)) +lcode-addr-mask+))))
         (when (and (= *vu-rec-no-status* 1) (vu-rec-status-reader-p w)) (setq *vu-rec-untold* 1))
         (setf (aref *vu-rec-w* n) w (aref *vu-rec-s* n) (vu-rec-pair-word w))
-        (setq n (+ n 1))
+        (setq n (1+ n))
         (when (= last 1) (return))
         (when (vu-rec-pair-ends-p w) (setq last 1))))
     (unless (= *vu-rec-untold* 0) (return-from vu-rec-translate-at +rec-no-room+))
@@ -1093,7 +1093,7 @@
     (loop
       (when (>= n len) (return n))
       (let ((w (vu-rec-fetch 0 (isa.vu:vu-tpc cpu))))
-        (setq n (+ n 1))
+        (setq n (1+ n))
         (when (vu-rec-pair cpu w (vu-rec-pair-word w)) (return n))))))
 
 (declaim (type u8 *vu-rec-enabled* *vu-rec-lockstep*)
@@ -1237,7 +1237,7 @@
               (when (= slot +lcode-none+) (setq *vu-rec-no-room* (wrap 64 (+ *vu-rec-no-room* 1))))
               (setq *vu-rec-stepped* (wrap 64 (+ *vu-rec-stepped* 1)))
               (isa.vu:vu-step cpu)
-              (setq ran (+ ran 1))))))
+              (setq ran (1+ ran))))))
     (unless (= (isa.vu:vu-running cpu) 0) (isa.vu::vu-program-endless cpu pc)))
   (isa.vu::vu-program-end))
 

@@ -215,7 +215,7 @@
               (setq *cs-next-fade* 0)
               (let ((wait (if (< step 3) (ns-ticks 200000) (ns-ticks (- 1666000 600000)))))
                 (declare (type u64 wait))
-                (setq *cs-fade-step* (if (< step 3) (+ step 1) 0)
+                (setq *cs-fade-step* (if (< step 3) (1+ step) 0)
                       *cs-next-fade* (+ (if (> (+ due wait) now) due now) wait)))))))
   nil)
 
@@ -280,7 +280,7 @@
           (shared-w8 k (+ off 5) (logand (ash adpcm -8) #xFF))
           (shared-w8 k (+ off 6) (logand (ash adpcm -16) #x7F))
           (shared-w32 k (+ off 8) 0)
-          (setq index (+ index 1))))))
+          (setq index (1+ index))))))
   (dotimes (u 2)
     (when (logbitp u (aref *ck-captures* k))
       (shared-w8 k (+ (aref *ck-capstate* k) (* u 8)) 0)
@@ -394,7 +394,7 @@
                      (declare (type u32 ea))
                      (if (= ea 0)
                          (setq off #xFFFF)
-                         (progn (csnd-execute k ea) (setq done (+ done 1) off (rd16 ea))))))
+                         (progn (csnd-execute k ea) (setq done (1+ done) off (rd16 ea))))))
           (when (<= (+ first 32) size) (shared-w8 k (+ first 4) 1))
           +ok+))))
 

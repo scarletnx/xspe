@@ -52,7 +52,7 @@
          (if (and (= cmode 15) (= ,op 1))
              (raise :illegal)
              (let ((imm (adv-simd-imm ,op cmode (neon-imm8))))
-               (dotimes (r (+ q 1))
+               (dotimes (r (1+ q))
                  ,(ecase kind
                     (:mov '(set-dreg (+ dd r) imm))
                     (:mvn '(set-dreg (+ dd r) (logxor imm #xFFFFFFFFFFFFFFFF)))
@@ -69,7 +69,7 @@
            (t (let ((x (r rt))
                     (size (case be (0 2) (1 1) (t 0))))
                 (neon-sized (0 1 2)
-                  (let ((v (lanes esize (k) x))) (dotimes (rr (+ q 1)) (set-dreg (+ dd rr) v)))))))))
+                  (let ((v (lanes esize (k) x))) (dotimes (rr (1+ q)) (set-dreg (+ dd rr) v)))))))))
 
 ;; VDUP (scalar) ([instrs32] VDUP_s_Op_A): imm4 xxx1 a byte, xx10 a halfword, x100 a word
 (defmacro vdup-s-op ()
@@ -77,16 +77,16 @@
        (raise :illegal)
        (let* ((dd (dn-of vd d)) (src (dreg (dn-of vm m)))
               (size (cond ((= (bit-at imm4 0) 1) 0) ((= (bit-at imm4 1) 1) 1) (t 2)))
-              (index (ash imm4 (- (+ size 1)))))
+              (index (ash imm4 (- (1+ size)))))
          (neon-sized (0 1 2)
-           (let ((v (lanes esize (k) (el esize src index)))) (dotimes (rr (+ q 1)) (set-dreg (+ dd rr) v)))))))
+           (let ((v (lanes esize (k) (el esize src index)))) (dotimes (rr (1+ q)) (set-dreg (+ dd rr) v)))))))
 
 ;; VEXT: neon.lisp (VEXT-OP), as the encodings whose size 11 is VEXT's run it too
 
 ;; VTBL, VTBX ([instrs32] VTBL_Op_A): each byte of Dm an index into the
 ;; len + 1 registers from Dn; out of range: 0 (VTBL, op 0) or Dd's byte kept (VTBX)
 (defmacro vtbl-op ()
-  `(let ((dd (dn-of vd d)) (nn (dn-of vn n)) (mm (dn-of vm m)) (tlen (+ len 1)))
+  `(let ((dd (dn-of vd d)) (nn (dn-of vn n)) (mm (dn-of vm m)) (tlen (1+ len)))
      (if (> (+ nn tlen) 32)
          (raise :unpredictable)
          (let ((idx (dreg mm)) (old (dreg dd)))
@@ -100,13 +100,13 @@
   `(if (or (= size 3) (q-odd-p vd vm))
        (raise :illegal)
        (let ((dd (dn-of vd d)) (mm (dn-of vm m)))
-         (dotimes (rr (+ q 1))
+         (dotimes (rr (1+ q))
            (if (= dd mm)
                (set-dreg (+ dd rr) (undefined 64))
                (let ((x (dreg (+ dd rr))) (y (dreg (+ mm rr))))
                  (neon-sized (0 1 2)
-                   (set-dreg (+ dd rr) (lanes esize (k) (if (= (logand k 1) 1) (el esize y (- k 1)) (el esize x k))))
-                   (set-dreg (+ mm rr) (lanes esize (k) (if (= (logand k 1) 0) (el esize x (+ k 1)) (el esize y k)))))))))))
+                   (set-dreg (+ dd rr) (lanes esize (k) (if (= (logand k 1) 1) (el esize y (1- k)) (el esize x k))))
+                   (set-dreg (+ mm rr) (lanes esize (k) (if (= (logand k 1) 0) (el esize x (1+ k)) (el esize y k)))))))))))
 
 ;; VZIP, VUZP ([instrs32] VZIP_Op_A, VUZP_Op_A): of D or Q registers (the
 ;; elements of 64 or 128 bits); size 11, and size 10 of D registers, UNDEFINED
@@ -138,7 +138,7 @@
   `(if (or (/= size 0) (q-odd-p vd vm))
        (raise :illegal)
        (let ((dd (dn-of vd d)) (mm (dn-of vm m)))
-         (dotimes (rr (+ q 1))
+         (dotimes (rr (1+ q))
            (if (= dd mm)
                (set-dreg (+ dd rr) (undefined 64))
                (let ((x (dreg (+ dd rr))) (y (dreg (+ mm rr))))
@@ -153,7 +153,7 @@
        (let ((dd (dn-of vd d)) (mm (dn-of vm m))
              ;; elements in a container, less one: the index's bits that flip
              (flip (- (ash 1 (- 3 (+ op size))) 1)))
-         (dotimes (rr (+ q 1))
+         (dotimes (rr (1+ q))
            (let ((x (dreg (+ mm rr))))
              (neon-sized (0 1 2)
                (set-dreg (+ dd rr) (lanes esize (k) (el esize x (logxor k flip))))))))))

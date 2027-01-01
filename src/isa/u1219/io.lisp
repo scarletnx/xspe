@@ -147,16 +147,16 @@
 ;; the current address after word A: A + 1, or A - 1 when bit 17 of the current word is set
 (defun u1219-io-next (a cur)
   (declare (type (unsigned-byte 32) a cur))
-  (the (unsigned-byte 32) (wrap 16 (if (= (bit-at cur 17) 1) (- (+ a #x10000) 1) (+ a 1)))))
+  (the (unsigned-byte 32) (wrap 16 (if (= (bit-at cur 17) 1) (- (+ a #x10000) 1) (1+ a)))))
 
 (defun u1219-io-word (cpu k kind w)
   "one I/O sequence of channel K's buffer of KIND: an output or external function word out (-> the word, bit 19
    set when it was the last), or W in (-> 0, or bit 19). The caller checked that the buffer is active"
   (declare (type u1219 cpu) (type (unsigned-byte 32) k w) (type (unsigned-byte 8) kind))
-  (let* ((cw (u1219-bcw k kind)) (tac (u1219-word cpu cw)) (cur (u1219-word cpu (+ cw 1)))
+  (let* ((cw (u1219-bcw k kind)) (tac (u1219-word cpu cw)) (cur (u1219-word cpu (1+ cw)))
          (a (wrap 16 cur)) (last (= a (wrap 16 tac))) (r 0))
     (declare (type (unsigned-byte 32) cw tac cur a r))
-    (u1219-set-word cpu (+ cw 1) (logior (logand cur #o600000) (u1219-io-next a cur)))
+    (u1219-set-word cpu (1+ cw) (logior (logand cur #o600000) (u1219-io-next a cur)))
     (if (= kind 2)
         (u1219-set-word cpu a w)
         (setq r (u1219-word cpu a)))
@@ -171,7 +171,7 @@
         (let ((c (u1219-cdm-addr k)))
           (declare (type (unsigned-byte 32) c))
           (u1219-set-word cpu cw (u1219-word cpu c))
-          (u1219-set-word cpu (+ cw 1) (u1219-word cpu (+ c 1)))
+          (u1219-set-word cpu (1+ cw) (u1219-word cpu (1+ c)))
           (u1219-set-active cpu k kind 1))))
     r))
 
@@ -280,7 +280,7 @@
 
 (defun u1219-rtc-tick (cpu)
   (declare (type u1219 cpu))
-  (let* ((v (u1219-word cpu #o15)) (nv (wrap 18 (+ v 1))) (b (u1219-icbit cpu)))
+  (let* ((v (u1219-word cpu #o15)) (nv (wrap 18 (1+ v))) (b (u1219-icbit cpu)))
     (declare (type (unsigned-byte 32) v nv b))
     (u1219-set-word cpu #o15 nv)
     (when (and (= nv 0) (= (u1219-rtcdisc cpu) 0))

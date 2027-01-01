@@ -70,5 +70,5 @@
                      (= (risc86-exc cpu) +exc-none+))
           do (when (= (risc86-step-quad cpu) 0)
                (return n))
-             (setq n (+ n 1)))
+             (setq n (1+ n)))
     n))

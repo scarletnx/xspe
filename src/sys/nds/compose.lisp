@@ -50,7 +50,7 @@
        (dotimes (i (ash ,count -2))
          (let ((w (mem-read 64 (+ ,a (* 8 i)) :le)) (to (+ ,at (* 4 i))))
            (declare (type u64 w) (type u32 to))
-           (setf (aref ,array to) (ldb (byte 16 0) w) (aref ,array (+ to 1)) (ldb (byte 16 16) w)
+           (setf (aref ,array to) (ldb (byte 16 0) w) (aref ,array (1+ to)) (ldb (byte 16 16) w)
                  (aref ,array (+ to 2)) (ldb (byte 16 32) w) (aref ,array (+ to 3)) (ldb (byte 16 48) w))))))
 
 ;; the unit of SPACE at OFFSET into ARRAY, when it lies elsewhere than what SLOT holds came from, or was written

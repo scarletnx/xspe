@@ -75,7 +75,7 @@
 (defun regk-last (size mask)
   "the last offset of a region of SIZE bytes (SIZE >= 1), at most MASK"
   (declare (type u64 size mask))
-  (if (> (- size 1) mask) mask (- size 1)))
+  (if (> (1- size) mask) mask (1- size)))
 
 (defun regk-arc-add (s l mask)
   "S + L, at most MASK (the whole ring)"
@@ -91,7 +91,7 @@
   (declare (type u64 x))
   (let ((n 0))
     (declare (type u32 n))
-    (loop while (and (< n 64) (= (logand x 1) 0)) do (setq x (ash x -1) n (+ n 1)))
+    (loop while (and (< n 64) (= (logand x 1) 0)) do (setq x (ash x -1) n (1+ n)))
     n))
 
 (defun regk-start-arc (k0 k1 ranged lo span mask)

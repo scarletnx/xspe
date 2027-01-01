@@ -183,7 +183,7 @@
     (declare (type (unsigned-byte 32) n x))
     (loop while (and (< n 32) (= (logand x #x80000000) 0))
           do (setf x (wrap 32 (ash x 1))
-                   n (+ n 1)))
+                   n (1+ n)))
     n))
 
 (defun la-ctz32 (v)
@@ -192,7 +192,7 @@
     (declare (type (unsigned-byte 32) n x))
     (loop while (and (< n 32) (= (logand x 1) 0))
           do (setf x (ash x -1)
-                   n (+ n 1)))
+                   n (1+ n)))
     n))
 
 (defun la-clz64 (v)

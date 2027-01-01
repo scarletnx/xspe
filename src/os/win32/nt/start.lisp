@@ -75,7 +75,7 @@
                                          (setq *apiset-size* (guest-ref pe-section raw-size s)))))))))
                            (host-file-close h)
                            (stage-reset)))))))
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
     (say 1 "win32: the API-set map, " (hex *apiset-size* 1) " bytes")
     *apiset-size*))
 
@@ -170,7 +170,7 @@
            (let* ((top *thr-stack-next*) (teb (thread-teb i)))
              (declare (type u64 top teb))
              (setq *thr-stack-next* (- top size))
-             (when (= i *thr-count*) (setq *thr-count* (+ i 1)))
+             (when (= i *thr-count*) (setq *thr-count* (1+ i)))
              (setf (aref *thr-state* i) +thr-run+ (aref *thr-suspend* i) (if (= suspended 1) 1 0)
                    (aref *thr-stack-low* i) (- top size) (aref *thr-exit* i) #x103 (aref *thr-wake-at* i) 0
                    (aref *thr-timed-out-at* i) 0)

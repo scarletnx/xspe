@@ -184,7 +184,7 @@ bits and alpha in bits 24 to 28")
   (let* ((base (bit-field (reg control) 8 5)) (wide (bit-field (reg control) 14 1)) (tall (bit-field (reg control) 15 1))
          (column (bit-field (reg xo) 3 5)) (row (bit-field (reg yo) 3 5)) (right (logand wide (bit-field (reg xo) 8 1)))
          (below (logand tall (bit-field (reg yo) 8 1))))
-    (set-reg entry (halfword (+ (* 1024 (+ (* 32 (reg maps-at)) base right (* below (+ 1 wide)))) (* 32 row) column)))))
+    (set-reg entry (halfword (+ (* 1024 (+ (* 32 (reg maps-at)) base right (* below (1+ wide)))) (* 32 row) column)))))
 (defmacro in-tile (bit place) "the dot's row or column in its tile, turned round where the entry's BIT says so"
   `(logxor (logand ,place 7) (if (logbitp ,bit (reg entry)) 7 0)))
 (defp2 texel-16 texel "-- ------------------------ 0 -------"
@@ -289,7 +289,7 @@ bits and alpha in bits 24 to 28")
                               (ash ,form ,(* 8 k))))))
 (defmacro target-bit (key at)
   "BLDCNT's bit of the layer of KEY among the six from bit AT: the backgrounds, the objects, the backdrop"
-  `(let ((l (logand ,key 7))) (logand (ash bld (- (+ ,at (cond ((= l 0) 4) ((= l 5) 5) (t (logand (- l 1) 3)))))) 1)))
+  `(let ((l (logand ,key 7))) (logand (ash bld (- (+ ,at (cond ((= l 0) 4) ((= l 5) 5) (t (logand (1- l) 3)))))) 1)))
 (defmacro define-effects (&rest effects)
   "an instruction for each of BLDCNT's effects: OUT by the blends that a layer asks for itself, whatever the effect (a
    semi-transparent object, and the DS's bitmap objects and 3D picture, whose field is THREE), else FORM where BLDCNT names

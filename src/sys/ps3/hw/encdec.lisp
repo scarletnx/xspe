@@ -163,7 +163,7 @@
       (let* ((ra (ed-ra at 0)) (flags (phys-read (+ ra 24) 2)) (next (phys-read (+ ra 16) 4)))
         (declare (type u64 ra flags next))
         (when (or (logbitp 13 flags) (= next 0)) (return))
-        (setq at next n (+ n 1))))
+        (setq at next n (1+ n))))
     (setf (devreg encdec control) (logand (devreg encdec control) #x7FFFFFFF)
           (devreg encdec reason) (logior (devreg encdec reason) (if (= ok 1) 2 1)))
     (encdec-line)

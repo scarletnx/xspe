@@ -201,7 +201,7 @@
       (loop while (/= bits 0) do
         (let ((i (+ (* word 64) (ctz 64 bits))))
           (declare (type (unsigned-byte 32) i))
-          (setq bits (logand bits (- bits 1)))
+          (setq bits (logand bits (1- bits)))
           (if (/= (aref *thr-state* i) thread-ready)
               (sched-ready-bit-clear i)
               (when (= (aref *thr-host* i) 0)
@@ -228,7 +228,7 @@
           (loop while (/= bits 0) do
             (let ((i (+ (* word 64) (ctz 64 bits))))
               (declare (type (unsigned-byte 32) i))
-              (setq bits (logand bits (- bits 1)))
+              (setq bits (logand bits (1- bits)))
               (if (/= (aref *thr-state* i) thread-ready)
                   (sched-ready-bit-clear i)
                   (when (= (aref *thr-host* i) 0)
@@ -290,7 +290,7 @@
             (loop while (/= bits 0) do
               (let ((i (+ (* word 64) (ctz 64 bits))))
                 (declare (type (unsigned-byte 32) i))
-                (setq bits (logand bits (- bits 1)))
+                (setq bits (logand bits (1- bits)))
                 (if (/= (aref *thr-state* i) thread-ready)
                     (sched-ready-bit-clear i)
                     (when (= (aref *thr-host* i) 0)
@@ -413,7 +413,7 @@
                  (unless (= wait-us unit-recheck-ready)
                    (sched-lock-wait (unit-who w) wait-us +sched-lc-unit+)))
                (progn
-                 (let ((next (+ u 1)))
+                 (let ((next (1+ u)))
                    (declare (type (unsigned-byte 32) next))
                    (setq cursor (if (>= next unit-max) 0 next)))
                  (os-unit-begin u)
@@ -630,7 +630,7 @@
       (let ((w (sched-host-weak-one slot)))
         (declare (type (unsigned-byte 8) w))
         (when (= w 0) (return))
-        (setq n (+ n 1))
+        (setq n (1+ n))
         (when (= w 2) (return))))
     n))
 
@@ -674,7 +674,7 @@
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 8) code))
   (sched-host-turn-hold slot 1 +sched-lc-thread+)
   (when (= *sched-stop* sched-stop-running)
-    (setq *sched-stop-slot* (+ slot 1))
+    (setq *sched-stop-slot* (1+ slot))
     (sched-host-stop code))
   nil)
 
@@ -843,7 +843,7 @@
         (loop while (/= bits 0) do
           (let ((i (+ (* word 64) (ctz 64 bits))))
             (declare (type (unsigned-byte 32) i))
-            (setq bits (logand bits (- bits 1)))
+            (setq bits (logand bits (1- bits)))
             (when (and (/= i slot)
                        (= (aref *thr-state* i) thread-ready)
                        (= (aref *thr-core-grant* i) 255)
@@ -894,7 +894,7 @@
         (loop while (/= bits 0) do
           (let ((i (+ (* word 64) (ctz 64 bits))))
             (declare (type (unsigned-byte 32) i))
-            (setq bits (logand bits (- bits 1)))
+            (setq bits (logand bits (1- bits)))
             (when (and (/= i slot) (= (aref *thr-state* i) thread-ready)
                        (= (aref *thr-core-grant* i) 255)
                        (logbitp core (sched-host-core-mask i lim))
@@ -1264,7 +1264,7 @@
       (loop while (/= bits 0) do
         (let ((i (+ (* word 64) (ctz 64 bits))))
           (declare (type (unsigned-byte 32) i))
-          (setq bits (logand bits (- bits 1)))
+          (setq bits (logand bits (1- bits)))
           (if (= (aref *thr-state* i) thread-ready)
               (return-from sched-ready-p t)
               (sched-ready-bit-clear i)))))))
@@ -1285,7 +1285,7 @@
       (loop while (/= bits 0) do
         (let ((i (+ (* word 64) (ctz 64 bits))))
           (declare (type (unsigned-byte 32) i))
-          (setq bits (logand bits (- bits 1)))
+          (setq bits (logand bits (1- bits)))
           (when (and (= (aref *thr-state* i) thread-ready) (= (aref *thr-host* i) 1))
             (sched-lock-signal i))))))
   nil)

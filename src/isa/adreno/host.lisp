@@ -231,8 +231,8 @@
   ((scissor 0 y) y))
 
 (defa6xx ("GRAS_SC_SCREEN_SCISSOR" 0 "BR") (x y)
-  ((scissor 0 width) (wrap 32 (- (+ x 1) (state (scissor 0 x)))))
-  ((scissor 0 height) (wrap 32 (- (+ y 1) (state (scissor 0 y))))))
+  ((scissor 0 width) (wrap 32 (- (1+ x) (state (scissor 0 x)))))
+  ((scissor 0 height) (wrap 32 (- (1+ y) (state (scissor 0 y))))))
 
 ;; colour target i's blend (RB_MRT[i].CONTROL and BLEND_CONTROL). The abstract state has one enable: a
 ;; colour and an alpha enable that differ have no name in it (-1). COMPONENT_ENABLE is the write mask, bit
@@ -346,7 +346,7 @@
                             (progn (incf (a6xx-bad m)) (setq pc n))
                             (progn
                               (cond ((and (= op (adreno-op "CP_DRAW_INDX_OFFSET")) (>= cnt 3))
-                                     (a6xx-draw m (aref code (+ pc 1)) (aref code (+ pc 3))))
+                                     (a6xx-draw m (aref code (1+ pc)) (aref code (+ pc 3))))
                                     ((= op (adreno-op "CP_NOP")))
                                     (t (incf (a6xx-unknown m))))
                               (setq pc (+ pc 1 cnt)))))))))))

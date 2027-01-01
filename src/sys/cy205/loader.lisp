@@ -18,7 +18,7 @@
       (declare (type u8 saved-mon))
       (setf (cy200-mon cpu) 1 (cy200-exc cpu) +exc-none+)
       (setq *loaded* 0)
-      (dotimes (k (+ size 1))
+      (dotimes (k (1+ size))
         (let* ((c (if (< k size) (mem-read 8 (+ buf k)) 32))
                (d (keyfile-hex c)))
           (declare (type u8 c d))
@@ -29,7 +29,7 @@
              (if (>= digits 16)
                  (setq bad 1)
                  (setq v (logior (ash v 4) d)
-                       digits (+ digits 1))))
+                       digits (1+ digits))))
             (t
              (when (> digits 0)
                (cond
@@ -39,7 +39,7 @@
                   (let ((nbytes (ash digits -1)))
                     (declare (type u32 nbytes))
                     (dotimes (b nbytes)
-                      (let ((shift (* 8 (- (- nbytes 1) b))))
+                      (let ((shift (* 8 (- (1- nbytes) b))))
                         (declare (type u32 shift))
                         (isa.cy200::cy200-vmem-write8
                          cpu (+ ba b) (wrap 8 (ash v (- shift))))))

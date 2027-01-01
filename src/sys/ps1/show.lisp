@@ -280,7 +280,7 @@
     (declare (type u32 ux0 uy0 ux1 uy1 n-own))
     (dotimes (k lc)
       (when (= (aref (go-land-kind *gpuown*) k) +gpuown-kind-owner+)
-        (setq n-own (+ n-own 1))
+        (setq n-own (1+ n-own))
         (let* ((lb (aref (go-land-base *gpuown*) k))
                (lp (aref (go-land-pitch *gpuown*) k))
                (lrw (aref (go-land-row-bytes *gpuown*) k))
@@ -407,7 +407,7 @@
                             (aref *ps1-rb-iy0* nr) oy0
                             (aref *ps1-rb-ix1* nr) ox1
                             (aref *ps1-rb-iy1* nr) oy1)
-                      (setq nr (+ nr 1)
+                      (setq nr (1+ nr)
                             ux0 (min ux0 ox0) uy0 (min uy0 oy0)
                             ux1 (max ux1 ox1) uy1 (max uy1 oy1)
                             sum-area (+ sum-area (* (the u64 (- ox1 ox0)) (the u64 (- oy1 oy0)))))))))))
@@ -477,7 +477,7 @@
         (dotimes (i w)
           (unless (= (present:present-raster-get (* 2 (+ i (* j w))) 2) (vram-ref gpu (+ x i) (+ y j)))
             (when (= n 0) (setq first (+ i (* j w))))
-            (setq n (+ n 1)))))
+            (setq n (1+ n)))))
       (unless (= n 0)
         (setq *raster-check-draws* (- *raster-check-draws* 1))
         (say 0 "raster check draw, frame " (udec *frames*) ": " (udec n) " pixels differ in " (udec x) "," (udec y)
@@ -509,7 +509,7 @@
       (dotimes (j h)
         (dotimes (i w)
           (unless (= (present:present-raster-get (* 2 (+ i (* j w))) 2) (vram-ref gpu (+ x i) (+ y j)))
-            (setq n (+ n 1))))))
+            (setq n (1+ n))))))
     n))
 
 (macrolet ((px-card () `(present:define-pixel-draws (px-card ,@(first *px-draws*)) ,@(rest *px-draws*)))) (px-card))
@@ -760,7 +760,7 @@
         (dotimes (i 524288)
           (unless (= (present:present-raster-get (* 2 i) 2) (aref (gpu-vram *gpu*) i))
             (when (= n 0) (setq first i))
-            (setq n (+ n 1))))
+            (setq n (1+ n))))
         (if (= n 0)
             (say 0 "raster check frame " (udec *frames*) ": VRAM equal")
             (say 0 "raster check frame " (udec *frames*) ": " (udec n) " pixels differ, the first at "
@@ -809,7 +809,7 @@
                       (setq x (+ x 4)))
                     (loop while (< x w) do
                       (present:present-picture-put (+ row x) (ps1-rgb555-abgr (aref vram (+ vrow x))))
-                      (setq x (+ x 1))))
+                      (setq x (1+ x))))
                   (setq row (+ row w))))
               ;; 24-bit packed RGB -> #xFFBBGGRR, 2 pixels from 3 halfwords per step.
               ;; display-size guarantees (+ (* 2 sx) (* 3 w)) <= 2048, so every read stays <= 1023:
@@ -823,7 +823,7 @@
                     (declare (type u32 p x))
                     (loop while (< x w2) do
                       (let ((h0 (aref vram p))
-                            (h1 (aref vram (+ p 1)))
+                            (h1 (aref vram (1+ p)))
                             (h2 (aref vram (+ p 2))))
                         (declare (type u32 h0 h1 h2))
                         (present:present-picture-put (+ row x) (logior #xFF000000 h0 (ash (logand h1 #xFF) 16)))
@@ -831,7 +831,7 @@
                       (setq p (+ p 3) x (+ x 2)))
                     (when (< x w)
                       (let ((h0 (aref vram p))
-                            (h1 (aref vram (+ p 1))))
+                            (h1 (aref vram (1+ p))))
                         (declare (type u32 h0 h1))
                         (present:present-picture-put (+ row x) (logior #xFF000000 h0 (ash (logand h1 #xFF) 16))))))
                   (setq row (+ row w)))))

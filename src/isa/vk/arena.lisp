@@ -60,7 +60,7 @@
 (defun vka-alloc (a size align)
   "SIZE zeroed bytes aligned to ALIGN -> their address, or 0 (and OVERFLOW set) if A is full"
   (declare (type vk-arena a) (type (unsigned-byte 32) size align))
-  (let ((off (* align (floor (+ (vka-top a) (- align 1)) align))))
+  (let ((off (* align (floor (+ (vka-top a) (1- align)) align))))
     (if (> (+ off size) (vk-arena-capacity))
         (progn (setf (vka-overflow a) 1) 0)
         (let ((b (vka-bytes a)))
@@ -116,7 +116,7 @@
             (unless at (return))
             (if (eql at arrow)
                 (setq sep :arrow start (+ at 2))
-                (setq sep :dot start (+ at 1)))
+                (setq sep :dot start (1+ at)))
             (setq i start))))
       (nreverse out)))
 

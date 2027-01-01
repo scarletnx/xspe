@@ -119,7 +119,7 @@
           ((= h 16) lib:host-file-emfile)
           (t (multiple-value-bind (r fd) (lv2-call ("sys_fs_open" nil +lv2-enoent+) path 0 0 0 0)
                (cond ((/= r 0) lib:host-file-enoent)
-                     (t (setf (aref *host-fds* h) (+ fd 1)) h)))))))
+                     (t (setf (aref *host-fds* h) (1+ fd)) h)))))))
 
 (defhost-body lib:host-file-size (h)
   (let ((fd (host-fd h)))
@@ -162,7 +162,7 @@
           (t (multiple-value-bind (r fd) (lv2-call ("sys_fs_open" nil) path #o1102 #o666 0 0)
                (cond ((/= r 0) lib:host-file-enoent)
                      (t (multiple-value-bind (m) (lv2-call ("sys_fs_chmod" :quiet) path #o666) (declare (ignore m)))
-                        (setf (aref *host-fds* h) (+ fd 1))
+                        (setf (aref *host-fds* h) (1+ fd))
                         h)))))))
 
 (defhost-body lib:host-file-write (h off ea n)
@@ -220,7 +220,7 @@
     (loop
       (let ((x (aref *dir-text* a)) (y (aref *dir-text* b)))
         (when (or (/= x y) (= x 0)) (return (< x y)))
-        (setq a (+ a 1) b (+ b 1))))))
+        (setq a (1+ a) b (1+ b))))))
 
 (defun dir-swap (i k)
   (declare (type u32 i k))
@@ -235,7 +235,7 @@
     (let ((k (+ (* 2 i) 1)))
       (declare (type u32 k))
       (when (>= k n) (return nil))
-      (when (and (< (+ k 1) n) (dir-below k (+ k 1))) (setq k (+ k 1)))
+      (when (and (< (1+ k) n) (dir-below k (1+ k))) (setq k (1+ k)))
       (unless (dir-below i k) (return nil))
       (dir-swap i k)
       (setq i k))))
@@ -243,9 +243,9 @@
 (defun dir-sort ()
   (let ((i (ash *dir-n* -1)) (n *dir-n*))
     (declare (type u32 i n))
-    (loop while (> i 0) do (setq i (- i 1)) (dir-sift i n))
+    (loop while (> i 0) do (setq i (1- i)) (dir-sift i n))
     (loop while (> n 1) do
-      (setq n (- n 1))
+      (setq n (1- n))
       (dir-swap 0 n)
       (dir-sift 0 n))
     nil))
@@ -260,8 +260,8 @@
   (declare (type u32 d))
   (let ((name (+ d (guest-offset cell-fs-dirent d-name))) (k 0))
     (declare (type u32 name k))
-    (loop while (and (< k 255) (/= (arg-byte (+ name k)) 0)) do (setq k (+ k 1)))
-    (cond ((or (= k 0) (and (= (arg-byte name) 46) (or (= k 1) (and (= k 2) (= (arg-byte (+ name 1)) 46))))) 0)
+    (loop while (and (< k 255) (/= (arg-byte (+ name k)) 0)) do (setq k (1+ k)))
+    (cond ((or (= k 0) (and (= (arg-byte name) 46) (or (= k 1) (and (= k 2) (= (arg-byte (1+ name)) 46))))) 0)
           ((or (= *dir-n* +dir-max+) (> (+ *dir-used* k 2) +dir-text+)) 1)
           (t (setf (aref *dir-text* *dir-used*) (if (= (arg-byte (+ d (guest-offset cell-fs-dirent d-type))) 1) 1 0)
                    (aref *dir-at* *dir-n*) (+ *dir-used* 1))
@@ -320,8 +320,8 @@
                (declare (type u32 at k))
                (loop while (and (< k max) (/= (aref *dir-text* (+ at k)) 0)) do
                  (mem-write 8 (+ name k) (aref *dir-text* (+ at k)))
-                 (setq k (+ k 1)))
-               (if (= (aref *dir-text* (- at 1)) 1) (+ k #x10000) k))))))
+                 (setq k (1+ k)))
+               (if (= (aref *dir-text* (1- at)) 1) (+ k #x10000) k))))))
 
 (defhost-body lib:host-file-drives () 0)
 
@@ -333,16 +333,16 @@
   (let ((path (host-lv2-file-path ea (lib:cstr-len ea len))) (at 0) (n 0) (half 0))
     (declare (type u32 path at n) (type u64 half))
     (cond
-      ((or (= path 0) (= len 0) (/= (mem-read 8 (+ ea (- len 1))) 0)) -1)
+      ((or (= path 0) (= len 0) (/= (mem-read 8 (+ ea (1- len))) 0)) -1)
       (t
        (loop while (and (< at len) (< n 63)) do
          (setq at (+ at (lib:cstr-len (+ ea at) (- len at)) 1))
          (let ((a (if (< at len) (host-dev-guest-addr (+ ea at) 1) 0)))
            (declare (type u64 a))
            (if (logbitp 0 n)
-               (host-dev-arg-set64 (* 4 (- n 1)) (logior (wrap 64 (ash half 32)) a))
+               (host-dev-arg-set64 (* 4 (1- n)) (logior (wrap 64 (ash half 32)) a))
                (setq half a))
-           (setq n (+ n 1))))
+           (setq n (1+ n))))
        ;; a 0 behind them, in the word that is begun or in one of its own
        (host-dev-arg-set64 (* 4 (- n (logand n 1))) (if (logbitp 0 n) (wrap 64 (ash half 32)) 0))
        (host-lv2-start path (host-dev-arg-addr 0))))))
@@ -393,7 +393,7 @@
             (declare (type u8 rb pb))
             (when (or (= rb 0) (/= rb pb)) (setq ok 0))))
         (when (and (= ok 1) (> plen rlen)
-                   (/= (mem-read 8 (+ root (- rlen 1))) 47)
+                   (/= (mem-read 8 (+ root (1- rlen))) 47)
                    (/= (mem-read 8 (+ path rlen)) 47))
           (setq ok 0))
         (loop while (and (= ok 1) (< i plen)) do
@@ -401,12 +401,12 @@
             (declare (type u32 j))
             (loop while (and (< j plen) (/= (mem-read 8 (+ path j)) 47)) do
               (when (= (mem-read 8 (+ path j)) 0) (setq ok 0))
-              (setq j (+ j 1)))
+              (setq j (1+ j)))
             (when (and (= (- j i) 2)
                        (= (mem-read 8 (+ path i)) 46)
-                       (= (mem-read 8 (+ path (+ i 1))) 46))
+                       (= (mem-read 8 (+ path (1+ i))) 46))
               (setq ok 0))
-            (setq i (+ j 1))))
+            (setq i (1+ j))))
         ok)))
 
 ;; a console has no users' folders: the menu's settings are beside it

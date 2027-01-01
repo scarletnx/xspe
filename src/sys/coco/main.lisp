@@ -29,7 +29,7 @@
   (let ((a (logand address #xFFFF)))
     (declare (type u16 a))
     (logior (ash (coco-peek8 a) 24)
-            (ash (coco-peek8 (wrap 16 (+ a 1))) 16)
+            (ash (coco-peek8 (wrap 16 (1+ a))) 16)
             (ash (coco-peek8 (wrap 16 (+ a 2))) 8)
             (coco-peek8 (wrap 16 (+ a 3))))))
 

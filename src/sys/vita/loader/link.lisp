@@ -110,7 +110,7 @@
     (when (and (= j *unk-count*) (< j +unk-max+))
       (setf (aref *unk-nid* j) nid (aref *unk-lib* j) lib (aref *unk-libname* j) name (aref *unk-module* j) m
             (aref *unk-calls* j) 0)
-      (setq *unk-count* (+ j 1)))
+      (setq *unk-count* (1+ j)))
     (+ +thunk-base+ (* 16 (+ +unk-first+ (min j (- +unk-max+ 1)))))))
 
 (defun say-import (m lib name nid how target)

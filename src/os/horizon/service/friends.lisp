@@ -75,11 +75,11 @@
   "append a play history record (bounded by friend-list-max, dropping oldest on overflow)"
   (declare (type (unsigned-byte 64) nsa-id app-id))
   (when (= *friend-ph-count* friend-list-max)
-    (dotimes (i (- friend-list-max 1))
-      (setf (aref *friend-ph-nsa* i) (aref *friend-ph-nsa* (+ i 1))
-            (aref *friend-ph-app* i) (aref *friend-ph-app* (+ i 1))
-            (aref *friend-ph-ts* i) (aref *friend-ph-ts* (+ i 1))))
-    (setq *friend-ph-count* (- friend-list-max 1)))
+    (dotimes (i (1- friend-list-max))
+      (setf (aref *friend-ph-nsa* i) (aref *friend-ph-nsa* (1+ i))
+            (aref *friend-ph-app* i) (aref *friend-ph-app* (1+ i))
+            (aref *friend-ph-ts* i) (aref *friend-ph-ts* (1+ i))))
+    (setq *friend-ph-count* (1- friend-list-max)))
   (setf (aref *friend-ph-nsa* *friend-ph-count*) nsa-id
         (aref *friend-ph-app* *friend-ph-count*) app-id
         (aref *friend-ph-ts* *friend-ph-count*) (clock-now))
@@ -111,7 +111,7 @@
   nil)
 
 (defun friend-create-with-event (self iface-id ev-arr)
-  "a new friends service object with its own persistent event in EV-ARR -> (+ 1 object), or 0"
+  "a new friends service object with its own persistent event in EV-ARR -> (1+ object), or 0"
   (declare (type (unsigned-byte 32) self iface-id)
            (type (simple-array (unsigned-byte 32) (128)) ev-arr))
   (friend-ev-gc)
@@ -123,11 +123,11 @@
           (declare (type (unsigned-byte 32) e))
           (if (= e event-max)
               (progn (obj-unref o) 0)
-              (progn (setf (aref ev-arr o) (+ e 1))
-                     (+ o 1)))))))
+              (progn (setf (aref ev-arr o) (1+ e))
+                     (1+ o)))))))
 
 (defun friend-create (self)
-  "a new IFriendService object with its own completion event -> (+ 1 object), or 0"
+  "a new IFriendService object with its own completion event -> (1+ object), or 0"
   (declare (type (unsigned-byte 32) self))
   (friend-create-with-event self (iface-of "nn::friends::detail::ipc::IFriendService") *friend-ev*))
 
@@ -136,7 +136,7 @@
   (declare (type (unsigned-byte 32) self))
   (let ((ev (aref *friend-ev* self)))
     (declare (type (unsigned-byte 32) ev))
-    (when (> ev 0) (event-signal (- ev 1))))
+    (when (> ev 0) (event-signal (1- ev))))
   nil)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10110 "GetFriendProfileImage"
@@ -692,7 +692,7 @@
 (defipc-command "nn::friends::detail::ipc::INotificationService" 1 "Clear"
   (let ((ev (aref *friend-notif-ev* self)))
     (declare (type (unsigned-byte 32) ev))
-    (when (> ev 0) (event-clear (- ev 1))))
+    (when (> ev 0) (event-clear (1- ev))))
   rc-ok)
 
 ;;; ---- offline misc/Batch-D service handlers -----------------------------------------------------
@@ -718,7 +718,7 @@
     (declare (type (unsigned-byte 32) ev))
     (if (= ev 0)
         rc-out-of-handles
-        (progn (setq event (event-new-handle (- ev 1)))
+        (progn (setq event (event-new-handle (1- ev)))
                (if (= event 0) rc-out-of-handles rc-ok)))))
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 1 "Cancel"
@@ -808,7 +808,7 @@
     (declare (type (unsigned-byte 32) ev))
     (if (= ev 0)
         rc-out-of-handles
-        (progn (setq event (event-new-handle (- ev 1)))
+        (progn (setq event (event-new-handle (1- ev)))
                (if (= event 0) rc-out-of-handles rc-ok)))))
 
 (defipc-command "nn::friends::detail::ipc::INotificationService" 2 "Pop"

@@ -698,7 +698,7 @@
                (multiple-value-bind (v w2) (sx a env w)
                  (setq w w2)
                  (push (if (member (car form) '(:rf :flag)) (sx-index (sx-primary v)) (sx-primary v)) args)))
-           (setq k (+ k 1)))
+           (setq k (1+ k)))
          (let ((call (sx-simp-call (cons (car form) (nreverse args)))))
            ;; a read of a place written before reads what was written
            (let ((written (and (consp call)

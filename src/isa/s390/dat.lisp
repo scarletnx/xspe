@@ -267,7 +267,7 @@
   (let ((nb (ash n -3)))
     (declare (type (unsigned-byte 8) nb))
     (if (> (+ (logand a #x7FF) nb) #x800)
-        (let ((last (wrap 64 (+ a (- nb 1)))))
+        (let ((last (wrap 64 (+ a (1- nb)))))
           (declare (type (unsigned-byte 64) last))
           (when (or (= (s370-access cpu a +acc-store+) +no-addr+)
                     (= (s370-access cpu last +acc-store+) +no-addr+))

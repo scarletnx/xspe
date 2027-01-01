@@ -75,7 +75,7 @@
   (let ((al (logand a #xFFFFFFFE)))
     (declare (type u32 al))
     (logior (ash (td-read8 al) 8)
-            (td-read8 (+ al 1)))))
+            (td-read8 (1+ al)))))
 
 (defun td-read32 (a)
   (declare (type u32 a))
@@ -91,7 +91,7 @@
   (let ((al (logand a #xFFFFFFFE)))
     (declare (type u32 al))
     (td-write8 al (logand (ash v -8) #xFF))
-    (td-write8 (+ al 1) (logand v #xFF)))
+    (td-write8 (1+ al) (logand v #xFF)))
   nil)
 
 (defun td-write32 (a v)

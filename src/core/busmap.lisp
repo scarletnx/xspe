@@ -702,7 +702,7 @@ the space is one too: the access goes on at 0"
                           (t
                            `(let* ((w ,wraps) (p ,pos)
                                    (pos (cond ((< p w) p)
-                                              ((and (> w 0) (= (logand w (- w 1)) 0)) (logand p (- w 1)))
+                                              ((and (> w 0) (= (logand w (1- w)) 0)) (logand p (1- w)))
                                               (t (mod p w)))))
                               (declare (type ,ty p pos))
                               ,body))))))

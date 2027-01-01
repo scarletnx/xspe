@@ -63,8 +63,8 @@
   (let ((min 0) (max 0) (pack nil))
     (dolist (p template)
       (cond ((member (first p) '(:pack :value-pack)) (setq pack t))
-            (t (setq max (+ max 1))
-               (unless (getf (cxx-parameter-options p) :default) (setq min (+ min 1))))))
+            (t (setq max (1+ max))
+               (unless (getf (cxx-parameter-options p) :default) (setq min (1+ min))))))
     (values min (if pack nil max))))
 
 ;;; ---- the table --------------------------------------------------------------------------------------------------
@@ -800,7 +800,7 @@
   (let ((n 0))
     (maphash (lambda (name es)
                (declare (ignore name))
-               (when (every (lambda (e) (eq (first e) :needs)) es) (setq n (+ n 1))))
+               (when (every (lambda (e) (eq (first e) :needs)) es) (setq n (1+ n))))
              *cxx-table*)
     n))
 
@@ -849,8 +849,8 @@
                (when (consp x)
                  (when (member (first x) '(:function :method :ctor :dtor :class :concept :variable :alias :enum :guide
                                            :object :using-c :field :macro))
-                   (setq all (+ all 1)))
-                 (when (eq (first x) :refused) (setq refused (+ refused 1)))
+                   (setq all (1+ all)))
+                 (when (eq (first x) :refused) (setq refused (1+ refused)))
                  (walk (first x))
                  (walk (rest x)))))
       (walk (mapcar #'third headers)))

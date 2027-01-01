@@ -84,10 +84,10 @@
 (defpm4 mem-semaphore #x39
   (let* ((at (addr64 (logand (arg 0) #xFFFFFFF8) (arg 1))) (c (arg 2)) (sel (ldb (byte 3 29) c))
          (v (mem-read 64 at :le)))
-    (cond ((= sel 6) (mem-write 64 at (if (logbitp 20 c) 1 (wrap 64 (+ v 1))) :le))
+    (cond ((= sel 6) (mem-write 64 at (if (logbitp 20 c) 1 (wrap 64 (1+ v))) :le))
           ((/= sel 7) (pm4-refuse lvp #x39))
           ((= v 0) (setf (lvp-waits-failed lvp) (+ (lvp-waits-failed lvp) 1)))
-          (t (mem-write 64 at (- v 1) :le)))))
+          (t (mem-write 64 at (1- v) :le)))))
 
 ;; COND_WRITE: control (function [2:0], poll in memory [4], write space [9:8]: 0 a register, 1
 ;; memory), poll address lo, hi, reference, mask, write address lo, hi, data: the data written when

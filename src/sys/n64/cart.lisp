@@ -139,7 +139,7 @@
   (let ((c0 (mem-read 8 (+ +rom-base+ #x3C))) (c1 (mem-read 8 (+ +rom-base+ #x3D))))
     (if (and (= c0 69) (= c1 68))                   ; "ED": the homebrew header
         (let ((u (ash (mem-read 8 (+ +rom-base+ #x3F)) -4)))
-          (if (< u 7) (+ u 1) +save-unknown+))      ; none, 4K, 16K, SRAM 256K, 768K, FlashRAM, SRAM 1M
+          (if (< u 7) (1+ u) +save-unknown+))      ; none, 4K, 16K, SRAM 256K, 768K, FlashRAM, SRAM 1M
         (let ((id (logior (ash c0 8) c1)))
           (case id
             ;; The save chip is a part on the cartridge's board, not data in its
@@ -223,7 +223,7 @@
 (defun cart-resolve (cic-override tv-override)
   "the machine's CIC and TV standard from the cartridge's and the overrides (0: none; a TV is 1 + its number)"
   (declare (type u8 cic-override tv-override))
-  (setq *tv* (if (/= tv-override 0) (- tv-override 1) (if (= *rom-size* 0) +tv-ntsc+ *cart-tv*)))
+  (setq *tv* (if (/= tv-override 0) (1- tv-override) (if (= *rom-size* 0) +tv-ntsc+ *cart-tv*)))
   (setq *cic* (if (/= cic-override 0) cic-override *cart-cic*))
   (when (= *cic* +cic-unknown+)
     (when (/= *rom-size* 0)

@@ -162,7 +162,7 @@
             (aref *lib-name* i) (ldb (byte 32 0) value)
             (aref *lib-version* i) (ldb (byte 16 32) value)
             (aref *lib-id* i) (ldb (byte 16 48) value))
-      (setq *lib-count* (+ i 1)))))
+      (setq *lib-count* (1+ i)))))
 
 (defun lib-find (m id kind)
   "the row of module M's library (or module, by KIND) with ID; exact KIND first, then fallback within
@@ -304,12 +304,12 @@
                       (when (= r fmt-ok)
                         (setf (aref *mod-entry* m) (+ (aref *mod-base* m) (aref *mod-entry* m)))
                         (setq *mod-next* (max *mod-next* (page-up (aref *mod-end* m) #x100000))
-                              *mod-count* (+ m 1))
+                              *mod-count* (1+ m))
                         ;; the module's name: the file's, after the last slash, kept in the
                         ;; kernel's data (+KDATA-BASE+, 256 bytes a module)
                         (let ((s 0) (dst (+ +kdata-base+ (* m 256))))
                           (declare (type u32 s))
-                          (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (+ i 1))))
+                          (dotimes (i len) (when (= (mem-read 8 (+ path i)) 47) (setq s (1+ i))))
                           (let ((n (min 255 (- len s))))
                             (guest-move dst (+ path s) n)
                             (mem-write 8 (+ dst n) 0)

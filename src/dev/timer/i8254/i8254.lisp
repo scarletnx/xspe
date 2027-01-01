@@ -105,7 +105,7 @@
           ((or (= m 0) (= m 1)) (if (>= e n) 1 0))
           ((or (= m 4) (= m 5)) 1)
           ((= (aref (i8254-gate p) c) 0) 1)
-          ((= m 2) (if (= (mod e n) (- n 1)) 0 1))
+          ((= m 2) (if (= (mod e n) (1- n)) 0 1))
           ((= m 3) (if (< (mod e n) (ceiling n 2)) 1 0))
           (t 1))))
 
@@ -175,7 +175,7 @@
       ((= c 3)
        ;; read-back: bit 5 clear latches the counts, bit 4 clear the status, of the counters in bits 3:1
        (dotimes (k 3)
-         (when (logbitp (+ k 1) v)
+         (when (logbitp (1+ k) v)
            (unless (logbitp 5 v) (latch-count p k now))
            (unless (logbitp 4 v)
              (setf (aref (i8254-slatched p) k) 1 (aref (i8254-status p) k) (status-byte p k now))))))

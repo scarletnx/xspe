@@ -87,7 +87,7 @@
           (progn
             (when (= c 0) (save-request-seen word))
             (setf (aref *ipc2-fifo* (+ (* 16 c) (logand (+ (aref *ipc2-at* c) n) 15))) word
-                  (aref *ipc2-count* c) (+ n 1))
+                  (aref *ipc2-count* c) (1+ n))
             (when (and (= n 0) (logbitp 10 (aref *ipc2-cnt* (other c))))
               (board-irq-raise-cpu (other c) +irq-ipc-recv+))))))
   nil)
@@ -99,7 +99,7 @@
     (cond ((not (logbitp 15 (aref *ipc2-cnt* c))) (aref *ipc2-last* c))
           ((= n 0) (setf (aref *ipc2-cnt* c) (logior (aref *ipc2-cnt* c) #x4000)) (aref *ipc2-last* c))
           (t (let ((w (aref *ipc2-fifo* (+ (* 16 o) (aref *ipc2-at* o)))))
-               (setf (aref *ipc2-at* o) (logand (+ (aref *ipc2-at* o) 1) 15) (aref *ipc2-count* o) (- n 1)
+               (setf (aref *ipc2-at* o) (logand (+ (aref *ipc2-at* o) 1) 15) (aref *ipc2-count* o) (1- n)
                      (aref *ipc2-last* c) w)
                (when (and (= n 1) (logbitp 2 (aref *ipc2-cnt* o))) (board-irq-raise-cpu o +irq-ipc-send-empty+))
                w)))))

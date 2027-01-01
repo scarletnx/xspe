@@ -535,7 +535,7 @@ VOICES go into"
     "the function NAME: a clock of each of VOICES, and the sum of their levels into PLACES, the left one and the right one"
     (flet ((out (sum)
              (let* ((v (if shift `(ash ,sum ,shift) sum))
-                    (v (if clip `(max ,(- (ash 1 (- clip 1))) (min ,(- (ash 1 (- clip 1)) 1) ,v)) v)))
+                    (v (if clip `(max ,(- (ash 1 (1- clip))) (min ,(- (ash 1 (1- clip)) 1) ,v)) v)))
                (if gate `(if ,gate ,v 0) v)))
            (sides (l r) (if (rest places) (append l r) l))
            (sound (vs) (loop for v in vs append (apply #'voice-sound v (if (rest places) '(left right) '(left))))))

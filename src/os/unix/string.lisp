@@ -9,7 +9,7 @@
   (let ((i 0))
     (declare (type libc-size i))
     (loop while (and (< i n) (/= (uc s i) 0)) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))
 
 ;; strtok with the place kept where the caller says
@@ -26,7 +26,7 @@
     (when (= nn 0) (ret hay))
     (loop while (and (<= nn hn) (<= i (- hn nn))) do
       (when (= (lc-memcmp (p+ hay i) needle nn) 0) (ret (p+ hay i)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (null-ptr)))
 
 ;; the strings as if each character were converted to lower case in the POSIX locale
@@ -36,7 +36,7 @@
     (setq x (lower-of u))
     (setq y (lower-of v))
     (loop while (and (/= x 0) (= x y)) do
-      (setq i (+ i 1))
+      (setq i (1+ i))
       (setq u (uc a i))
       (setq v (uc b i))
       (setq x (lower-of u))
@@ -53,7 +53,7 @@
       (setq y (lower-of v))
       (when (/= x y) (ret (compare-result x y)))
       (when (= x 0) (ret 0))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     0))
 
 (deflibc "strcasestr" ((hay :str) (needle :str)) :str (:clause "GNU strcasestr")
@@ -61,7 +61,7 @@
     (declare (type libc-size n i))
     (loop while (/= (lc-strncasecmp (p+ hay i) needle n) 0) do
       (when (= (uc hay i) 0) (ret (null-ptr)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (p+ hay i)))
 
 ;; the place of the least significant bit set, from 1; 0 for none
@@ -71,5 +71,5 @@
     (when (= u 0) (ret 0))
     (loop while (= (rem u 2) 0) do
       (setq u (truncate u 2))
-      (setq bit (+ bit 1)))
+      (setq bit (1+ bit)))
     bit))

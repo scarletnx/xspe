@@ -49,13 +49,13 @@
 (defmacro mx-blit-read (bits at)
   (ecase bits
     (8 `(mx-read8 ,at))
-    (16 `(let ((a ,at)) (logior (mx-read8 a) (ash (mx-read8 (+ a 1)) 8))))
+    (16 `(let ((a ,at)) (logior (mx-read8 a) (ash (mx-read8 (1+ a)) 8))))
     (32 `(mx-read32 ,at))))
 
 (defmacro mx-blit-write (bits at value)
   (ecase bits
     (8 `(mx-write8-raw ,at ,value))
-    (16 `(let ((a ,at) (v ,value)) (mx-write8-raw a (logand v #xFF)) (mx-write8-raw (+ a 1) (ash v -8))))
+    (16 `(let ((a ,at) (v ,value)) (mx-write8-raw a (logand v #xFF)) (mx-write8-raw (1+ a) (ash v -8))))
     (32 `(mx-write32-raw ,at ,value))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -205,7 +205,7 @@
            (let ((blk (reg-2d ,ch ,(r "BLOCK-SIZE")))
                  (z (if (and ,(string= side "DST") (> (reg-2d ,ch set-dst-depth) 1)) (reg-2d ,ch set-dst-layer) 0)))
              (declare (type (unsigned-byte 32) blk z))
-             (mx-bl-size (* w ,bpp) h (+ z 1) (mxf :2d set-dst-block-size height blk)
+             (mx-bl-size (* w ,bpp) h (1+ z) (mxf :2d set-dst-block-size height blk)
                          (mxf :2d set-dst-block-size depth blk)))))))
 
 (defun mx-blit (ch)

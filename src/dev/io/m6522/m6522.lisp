@@ -178,7 +178,7 @@
             (unless (logbitp 6 (via-acr v))
               (setf (via-t1-active v) 0))
             (via-update-irq v))
-          (setf (via-t1c v) (wrap 16 (- (- per 1) (mod rem per)))))
+          (setf (via-t1c v) (wrap 16 (- (1- per) (mod rem per)))))
         (setf (via-t1c v) (wrap 16 (- c1 cycles)))))
   ;; Timer 2 (counts phi2 when ACR bit 5 = 0; one-shot IRQ on underflow)
   (unless (logbitp 5 (via-acr v))

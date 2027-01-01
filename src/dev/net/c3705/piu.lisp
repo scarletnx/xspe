@@ -162,7 +162,7 @@
 (defun q16 (o i v)
   (declare (type u32 o i v))
   (qb o i (ash v -8))
-  (qb o (+ i 1) v)
+  (qb o (1+ i) v)
   nil)
 
 (defun th1 (o efi daf oaf snf)
@@ -270,7 +270,7 @@
         (when (> len 0)
           (let ((c (aref *ca-in* (+ base len -1))))
             (declare (type u8 c))
-            (when (or (= c #x0D) (= c #x25)) (setq len (- len 1)))))))
+            (when (or (= c #x0D) (= c #x25)) (setq len (1- len)))))))
     ;; whole or not at all: half a chain would leave VTAM waiting for its end; and never the slots that the NCP's
     ;; answers to VTAM need
     (let ((need (if (or (= (aref *ca-3270* u) 0) (= len 0)) 1 (floor (+ len room -1) room))))

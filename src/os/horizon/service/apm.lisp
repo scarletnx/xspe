@@ -75,7 +75,7 @@
   :out-objects ((session "nn::apm::ISession"))
   (let ((o (obj-new (iface-of "nn::apm::ISession") (aref *obj-name* self))))
     (declare (type (unsigned-byte 32) o))
-    (if (= o obj-max) rc-out-of-handles (progn (setq session (+ o 1)) rc-ok))))
+    (if (= o obj-max) rc-out-of-handles (progn (setq session (1+ o)) rc-ok))))
 
 (defipc-command "nn::apm::IManager" 1 "GetPerformanceMode"
   :outs ((mode "nn::apm::PerformanceMode"))
@@ -177,4 +177,4 @@
   :out-objects ((session "nn::apm::ISession"))
   (let ((o (obj-new (iface-of "nn::apm::ISession") (aref *obj-name* self))))
     (declare (type (unsigned-byte 32) o))
-    (if (= o obj-max) rc-out-of-handles (progn (setq session (+ o 1)) rc-ok))))
+    (if (= o obj-max) rc-out-of-handles (progn (setq session (1+ o)) rc-ok))))

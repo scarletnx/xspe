@@ -786,7 +786,7 @@
       (let ((i *net-poll-count*))
         (declare (type u32 i))
         (setf (aref *net-poll-id* i) id (aref *net-poll-want* i) want (aref *net-poll-got* i) 0)
-        (setq *net-poll-count* (+ i 1))
+        (setq *net-poll-count* (1+ i))
         i)))
 
 (defun net-poll ()
@@ -798,5 +798,5 @@
                          (logior (aref *net-poll-want* i) +net-pollerr+ +net-pollhup+ +net-pollnval+))))
         (declare (type u32 got))
         (setf (aref *net-poll-got* i) got)
-        (unless (= got 0) (setq n (+ n 1)))))
+        (unless (= got 0) (setq n (1+ n)))))
     n))

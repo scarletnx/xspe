@@ -216,7 +216,7 @@
   (let* ((idx (logand (smbus-blk-idx s) 31))
          (b (aref (smbus-blk-buf s) idx)))
     (declare (type u32 idx) (type u8 b))
-    (setf (smbus-blk-idx s) (logand (+ idx 1) 31))
+    (setf (smbus-blk-idx s) (logand (1+ idx) 31))
     b))
 
 (defun smbus-blk-write (s v)
@@ -224,7 +224,7 @@
   (let ((idx (logand (smbus-blk-idx s) 31)))
     (declare (type u32 idx))
     (setf (aref (smbus-blk-buf s) idx) v
-          (smbus-blk-idx s) (logand (+ idx 1) 31)))
+          (smbus-blk-idx s) (logand (1+ idx) 31)))
   nil)
 
 (defdevice smbus-io :size 32 :width 8 :state (smbus s :declared t) :rest 0)

@@ -200,7 +200,7 @@
       (declare (type (unsigned-byte 32) r k))
       (loop (when (>= k n) (return))
             (when (= (mem 32 (+ p (* 8 k))) key) (setq r (mem 32 (+ p (* 8 k) 4))) (return))
-            (setq k (+ k 1)))
+            (setq k (1+ k)))
       r)))
 
 (defmacro m-index () `(rcp-value index))
@@ -270,7 +270,7 @@
      ,(case n
         (0 nil)
         (1 `(set-reg slot at (wrap 32 value)))
-        (2 `(progn (set-reg slot at (wrap 32 value)) (set-reg slot (wrap 16 (+ at 1)) (ldb (byte 32 32) value)))))
+        (2 `(progn (set-reg slot at (wrap 32 value)) (set-reg slot (wrap 16 (1+ at)) (ldb (byte 32 32) value)))))
      (if (= (reg depth) 0)
          (progn (setf (jvm-halt cpu) +halt-return+) (set-reg sp (wrap 16 (+ at ,n))))
          (progn
@@ -355,7 +355,7 @@
                                  (and (/= s 0) (= (jvm-assignable s (mem 32 (+ e 12))) 1))))
                     (setq h (mem 32 (+ e 8)))
                     (return)))
-                (setq k (+ k 1)))
+                (setq k (1+ k)))
           (cond ((/= h #xFFFFFFFF)
                  (set-reg sp (wrap 16 (+ (reg fl) +link-slots+)))
                  (set-stack-u32 0 obj)

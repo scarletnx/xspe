@@ -197,6 +197,6 @@
    rate / 2^((180 - key) / 12), on a straight line from the key to the next one; a key past 178 is 178 and 255 / 256"
   (declare (type u32 wave key fine))
   (let* ((rate (cr32 (+ wave 4))) (k (min key 178)) (f (if (> key 178) 255 (logand fine #xFF)))
-         (at (bios-pitch k)) (step (- (bios-pitch (+ k 1)) at)))
+         (at (bios-pitch k)) (step (- (bios-pitch (1+ k)) at)))
     (declare (type u32 rate k f at step))
     (wrap 32 (ash (* rate (+ at (ash (* step (ash f 24)) -32))) -32))))

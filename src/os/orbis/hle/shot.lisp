@@ -30,7 +30,7 @@
         (loop while (and (= ok 0) (<= i max-len))
               do (if (= (mem-read 8 (+ text i)) 0)
                      (setq ok 1)
-                     (setq i (+ i 1))))
+                     (setq i (1+ i))))
         ok)))
 
 (defun shot-overlay-max (large) (declare (type u64 large)) (if (= large 0) 1919 3839))

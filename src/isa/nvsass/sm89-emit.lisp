@@ -312,7 +312,7 @@
 (defun sass-patch-scope (idx close-idx bar)
   "The scope opened at IDX closes at CLOSE-IDX."
   (declare (type u32 idx close-idx bar))
-  (let ((rel30 (wrap 30 (* 4 (- (the s64 close-idx) (the s64 (+ idx 1)))))))
+  (let ((rel30 (wrap 30 (* 4 (- (the s64 close-idx) (the s64 (1+ idx)))))))
     (declare (type u64 rel30))
     (sass-keep-ctrl idx (sm89-enc-lo/bssy 0 +sass-pt+ rel30 bar 0 +sass-pt+)
                     (sm89-enc-hi/bssy 0 +sass-pt+ rel30 bar 0 +sass-pt+))))
@@ -320,7 +320,7 @@
 (defun sass-patch-branch (idx target-idx pp pp-not)
   "The branch at IDX goes to TARGET-IDX where PP (or its negation) holds."
   (declare (type u32 idx target-idx pp pp-not))
-  (let ((rel48 (wrap 48 (* 4 (- (the s64 target-idx) (the s64 (+ idx 1)))))))
+  (let ((rel48 (wrap 48 (* 4 (- (the s64 target-idx) (the s64 (1+ idx)))))))
     (declare (type u64 rel48))
     (sass-keep-ctrl idx (sm89-enc-lo/bra pp-not pp 0 rel48 0 0 +sass-pt+)
                     (sm89-enc-hi/bra pp-not pp 0 rel48 0 0 +sass-pt+))))

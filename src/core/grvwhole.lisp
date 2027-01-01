@@ -130,13 +130,13 @@
   (when (/= *grv-whole-why* 0)
     (setq *gw-l* 0 *gw-h* 0)
     (return-from gw-keep y))
-  (setf (aref *gw-number* x) (+ y 1) (aref *gw-lo* x) (sext 32 (wrap 32 lo)) (aref *gw-hi* x) (sext 32 (wrap 32 hi)))
+  (setf (aref *gw-number* x) (1+ y) (aref *gw-lo* x) (sext 32 (wrap 32 lo)) (aref *gw-hi* x) (sext 32 (wrap 32 hi)))
   (setq *gw-l* lo *gw-h* hi)
   y)
 
 (defun grv-whole-given (x y lo hi)
   (declare (type u32 x y) (type s32 lo hi))
-  (setf (aref *gw-number* x) (+ y 1) (aref *gw-lo* x) lo (aref *gw-hi* x) hi)
+  (setf (aref *gw-number* x) (1+ y) (aref *gw-lo* x) lo (aref *gw-hi* x) hi)
   nil)
 
 (defun grv-whole-parts (x bits unit p0 p1 p2 p3)
@@ -148,7 +148,7 @@
         (setf (aref *gw-given-bits* g) bits (aref *gw-given-unit* g) unit
               (aref *gw-given-part* (* 4 g)) p0 (aref *gw-given-part* (+ (* 4 g) 1)) p1
               (aref *gw-given-part* (+ (* 4 g) 2)) p2 (aref *gw-given-part* (+ (* 4 g) 3)) p3
-              *gw-givens* (+ g 1) (aref *gw-given* x) (+ g 1))))
+              *gw-givens* (1+ g) (aref *gw-given* x) (1+ g))))
   nil)
 
 (defun gw-try (x)
@@ -265,8 +265,8 @@
   (let* ((down (if (and (= (aref *grv-kind* a) (grv-kind "shr")) (grv-const-p (grv-arg-of a 1))) 1 0)) (word (if (= down 1) (grv-arg-of a 0) a))
          (from (if (= down 1) (the u32 (wrap 32 (grv-imm-of (grv-arg-of a 1)))) 0)) (n (integer-length mask)) (g (aref *gw-given* word)))
     (declare (type u32 down word from n g))
-    (when (and (/= g 0) (/= mask 0) (= (logand mask (+ mask 1)) 0) (<= n 24) (<= (+ from n) 32)
-               (= (logand (logior from n) (- (aref *gw-given-unit* (- g 1)) 1)) 0))
+    (when (and (/= g 0) (/= mask 0) (= (logand mask (1+ mask)) 0) (<= n 24) (<= (+ from n) 32)
+               (= (logand (logior from n) (- (aref *gw-given-unit* (1- g)) 1)) 0))
       (return-from gw-mask (gw-part word from n))))
   (when (= (aref *grv-kind* a) (grv-kind "shr"))
     (let ((b (grv-arg-of a 1)))
@@ -309,7 +309,7 @@
     (declare (type u32 unit end sum))
     (if (>= from end)
         (gw-const 0)
-        (let* ((first (floor from unit)) (last (floor (- end 1) unit)) (whole (* unit (+ 1 (- last first)))))
+        (let* ((first (floor from unit)) (last (floor (1- end) unit)) (whole (* unit (+ 1 (- last first)))))
           (declare (type u32 first last whole))
           (loop for i of-type u32 from first to last do
             (let ((p (aref *gw-given-part* (logand (+ (* 4 g) i) 2047))) (at (* i unit)))
@@ -442,7 +442,7 @@
   (let ((g (aref *gw-given* a)))
     (declare (type u32 g))
     (logior (aref *grv-p-k0* a)
-            (if (and (/= g 0) (< (aref *gw-given-bits* (- g 1)) 32)) (wrap 32 (ash #xFFFFFFFF (aref *gw-given-bits* (- g 1)))) 0))))
+            (if (and (/= g 0) (< (aref *gw-given-bits* (1- g)) 32)) (wrap 32 (ash #xFFFFFFFF (aref *gw-given-bits* (1- g)))) 0))))
 
 (defun gw-part-up (a n from count)
   "GW-PART of A moved up by N bits"
@@ -462,7 +462,7 @@
   (let ((end (+ from count)) (c (wrap 32 (grv-imm-of b))))
     (declare (type u32 end c))
     (cond ((= c 0) (gw-const 0))
-          ((= (logand c (- c 1)) 0) (gw-part-up a (- (integer-length c) 1) from count))
+          ((= (logand c (1- c)) 0) (gw-part-up a (- (integer-length c) 1) from count))
           ((/= (gw-try a) +grv-none+) (gw-part-product a b from count))
           ((> (+ end (integer-length c)) 24) +grv-none+)
           (t (let* ((p (gw-part a 0 end)) (lo *gw-l*) (hi *gw-h*))
@@ -562,18 +562,18 @@
   (when (/= *grv-whole-why* 0) (setq *gw-l* 0 *gw-h* 0) (return-from gw-part (grv "const" :imm 0)))
   (when (grv-const-p x)
     (return-from gw-part (gw-const (the s64 (logand (ash (the u32 (wrap 32 (grv-imm-of x))) (- (the s32 from))) (- (ash 1 count) 1))))))
-  (let* ((key (logior (ash (+ x 1) 10) (ash from 5) (- count 1))) (at (logand (logxor key (ash key -7) (ash key -13)) (- +gw-parts+ 1)))
+  (let* ((key (logior (ash (1+ x) 10) (ash from 5) (1- count))) (at (logand (logxor key (ash key -7) (ash key -13)) (- +gw-parts+ 1)))
          (g (aref *gw-given* x)) (y +grv-none+))
     (declare (type u32 key at g y))
     (when (= (aref *gw-part-key* at) key)
       (setq *gw-l* (aref *gw-part-low* at) *gw-h* (aref *gw-part-high* at))
       (return-from gw-part (aref *gw-part-node* at)))
     ;; whole parts of the host's before a number that would be cut again
-    (when (and (/= g 0) (= (logand (logior from count) (- (aref *gw-given-unit* (- g 1)) 1)) 0)) (setq y (gw-part-given (- g 1) from count)))
+    (when (and (/= g 0) (= (logand (logior from count) (- (aref *gw-given-unit* (1- g)) 1)) 0)) (setq y (gw-part-given (1- g) from count)))
     (when (= y +grv-none+)
       (setq y (gw-try x))
       (cond ((/= y +grv-none+) (setq y (gw-run y *gw-l* *gw-h* (aref *grv-p-k0* x) from count)))
-            ((/= g 0) (setq y (gw-part-given (- g 1) from count)))
+            ((/= g 0) (setq y (gw-part-given (1- g) from count)))
             (t (setq y (gw-part-of x from count)))))
     (when (and (= *grv-whole-why* 0) (/= y +grv-none+))
       (setf (aref *gw-part-key* at) key (aref *gw-part-node* at) y (aref *gw-part-low* at) (the u32 (wrap 32 *gw-l*)) (aref *gw-part-high* at) (the u32 (wrap 32 *gw-h*))))
@@ -604,7 +604,7 @@
   (declare (type u32 a b mask x))
   (let ((n (integer-length mask)))
     (declare (type u32 n))
-    (if (or (= n 0) (> n 24) (/= (logand mask (+ mask 1)) 0)) +grv-none+ (gw-part-moved a b 0 0 n x))))
+    (if (or (= n 0) (> n 24) (/= (logand mask (1+ mask)) 0)) +grv-none+ (gw-part-moved a b 0 0 n x))))
 
 (defun gw-halves-test (x a b op signed)
   "X the test OP (0 =, 1 /=, 2 <, 3 <=) of A and B, one of which is no number: by their halves of 16 bits, the upper ones SIGNED or not"
@@ -651,7 +651,7 @@
       (each (incf count) (setq bits (logior bits v)))
       ;; a choice is a test and a select for each but one; a bit is a test, a difference, two selects and a product
       (cond ((= count 0) (gw-refuse +grv-whole-r-count+ x))
-            ((> (* 2 (- count 1)) (* 5 (logcount bits))) (gw-powers-by-bits b y hi sign))
+            ((> (* 2 (1- count)) (* 5 (logcount bits))) (gw-powers-by-bits b y hi sign))
             (t (each (let ((p (gw-power (* sign (the s32 v)))))
                        (declare (type u32 p))
                        (setq r (if (= r +grv-none+) p (grv "select" (grv "feq" y (gw-const (the s64 v))) p r)))))
@@ -663,7 +663,7 @@
   (if (or (not (grv-const-p b)) (< (the u32 (wrap 32 (grv-imm-of b))) 1) (> (the u32 (wrap 32 (grv-imm-of b))) 31))
       (gw-keep x (gw-refuse-as a) 0 0)
       (let* ((n (wrap 32 (grv-imm-of b))) (have (- 32 n)) (count (if (= signed 1) have (min have (integer-length (aref *grv-p-umax* x)))))
-             (y (cond ((= count 0) (gw-const 0)) ((> count 24) +grv-none+) (t (gw-part a n count)))) (lo *gw-l*) (hi *gw-h*) (half (ash 1 (- have 1))))
+             (y (cond ((= count 0) (gw-const 0)) ((> count 24) +grv-none+) (t (gw-part a n count)))) (lo *gw-l*) (hi *gw-h*) (half (ash 1 (1- have))))
         (declare (type u32 n have count y half) (type s64 lo hi))
         (cond ((= y +grv-none+) (gw-keep x (gw-refuse-as a) 0 0))
               ((= signed 0) (gw-keep x y lo hi))
@@ -784,7 +784,7 @@
   (declare (type u32 p))
   (let ((k (aref *grv-kind* p)))
     (declare (type u32 k))
-    (flet ((power-p (v) (declare (type u32 v)) (and (/= v 0) (= (logand v (- v 1)) 0))))
+    (flet ((power-p (v) (declare (type u32 v)) (and (/= v 0) (= (logand v (1- v)) 0))))
       (cond ((grv-const-p p)
              (let ((v (wrap 32 (grv-imm-of p)))) (declare (type u32 v)) (if (power-p v) (gw-power (- 1 (the s32 (integer-length v)))) +grv-none+)))
             ((= k (grv-kind "select"))
@@ -815,8 +815,8 @@
       (when (= most 1) (return-from gw-wrapped (gw-const 0))) ; the power is 1, and nothing is left
       (setq over (gw-over-power p))
       (when (= over +grv-none+) (return-from gw-wrapped over))
-      (setq y (gw-try a) h (if (< *gw-l* 0) (- most 1) (min *gw-h* (- most 1))))
-      (when (= y +grv-none+) (setq y (gw-part a 0 (min 24 (integer-length (the u32 (wrap 32 (- most 1))))))  h (- most 1)))
+      (setq y (gw-try a) h (if (< *gw-l* 0) (1- most) (min *gw-h* (1- most))))
+      (when (= y +grv-none+) (setq y (gw-part a 0 (min 24 (integer-length (the u32 (wrap 32 (1- most))))))  h (1- most)))
       (cond ((= y +grv-none+) y)
             (t (setq *gw-l* 0 *gw-h* h)
                (grv "fmul" (grv "ffract" (grv "fmul" y over)) size))))))
@@ -874,7 +874,7 @@
    less, and what is left of Y, exact, says which. How a host breaks a tie does not matter"
   (declare (type u32 y c) (type s64 hi))
   (cond ((< hi (the s64 c)) (grv "const" :imm 0))
-        ((= (logand c (- c 1)) 0) (gw-down y (- (integer-length c) 1)))
+        ((= (logand c (1- c)) 0) (gw-down y (- (integer-length c) 1)))
         ((< hi (ash *gw-limit* -2)) (grv "ffloor" (grv "fmul" (grv "fadd" y (grv "const" :imm #x3F000000)) (gw-over c 0))))
         (t (let* ((k (gw-const (the s64 c))) (q (grv "ffloor" (grv "fmul" y (gw-over c 1)))) (rest (grv "fsub" y (grv "fmul" q k))))
              (declare (type u32 k q rest))
@@ -896,7 +896,7 @@
           (t (let ((q (grv "ffloor" (grv "fmul" (grv "fadd" y (grv "const" :imm #x3F000000)) (grv "frcp" b)))))
                (declare (type u32 q))
                (if (= remainder 1)
-                   (gw-keep x (grv "fsub" y (grv "fmul" q b)) 0 (min hi (- bh 1)))
+                   (gw-keep x (grv "fsub" y (grv "fmul" q b)) 0 (min hi (1- bh)))
                    (gw-keep x q (floor lo bh) (floor hi bl))))))))
 
 (defun gw-divide (x signed remainder)
@@ -935,7 +935,7 @@
     (declare (type u32 made))
     (when (/= made 0)
       (setq *gw-l* (aref *gw-lo* x) *gw-h* (aref *gw-hi* x))
-      (return-from grv-whole-number (- made 1))))
+      (return-from grv-whole-number (1- made))))
   (when (/= *grv-whole-why* 0)
     (setq *gw-l* 0 *gw-h* 0)
     (return-from grv-whole-number (grv "const" :imm 0)))
@@ -982,7 +982,7 @@
                         (if (> more *gw-limit*)
                             (gw-keep x (gw-refuse +grv-whole-r-sign+ x) 0 0)
                             (gw-keep x (grv "fadd" (gw-down y (the s32 n)) (grv "select" (gw-below y lo) (gw-const more) (grv "const" :imm 0)))
-                                     (if (< hi 0) (+ (ash lo (- n)) more) (min 0 (ash hi (- n)))) (max (- more 1) (ash hi (- n)))))))
+                                     (if (< hi 0) (+ (ash lo (- n)) more) (min 0 (ash hi (- n)))) (max (1- more) (ash hi (- n)))))))
                      (t (gw-keep x (gw-refuse +grv-whole-r-sign+ x) 0 0)))))
             (t (plain))))))
 
@@ -1004,7 +1004,7 @@
   (declare (type u32 y fuel))
   (let ((k (aref *grv-kind* y)))
     (declare (type u32 k))
-    (flet ((in (i) (declare (type u32 i)) (gw-minus-zero-p (grv-arg-of y i) (- fuel 1))))
+    (flet ((in (i) (declare (type u32 i)) (gw-minus-zero-p (grv-arg-of y i) (1- fuel))))
       (cond ((= fuel 0) t)
             ;; a product of two constants is one already
             ((= k (grv-kind "const")) (= (grv-imm-of y) #x80000000))
@@ -1034,7 +1034,7 @@
              ;; a number has one 0, and a float made of it is +0
              (when (and (<= *gw-l* 0) (>= *gw-h* 0) (gw-minus-zero-p r 12)) (setq r (grv "fadd" r (grv "const" :imm 0)))))
             (t (setq r (gw-refuse +grv-whole-r-kind+ x)))))
-    (when (= *grv-whole-why* 0) (setf (aref *gw-float* x) (+ r 1)))
+    (when (= *grv-whole-why* 0) (setf (aref *gw-float* x) (1+ r)))
     r))
 
 (defun gw-below (y lo)
@@ -1069,5 +1069,5 @@
                                                          '((setq r (gw-turned (gw-turned r (gw-below a al)) (gw-below b bl))))))))))
                         (t (setq r (gw-again x))))))
       (if (= k (grv-kind "const")) nil (plain)))
-    (when (= *grv-whole-why* 0) (setf (aref *gw-float* x) (+ r 1)))
+    (when (= *grv-whole-why* 0) (setf (aref *gw-float* x) (1+ r)))
     r))

@@ -116,7 +116,7 @@
           ((= pc 0) +sc-field+)
           ((>= iv +nvme-vectors+) +sc-vector+)
           ((/= (logand base (- (page-size o) 1)) 0) +sc-prp-offset+)
-          (t (setf (aref (nvme-cq-base o) q) base (aref (nvme-cq-size o) q) (+ size 1) (aref (nvme-cq-head o) q) 0
+          (t (setf (aref (nvme-cq-base o) q) base (aref (nvme-cq-size o) q) (1+ size) (aref (nvme-cq-head o) q) 0
                    (aref (nvme-cq-tail o) q) 0 (aref (nvme-cq-phase o) q) 1 (aref (nvme-cq-iv o) q) iv
                    (aref (nvme-cq-ien o) q) ien (nvme-cqs o) (logior (nvme-cqs o) (ash 1 q)) (nvme-created o) 1)
              +sc-ok+))))
@@ -132,7 +132,7 @@
           ((or (= size 0) (> size +nvme-mqes+) (/= (ldb (byte 4 16) (breg o +r-cc+)) 6)) +sc-qsize+)
           ((= pc 0) +sc-field+)
           ((/= (logand base (- (page-size o) 1)) 0) +sc-prp-offset+)
-          (t (setf (aref (nvme-sq-base o) q) base (aref (nvme-sq-size o) q) (+ size 1) (aref (nvme-sq-head o) q) 0
+          (t (setf (aref (nvme-sq-base o) q) base (aref (nvme-sq-size o) q) (1+ size) (aref (nvme-sq-head o) q) 0
                    (aref (nvme-sq-tail o) q) 0 (aref (nvme-sq-cq o) q) cq
                    (nvme-sqs o) (logior (nvme-sqs o) (ash 1 q)) (nvme-created o) 1)
              +sc-ok+))))
@@ -428,9 +428,9 @@
   (let ((at off))
     (declare (type u32 at))
     (dotimes (k 16)
-      (when (or (= k 4) (= k 6) (= k 8) (= k 10)) (put8 o at 45) (setq at (+ at 1)))
+      (when (or (= k 4) (= k 6) (= k 8) (= k 10)) (put8 o at 45) (setq at (1+ at)))
       (put8 o at (hex-digit (ash (aref (nvme-uuid o) k) -4)))
-      (put8 o (+ at 1) (hex-digit (logand (aref (nvme-uuid o) k) 15)))
+      (put8 o (1+ at) (hex-digit (logand (aref (nvme-uuid o) k) 15)))
       (setq at (+ at 2))))
   nil)
 
@@ -492,7 +492,7 @@
       (dotimes (k 8) (put8 o (+ 4 k) (ldb (byte 8 (- 56 (* 8 k))) (nvme-eui64 o))))
       (setq at 12))
     (if (uuid-p o)
-        (progn (put8 o at 3) (put8 o (+ at 1) 16)
+        (progn (put8 o at 3) (put8 o (1+ at) 16)
                (dotimes (k 16) (put8 o (+ at 4 k) (aref (nvme-uuid o) k))))
         (when (= at 0)
           (dev-refuse o +rf-no-id+ "nvme: the namespace has no EUI-64 or UUID (NVME-SET-EUI64, NVME-SET-UUID):"

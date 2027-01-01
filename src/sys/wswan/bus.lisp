@@ -169,7 +169,7 @@
           (loop while (> len 0) do
             (when (= (ash src -16) 1) (return))
             (mem-write 8 (+ +iram+ dst) (wswan-phys-read8 src))
-            (mem-write 8 (+ +iram+ (logand (+ dst 1) #xFFFF)) (wswan-phys-read8 (+ src 1)))
+            (mem-write 8 (+ +iram+ (logand (1+ dst) #xFFFF)) (wswan-phys-read8 (1+ src)))
             (setq src (logand (+ src step) #xFFFFF)
                   dst (logand (+ dst step) #xFFFF)
                   len (- len 2)))

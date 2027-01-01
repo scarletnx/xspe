@@ -95,7 +95,7 @@
                      (setf (aref *i9f-input* (+ (* idx 16) fields)) (wrap 32 imm))
                      (let ((base (sxg-const (+ 256 4096 (* fields +i9f-cap+)))))
                        (declare (type u32 base))
-                       (setq fields (+ fields 1))
+                       (setq fields (1+ fields))
                        (sx-param (sx (+ base lane)))))
                     ((= k (grv-kind "cbank"))
                      (unless (and (< imm 2) (grv-const-p a) (< (grv-imm-of a) 2048))
@@ -131,7 +131,7 @@
       (dotimes (i 16) (setf (aref *i9f-hash* i) 0))
       (i9f-ref-clear))
     (dotimes (i *i9r-npipes*)
-      (when (= (aref *i9f-hash* i) h) (return-from i9f-pipeline (+ i 1))))
+      (when (= (aref *i9f-hash* i) h) (return-from i9f-pipeline (1+ i))))
     ;; O(1) negative refusal cache: skip re-translating unsupported shaders on subsequent draws
     (let ((ht-mask (- +i9f-ref-ht-size+ 1))
           (b (i9f-ref-bucket h)))
@@ -143,12 +143,12 @@
           (when (= (aref *i9f-ref-hash* c) h)
             (setq *i9f-ref-hits* (+ *i9f-ref-hits* 1))
             (return-from i9f-pipeline 0))
-          (setq b (logand (+ b 1) ht-mask))))
+          (setq b (logand (1+ b) ht-mask))))
       (when (>= *i9r-npipes* +i9r-max-pipes+) (return-from i9f-pipeline 0))
       (let ((p (i9f-kernel *i9r-npipes*)))
         (declare (type u32 p))
         (if (> p 0)
-            (setf (aref *i9f-hash* (- p 1)) h)
+            (setf (aref *i9f-hash* (1- p)) h)
             (progn
               (when (>= *i9f-ref-n* +i9f-ref-max+)
                 (i9f-ref-clear)
@@ -157,7 +157,7 @@
                 (declare (type u32 idx))
                 (setf (aref *i9f-ref-ht* b) idx
                       (aref *i9f-ref-hash* idx) h
-                      *i9f-ref-n* (+ idx 1)))))
+                      *i9f-ref-n* (1+ idx)))))
         p))))
 
 (defun i9f-input (w field)
@@ -180,7 +180,7 @@
       (dotimes (j (aref *i9f-fields* *i9f-index*))
         (present-raster-put32 (+ *i9f-at* 1024 (* 4 (+ 4096 (* j +i9f-cap+) i)))
                               (i9f-input w (aref *i9f-input* (+ (* 16 *i9f-index*) j))))))
-    (setq *i9f-count* (min (+ i 1) (+ *i9f-chunk* 1))))
+    (setq *i9f-count* (min (1+ i) (+ *i9f-chunk* 1))))
   nil)
 
 (defun i9f-start (p first end lane)
@@ -189,7 +189,7 @@
   (declare (type u32 p first end lane))
   (let ((next first) (fence 0))
     (declare (type u32 next) (type u64 fence))
-    (setq *i9f-index* (- p 1) *i9f-count* 0 *i9f-lane* lane
+    (setq *i9f-index* (1- p) *i9f-count* 0 *i9f-lane* lane
           *i9f-at* (present-raster-block-data (* 4 (+ 4096 (* +i9f-cap+ (aref *i9f-fields* *i9f-index*))))))
     (setf (aref *i9f-lane-n* lane) 0)
     (when (= *i9f-at* #xFFFFFFFF) (return-from i9f-start first))
@@ -201,7 +201,7 @@
         (when (> *i9f-count* *i9f-chunk*)
           (setq *i9f-count* before)
           (return)))
-      (setq next (+ next 1)))
+      (setq next (1+ next)))
     (when (= *i9f-count* 0) (return-from i9f-start next))
     (present-grv-fp-constants *i9f-banks*)
     (dotimes (i 4096) (present-raster-put32 (+ *i9f-at* 1024 (* i 4)) (aref *i9f-banks* i)))
@@ -266,13 +266,13 @@
         (when (>= first end) (return))
         (when (= flying lanes)
           (i9f-finish oldest)
-          (setq oldest (mod (+ oldest 1) lanes) flying (- flying 1)))
+          (setq oldest (mod (1+ oldest) lanes) flying (1- flying)))
         (let* ((lane (mod (+ oldest flying) lanes)) (next (i9f-start p first end lane)))
           (declare (type u32 lane next))
           (when (= next first)
             (when (= first 0) (return-from present-sw-gpu-draw 0))
             (return))
-          (when (> (aref *i9f-lane-n* lane) 0) (setq flying (+ flying 1)))
+          (when (> (aref *i9f-lane-n* lane) 0) (setq flying (1+ flying)))
           (setq first next)))
       (dotimes (k flying) (i9f-finish (mod (+ oldest k) lanes)))
       ;; a chunk was refused: the tiles from there on are untouched

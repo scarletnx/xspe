@@ -146,7 +146,7 @@
     (declare (type u32 r c))
     (if (= r 0)
         +no-cell+
-        (let* ((base (if (= row 0) 0 (aref *row-top* (- row 1))))
+        (let* ((base (if (= row 0) 0 (aref *row-top* (1- row))))
                (big (>= (- (aref *row-top* row) base) #x4000000))
                (ra (logior (ldb (byte 10 12) pa) (ash (ldb (byte 1 23) pa) 10) (ash (ldb (byte 1 24) pa) 11)))
                (ca (logior (ldb (byte 9 3) pa) (ash (ldb (byte 1 22) pa) 9)
@@ -168,7 +168,7 @@
   (declare (type u64 w))
   (let* ((a (+ +ver-base+ (* 4 (ash w -12)))) (v (wmem-read 32 a :le)))
     (declare (type u64 a) (type u32 v))
-    (when (logbitp 31 v) (wmem-write 32 a (logior #x80000000 (logand (+ v 1) #xFFFFFF)) :le)))
+    (when (logbitp 31 v) (wmem-write 32 a (logior #x80000000 (logand (1+ v) #xFFFFFF)) :le)))
   nil)
 
 (defun dram-read (pa size)
@@ -237,8 +237,8 @@
   (declare (type u32 i v))
   (if (= i 0)
       (setf (aref *pam* 12) (ldb (byte 2 4) v))
-      (setf (aref *pam* (* 2 (- i 1))) (ldb (byte 2 0) v)
-            (aref *pam* (+ (* 2 (- i 1)) 1)) (ldb (byte 2 4) v)))
+      (setf (aref *pam* (* 2 (1- i))) (ldb (byte 2 0) v)
+            (aref *pam* (+ (* 2 (1- i)) 1)) (ldb (byte 2 4) v)))
   (map-changed)
   nil)
 
@@ -246,7 +246,7 @@
   (declare (type u32 i))
   (if (= i 0)
       (ash (aref *pam* 12) 4)
-      (logior (aref *pam* (* 2 (- i 1))) (ash (aref *pam* (+ (* 2 (- i 1)) 1)) 4))))
+      (logior (aref *pam* (* 2 (1- i))) (ash (aref *pam* (+ (* 2 (1- i)) 1)) 4))))
 
 ;;; ---- the flash on ISA ---------------------------------------------------------------------------------
 

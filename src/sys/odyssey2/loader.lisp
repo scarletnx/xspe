@@ -22,7 +22,7 @@
   (dotimes (i #x2000) (mem-write 8 (+ +cart-rom+ i) 0))
   (if (and (>= n 1028)
            (= (mem-read 8 buf) #x4F)       ; O
-           (= (mem-read 8 (+ buf 1)) #x32) ; 2
+           (= (mem-read 8 (1+ buf)) #x32) ; 2
            (= (mem-read 8 (+ buf 2)) #x52) ; R
            (= (mem-read 8 (+ buf 3)) #x4D)) ; M
       (let ((csz (min #x2000 (the u32 (- n 1028)))))

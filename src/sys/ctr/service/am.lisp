@@ -63,13 +63,13 @@
     (declare (type u32 want start room ea listed))
     (when given
       (loop for k from start below *dlc-count*
-            while (and (< listed want) (<= (* 24 (+ listed 1)) room))
+            while (and (< listed want) (<= (* 24 (1+ listed)) room))
             do (let ((e (+ ea (* 24 listed))))
                  (declare (type u32 e))
                  (guest-zero e 24)
                  (wr16 e k) (wr16 (+ e 2) (aref *dc-type* k)) (wr32 (+ e 4) (aref *dc-id* k))
                  (wr64 (+ e 8) (aref *dc-size* k)) (wr8 (+ e 16) (if (= (aref *dc-present* k) 1) 3 2))
-                 (setq listed (+ listed 1)))))
+                 (setq listed (1+ listed)))))
     (am-reply 2 0 (if dlc +ok+ +am-invalid-tid-in-list+))
     (out 2 listed))
   nil)

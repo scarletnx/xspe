@@ -160,7 +160,7 @@
                  " points): a pixel's sample is 16 times its number"))
           (ash px 4))
         ;; the middle of the pixel
-        (let ((v (+ adc1 (floor (* (+ (* 2 (- (+ px 1) px1)) 1) (- adc2 adc1)) (* 2 (- px2 px1))))))
+        (let ((v (+ adc1 (floor (* (+ (* 2 (- (1+ px) px1)) 1) (- adc2 adc1)) (* 2 (- px2 px1))))))
           (declare (type s32 v))
           (max 0 (min v #xFFF))))))
 

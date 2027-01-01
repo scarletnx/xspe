@@ -50,7 +50,7 @@
     (setf (fts-first f) (logand (+ (fts-first f) 1) 31) (fts-count f) (- (fts-count f) 1)))
   (let ((a (* 8 (logand (+ (fts-first f) (fts-count f)) 31))) (e (fts-events f)))
     (declare (type u32 a))
-    (setf (aref e a) b0 (aref e (+ a 1)) b1 (aref e (+ a 2)) b2 (aref e (+ a 3)) b3 (aref e (+ a 4)) b4
+    (setf (aref e a) b0 (aref e (1+ a)) b1 (aref e (+ a 2)) b2 (aref e (+ a 3)) b3 (aref e (+ a 4)) b4
           (aref e (+ a 5)) 0 (aref e (+ a 6)) 1 (aref e (+ a 7)) 0
           (fts-count f) (+ (fts-count f) 1)))
   nil)
@@ -144,7 +144,7 @@
   (declare (type stmfts f))
   (let ((at (fts-at f)))
     (declare (type u32 at))
-    (setf (fts-at f) (wrap 32 (+ at 1)))
+    (setf (fts-at f) (wrap 32 (1+ at)))
     (case (fts-from f)
       (1 (fts-register f at))
       (2 (fts-memory at))

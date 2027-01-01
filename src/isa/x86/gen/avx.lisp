@@ -429,7 +429,7 @@
   (:props :opcode "VEX.LZ.0F38.W0 F3 /2" :asm "BLSMSK r32, r/m32" :page "BLSMSK" :opsize 32 :cpuid (:bmi1)
    :undefined (pf af))
   (let ((temp 0))
-    (setq temp (logxor (- src 1) src))
+    (setq temp (logxor (1- src) src))
     (setq sf (bit-at temp 31))
     (setq zf 0)
     (if (= src 0)
@@ -444,7 +444,7 @@
   (:props :opcode "VEX.LZ.0F38.W1 F3 /2" :asm "BLSMSK r64, r/m64" :page "BLSMSK" :opsize 64 :cpuid (:bmi1)
    :undefined (pf af))
   (let ((temp 0))
-    (setq temp (logxor (- src 1) src))
+    (setq temp (logxor (1- src) src))
     (setq sf (bit-at temp 63))
     (setq zf 0)
     (if (= src 0)
@@ -459,7 +459,7 @@
   (:props :opcode "VEX.LZ.0F38.W0 F3 /1" :asm "BLSR r32, r/m32" :page "BLSR" :opsize 32 :cpuid (:bmi1)
    :undefined (pf af))
   (let ((temp 0))
-    (setq temp (logand (- src 1) src))
+    (setq temp (logand (1- src) src))
     (setq sf (bit-at temp 31))
     (setq zf (b2i (= temp 0)))
     (if (= src 0)
@@ -474,7 +474,7 @@
   (:props :opcode "VEX.LZ.0F38.W1 F3 /1" :asm "BLSR r64, r/m64" :page "BLSR" :opsize 64 :cpuid (:bmi1)
    :undefined (pf af))
   (let ((temp 0))
-    (setq temp (logand (- src 1) src))
+    (setq temp (logand (1- src) src))
     (setq sf (bit-at temp 63))
     (setq zf (b2i (= temp 0)))
     (if (= src 0)
@@ -1271,7 +1271,7 @@
   (when (= (bit-at src 7) 1)
     (set-mem 8 rdi (wrap 8 dest)))
   (when (= (bit-at src 15) 1)
-    (set-mem 8 (+ rdi 1) (bit-field dest 8 8)))
+    (set-mem 8 (1+ rdi) (bit-field dest 8 8)))
   (when (= (bit-at src 23) 1)
     (set-mem 8 (+ rdi 2) (bit-field dest 16 8)))
   (when (= (bit-at src 31) 1)
@@ -3466,8 +3466,8 @@
     (loop while (< m 32) do
       (when (= (bit-at mask m) 1)
         (setq dest (dpb (bit-at temp k) (byte 1 m) dest))
-        (setq k (+ k 1)))
-      (setq m (+ m 1)))))
+        (setq k (1+ k)))
+      (setq m (1+ m)))))
 
 (definsn x86 pdep.r64a.r64b.r/m64 "imm:64 vvvv:5 rm:5 reg:5 001001001000000000000000000000000000010011110100001011110101"
   (:operands (dest :reg gpr 64 :w) (src1 :vvvv gpr 64 :r) (src2 :rm gpr 64 :r :mem 64))
@@ -3481,8 +3481,8 @@
     (loop while (< m 64) do
       (when (= (bit-at mask m) 1)
         (setq dest (dpb (bit-at temp k) (byte 1 m) dest))
-        (setq k (+ k 1)))
-      (setq m (+ m 1)))))
+        (setq k (1+ k)))
+      (setq m (1+ m)))))
 
 (definsn x86 pext.r32a.r32b.r/m32 "imm:64 vvvv:5 rm:5 reg:5 001001001000000000000000000000000000010010100100001011110101"
   (:operands (dest :reg gpr 32 :w) (src1 :vvvv gpr 32 :r) (src2 :rm gpr 32 :r :mem 32))
@@ -3496,8 +3496,8 @@
     (loop while (< m 32) do
       (when (= (bit-at mask m) 1)
         (setq dest (dpb (bit-at temp m) (byte 1 k) dest))
-        (setq k (+ k 1)))
-      (setq m (+ m 1)))))
+        (setq k (1+ k)))
+      (setq m (1+ m)))))
 
 (definsn x86 pext.r64a.r64b.r/m64 "imm:64 vvvv:5 rm:5 reg:5 001001001000000000000000000000000000010011100100001011110101"
   (:operands (dest :reg gpr 64 :w) (src1 :vvvv gpr 64 :r) (src2 :rm gpr 64 :r :mem 64))
@@ -3511,8 +3511,8 @@
     (loop while (< m 64) do
       (when (= (bit-at mask m) 1)
         (setq dest (dpb (bit-at temp m) (byte 1 k) dest))
-        (setq k (+ k 1)))
-      (setq m (+ m 1)))))
+        (setq k (1+ k)))
+      (setq m (1+ m)))))
 
 (definsn x86 vpextrb.reg/m8.xmm.imm8 "imm:64 vvvv:5 rm:5 reg:5 000001010000000000000000000000000001010010010100001100010100"
   (:operands (dest :rm gpr 32 :w :mem 8) (src1 :reg vec 128 :r) (src2 :imm imm 8 :r))

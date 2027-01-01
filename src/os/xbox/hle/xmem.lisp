@@ -149,7 +149,7 @@
   (let ((c 1) (r 0))
     (declare (type u32 c r))
     (loop while (and (= r 0) (<= c 7))
-          do (if (<= (+ size 16) (ash 16 c)) (setq r c) (setq c (+ c 1))))
+          do (if (<= (+ size 16) (ash 16 c)) (setq r c) (setq c (1+ c))))
     r))
 
 (defun heap-alloc (size)
@@ -291,7 +291,7 @@
                        (setq ok 0)
                        (progn (guest-zero a +granule+)
                               (mem-write 64 (+ p-page-array (* 8 got)) (* 16 (+ 1 (ash (- a +phys-base+) -16))) :le)
-                              (setq got (+ got 1))))))
+                              (setq got (1+ got))))))
         (when (= ok 0)
           (say 1 "xmem: no room for " (udec n) " physical pages (" (udec +phys-pages+) " in all)")
           (dotimes (k got)
@@ -350,7 +350,7 @@
                    (cond ((= a 0) (setq ok 0))
                          ((= pfn 0) (map-pages a 1 0))
                          ((= (map-pages a 1 (+ p-page-array (* 8 k))) 0) (setq ok 0))))
-                 (setq k (+ k 1)))
+                 (setq k (1+ k)))
         ok)))
 
 (defxhle "xgameruntime.dll" "XMemUnmapPhysicalPages"
@@ -397,8 +397,8 @@
     (cond
       ((or (= size 0) (> size (- +virt-end+ +virt-base+))) 0)
       ((/= (logand kind +mem-reserve+) 0)
-       (let* ((base (logand addr (lognot (- align 1))))
-              (len (logand (+ size (- addr base) (- page 1)) (lognot (- page 1))))
+       (let* ((base (logand addr (lognot (1- align))))
+              (len (logand (+ size (- addr base) (1- page)) (lognot (1- page))))
               (a (cond ((= addr 0) (arena-alloc *virt-arena* (wrap 32 len) (wrap 32 align)))
                        ((and (virt-p base) (<= (+ base len) +virt-end+)) (arena-take *virt-arena* (wrap 32 base) (wrap 32 len)))
                        (t 0))))
@@ -428,7 +428,7 @@
                              " bytes is not inside one reservation: NULL")
                         0)
                  (progn (dotimes (k n) (vg-commit (wrap 32 (+ (vg-of start) k)) prot))
-                        (logand addr (lognot (- page 1))))))))
+                        (logand addr (lognot (1- page))))))))
       (t (say 1 "xmem: XMemVirtualAlloc of type " (hex type 8) ": not done: NULL") 0))))
 
 (defxhle ("xgameruntime.dll" "xmem.dll") "XMemVirtualAlloc"
@@ -475,12 +475,12 @@
 (defun vg-region-end (g)
   "the granule after the run from G of G's state and protection, inside G's reservation (or of free granules)"
   (declare (type u32 g))
-  (let ((r (vg-reservation g)) (e (+ g 1)))
+  (let ((r (vg-reservation g)) (e (1+ g)))
     (declare (type u32 e))
     (loop while (and (< e +virt-granules+)
                      (= (aref *vg-state* e) (aref *vg-state* g)) (= (aref *vg-protect* e) (aref *vg-protect* g))
                      (= (vg-reservation e) r))
-          do (setq e (+ e 1)))
+          do (setq e (1+ e)))
     e))
 
 (defun virtual-query (lp-address lp-buffer)

@@ -234,14 +234,14 @@
   (:doc "@R13 <- byte @dir8, R13 += 1.")
   (let ((ea (reg gpr 13)))
     (set-mem 8 ea (mem 8 dir8))
-    (set-reg gpr 13 (wrap 32 (+ ea 1)))))
+    (set-reg gpr 13 (wrap 32 (1+ ea)))))
 
 (definsn fr dmovb_stm "00011110 dir8:8"
   (:asm "dmovb @r13+," (imm dir8))
   (:doc "@dir8 <- byte @R13, R13 += 1.")
   (let ((ea (reg gpr 13)))
     (set-mem 8 dir8 (mem 8 ea))
-    (set-reg gpr 13 (wrap 32 (+ ea 1)))))
+    (set-reg gpr 13 (wrap 32 (1+ ea)))))
 
 ;;; ---- Multi-Load/Store & ENTER / LEAVE ----
 

@@ -85,7 +85,7 @@
                  (ns32k-wmem cpu dst sz v)
                  (setq src (n32 (+ src sz))
                        dst (n32 (+ dst sz))
-                       i (+ i 1)))))))
+                       i (1+ i)))))))
 
 (def-ns32k-bwd cmpm (sz)
   (ns32k-prep2 cpu g1 sz 0 g2 sz 0)
@@ -107,7 +107,7 @@
                        (setq done 1)
                        (setq s1 (n32 (+ s1 sz))
                              s2 (n32 (+ s2 sz))
-                             i (+ i 1)))))))))
+                             i (1+ i)))))))))
 
 ;;; ---- String instructions (movs/cmps/skps, normal and translated) ----
 ;;; R0 = count, R1 = src1 addr, R2 = dst/src2 addr, R3 = translation table, R4 = match value.

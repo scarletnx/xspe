@@ -88,7 +88,7 @@
 (defun msm-rom-address (at)
   "the sample address in the three bytes at AT of the ROM, the high one first"
   (declare (type u32 at))
-  (logand (logior (ash (msm-rom-byte at) 16) (ash (msm-rom-byte (+ at 1)) 8) (msm-rom-byte (+ at 2))) #x3FFFF))
+  (logand (logior (ash (msm-rom-byte at) 16) (ash (msm-rom-byte (1+ at)) 8) (msm-rom-byte (+ at 2))) #x3FFFF))
 
 (defcommands msm-command
   :width 8 :word (aref *msm-cmd* 0) :left *msm-cmd-pending* :at *msm-cmd-at* :items ((k) (aref *msm-cmd* k))

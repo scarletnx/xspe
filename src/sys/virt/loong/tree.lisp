@@ -10,7 +10,7 @@
   "BODY for each of the 4 slots and 4 pins of the bridge's interrupt map: LINE is the PIC's input"
   `(dotimes (,slot 4)
      (dotimes (k 4)
-       (let ((,pin (+ k 1)) (,line (+ (at :pci-irq) (logand (+ ,slot k) 3))))
+       (let ((,pin (1+ k)) (,line (+ (at :pci-irq) (logand (+ ,slot k) 3))))
          (declare (type u32 ,pin ,line))
          ,@body))))
 

@@ -134,7 +134,7 @@
   "record the fault VECTOR with the error CODE (the first one an instruction raises stays)"
   (declare (type i386 cpu) (type u8 vector) (type u32 code))
   (when (= (i386-fault cpu) 0)
-    (setf (i386-fault cpu) (+ vector 1) (i386-errcode cpu) code))
+    (setf (i386-fault cpu) (1+ vector) (i386-errcode cpu) code))
   nil)
 
 (defun i386-refuse (reason)
@@ -219,7 +219,7 @@
       (let* ((base (i386-lread cpu 16 (wrap 64 (+ (i386-trb cpu) #x66))))
              (at (+ base (ash (logand port #xFFFF) -3))))
         (declare (type u32 base at))
-        (if (> (+ at 1) (i386-trl cpu))
+        (if (> (1+ at) (i386-trl cpu))
             (setq ok nil)
             (let ((bits (i386-lread cpu 16 (wrap 64 (+ (i386-trb cpu) at))))
                   (mask (ash (- (ash 1 (floor w 8)) 1) (logand port 7))))
@@ -1202,11 +1202,11 @@
   (declare (type u32 idx))
   (case idx
     (#x10 (i386-tsc cpu))                         ; IA32_TIME_STAMP_COUNTER
-    (#xFE (if (p6msr-model-p :mtrr) #x508 (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0) 0)))
-    (#x179 (if (p6msr-model-p :mca) #x105 (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0) 0)))
-    (#x2A (if (p6msr-model-p :p6msr) (i386-poweron cpu) (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0) 0)))
-    (#x11B (if (p6msr-model-p :p6msr) 0 (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0) 0)))
-    (#x11E (if (p6msr-model-p :p6msr) #x800000 (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0) 0)))
+    (#xFE (if (p6msr-model-p :mtrr) #x508 (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0) 0)))
+    (#x179 (if (p6msr-model-p :mca) #x105 (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0) 0)))
+    (#x2A (if (p6msr-model-p :p6msr) (i386-poweron cpu) (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0) 0)))
+    (#x11B (if (p6msr-model-p :p6msr) 0 (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0) 0)))
+    (#x11E (if (p6msr-model-p :p6msr) #x800000 (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0) 0)))
     (#x1B (i386-apicbase cpu))                    ; IA32_APIC_BASE (Vol. 3A, 13.4.4)
     (#x174 (i386-sysenter-cs cpu))                ; IA32_SYSENTER_CS, _ESP, _EIP (Vol. 3B, SYSENTER)
     (#x175 (i386-sysenter-esp cpu))
@@ -1226,8 +1226,8 @@
            (#xC0000100 (i386-fsb64 cpu))          ; IA32_FS_BASE
            (#xC0000101 (i386-gsb64 cpu))          ; IA32_GS_BASE
            (#xC0000102 (i386-kgsbase cpu))        ; IA32_KERNEL_GS_BASE
-           (otherwise (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0) 0))
-         (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0) 0)))))))
+           (otherwise (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0) 0))
+         (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0) 0)))))))
 
 (defun i386-wrmsr (cpu idx0 v)
   (declare (type i386 cpu) (type u32 idx0) (type u64 v))
@@ -1244,12 +1244,12 @@
     (#x277 (setf (i386-pat cpu) v))
     (#x79 (if (p6msr-model-p :p6msr)
               (setq *i386-ucode-trigs* (+ *i386-ucode-trigs* 1))
-              (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0))))
+              (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0))))
     ;; the read-only P6 MSRs and those that keep nothing: a write is taken and changes nothing
     ((#xFE #x179 #x2A #x11B #x11E)
      (unless (or (and (= idx #xFE) (p6msr-model-p :mtrr)) (and (= idx #x179) (p6msr-model-p :mca))
                  (p6msr-model-p :p6msr))
-       (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0)))
+       (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0)))
     (otherwise
      (if (< (p6msr-slot idx) 64)
          (setf (aref *i386-p6msr* (p6msr-slot idx)) v)
@@ -1280,8 +1280,8 @@
                                     (i386-gsbase cpu) (wrap 32 v)))
                   (otherwise (setf (i386-kgsbase cpu) v)))))
            (#xC0000084 (setf (i386-fmask cpu) (wrap 32 v)))
-           (otherwise (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0)))
-         (progn (setq *i386-msr-unknown* (+ idx 1)) (i386-raise cpu +v-gp+ 0))))))
+           (otherwise (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0)))
+         (progn (setq *i386-msr-unknown* (1+ idx)) (i386-raise cpu +v-gp+ 0))))))
   nil))
 
 ;;; ---- the test registers TR3-TR7 ([I486PRM] chapter 10 *(unverified)*; the Pentium has them no more) ----

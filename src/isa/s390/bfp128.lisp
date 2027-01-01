@@ -92,8 +92,8 @@
   (declare (type (unsigned-byte 3) rm) (type (unsigned-byte 1) sign sticky) (type (unsigned-byte 256) sig)
            (type (signed-byte 32) k))
   (let* ((m (if (> k 255) 0 (ash sig (- k))))
-         (half (if (> k 256) 0 (b2i (/= 0 (logand (ash sig (- (- k 1))) 1)))))
-         (below (if (> k 256) sig (logand sig (- (wrap 256 (ash 1 (- k 1))) 1))))
+         (half (if (> k 256) 0 (b2i (/= 0 (logand (ash sig (- (1- k))) 1)))))
+         (below (if (> k 256) sig (logand sig (- (wrap 256 (ash 1 (1- k))) 1))))
          (rest (logior sticky (b2i (/= below 0)))))
     (declare (type (unsigned-byte 256) m below) (type (unsigned-byte 1) half rest))
     (wrap 256 (logior (ash (wrap 255 (+ m (bfp-increment rm sign (wrap 1 m) half rest))) 1) (logior half rest)))))
@@ -270,7 +270,7 @@
   (declare (type (unsigned-byte 4) fmt) (type (unsigned-byte 6) rm) (type (unsigned-byte 128) a))
   (if (and (= fmt 3) (< rm 8) (= (bfp-nan 3 a) 0))
       (let ((x (wrap 64 a))) (declare (type (unsigned-byte 64) x)) (bfp-core 32 :f32 rm fcvt :f32 :f64 mode x))
-      (bfp-narrow (wrap 4 (- fmt 1)) fmt rm a)))
+      (bfp-narrow (wrap 4 (1- fmt)) fmt rm a)))
 
 (defun bfp-integral (fmt rm a)
   "A rounded to an integral value of its format"

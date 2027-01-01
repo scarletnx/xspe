@@ -94,7 +94,7 @@
     (let ((sz (if (= dmode +nvn-depth-zero+) (f32-bits 1.0) (f32-bits 0.5)))
           (tz (if (= dmode +nvn-depth-zero+) 0 (f32-bits 0.5))))
       (declare (type (unsigned-byte 32) sz tz))
-      (macrolet ((put (w) `(progn (mx-write32-cpu (+ gva (* 4 n)) ,w) (setq n (+ n 1)))))
+      (macrolet ((put (w) `(progn (mx-write32-cpu (+ gva (* 4 n)) ,w) (setq n (1+ n)))))
         (dotimes (s 5)
           ;; the stage's BIND_GROUP_CONSTANT_BUFFER group, as state.lisp's nvn-mx-cb-group gives it
           (let ((grp (case s (0 0) (1 4) (2 3) (3 1) (otherwise 2))))

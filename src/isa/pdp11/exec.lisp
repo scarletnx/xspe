@@ -79,7 +79,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (< (pdp11-stop cpu) 2))
-                 do (,(pdp11-sym m 'step) cpu) (setq k (+ k 1)))
+                 do (,(pdp11-sym m 'step) cpu) (setq k (1+ k)))
            k)))))
 
 ;; an abort: the registers the addressing modes changed (undo, in MMR1's

@@ -96,7 +96,7 @@
 (defun csnd-run-capture (cap cnt-val)
   (declare (type u32 cap cnt-val))
   (let* ((base (+ 256 (* cap 4)))
-         (dad (aref *csnd-regs* (+ base 1)))
+         (dad (aref *csnd-regs* (1+ base)))
          (size (aref *csnd-regs* (+ base 2)))
          (words (min (ash size -2) 1024)))
     (declare (type u32 base dad size words))

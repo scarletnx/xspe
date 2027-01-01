@@ -139,7 +139,7 @@
   (declare (type u64 src n))
   (if (or (= n 0) (= src 0))
       0
-      (let ((b (heap-alloc (+ n 1))))
+      (let ((b (heap-alloc (1+ n))))
         (unless (= b 0) (guest-move (wrap 32 b) (wrap 32 src) n))
         b)))
 
@@ -165,7 +165,7 @@
     (if (and (> n 0) (= b 0))
         (progn (say 0 "xhttp: the heap is full: a string is not kept") nil)
         (progn (heap-free (aref *xhttp-c* idx))
-               (setf (aref *xhttp-c* idx) b (aref *xhttp-c* (+ idx 1)) n)
+               (setf (aref *xhttp-c* idx) b (aref *xhttp-c* (1+ idx)) n)
                t))))
 
 (defun xhttp-set-lit (s f i)
@@ -181,7 +181,7 @@
     (if (and (> n 0) (= b 0))
         nil
         (progn (heap-free (aref *xhttp-m* idx))
-               (setf (aref *xhttp-m* idx) b (aref *xhttp-m* (+ idx 1)) n)
+               (setf (aref *xhttp-m* idx) b (aref *xhttp-m* (1+ idx)) n)
                t))))
 
 (defun xhttp-prefix-p (url urln pre pren)
@@ -265,7 +265,7 @@
     (if (and (> n 0) (= b 0))
         nil
         (progn (heap-free (xhh s i f))
-               (setf (xhh s i f) b (xhh s i (+ f 1)) n)
+               (setf (xhh s i f) b (xhh s i (1+ f)) n)
                t))))
 
 (defun xhttp-order-build (s)
@@ -446,7 +446,7 @@
                     +xhttp-e-oom+)
                    ((and (xhttp-hdr-set s k 0 header-name n)
                          (xhttp-hdr-set s k 2 header-value vn))
-                    (setf (xhc s +xhc-reqn+) (+ k 1))
+                    (setf (xhc s +xhc-reqn+) (1+ k))
                     0)
                    (t (xhttp-hdr-clear s k)
                       +xhttp-e-oom+)))))))

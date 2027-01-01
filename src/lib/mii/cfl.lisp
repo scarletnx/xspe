@@ -98,7 +98,7 @@
          (when (and (= *mm-cfl-same* 0) (= (mm-cfl-kind section j) kind)
                     (= (mm-shape-present kind (mm-cfl-part section j)) 1)
                     (= (mm-shape-variant kind (mm-cfl-part section j)) (mm-shape-variant kind i)))
-           (setq *mm-cfl-same* (+ j 1))))
+           (setq *mm-cfl-same* (1+ j))))
        (if (/= *mm-cfl-same* 0)
            at
            (progn
@@ -151,7 +151,7 @@
                                   (mm-st16 (+ out p) (mm-cfl-fixed c-x 8192.0))
                                   (mm-st16 (+ out p 2) (mm-cfl-fixed c-y 8192.0)))
                                 (setq p (+ p 4))))
-                            (setq n (+ n 1))))))
+                            (setq n (1+ n))))))
                     (mm-st16 (+ out p) 4)                ; a list of triangles
                     (mm-st16 (+ out p 2) indices)
                     (setq p (+ p 4))
@@ -163,7 +163,7 @@
                           (declare (type (unsigned-byte 32) w))
                           (dotimes (j (aref *mm-nt* g))
                             (dotimes (k (aref *mm-ns* g))
-                              (let* ((a (+ base (* j w) k)) (b (+ a 1)) (c (+ a w 1)) (d (+ a w)))
+                              (let* ((a (+ base (* j w) k)) (b (1+ a)) (c (+ a w 1)) (d (+ a w)))
                                 (declare (type (unsigned-byte 32) a b c d))
                                 (mem-write 8 (+ out p) a) (mem-write 8 (+ out p 1) b) (mem-write 8 (+ out p 2) c)
                                 (mem-write 8 (+ out p 3) a) (mem-write 8 (+ out p 4) c) (mem-write 8 (+ out p 5) d)
@@ -172,7 +172,7 @@
                     (when (= section mm-cfl-mask)        ; each triangle's cover of the mask's grid: all of it
                       (dotimes (k (floor indices 3))
                         (mem-write 8 (+ out p) #x0F) (mem-write 8 (+ out p 1) #x0F) (setq p (+ p 2))))
-                    (loop while (< p end) do (mem-write 8 (+ out p) 0) (setq p (+ p 1)))
+                    (loop while (< p end) do (mem-write 8 (+ out p) 0) (setq p (1+ p)))
                     (if (= *mm-cfl-bad* 0)
                         end
                         (progn (say 0 "mii parts: a 3DS part's vertex is past 128 or its texture coordinate past 4")
@@ -200,7 +200,7 @@
           (dotimes (j item)
             (when (and (= *mm-cfl-same* 0) (= (mm-tex-present kind j) 1)
                        (= (mod (mm-tex-variant kind j) (aref *mm-tex-variants* kind)) v))
-              (setq *mm-cfl-same* (+ j 1))))
+              (setq *mm-cfl-same* (1+ j))))
           (if (/= *mm-cfl-same* 0)
               at
               (progn
@@ -247,7 +247,7 @@
           (mm-st16 (+ out 2) #x0509)
           (dotimes (s mm-cfl-sections)
             (when (= ok 1)
-              (let* ((n (aref *mm-cfl-items* s)) (head at) (base (+ at 4 (* 4 (+ n 1)))) (most 0))
+              (let* ((n (aref *mm-cfl-items* s)) (head at) (base (+ at 4 (* 4 (1+ n)))) (most 0))
                 (declare (type (unsigned-byte 32) n head base most))
                 (if (> base room)
                     (setq ok 0)

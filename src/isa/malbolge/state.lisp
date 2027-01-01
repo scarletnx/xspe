@@ -83,12 +83,12 @@
     (declare (type (unsigned-byte 64) s))
     (if (= s 0)
         (aref (malbolge-fill cpu) (mod class 6))
-        (- s 1))))
+        (1- s))))
 
 (defun malbolge-cell-put (idx v)
   "V into cell IDX"
   (declare (type (unsigned-byte 64) idx v))
-  (with-isa (malbolge) (set-mem 64 (* 8 (ldb (byte 36 0) idx)) (wrap 64 (+ v 1))))
+  (with-isa (malbolge) (set-mem 64 (* 8 (ldb (byte 36 0) idx)) (wrap 64 (1+ v))))
   nil)
 
 ;; in a body or a function of the model in scope: the cell of address V, whether it is in the memory,

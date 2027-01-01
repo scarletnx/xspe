@@ -91,9 +91,9 @@
         (case bytes
           (1 (flash-read-byte a))
           (2 (logior (the u32 (flash-read-byte a))
-                     (ash (the u32 (flash-read-byte (+ a 1))) 8)))
+                     (ash (the u32 (flash-read-byte (1+ a))) 8)))
           (t (logior (the u32 (flash-read-byte a))
-                     (ash (the u32 (flash-read-byte (+ a 1))) 8)
+                     (ash (the u32 (flash-read-byte (1+ a))) 8)
                      (ash (the u32 (flash-read-byte (+ a 2))) 16)
                      (ash (the u32 (flash-read-byte (+ a 3))) 24)))))))
 
@@ -154,9 +154,9 @@
   (case bytes
     (1 (flash-write-byte off (wrap 8 v)))
     (2 (flash-write-byte off (wrap 8 v))
-       (flash-write-byte (+ off 1) (wrap 8 (ash v -8))))
+       (flash-write-byte (1+ off) (wrap 8 (ash v -8))))
     (t (flash-write-byte off (wrap 8 v))
-       (flash-write-byte (+ off 1) (wrap 8 (ash v -8)))
+       (flash-write-byte (1+ off) (wrap 8 (ash v -8)))
        (flash-write-byte (+ off 2) (wrap 8 (ash v -16)))
        (flash-write-byte (+ off 3) (wrap 8 (ash v -24)))))
   nil)

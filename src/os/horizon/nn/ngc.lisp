@@ -29,7 +29,7 @@
     (loop
       (let ((b (wr8 p)))
         (declare (type (unsigned-byte 8) b))
-        (setq p (+ p 1))
+        (setq p (1+ p))
         (when (= b 0) (return t))
         (let ((more (cond ((< b #x80) 0)
                           ((and (>= b #xC2) (<= b #xDF)) 1)
@@ -42,11 +42,11 @@
             (declare (ignore k))
             (unless (= (logand (wr8 p) #xC0) #x80)
               (return-from ngc-utf8-ok-p nil))
-            (setq p (+ p 1))))))))
+            (setq p (1+ p))))))))
 
 (defun ngc-u16 (p)
   (declare (type (unsigned-byte 64) p))
-  (logior (wr8 p) (ash (wr8 (+ p 1)) 8)))
+  (logior (wr8 p) (ash (wr8 (1+ p)) 8)))
 
 (defun ngc-utf16-ok-p (a)
   "true when NUL-terminated UTF-16 string at guest VA A has valid surrogate pairs"

@@ -89,7 +89,7 @@
     (declare (type u32 i))
     (when (< i +fwcfg-items+)
       (setf (aref (fwcfg-key f) i) key (aref (fwcfg-ea f) i) ea (aref (fwcfg-size f) i) size (aref (fwcfg-name f) i) 0
-            (fwcfg-count f) (+ i 1))))
+            (fwcfg-count f) (1+ i))))
   nil)
 
 (defun fwcfg-add-file (f name ea size)
@@ -132,7 +132,7 @@
         (dotimes (k (fwcfg-count f))
           (when (/= (aref (fwcfg-name f) k) 0)
             (when (and (= n e) (= i +fwcfg-items+)) (setq i k))
-            (setq n (+ n 1))))
+            (setq n (1+ n))))
         (cond ((>= i +fwcfg-items+) 0)
               ((< p 4) (ldb (byte 8 (* 8 (- 3 p))) (aref (fwcfg-size f) i)))
               ((< p 6) (ldb (byte 8 (* 8 (- 5 p))) (aref (fwcfg-key f) i)))

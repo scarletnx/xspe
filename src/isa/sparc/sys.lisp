@@ -210,7 +210,7 @@ Returns 1 when a trap was delivered, 0 if no exception was pending or error-mode
                       (aref (sparc-tnpc cpu) tl) (sparc-npc cpu)
                       (aref (sparc-tstate cpu) tl) tstate
                       (aref (sparc-tt cpu) tl) tt
-                      (sparc-tl cpu) (+ tl 1)
+                      (sparc-tl cpu) (1+ tl)
                       (sparc-pstate cpu) nps
                       (sparc-pc cpu) vec
                       (sparc-npc cpu) (wrap 64 (+ vec 4))

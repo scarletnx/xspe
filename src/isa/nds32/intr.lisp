@@ -46,7 +46,7 @@
               (nds-sr +sr-eva+) eva
               (nds-sr +sr-itype+) (logior itype (ash vector 5)))
         (setf (nds-sr +sr-oipc+) ret))
-    (setf (nds-sr +sr-psw+) (logior new (ash (min 3 (+ level 1)) 1)))
+    (setf (nds-sr +sr-psw+) (logior new (ash (min 3 (1+ level)) 1)))
     (nds-swap-sp cpu (ldb (byte 2 3) psw) 1)
     ;; IVBASE is bits 31:16, ESZ bits 15:14: an entry is 4, 16, 64 or 256 bytes
     (setf (nds32-pc cpu)

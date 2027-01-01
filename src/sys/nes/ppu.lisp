@@ -242,8 +242,8 @@
     ;; NTSC's odd frames skip the pre-render line's last dot; PAL's 2C07 skips none
     (cond ((and (= line *pre-line*) (= dot 339) (= *ppu-odd* 1) (= *tv* 1) (rendering-p))
            (setq *ppu-line* 0 *ppu-dot* 0 *ppu-odd* 0))
-          ((< dot 340) (setq *ppu-dot* (+ dot 1)))
-          ((< line *pre-line*) (setq *ppu-dot* 0 *ppu-line* (+ line 1)))
+          ((< dot 340) (setq *ppu-dot* (1+ dot)))
+          ((< line *pre-line*) (setq *ppu-dot* 0 *ppu-line* (1+ line)))
           (t (setq *ppu-dot* 0 *ppu-line* 0 *ppu-odd* (logxor *ppu-odd* 1)))))
   nil)
 

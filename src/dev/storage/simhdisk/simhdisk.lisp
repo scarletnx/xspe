@@ -141,8 +141,8 @@
        (let* ((pos (simhdisk-sec-pos d))
               (b (if (< pos +altair-sec-bytes+) (aref (simhdisk-sec-buf d) pos) 0)))
          (declare (type u32 pos b))
-         (if (< (+ pos 1) +altair-sec-bytes+)
-             (setf (simhdisk-sec-pos d) (+ pos 1))
+         (if (< (1+ pos) +altair-sec-bytes+)
+             (setf (simhdisk-sec-pos d) (1+ pos))
              (progn
                (setf (simhdisk-sec-pos d) 0
                      (simhdisk-sector d) (mod (+ (simhdisk-sector d) 1) 32))
@@ -179,8 +179,8 @@
            (declare (type u32 pos))
            (when (< pos +altair-sec-bytes+)
              (setf (aref (simhdisk-sec-buf d) pos) (wrap 8 v)))
-           (if (< (+ pos 1) +altair-sec-bytes+)
-               (setf (simhdisk-sec-pos d) (+ pos 1))
+           (if (< (1+ pos) +altair-sec-bytes+)
+               (setf (simhdisk-sec-pos d) (1+ pos))
                (progn
                  (sd-store-sec d)
                  (setf (simhdisk-sec-pos d) 0
@@ -204,8 +204,8 @@
        (let* ((pos (simhdisk-sec-pos d))
               (b (if (< pos 128) (aref (simhdisk-sec-buf d) pos) 0)))
          (declare (type u32 pos b))
-         (if (< (+ pos 1) 128)
-             (setf (simhdisk-sec-pos d) (+ pos 1))
+         (if (< (1+ pos) 128)
+             (setf (simhdisk-sec-pos d) (1+ pos))
              (progn
                (setf (simhdisk-drq d) 0
                      (simhdisk-status d) (logand (simhdisk-status d) #xFC))
@@ -254,8 +254,8 @@
            (let ((pos (simhdisk-sec-pos d)))
              (declare (type u32 pos))
              (when (< pos 128) (setf (aref (simhdisk-sec-buf d) pos) (wrap 8 v)))
-             (if (< (+ pos 1) 128)
-                 (setf (simhdisk-sec-pos d) (+ pos 1))
+             (if (< (1+ pos) 128)
+                 (setf (simhdisk-sec-pos d) (1+ pos))
                  (progn
                    (sd-store-sec d)
                    (setf (simhdisk-drq d) 0 (simhdisk-status d) 0)
@@ -293,7 +293,7 @@
          (setf (simhdisk-aux d) iopb)
          ;; Read 7-byte IOPB from guest memory if DMA enabled: cw, insn, nsec, trk, sec, buf-lo, buf-hi
          (when (logbitp 1 (simhdisk-ctrl d))
-           (let* ((insn (dev-dma-read8 (+ iopb 1)))
+           (let* ((insn (dev-dma-read8 (1+ iopb)))
                   (nsec (dev-dma-read8 (+ iopb 2)))
                   (trk (dev-dma-read8 (+ iopb 3)))
                   (sec (dev-dma-read8 (+ iopb 4)))
@@ -301,7 +301,7 @@
                   (op (logand insn #x07)))
              (declare (type u32 insn nsec trk sec ba op))
              (setf (simhdisk-cyl d) trk
-                   (simhdisk-sector d) (if (> sec 0) (- sec 1) 0)
+                   (simhdisk-sector d) (if (> sec 0) (1- sec) 0)
                    (simhdisk-dma-addr d) ba
                    (simhdisk-wc d) (* (max 1 nsec) 128))
              (cond ((= op 4) (sd-dma-transfer d 0 128))  ; Read Data
@@ -428,7 +428,7 @@
   (let* ((idx (logand (simhdisk-buf-idx d) 511))
          (b (aref (simhdisk-sec-buf d) idx)))
     (declare (type u32 idx b))
-    (setf (simhdisk-buf-idx d) (logand (+ idx 1) 511))
+    (setf (simhdisk-buf-idx d) (logand (1+ idx) 511))
     b))
 
 (defun sd-buf-push (d v)
@@ -436,7 +436,7 @@
   (let ((idx (logand (simhdisk-buf-idx d) 511)))
     (declare (type u32 idx))
     (setf (aref (simhdisk-sec-buf d) idx) (wrap 8 v)
-          (simhdisk-buf-idx d) (logand (+ idx 1) 511)))
+          (simhdisk-buf-idx d) (logand (1+ idx) 511)))
   nil)
 
 (defdevice simhdisk :size 64 :width 32 :state (simhdisk d :declared t))

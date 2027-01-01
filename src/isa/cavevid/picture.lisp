@@ -19,7 +19,7 @@
     (:at (logand (+ x (r 0)) #x1FF) (logand (+ y (r 1)) #x1FF))
     (:let (e (* (+ (* (ash py -3) 64) (ash px -3)) 2))
           (attr (tmap e))
-          (code (logand (tmap (+ e 1)) #x7FF)))
+          (code (logand (tmap (1+ e)) #x7FF)))
     (:cell tile code)
     (:shows t)
     (:colour (logior (ash (logand attr #x3FF) 4) dot))

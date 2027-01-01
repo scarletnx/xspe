@@ -494,18 +494,18 @@
   "the code of the UTF-8 character at P (before END) -> its code, *FNT-UTF8-NEXT* after it; a lead byte
    whose sequence does not fit is its own code (KytyPS5's parse_text_bytes)"
   (declare (type u64 p end))
-  (let ((c (mem-read 8 p)) (q (+ p 1)))
+  (let ((c (mem-read 8 p)) (q (1+ p)))
     (declare (type u64 c q))
     (when (/= (logand c #x80) 0)
       (cond ((and (= (logand c #xE0) #xC0) (< q end))
-             (setq c (logior (ash (logand c #x1F) 6) (logand (mem-read 8 q) #x3F)) q (+ q 1)))
-            ((and (= (logand c #xF0) #xE0) (< (+ q 1) end))
+             (setq c (logior (ash (logand c #x1F) 6) (logand (mem-read 8 q) #x3F)) q (1+ q)))
+            ((and (= (logand c #xF0) #xE0) (< (1+ q) end))
              (setq c (logior (ash (logand c #x0F) 12) (ash (logand (mem-read 8 q) #x3F) 6)
-                             (logand (mem-read 8 (+ q 1)) #x3F))
+                             (logand (mem-read 8 (1+ q)) #x3F))
                    q (+ q 2)))
             ((and (= (logand c #xF8) #xF0) (< (+ q 2) end))
              (setq c (logior (ash (logand c #x07) 18) (ash (logand (mem-read 8 q) #x3F) 12)
-                             (ash (logand (mem-read 8 (+ q 1)) #x3F) 6) (logand (mem-read 8 (+ q 2)) #x3F))
+                             (ash (logand (mem-read 8 (1+ q)) #x3F) 6) (logand (mem-read 8 (+ q 2)) #x3F))
                    q (+ q 3)))))
     (setq *fnt-utf8-next* q)
     c))
@@ -526,7 +526,7 @@
     (declare (type u64 c))
     (if (= c 0)
         0
-        (let ((s (aref *fch-str* (- c 1))))
+        (let ((s (aref *fch-str* (1- c))))
           (declare (type u64 s))
           (if (< c (+ (aref *fnt-first* s) (aref *fnt-count* s))) (fch-addr c) 0)))))
 
@@ -534,7 +534,7 @@
   (declare (type u64 p))
   (let ((c (fch-of p)))
     (declare (type u64 c))
-    (if (or (= c 0) (<= (- c 1) (aref *fnt-first* (aref *fch-str* (- c 1))))) 0 (fch-addr (- c 2)))))
+    (if (or (= c 0) (<= (1- c) (aref *fnt-first* (aref *fch-str* (1- c))))) 0 (fch-addr (- c 2)))))
 
 (defun fch-run (n)
   "the first of N free characters in a row -> its index, +fnt-chars+ when there are none"
@@ -544,7 +544,7 @@
     (dotimes (i +fnt-chars+)
       (when (= r +fnt-chars+)
         (if (= (aref *fch-str* i) 0)
-            (progn (when (= len 0) (setq start i)) (setq len (+ len 1)) (when (= len n) (setq r start)))
+            (progn (when (= len 0) (setq start i)) (setq len (1+ len)) (when (= len n) (setq r start)))
             (setq len 0))))
     r))
 
@@ -567,7 +567,7 @@
         (mem-write 64 out 0 :le)
         ;; counted first, then a run of free characters taken
         (setq p start)
-        (loop while (< p end) do (fnt-utf8 p end) (setq p *fnt-utf8-next* n (+ n 1)))
+        (loop while (< p end) do (fnt-utf8 p end) (setq p *fnt-utf8-next* n (1+ n)))
         (let ((f0 (if (= n 0) 0 (fch-run n))) (s (fnt-new +fnt-string+)))
           (declare (type u64 f0 s))
           (cond ((= s 0) +font-error-allocation-failed+)
@@ -625,7 +625,7 @@
     (declare (type u64 f0 n found c))
     (when (/= (fch-of f0) 0)
       (loop while (and (/= c 0) (= found 0))
-            do (setq n (+ n 1))
+            do (setq n (1+ n))
                (if (= c last) (setq found 1) (setq c (fch-next c))))
       (when (and (= found 0) (/= last 0)) (setq n 0)))
     (when (/= count 0) (mem-write 32 count n :le))
@@ -640,8 +640,8 @@
     (declare (type u64 c))
     (when (and (/= codes 0) (/= c 0))
       (guest-zero (wrap 32 codes) 64)
-      (mem-write 64 codes (aref *fch-order* (- c 1)) :le)
-      (mem-write 32 (+ codes 8) (aref *fch-code* (- c 1)) :le)
+      (mem-write 64 codes (aref *fch-order* (1- c)) :le)
+      (mem-write 32 (+ codes 8) (aref *fch-code* (1- c)) :le)
       (mem-write 64 (+ codes 16) ch :le) (mem-write 64 (+ codes 24) term :le)))
   nil)
 
@@ -671,7 +671,7 @@
     (declare (type u64 c))
     (if (= c 0)
         0
-        (let ((code (aref *fch-code* (- c 1))))
+        (let ((code (aref *fch-code* (1- c))))
           (declare (type u64 code))
           (if (or (= code 32) (= code 9) (= code 10) (= code 13)) 1 0)))))
 (defhle "libSceFont" "sceFontCharacterGetTextFontCode" :ret :i32 :args ((ch :addr) (font :addr) (code :addr))
@@ -679,15 +679,15 @@
     (declare (type u64 c))
     (if (= c 0)
         +font-error-invalid-parameter+
-        (progn (when (/= font 0) (mem-write 64 font (aref *fch-font* (- c 1)) :le))
-               (when (/= code 0) (mem-write 32 code (aref *fch-code* (- c 1)) :le))
+        (progn (when (/= font 0) (mem-write 64 font (aref *fch-font* (1- c)) :le))
+               (when (/= code 0) (mem-write 32 code (aref *fch-code* (1- c)) :le))
                0))))
 (defhle "libSceFont" "sceFontCharacterGetTextOrder" :ret :i32 :args ((ch :addr) (order :addr))
   (let ((c (fch-of ch)))
     (declare (type u64 c))
     (if (or (= c 0) (= order 0))
         +font-error-invalid-parameter+
-        (progn (mem-write 64 order (aref *fch-order* (- c 1)) :le) 0))))
+        (progn (mem-write 64 order (aref *fch-order* (1- c)) :le) 0))))
 
 ;;; ---- writing: a string's characters stepped one glyph at a time -----------------------------------------
 
@@ -1307,7 +1307,7 @@
   (let ((slot (mem-read 64 (+ face #x98) :le)) (sz (mem-read 64 (+ face #xA0) :le)))
     (when (/= slot 0)
       (let* ((ph (if (and (/= sz 0) (/= (mem-read 16 (+ sz 26) :le) 0)) (mem-read 16 (+ sz 26) :le) 16))
-             (pw (max 4 (floor (+ ph 1) 2)))
+             (pw (max 4 (floor (1+ ph) 2)))
              (w6 (ash pw 6)) (h6 (ash ph 6)) (by6 (ash (floor (* ph 3) 4) 6)))
         ;; FT_Glyph_Metrics at slot + #x30 (width, height, horiBearingX/Y, horiAdvance in 26.6 fixed)
         (mem-write 64 (+ slot #x30) w6 :le)
@@ -1385,7 +1385,7 @@
   (when (/= agindex 0) (mem-write 32 agindex (if (= face 0) 0 32) :le))
   (if (= face 0) 0 32))
 (defhle "libSceFreeType" "FT_Get_Next_Char" :ret :u64 :args ((face :addr) (char-code :u64) (agindex :addr))
-  (let ((next (if (and (/= face 0) (< char-code 126)) (+ char-code 1) 0)))
+  (let ((next (if (and (/= face 0) (< char-code 126)) (1+ char-code) 0)))
     (when (/= agindex 0) (mem-write 32 agindex (wrap 32 next) :le))
     next))
 (defhle "libSceFreeType" "FT_New_Size" :ret :i32 :args ((face :addr) (size :addr))

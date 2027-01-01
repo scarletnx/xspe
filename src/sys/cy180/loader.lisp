@@ -20,7 +20,7 @@
       (declare (type u8 saved-mon))
       (setf (cy180-mon cpu) 1 (cy180-exc cpu) +exc-none+)
       (setq *loaded* 0)
-      (dotimes (k (+ size 1))
+      (dotimes (k (1+ size))
         (let* ((c (if (< k size) (mem-read 8 (+ buf k)) 32))
                (d (keyfile-hex c)))
           (declare (type u8 c d))
@@ -31,7 +31,7 @@
              (if (>= digits 16)
                  (setq bad 1)
                  (setq v (logior (ash v 4) d)
-                       digits (+ digits 1))))
+                       digits (1+ digits))))
             ((and (= c 58) (= mode 1) (> digits 0)) ; ':' in @SEG:OFF
              (setq seg (wrap 32 v) v 0 digits 0 mode 2))
             (t
@@ -44,7 +44,7 @@
                          (pva (cy180-make-pva 1 (logand seg #xFFF) off)))
                     (declare (type u32 nbytes) (type u64 pva))
                     (dotimes (b nbytes)
-                      (let ((shift (* 8 (- (- nbytes 1) b))))
+                      (let ((shift (* 8 (- (1- nbytes) b))))
                         (declare (type u32 shift))
                         (isa.cy180::cy180-vmem-write8
                          cpu (cy180-pva-add pva b)

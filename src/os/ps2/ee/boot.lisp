@@ -16,14 +16,14 @@
   (declare (type (unsigned-byte 32) src len dst))
   (let ((i 0) (n 0))
     (declare (type (unsigned-byte 32) i n))
-    (dotimes (k len) (when (= (mem-read 8 (+ src k)) 58) (setq i (+ k 1))))   ; after the last ':'
+    (dotimes (k len) (when (= (mem-read 8 (+ src k)) 58) (setq i (1+ k))))   ; after the last ':'
     (loop while (and (< i len) (or (= (mem-read 8 (+ src i)) 92) (= (mem-read 8 (+ src i)) 47))) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (loop while (< i len) do
       (let ((c (mem-read 8 (+ src i))))
         (when (or (= c 59) (= c 0)) (return))
         (mem-write 8 (+ dst n) (if (= c 92) 47 c))
-        (setq n (+ n 1) i (+ i 1))))
+        (setq n (1+ n) i (1+ i))))
     n))
 
 (defun cd-lookup (src len)
@@ -91,10 +91,10 @@
       (let ((k (+ i 5)) (len 0))
         (declare (type (unsigned-byte 32) k len))
         (loop while (and (< k n) (or (= (mem-read 8 (+ cnf k)) 32) (= (mem-read 8 (+ cnf k)) 61))) do
-          (setq k (+ k 1)))
+          (setq k (1+ k)))
         (loop while (and (< k n) (>= (mem-read 8 (+ cnf k)) 32)) do
           (mem-write 8 (+ dst len) (mem-read 8 (+ cnf k)))
-          (setq len (+ len 1) k (+ k 1)))
+          (setq len (1+ len) k (1+ k)))
         (return-from cnf-boot2 len))))
   0)
 

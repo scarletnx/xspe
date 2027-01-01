@@ -70,7 +70,7 @@
               (when (or (/= (cil-halt cpu) +halt-run+) (/= (cil-exc cpu) 0) (>= n max))
                 (return n))
               (,(cil-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 (defmacro define-cil-cpus ()
   `(progn ,@(loop for m in (cil-models) append (cil-cpu-forms m))))

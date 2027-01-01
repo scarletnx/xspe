@@ -11,7 +11,7 @@
       (let ((load-addr #x0E00) (off 0) (len n))
         (declare (type u16 load-addr) (type u32 off len))
         (when (>= n 4)
-          (let ((hdr-addr (logior (mem-read 8 (+ src 0)) (ash (mem-read 8 (+ src 1)) 8)))
+          (let ((hdr-addr (logior (mem-read 8 (+ src 0)) (ash (mem-read 8 (1+ src)) 8)))
                 (hdr-len (logior (mem-read 8 (+ src 2)) (ash (mem-read 8 (+ src 3)) 8))))
             (declare (type u16 hdr-addr hdr-len))
             (when (and (= (+ hdr-len 4) n) (< hdr-addr #x8000))

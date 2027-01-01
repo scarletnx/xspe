@@ -406,7 +406,7 @@
 
 (defun jc-arg32 (jc i)
   (declare (type joycon jc) (type u32 i))
-  (logior (jc-arg jc i) (ash (jc-arg jc (+ i 1)) 8) (ash (jc-arg jc (+ i 2)) 16) (ash (jc-arg jc (+ i 3)) 24)))
+  (logior (jc-arg jc i) (ash (jc-arg jc (1+ i)) 8) (ash (jc-arg jc (+ i 2)) 16) (ash (jc-arg jc (+ i 3)) 24)))
 
 (defun jc-flash-erase (jc at)
   "the 4 KiB sector of AT erased -> 0, or 1 (write protected) when the model does not have it"
@@ -591,14 +591,14 @@
     (when (or (and (= n 0) (/= b #x19)) (and (= n 1) (/= b 1)) (and (= n 2) (/= b 3)))
       (setf (jc-n jc) (if (= b #x19) 1 0) (aref in 0) #x19)
       (return-from jc-byte nil))
-    (setf (aref in n) b n (+ n 1) (jc-n jc) n)
+    (setf (aref in n) b n (1+ n) (jc-n jc) n)
     (when (>= n 5)
       (let ((len (+ 5 (logior (aref in 3) (ash (aref in 4) 8)))))
         (declare (type u32 len))
         (cond ((or (< len 12) (> len +jc-in+)) (setf (jc-n jc) 0))
               ((= n len)
                ;; a short packet has no old one's data behind it
-               (loop while (< n 64) do (setf (aref in n) 0 n (+ n 1)))
+               (loop while (< n 64) do (setf (aref in n) 0 n (1+ n)))
                (setf (jc-n jc) 0)
                (jc-packet jc l))))))
   nil)

@@ -198,7 +198,7 @@ SHARED when USE-SHARED is 1: [KYTYPS5] CreateContext"
         ((or (= (mem-read 64 params :le) 0) (= (mem-read 64 (+ params 8) :le) 0)) +psml-texture-null+)
         (t (let ((p (mem-read 64 space :le)) (n (mem-read 32 (+ space 8) :le)))
              (mem-write 32 p (agc-pm4 n #x10) :le)
-             (dotimes (i (- n 1)) (mem-write 32 (+ p 4 (* 4 i)) 0 :le))
+             (dotimes (i (1- n)) (mem-write 32 (+ p 4 (* 4 i)) 0 :le))
              0))))
 
 ;; (context, const CommandSpace *, const DispatchParameters *) -> 0. The version of 900 has the older
@@ -387,7 +387,7 @@ SHARED when USE-SHARED is 1: [KYTYPS5] CreateContext"
              (cond ((/= err 0) (unless (= n 0) (mem-write 32 p (agc-pm4 n #x10) :le)) err)
                    (t (setf (aref *psml2-ctx-dispatched* slot) 1)
                       (mem-write 32 p (agc-pm4 n #x10) :le)
-                      (dotimes (i (- n 1)) (mem-write 32 (+ p 4 (* 4 i)) 0 :le))
+                      (dotimes (i (1- n)) (mem-write 32 (+ p 4 (* 4 i)) 0 :le))
                       0))))))
 
 ;;; ---- the debug library's switches ------------------------------------------------------------------

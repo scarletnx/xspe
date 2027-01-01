@@ -102,12 +102,12 @@
 
 (defun rl-rd16 (r pa)
   (declare (type rl11 r) (type u64 pa))
-  (logior (rl11-dma-read8 r pa) (ash (rl11-dma-read8 r (+ pa 1)) 8)))
+  (logior (rl11-dma-read8 r pa) (ash (rl11-dma-read8 r (1+ pa)) 8)))
 
 (defun rl-wr16 (r pa v)
   (declare (type rl11 r) (type u64 pa) (type u32 v))
   (rl11-dma-write8 r pa (logand v #xFF))
-  (rl11-dma-write8 r (+ pa 1) (logand (ash v -8) #xFF))
+  (rl11-dma-write8 r (1+ pa) (logand (ash v -8) #xFF))
   nil)
 
 ;;; ---- Unit & Media Helpers -------------------------------------------------------------------
@@ -264,7 +264,7 @@
                (loop while (< w +rl-sec-words+) do
                  (mem-write 8 (+ ea half (* w 2)) 0)
                  (mem-write 8 (+ ea half (* w 2) 1) 0)
-                 (setq w (+ w 1))))
+                 (setq w (1+ w))))
              (rl-write-sec r u cur-cyl cur-hd sec ea half))
             ((= cmd +cmd-wchk+)
              (dotimes (w sw)
@@ -277,7 +277,7 @@
                    (return))))))
           (setq pa (+ pa (* sw 2))
                 words (- words sw)
-                sec (+ sec 1))
+                sec (1+ sec))
           (when (/= err 0) (return))))
       ;; Update BA, BAE, CS[5:4], DA, MP, and drive sector
       (setf (rl11-ba r) (logand pa #xFFFE)

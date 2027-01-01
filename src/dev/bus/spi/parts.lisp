@@ -75,7 +75,7 @@
   (declare (type spi-bus bus) (type u32 i reg v))
   (let ((ble (logbitp 1 (spi-reg8 bus i +lsm-ctrl3-c+))))
     (setf (spi-reg8 bus i reg) (if ble (ldb (byte 8 8) v) (ldb (byte 8 0) v))
-          (spi-reg8 bus i (+ reg 1)) (if ble (ldb (byte 8 0) v) (ldb (byte 8 8) v))))
+          (spi-reg8 bus i (1+ reg)) (if ble (ldb (byte 8 0) v) (ldb (byte 8 8) v))))
   nil)
 
 (defun lsm6ds3h-one-g (fs)

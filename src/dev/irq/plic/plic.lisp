@@ -79,7 +79,7 @@
             (declare (type u32 bit id pr))
             (when (and (> id 0) (> pr best-prio))
               (setq best-id id best-prio pr))
-            (setq cand (logand cand (wrap 32 (- cand 1))))))))
+            (setq cand (logand cand (wrap 32 (1- cand))))))))
     best-id))
 
 (defun plic-update (p)

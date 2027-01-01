@@ -158,7 +158,7 @@
   ;; UNVERIFIED: flags layout beyond clock_enabled(+0) and clock_rate(+4)
   (misc-zero-raw out-raw 12)
   (out-put out-raw 1 (if (< self 128) (aref *clkrst-enabled* self) 1))
-  (out-put (+ out-raw 1) 1 (if (< self 128) (aref *clkrst-reset* self) 0))
+  (out-put (1+ out-raw) 1 (if (< self 128) (aref *clkrst-reset* self) 0))
   (out-put (+ out-raw 2) 1 (if (< self 128) (aref *clkrst-power* self) 1))
   (out-put (+ out-raw 4) 4 (if (< self 128) (aref *clkrst-rates* self) #x60000000))
   (out-put (+ out-raw 8) 4 (if (< self 128) (aref *clkrst-min-volt* self) 0))

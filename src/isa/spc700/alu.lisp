@@ -20,7 +20,7 @@
   "the little-endian word at ADDR"
   (declare (type u16 addr))
   (let ((lo (spc-rd8 addr))
-        (hi (spc-rd8 (logand (+ addr 1) #xFFFF))))
+        (hi (spc-rd8 (logand (1+ addr) #xFFFF))))
     (declare (type u8 lo hi))
     (logior lo (ash hi 8))))
 
@@ -33,7 +33,7 @@
 (defsemantics spc700 spc-dp-rd16 ((off u8))
   "read 16-bit value from direct page wrapping within the 256-byte direct page"
   (let ((lo (spc-rd8 (spc-dp-addr cpu off)))
-        (hi (spc-rd8 (spc-dp-addr cpu (logand (+ off 1) #xFF)))))
+        (hi (spc-rd8 (spc-dp-addr cpu (logand (1+ off) #xFF)))))
     (declare (type u8 lo hi))
     (logior lo (ash hi 8))))
 
@@ -41,7 +41,7 @@
   (let* ((pc (spc700-pc cpu))
          (v (spc-rd8 pc)))
     (declare (type u16 pc) (type u8 v))
-    (setf (spc700-pc cpu) (logand (+ pc 1) #xFFFF))
+    (setf (spc700-pc cpu) (logand (1+ pc) #xFFFF))
     v))
 
 (defsemantics spc700 spc-fetch16 ()
@@ -54,7 +54,7 @@
   (let ((sp (reg sp)))
     (declare (type u8 sp))
     (spc-wr8 (logior #x100 sp) val)
-    (set-reg sp (logand (- sp 1) #xFF)))
+    (set-reg sp (logand (1- sp) #xFF)))
   nil)
 
 (defsemantics spc700 spc-pop8 ()

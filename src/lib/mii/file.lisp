@@ -69,12 +69,12 @@
   (let ((blocks (floor (+ n 65534) 65535)) (a (adler32 raw n)) (at (+ dst 2)))
     (declare (type (unsigned-byte 32) blocks a at))
     ;; deflate, a 32 KiB window, no dictionary, and the check bits that make it a multiple of 31
-    (mem-write 8 dst #x78) (mem-write 8 (+ dst 1) #x01)
+    (mem-write 8 dst #x78) (mem-write 8 (1+ dst) #x01)
     (dotimes (k blocks)
       (let ((len (min 65535 (- n (* 65535 k)))))
         (declare (type (unsigned-byte 32) len))
-        (mem-write 8 at (if (= (+ k 1) blocks) 1 0)) ; BFINAL on the last, BTYPE 0: stored
-        (mm-st16 (+ at 1) len)
+        (mem-write 8 at (if (= (1+ k) blocks) 1 0)) ; BFINAL on the last, BTYPE 0: stored
+        (mm-st16 (1+ at) len)
         (mm-st16 (+ at 3) (logand (lognot len) #xFFFF))
         (guest-move (+ at 5) (+ raw (* 65535 k)) len)
         (setq at (+ at 5 len))))
@@ -123,9 +123,9 @@
                 (mm-st32 (+ tb #xC) mm-part-zlib) (mm-st32 (+ tb #x10) mm-tex-align)
                 (mm-st16 (+ tb #x14) *mm-tw*) (mm-st16 (+ tb #x16) *mm-th*)
                 (mem-write 8 (+ tb #x18) *mm-tfmt*) (mem-write 8 (+ tb #x19) *mm-tlevels*)))))
-        (setq e (+ e 1))))
+        (setq e (1+ e))))
     (when (/= b 0)
-      (mem-write 8 b 78) (mem-write 8 (+ b 1) 70) (mem-write 8 (+ b 2) 84) (mem-write 8 (+ b 3) 82) ; NFTR
+      (mem-write 8 b 78) (mem-write 8 (1+ b) 70) (mem-write 8 (+ b 2) 84) (mem-write 8 (+ b 3) 82) ; NFTR
       (mm-st32 (+ b 4) 1) (mm-st32 (+ b 8) at)
       (dotimes (kind mm-t-kinds)
         (mm-st32 (+ b #xC (* 4 kind)) (aref *mp-largest* kind))
@@ -171,9 +171,9 @@
                   (mm-st32 (+ tb #x24 (* 4 k)) (aref *mp-asize* (+ (* 5 p) k))))
                 (mm-st32 (+ tb #x38) (aref *mp-idx-off* p)) (mm-st32 (+ tb #x3C) (aref *mp-idx-size* p))
                 (dotimes (k 6) (mm-stf (+ tb #x40 (* 4 k)) (aref *mp-box* (+ (* 6 p) k))))))))
-        (setq e (+ e 1))))
+        (setq e (1+ e))))
     (when (/= b 0)
-      (mem-write 8 b 78) (mem-write 8 (+ b 1) 70) (mem-write 8 (+ b 2) 83) (mem-write 8 (+ b 3) 82) ; NFSR
+      (mem-write 8 b 78) (mem-write 8 (1+ b) 70) (mem-write 8 (+ b 2) 83) (mem-write 8 (+ b 3) 82) ; NFSR
       (mm-st32 (+ b 4) 1) (mm-st32 (+ b 8) at)
       (dotimes (kind mm-s-kinds)
         (mm-st32 (+ b #xC (* 4 kind)) (aref *mp-largest* kind))
@@ -189,7 +189,7 @@
 (defun mm-model-same (i)
   "the file whose bytes file I has: an earlier one (a Linear and an SRGB copy are the same), or I"
   (declare (type (unsigned-byte 32) i))
-  (if (or (= i 1) (= i 3)) (- i 1) i))
+  (if (or (= i 1) (= i 3)) (1- i) i))
 
 (defun mm-model-file (i b)
   "file I at B (zeroed before), or measured when B is 0 -> its size; 0 when the staging area has no room for a

@@ -169,7 +169,7 @@
 (defun q8-peek16 (a)
   (declare (type u32 a))
   (logior (ash (q8-peek8 a) 8)
-          (q8-peek8 (wrap 32 (+ a 1)))))
+          (q8-peek8 (wrap 32 (1+ a)))))
 
 (defun q8-peek32 (a)
   (declare (type u32 a))

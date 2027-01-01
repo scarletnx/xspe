@@ -81,7 +81,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (nios2-stop cpu) 0) (= (nios2-exc cpu) 0))
-                 do (,step cpu) (setq k (+ k 1)))
+                 do (,step cpu) (setq k (1+ k)))
            k))
        (defun ,run-sys (cpu n)
          "Run up to N steps in system mode (interrupts and exceptions dispatched via vectors)."
@@ -89,7 +89,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (nios2-stop cpu) 0))
-                 do (,step-sys cpu) (setq k (+ k 1)))
+                 do (,step-sys cpu) (setq k (1+ k)))
            k))
        (defun ,start (cpu pc)
          "Reset exception/stop/reservation state, set model CPUID and start CPU at PC."

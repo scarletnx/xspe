@@ -42,7 +42,7 @@
   (declare (type mme cpu) (type (unsigned-byte 32) pc first))
   (dotimes (i 8) (setf (aref (mme-r cpu) i) 0))
   (setf (aref (mme-r cpu) 1) first
-        (mme-flags cpu) 0 (mme-maddr cpu) 0 (mme-pc cpu) pc (mme-npc cpu) (wrap 32 (+ pc 1)) (mme-nnpc cpu) 0
+        (mme-flags cpu) 0 (mme-maddr cpu) 0 (mme-pc cpu) pc (mme-npc cpu) (wrap 32 (1+ pc)) (mme-nnpc cpu) 0
         (mme-slot cpu) 0 (mme-took cpu) 0 (mme-exiting cpu) 0 (mme-running cpu) 1 (mme-paused cpu) 0 (mme-exc cpu) 0)
   (setq *mme-steps* 0)
   nil)

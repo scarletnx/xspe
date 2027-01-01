@@ -163,5 +163,5 @@
   (setf (d8-primitive g) primitive (d8-count g) count (d8-stream-address g) address
         (d8-stream-stride g) stride (d8-draws g) (+ (d8-draws g) 1))
   (gfx-draw (d8-gfx g) (gfx-code draw-kind direct)
-            (case primitive (1 count) (2 (* 2 count)) (3 (+ count 1)) (4 (* 3 count)) (otherwise (+ count 2)))
+            (case primitive (1 count) (2 (* 2 count)) (3 (1+ count)) (4 (* 3 count)) (otherwise (+ count 2)))
             1 0 0 0))

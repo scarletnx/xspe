@@ -273,7 +273,7 @@
   (let* ((base (if (= ch 0) 0 16))
          (cbase (if (= ch 0) 0 +hw-sdhc-data-size+))
          (sysaddr (aref *hw-sdhc* (+ base 0)))
-         (blkreg (aref *hw-sdhc* (+ base 1)))
+         (blkreg (aref *hw-sdhc* (1+ base)))
          (arg (aref *hw-sdhc* (+ base 2)))
          (blksize (logand blkreg #x0FFF))
          (blkcnt (logand (ash blkreg -16) #xFFFF))
@@ -293,7 +293,7 @@
                 (setf (aref *hw-sdhc-data* doff) (hw-dma-read8 pa))))))
       (setf (aref *hw-sdhc* (+ base 0)) (wrap 32 (+ sysaddr total)))
       (when (/= (logand v #x02) 0)
-        (setf (aref *hw-sdhc* (+ base 1)) blksize)))
+        (setf (aref *hw-sdhc* (1+ base)) blksize)))
     ;; Latch TRANSFER_COMPLETE (bit 1) when enabled in INT_STATUS_EN.
     (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x02) 0)
       (setf (aref *hw-sdhc* (+ base 11))
@@ -623,7 +623,7 @@
   "1 if NUL-terminated path at PA begins with \"/dev/\", else 0"
   (declare (type u32 pa))
   (if (and (= (pa-read8 pa) 47)
-           (= (pa-read8 (+ pa 1)) 100)
+           (= (pa-read8 (1+ pa)) 100)
            (= (pa-read8 (+ pa 2)) 101)
            (= (pa-read8 (+ pa 3)) 118)
            (= (pa-read8 (+ pa 4)) 47))
@@ -901,7 +901,7 @@
                             (declare (type u32 n))
                             (di-dma-read *wii-part-tmd-off* out0-pa n)))
                         (when (> out-cnt 1)
-                          (let* ((out1-off (* 8 (+ in-cnt 1)))
+                          (let* ((out1-off (* 8 (1+ in-cnt)))
                                  (out1-pa (pa-read32 (+ vec-pa out1-off)))
                                  (out1-len (pa-read32 (+ vec-pa out1-off 4))))
                             (declare (type u32 out1-off out1-pa out1-len))
@@ -1041,7 +1041,7 @@
           (setf (aref *ipc-reply-q* tail) req-pa
                 (aref *ipc-reply-cmd-q* tail) cmd
                 (aref *ipc-reply-res-q* tail) res)
-          (setq *ipc-reply-tail* (logand (+ tail 1) 15)
+          (setq *ipc-reply-tail* (logand (1+ tail) 15)
                 *ipc-reply-count* (+ *ipc-reply-count* 1)))))
   nil)
 
@@ -1053,7 +1053,7 @@
            (next-cmd (aref *ipc-reply-cmd-q* head))
            (next-res (aref *ipc-reply-res-q* head)))
       (declare (type u32 head next-pa next-cmd next-res))
-      (setq *ipc-reply-head* (logand (+ head 1) 15)
+      (setq *ipc-reply-head* (logand (1+ head) 15)
             *ipc-reply-count* (- *ipc-reply-count* 1))
       (ipc-write-reply next-pa next-cmd next-res)
       (setq *ipc-armmsg* next-pa

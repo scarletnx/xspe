@@ -397,7 +397,7 @@
              (let ((x (aref *place-said* s)))
                (when (= x k) (return t))
                (when (= x 0) (setf (aref *place-said* s) k) (return nil)))
-             (setq s (logand (+ s 1) 4095)))))
+             (setq s (logand (1+ s) 4095)))))
 
        (defun place-window (inst)
          "the bytes of INST's local store its program touched: its code's

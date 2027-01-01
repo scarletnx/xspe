@@ -140,7 +140,7 @@
                (setq sr (if (>= ch 2) (* (float (the s32 (sext 16 (mem-read 16 (+ base 2) :le))) 1.0) (/ 1.0 32768.0)) sl)))
               ((= bits 8)
                (setq sl (* (float (- (the s32 (mem-read 8 base)) 128) 1.0) (/ 1.0 128.0)))
-               (setq sr (if (>= ch 2) (* (float (- (the s32 (mem-read 8 (+ base 1))) 128) 1.0) (/ 1.0 128.0)) sl)))
+               (setq sr (if (>= ch 2) (* (float (- (the s32 (mem-read 8 (1+ base))) 128) 1.0) (/ 1.0 128.0)) sl)))
               ((= bits 32)
                (setq sl (* (float (the s32 (sext 32 (mem-read 32 base :le))) 1.0) (/ 1.0 2147483648.0)))
                (setq sr (if (>= ch 2) (* (float (the s32 (sext 32 (mem-read 32 (+ base 4) :le))) 1.0) (/ 1.0 2147483648.0)) sl))))
@@ -330,12 +330,12 @@
               (when (= *mm-said-timer* 0)
                 (setq *mm-said-timer* 1)
                 (say 1 "winmm: timeSetEvent registered timer (async callback thread not driven)"))
-              (+ slot 1))))))
+              (1+ slot))))))
 
 ;; [WINESRC] dlls/winmm/time.c, timeKillEvent
 (defwin32-stdcall "timeKillEvent" :ret :u32 :args ((w-id :u32)) :win-ret win-mmresult :win-args (win-uint)
-  (if (and (>= w-id 1) (<= w-id +mm-timer-max+) (= (aref *mm-tm-used* (- w-id 1)) 1))
-      (progn (setf (aref *mm-tm-used* (- w-id 1)) 0) +mm-noerror+)
+  (if (and (>= w-id 1) (<= w-id +mm-timer-max+) (= (aref *mm-tm-used* (1- w-id)) 1))
+      (progn (setf (aref *mm-tm-used* (1- w-id)) 0) +mm-noerror+)
       +mm-timerr-nocando+))
 
 ;;; ---- Waveform audio ----

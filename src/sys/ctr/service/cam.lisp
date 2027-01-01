@@ -87,7 +87,7 @@
 (defun cam-valid-p (word bits) (declare (type u32 word bits)) (< (logand word #xFF) (ash 1 bits)))
 (defun cam-single-p (word bits)
   (declare (type u32 word bits))
-  (let ((v (logand word #xFF))) (declare (type u32 v)) (and (cam-valid-p word bits) (/= v 0) (= (logand v (- v 1)) 0))))
+  (let ((v (logand word #xFF))) (declare (type u32 v)) (and (cam-valid-p word bits) (/= v 0) (= (logand v (1- v)) 0))))
 (defun cam-first (word) (declare (type u32 word)) (if (logbitp 0 word) 0 (if (logbitp 1 word) 1 2)))
 
 (defun cam-half (v)
@@ -196,7 +196,7 @@
       (let ((lines (min h (floor 2560 w))))
         (declare (type u32 lines))
         (loop while (and (> lines 0) (or (/= (mod h lines) 0) (/= (mod (* lines w 2) 256) 0)))
-              do (setq lines (- lines 1)))
+              do (setq lines (1- lines)))
         lines)))
 
 (defun cam-max-bytes (w h)

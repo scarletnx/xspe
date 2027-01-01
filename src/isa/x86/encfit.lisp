@@ -60,7 +60,7 @@
       (dolist (n names)
         (push at starts)
         (dotimes (i (length n))
-          (setq word (logior word (ash (char-code (char n i)) (* 8 k))) k (+ k 1) at (+ at 1))
+          (setq word (logior word (ash (char-code (char n i)) (* 8 k))) k (1+ k) at (1+ at))
           (when (= k 8) (push word words) (setq word 0 k 0))))
       (push at starts)
       (when (or (> k 0) (null words)) (push word words))
@@ -165,7 +165,7 @@
                (host-write-string " (")
                (host-write-udec (cond ((= room 32) 5) ((= room 16) 4) (t 3)))
                (host-write-string " bits: ") (x86-say-reg cls 0 e) (host-write-string " to ")
-               (x86-say-reg cls (- room 1) e) (host-write-string ") as ") (x86-say-role role)
+               (x86-say-reg cls (1- room) e) (host-write-string ") as ") (x86-say-role role)
                (host-write-string ": ")
                t)))))
 
@@ -177,8 +177,8 @@
         (t (let ((bits (* 8 nbytes)))
              (declare (type u8 bits))
              (or (< v (ash 1 bits))
-                 (>= v (wrap 64 (- 0 (ash 1 (- bits 1)))))
-                 (and (< v (ash 1 32)) (>= v (- (ash 1 32) (ash 1 (- bits 1))))))))))
+                 (>= v (wrap 64 (- 0 (ash 1 (1- bits)))))
+                 (and (< v (ash 1 32)) (>= v (- (ash 1 32) (ash 1 (1- bits))))))))))
 
 (defun x86-imm-unfit-p (who v nbytes which)
   "is V an immediate NBYTES cannot hold (WHICH 0 the form's immediate, 1 its second one, bits 32 and up of IMM)?
@@ -265,10 +265,10 @@
 (defun x86-say-name (names name-at form)
   "the name of FORM, from its mode's NAMES and NAME-AT (define-x86-mode-tables)"
   (declare (type u32 form))
-  (let ((at (aref name-at form)) (end (aref name-at (+ form 1))))
+  (let ((at (aref name-at form)) (end (aref name-at (1+ form))))
     (declare (type u32 at end))
     (loop while (< at end)
           do (host-write-char (ldb (byte 8 (* 8 (logand at 7))) (aref names (ash at -3))))
-             (setq at (+ at 1))))
+             (setq at (1+ at))))
   nil)
 

@@ -275,7 +275,7 @@
                        (return-from i915-check-surfaces (i915-check-say k type "a buffer's surface not raw")))
                      (when (= (i915-check-in d a (+ 1 w (ash h 7) (ash depth 21))) 0)
                        (return-from i915-check-surfaces (i915-check-say k (wrap 32 a) "a raw buffer's bytes in no buffer of ours"))))
-                    ((= (i915-check-in d a (* (+ h 1) pitch)) 0)
+                    ((= (i915-check-in d a (* (1+ h) pitch)) 0)
                      (return-from i915-check-surfaces (i915-check-say k (wrap 32 a) "a surface's rows in no buffer of ours"))))))))))
   1)
 
@@ -348,5 +348,5 @@
                (declare (type u32 w))
                (unless (= w (i915-cmd-header "MI_NOOP"))
                  (return-from i915-batch-check (i915-check-say at w "a command after MI_BATCH_BUFFER_END")))
-               (setq at (+ at 1))))
+               (setq at (1+ at))))
     1))

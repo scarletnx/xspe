@@ -128,7 +128,7 @@
              (setq c (mcall this "sbumpc"))
              (when (scall traits "eq_int_type" c (scall traits "eof")) (ret i))
              (op "=" (deref (p+ s i)) (scall traits "to_char_type" c))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (ret i)))
        (:method "underflow" () "int_type" (:virtual t) (ret (scall traits "eof")))
        (:method "uflow" () "int_type" (:virtual t)
@@ -146,7 +146,7 @@
            (loop while (< i n) do
              (when (scall traits "eq_int_type" (mcall this "sputc" (deref (p+ s i))) (scall traits "eof"))
                (ret i))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (ret i)))
        (:method "overflow" ((c "int_type" :default (scall traits "eof"))) "int_type" (:virtual t)
          (ret (scall traits "eof"))))

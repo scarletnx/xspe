@@ -270,7 +270,7 @@
            (loop
              (when (or (= (mips-pc cpu) stop) (/= (mips-exc cpu) 0) (>= n max)) (return n))
              (,step cpu)
-             (setq n (+ n 1))))))))
+             (setq n (1+ n))))))))
 
 (with-family-models (m mips) `(define-mips-cpu ,(intern (symbol-name m) :keyword)))
 

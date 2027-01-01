@@ -40,7 +40,7 @@
                                            (or (cdr (assoc v labels)) (error "f8-assemble: no label ~S" v))
                                            v)))
                                 (when (string= (symbol-name f) "DISP")
-                                  (setq x (- x (+ pc 1)))
+                                  (setq x (- x (1+ pc)))
                                   (unless (<= -128 x 127) (error "f8-assemble: ~S: branch too far" it)))
                                 (setq plist (list* (intern (symbol-name f) :keyword) (ldb (byte 16 0) x) plist))))
                      (let ((word (apply #'isa-encode isa name plist)))

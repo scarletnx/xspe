@@ -24,7 +24,7 @@
       (:clause "[tuple.elem]" :template ((:value I :size) (:type C :default :void)) :constexpr t :noexcept t)
       (if-constexpr (= I 0)
         (ret (field c "head"))
-        (ret (tcall "__chain_get" ((- I 1)) (field c "tail")))))
+        (ret (tcall "__chain_get" ((1- I)) (field c "tail")))))
     (:function "__chain_swap" ((a (:ref C)) (b (:ref C))) :void
       (:clause "[tuple.swap]" :template ((:type C)) :constexpr t)
       (if-constexpr (requires () (:expr (field a "head")))
@@ -63,7 +63,7 @@
       (if-constexpr (< I ("tuple_size_v" ("remove_cvref_t" To)))
         (progn
           (op "=" (tcall "get" (I) to) (tcall "get" (I) (tcall "forward" (From) from)))
-          (tcall "__tuple_assign" ((+ I 1)) to (tcall "forward" (From) from)))))
+          (tcall "__tuple_assign" ((1+ I)) to (tcall "forward" (From) from)))))
 
     (:class "__from_tuple_t" (:clause "[tuple.cnstr]" :key :struct))
     (:class "__from_alloc_t" (:clause "[tuple.cnstr]" :key :struct))
@@ -96,7 +96,7 @@
       (:alias "type" () H))
     (:class "__nth" (:clause "[tuple.cnstr]" :template ((:value I :size) (:type H) (:pack Rest))
                      :specializes (I H (:pack Rest)) :key :struct)
-      (:alias "type" () (:dep ("__nth" (- I 1) (:pack Rest)) "type")))
+      (:alias "type" () (:dep ("__nth" (1- I) (:pack Rest)) "type")))
 
     (:class "tuple" (:clause "[tuple.tuple]" :template ((:pack Types)))
       (:private
@@ -480,7 +480,7 @@
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type T)) :key :struct))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:value I :size) (:type H) (:pack Rest))
                              :specializes (I ("tuple" H (:pack Rest))) :key :struct :mandates (< I (+ 1 (sizeof-pack Rest))))
-      (:alias "type" () (:dep ("tuple_element" (- I 1) ("tuple" (:pack Rest))) "type")))
+      (:alias "type" () (:dep ("tuple_element" (1- I) ("tuple" (:pack Rest))) "type")))
     (:class "tuple_element" (:clause "[tuple.helper]" :template ((:type H) (:pack Rest))
                              :specializes (0 ("tuple" H (:pack Rest))) :key :struct)
       (:alias "type" () H))
@@ -537,7 +537,7 @@
       (:clause "[tuple.rel]" :template ((:value I :size) (:type A :default :void) (:type B :default :void))
        :constexpr t)
       (if-constexpr (< I ("tuple_size_v" A))
-        (ret (and (op "==" (tcall "get" (I) a) (tcall "get" (I) b)) (tcall "__tuple_equal" ((+ I 1)) a b)))
+        (ret (and (op "==" (tcall "get" (I) a) (tcall "get" (I) b)) (tcall "__tuple_equal" ((1+ I)) a b)))
         (ret t)))
     (:function "operator==" ((x (:ref (:const ("tuple" (:pack TTypes))))) (y (:ref (:const ("tuple" (:pack UTypes))))))
         :bool
@@ -548,8 +548,8 @@
     (:class "__tuple_category" (:clause "[tuple.rel]" :template ((:type A) (:type B) (:value I :size) (:pack Cs))
                                 :key :struct)
       (:alias "type" ()
-        (:dep ("__tuple_category" A B (- I 1)
-               ("__synth_three_way_result" ("tuple_element_t" (- I 1) A) ("tuple_element_t" (- I 1) B)) (:pack Cs))
+        (:dep ("__tuple_category" A B (1- I)
+               ("__synth_three_way_result" ("tuple_element_t" (1- I) A) ("tuple_element_t" (1- I) B)) (:pack Cs))
               "type")))
     (:class "__tuple_category" (:clause "[tuple.rel]" :template ((:type A) (:type B) (:pack Cs))
                                 :specializes (A B 0 (:pack Cs)) :key :struct)
@@ -562,7 +562,7 @@
           (let ((c ("__synth_three_way" (tcall "get" (I) a) (tcall "get" (I) b))))
             (declare (type :auto c))
             (when (op "!=" c 0) (ret c)))
-          (ret (tcall "__tuple_order" (R (+ I 1)) a b)))
+          (ret (tcall "__tuple_order" (R (1+ I)) a b)))
         (ret "strong_ordering::equal")))
     (:function "operator<=>" ((x (:ref (:const ("tuple" (:pack TTypes))))) (y (:ref (:const ("tuple" (:pack UTypes))))))
         ("common_comparison_category_t" (:pack ("__synth_three_way_result" TTypes UTypes)))

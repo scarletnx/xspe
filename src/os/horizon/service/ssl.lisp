@@ -164,7 +164,7 @@
                       (aref *ssl-ctx-crl-date* s) 1 (aref *ssl-ctx-client-id* s) 0
                       (aref *ssl-ctx-last-id* s) 0 (aref *obj-data* o) s)
                 (setq *ssl-contexts* (+ *ssl-contexts* 1))
-                (+ o 1)))))))
+                (1+ o)))))))
 
 (defun ssl-write-certs (certificates certificates-size)
   "write the empty BuiltInCertificateInfo terminator {-1, -1, 0, 0} -> rc-ok or CertBufferTooSmall"
@@ -206,7 +206,7 @@
                                 (aref *ssl-conn-priv-opt* s) 0
                                 (aref *obj-data* o) s)
                     (setf (aref *ssl-ctx-conns* ctx) (+ (aref *ssl-ctx-conns* ctx) 1))
-                    (+ o 1))))))))
+                    (1+ o))))))))
 
 (defun ssl-set-host (s addr size)
   "store up to SSL-HOST-MAX non-NUL bytes from ADDR of SIZE into connection S"
@@ -220,7 +220,7 @@
         (declare (type (unsigned-byte 8) b))
         (when (= b 0) (return))
         (setf (aref *ssl-conn-host* (+ base len)) b)
-        (setq len (+ len 1))))
+        (setq len (1+ len))))
     (setf (aref *ssl-conn-host* (+ base len)) 0
           (aref *ssl-conn-host-len* s) len))
   nil)
@@ -231,7 +231,7 @@
   (let ((len (aref *ssl-conn-host-len* s)) (base (* s ssl-host-stride)))
     (declare (type (unsigned-byte 32) len base))
     (when (and (/= addr 0) (> size 0))
-      (let ((k (min len (- size 1))))
+      (let ((k (min len (1- size))))
         (declare (type (unsigned-byte 32) k))
         (dotimes (i k) (ww8 (+ addr i) (aref *ssl-conn-host* (+ base i))))
         (ww8 (+ addr k) 0)))

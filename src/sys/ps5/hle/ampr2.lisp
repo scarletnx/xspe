@@ -204,7 +204,7 @@
                   (aref *vr-offset* i) (aref *vr-offset* n) (aref *vr-name* i) (aref *vr-name* n)
                   (aref *vr-prot* i) (aref *vr-prot* n) (aref *vr-kind* i) (aref *vr-kind* n))
             (setq *vr-count* n))
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
   nil)
 (defun amm-protect-ranges (va size prot)
   (declare (type u64 va size prot))

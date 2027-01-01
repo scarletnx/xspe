@@ -139,10 +139,10 @@
 ;;; ---- A32 ------------------------------------------------------------------------------
 ;; sh 1 is ASR, its imm5 0 by 32
 (defa32 ssat-a1 (unless-pc (rd rn)
-                  (ssat-op rd rn (+ sat-imm 1) (if (= sh 1) 2 0) (imm-shift-amount (* 2 sh) imm5))))
+                  (ssat-op rd rn (1+ sat-imm) (if (= sh 1) 2 0) (imm-shift-amount (* 2 sh) imm5))))
 (defa32 usat-a1 (unless-pc (rd rn)
                   (ssat-op rd rn sat-imm (if (= sh 1) 2 0) (imm-shift-amount (* 2 sh) imm5) :unsigned t)))
-(defa32 ssat16-a1 (unless-pc (rd rn) (ssat16-op rd rn (+ sat-imm 1))))
+(defa32 ssat16-a1 (unless-pc (rd rn) (ssat16-op rd rn (1+ sat-imm))))
 (defa32 usat16-a1 (unless-pc (rd rn) (ssat16-op rd rn sat-imm :unsigned t)))
 (defa32 qadd-a1 (unless-pc (rd rn rm) (qadd-op rd rm rn)))
 (defa32 qsub-a1 (unless-pc (rd rn rm) (qadd-op rd rm rn :sub t)))

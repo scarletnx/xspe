@@ -10,9 +10,9 @@
 
 (def-la-vec vreplgr2vr :bhwd (rj) "Replicate a General Register" (vsplat w (wrap w rj)))
 (def-la-vec vreplve :bhwd (j rk) "Replicate the Element a General Register Names"
-  (vsplat w (la-u w j (logand rk (- n 1)))))
+  (vsplat w (la-u w j (logand rk (1- n)))))
 (def-la-vec vreplvei :bhwd (j imm) "Replicate the Element the Immediate Names"
-  (vsplat w (la-u w j (logand imm (- n 1)))) :lasx nil)
+  (vsplat w (la-u w j (logand imm (1- n)))) :lasx nil)
 (def-la-vec vbsll :v (j imm) "Shift Left by Bytes" (wrap 128 (ash j (* 8 (logand imm 15)))))
 (def-la-vec vbsrl :v (j imm) "Shift Right by Bytes" (ash j (- (* 8 (logand imm 15)))))
 
@@ -60,7 +60,7 @@
 
 ;; IMM's upper four bits name the destination's element, the lower four the source's
 (def-la-vec vextrins :bhwd (d j imm) "Extract an Element and Insert It"
-  (set-lane-le w d (logand (bit-field imm 4 4) (- n 1)) (la-u w j (logand imm (- n 1)))))
+  (set-lane-le w d (logand (bit-field imm 4 4) (1- n)) (la-u w j (logand imm (1- n)))))
 
 ;;; ---- General registers ----------------------------------------------------
 

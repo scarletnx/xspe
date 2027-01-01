@@ -170,8 +170,8 @@
                   (otherwise (+ (if (logbitp 0 info) 2 0) (if (logbitp 1 info) 1 0) (if (logbitp 2 info) 1 0))))))
         (declare (type u32 info present n))
         (if (= present 1)
-            (setf (aref *ref-loc-at* (+ i 1)) o (aref *ref-loc-n* (+ i 1)) n o (+ o n))
-            (setf (aref *ref-loc-at* (+ i 1)) #xFF (aref *ref-loc-n* (+ i 1)) 0))))
+            (setf (aref *ref-loc-at* (1+ i)) o (aref *ref-loc-n* (1+ i)) n o (+ o n))
+            (setf (aref *ref-loc-at* (1+ i)) #xFF (aref *ref-loc-n* (1+ i)) 0))))
     o))
 
 (defun ref-fetch (g index)
@@ -218,8 +218,8 @@
             (declare (type single-float x y w q))
             (if (= (sgx-viewport-on g) 1)
                 (setf (aref *ref-vout* base) (f32-bits (+ (aref v 0) (* (aref v 1) x q)))
-                      (aref *ref-vout* (+ base 1)) (f32-bits (+ (aref v 2) (* (aref v 3) y q))))
-                (setf (aref *ref-vout* base) (f32-bits (* x q)) (aref *ref-vout* (+ base 1)) (f32-bits (* y q))))
+                      (aref *ref-vout* (1+ base)) (f32-bits (+ (aref v 2) (* (aref v 3) y q))))
+                (setf (aref *ref-vout* base) (f32-bits (* x q)) (aref *ref-vout* (1+ base)) (f32-bits (* y q))))
             (setf (aref *ref-vout* (+ base 2)) (f32-bits q))
             (dotimes (i (min words (- +ref-vwords+ 3)))
               (setf (aref *ref-vout* (+ base 3 i)) (aref out (+ 4 i))))))))
@@ -265,7 +265,7 @@
               (return-from ref-inputs 0))
             (setf (aref *ref-in-loc* k) loc (aref *ref-in-pa* k) pa
                   (aref *ref-in-n* k) (min regs (+ (ldb (byte 2 22) info) 1)))
-            (setq k (+ k 1) pa (+ pa regs))))))
+            (setq k (1+ k) pa (+ pa regs))))))
     (setq *ref-in-count* k))
   1)
 
@@ -365,8 +365,8 @@
                                   (/ (float (sext 64 (ras-e2 r)) 1.0) fa) v0 v1 v2 code)
                        0)
                 (return-from ref-triangle 0)))
-            (setq x (+ x 1))))
-        (setq y (+ y 1))))
+            (setq x (1+ x))))
+        (setq y (1+ y))))
     1))
 
 (defun gxm-ref-draw (g)

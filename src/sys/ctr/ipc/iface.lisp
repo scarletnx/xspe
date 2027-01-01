@@ -50,7 +50,7 @@
     "the interface's name for its functions: after the last ::, without _wire"
     (let ((p 0) (s name) (w nil))
       (dotimes (i (- (length name) 1))
-        (when (and (char= (char name i) #\:) (char= (char name (+ i 1)) #\:)) (setq p (+ i 2))))
+        (when (and (char= (char name i) #\:) (char= (char name (1+ i)) #\:)) (setq p (+ i 2))))
       (setq s (subseq name p))
       (setq w (search "_wire" s))
       (string-upcase (if w (subseq s 0 w) s))))
@@ -133,7 +133,7 @@
                      (push (list (first a) (ctr-cname (first a)) :in :pid :word :pid) args))
               (progn (push (append (list (first a) (ctr-cname (first a)) :in (first ty))
                                    (when (eq (first ty) :bytes) (list :size (third ty)))
-                                   (list :word (+ ni 1)))
+                                   (list :word (1+ ni)))
                            args)
                      (incf ni (second ty))))))
       (dolist (a (getf plist :outs))
@@ -154,13 +154,13 @@
                                    (let ((count (or (position-if (lambda (o) (/= move (if (string= (symbol-name (second o)) "MOVE") 1 0)))
                                                                  rest)
                                                     (length rest))))
-                                     (list :desc-word (+ no 1 off) :desc (logior (ash (- count 1) 26) (if (= move 1) 16 0))))))
+                                     (list :desc-word (+ no 1 off) :desc (logior (ash (1- count) 26) (if (= move 1) 16 0))))))
                          args))
                  (setq prev move)))
-      (when (or (> ni 63) (> (+ no 1) 63) (> to 63) (> (+ 1 ni (* 2 pid)) 64) (> (+ 2 no to) 64))
+      (when (or (> ni 63) (> (1+ no) 63) (> to 63) (> (+ 1 ni (* 2 pid)) 64) (> (+ 2 no to) 64))
         (error "CTR IPC: ~A ~A: more than 64 command words" iface name))
       (list* id (intern (string-upcase (ctr-lisp-name name)) :sys.ctr.hle) name
-             :normal ni :translate (* 2 pid) :reply-normal (+ no 1) :reply-translate to
+             :normal ni :translate (* 2 pid) :reply-normal (1+ no) :reply-translate to
              (list :args (mapcar (lambda (a) (if (eq (getf (nthcdr 4 a) :word) :pid)
                                                  (list (first a) (second a) :in :pid :word (+ ni 2))
                                                  a))

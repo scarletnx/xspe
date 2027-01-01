@@ -57,7 +57,7 @@
   (declare (type u32 at lo hi))
   (let ((n (isa.rdna:rdna-insn-dwords lo hi)) (b (isa.rdna::rdna-format-dwords (isa.rdna::rdna-format-of lo))))
     (declare (type u32 n b))
-    (if (> n b) (mem-read 32 (+ at (* 4 (- n 1))) :le) 0)))
+    (if (> n b) (mem-read 32 (+ at (* 4 (1- n))) :le) 0)))
 
 ;;; ---- walk helpers and NGG start --------------------------------------------------------------------
 
@@ -82,7 +82,7 @@
   (declare (type (simple-array (unsigned-byte 32) (128)) sgpr) (type u32 nuser))
   (let ((i nuser))
     (declare (type u32 i))
-    (loop while (> i 0) do (setq i (- i 1)) (setf (aref sgpr (+ 8 i)) (aref sgpr i))))
+    (loop while (> i 0) do (setq i (1- i)) (setf (aref sgpr (+ 8 i)) (aref sgpr i))))
   (dotimes (i 8) (setf (aref sgpr i) 0))
   (setf (aref sgpr 2) (ash 64 12) (aref sgpr 3) (logior 64 (ash 64 8) (ash 1 28)))
   nil)

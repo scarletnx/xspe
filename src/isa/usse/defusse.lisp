@@ -52,7 +52,7 @@
 
 ;; the repeat offset of slot K at repeat %R (which: 0 src0, 1 src1, 2 src2, 3 dest)
 (defmacro rep-of (k)
-  `(usse-rep (usse-ops cpu) ,k %r ,(if (= k 0) 3 (- k 1)) (uo-mode (usse-ops cpu))))
+  `(usse-rep (usse-ops cpu) ,k %r ,(if (= k 0) 3 (1- k)) (uo-mode (usse-ops cpu))))
 
 (defmacro usse-src (k)
   `(usse-load cpu ,k (uo-smask (usse-ops cpu)) (rep-of ,k)))

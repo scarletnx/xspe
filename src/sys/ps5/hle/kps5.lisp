@@ -30,7 +30,7 @@
   (cond ((or (= phys 0) (= size 0)) #x80020016)
         ((or (logbitp 63 start) (logbitp 63 end)) (mem-write 64 phys 0 :le) (mem-write 64 size 0 :le) #x80020016)
         ((<= end start) (mem-write 64 phys 0 :le) (mem-write 64 size 0 :le) #x8002000C)
-        (t (let* ((a (max #x4000 align)) (from (logand (+ (max start *dm-next*) (- a 1)) (lognot (- a 1))))
+        (t (let* ((a (max #x4000 align)) (from (logand (+ (max start *dm-next*) (1- a)) (lognot (1- a))))
                   (top (min end +direct-memory-size+)))
              (if (>= from top)
                  (progn (mem-write 64 phys 0 :le) (mem-write 64 size 0 :le) #x8002000C)
@@ -92,7 +92,7 @@
 ;; (start end len align *phys): the pool's direct memory, in 64 KiB pages
 (defhle "libkernel" "sceKernelMemoryPoolExpand" :ret :i32 :args ((start :i64) (end :i64) (len :usize) (align :usize) (phys :addr))
   (cond ((or (logbitp 63 start) (<= end start) (= len 0) (/= (logand len #xFFFF) 0) (= phys 0)
-             (and (/= align 0) (or (/= (logand align (- align 1)) 0) (/= (logand align #xFFFF) 0))))
+             (and (/= align 0) (or (/= (logand align (1- align)) 0) (/= (logand align #xFFFF) 0))))
          #x80020016)
         (t (direct-alloc len (max align #x10000) 0 phys))))
 ;; (addr len align flags *addr_out)
@@ -124,11 +124,11 @@
 ;; (*list n *count) and (handle *info): as sceKernelGetModuleList and sceKernelGetModuleInfo
 (defhle "libkernel" "sceKernelGetModuleList2" :ret :i32 :args ((out :addr) (n :usize) (count :addr))
   (let ((k (min n *mod-count*)))
-    (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (+ i 1) :le))
+    (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (1+ i) :le))
     (mem-write 64 count k :le)
     0))
 (defhle "libkernel" "sceKernelGetModuleInfo2" :ret :i32 :args ((handle :i32) (info :addr))
-  (if (or (= handle 0) (> handle *mod-count*)) #x80020003 (put-module-info (wrap 32 (- handle 1)) info)))
+  (if (or (= handle 0) (> handle *mod-count*)) #x80020003 (put-module-info (wrap 32 (1- handle)) info)))
 (defhle "libkernel" "sceKernelPrintBacktraceWithModuleInfo" :ret :i32 :args () 0)
 
 ;;; ---- GPU command writers: no packet here ------------------------------------------------------------

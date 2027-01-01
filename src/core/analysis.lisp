@@ -1150,7 +1150,7 @@
 
   (defun tuples-of (choices n)
     "every list of N of CHOICES, the last element changing first"
-    (if (= n 0) (list nil) (loop for c in choices append (mapcar (lambda (r) (cons c r)) (tuples-of choices (- n 1))))))
+    (if (= n 0) (list nil) (loop for c in choices append (mapcar (lambda (r) (cons c r)) (tuples-of choices (1- n))))))
 
   (defun truth-table-form (params table)
     "the bool function of PARAMS whose value on the bits of N (parameter I bit I) is bit N of TABLE, as IFs"

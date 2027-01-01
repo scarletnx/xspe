@@ -241,7 +241,7 @@ REQ-STYPE = #xFF matches any system object type. Populates GDP-RES-* slots -> 1 
                      (setq acc-ddisp (+ acc-ddisp r-ddisp)
                            acc-adisp (+ acc-adisp r-adisp)
                            cur-ad w1
-                           depth (+ depth 1))))
+                           depth (1+ depth))))
                   (t
                    (setf (gdp-exc cpu) +exc-ot-fault+ (gdp-fault cpu) cur-ad)
                    (return-from i432-resolve-ad 0)))))))))))

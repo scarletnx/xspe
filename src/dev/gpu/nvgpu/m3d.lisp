@@ -93,7 +93,7 @@
   (let ((ptr (aref *mx-mme-upload* ch)))
     (declare (type (unsigned-byte 32) ptr))
     (setf (mx-mme-code ch ptr) v
-          (aref *mx-mme-upload* ch) (wrap 32 (+ ptr 1))))
+          (aref *mx-mme-upload* ch) (wrap 32 (1+ ptr))))
   nil)
 
 (defun mx-mme-set-start-ptr (ch v)
@@ -108,7 +108,7 @@
   (let ((slot (aref *mx-mme-start-ptr* ch)))
     (declare (type (unsigned-byte 32) slot))
     (setf (mx-mme-start ch slot) (mx-model-case (:ga10f (wrap 32 (* v 3))) (t v))
-          (aref *mx-mme-start-ptr* ch) (wrap 32 (+ slot 1))))
+          (aref *mx-mme-start-ptr* ch) (wrap 32 (1+ slot))))
   nil)
 
 (defmethod-mx :3d load-mme-instruction-ram-pointer (ch v i last) (mx-mme-set-ptr ch v))

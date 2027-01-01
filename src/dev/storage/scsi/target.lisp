@@ -133,13 +133,13 @@
 (defun scsi-put-be16 (tgt off v)
   (declare (type scsi-target tgt) (type u32 off v))
   (setf (aref (scsi-target-buf tgt) off) (ldb (byte 8 8) v)
-        (aref (scsi-target-buf tgt) (+ off 1)) (ldb (byte 8 0) v))
+        (aref (scsi-target-buf tgt) (1+ off)) (ldb (byte 8 0) v))
   nil)
 
 (defun scsi-put-be32 (tgt off v)
   (declare (type scsi-target tgt) (type u32 off v))
   (setf (aref (scsi-target-buf tgt) off) (ldb (byte 8 24) v)
-        (aref (scsi-target-buf tgt) (+ off 1)) (ldb (byte 8 16) v)
+        (aref (scsi-target-buf tgt) (1+ off)) (ldb (byte 8 16) v)
         (aref (scsi-target-buf tgt) (+ off 2)) (ldb (byte 8 8) v)
         (aref (scsi-target-buf tgt) (+ off 3)) (ldb (byte 8 0) v))
   nil)
@@ -152,11 +152,11 @@
 
 (defun scsi-cdb-be16 (cdb off)
   (declare (type (simple-array u8 (16)) cdb) (type u32 off))
-  (logior (ash (aref cdb off) 8) (aref cdb (+ off 1))))
+  (logior (ash (aref cdb off) 8) (aref cdb (1+ off))))
 
 (defun scsi-cdb-be32 (cdb off)
   (declare (type (simple-array u8 (16)) cdb) (type u32 off))
-  (logior (ash (aref cdb off) 24) (ash (aref cdb (+ off 1)) 16)
+  (logior (ash (aref cdb off) 24) (ash (aref cdb (1+ off)) 16)
           (ash (aref cdb (+ off 2)) 8) (aref cdb (+ off 3))))
 
 (defun scsi-cdb-be64 (cdb off)
@@ -166,7 +166,7 @@
 (defun scsi-set-ascii (tgt off b0 b1 b2 b3 b4 b5 b6 b7)
   (declare (type scsi-target tgt) (type u32 off b0 b1 b2 b3 b4 b5 b6 b7))
   (setf (aref (scsi-target-buf tgt) off) b0
-        (aref (scsi-target-buf tgt) (+ off 1)) b1
+        (aref (scsi-target-buf tgt) (1+ off)) b1
         (aref (scsi-target-buf tgt) (+ off 2)) b2
         (aref (scsi-target-buf tgt) (+ off 3)) b3
         (aref (scsi-target-buf tgt) (+ off 4)) b4
@@ -337,7 +337,7 @@
     ;; Caching Mode Page (08h, 20 bytes) if page 08h or 3Fh (all pages)
     (when (or (= page #x08) (= page #x3F))
       (setf (aref (scsi-target-buf tgt) pos) #x08
-            (aref (scsi-target-buf tgt) (+ pos 1)) #x12
+            (aref (scsi-target-buf tgt) (1+ pos)) #x12
             (aref (scsi-target-buf tgt) (+ pos 2)) #x04)    ; WCE=1
       (setq pos (+ pos 20)))
     ;; Write mode parameter header
@@ -346,7 +346,7 @@
           (scsi-put-be16 tgt 0 (- pos 2))
           (setf (aref (scsi-target-buf tgt) 3) (if (/= (scsi-target-wp tgt) 0) #x80 0)))
         (progn
-          (setf (aref (scsi-target-buf tgt) 0) (logand (- pos 1) #xFF)
+          (setf (aref (scsi-target-buf tgt) 0) (logand (1- pos) #xFF)
                 (aref (scsi-target-buf tgt) 2) (if (/= (scsi-target-wp tgt) 0) #x80 0))))
     (scsi-prep-din tgt pos alloc))
   nil)
@@ -433,7 +433,7 @@
       (let* ((pos (scsi-target-buf-pos tgt))
              (b (if (< pos +scsi-buf-size+) (aref (scsi-target-buf tgt) pos) 0)))
         (declare (type u32 pos) (type u8 b))
-        (setf (scsi-target-buf-pos tgt) (+ pos 1)
+        (setf (scsi-target-buf-pos tgt) (1+ pos)
               (scsi-target-xfer-len tgt) (- (scsi-target-xfer-len tgt) 1))
         (when (and (= (scsi-target-is-block-io tgt) 1)
                    (>= (scsi-target-buf-pos tgt) (scsi-target-buf-len tgt))
@@ -453,7 +453,7 @@
       (declare (type u32 pos))
       (when (< pos +scsi-buf-size+)
         (setf (aref (scsi-target-buf tgt) pos) (logand v #xFF)))
-      (setf (scsi-target-buf-pos tgt) (+ pos 1)
+      (setf (scsi-target-buf-pos tgt) (1+ pos)
             (scsi-target-xfer-len tgt) (- (scsi-target-xfer-len tgt) 1)))
     (when (and (= (scsi-target-is-block-io tgt) 1)
                (>= (scsi-target-buf-pos tgt) (scsi-target-buf-len tgt)))
@@ -476,7 +476,7 @@
         (declare (type u32 pos lim))
         (loop while (< pos lim) do
           (setf (aref (scsi-target-buf tgt) pos) 0
-                pos (+ pos 1))))
+                pos (1+ pos))))
       (scsi-flush-cur-block tgt)
       (setf (scsi-target-buf-pos tgt) 0))
     (setf (scsi-target-dir tgt) +scsi-dir-none+))

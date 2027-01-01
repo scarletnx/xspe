@@ -76,7 +76,7 @@
            (loop
              (when (or (/= (malbolge-exc cpu) +exc-none+) (>= n max)) (return n))
              (,step cpu)
-             (when (= (malbolge-exc cpu) +exc-none+) (setq n (+ n 1))))))
+             (when (= (malbolge-exc cpu) +exc-none+) (setq n (1+ n))))))
        (defun ,lbegin (cpu)
          (declare (type malbolge cpu))
          (setf (malbolge-pos cpu) 0 (malbolge-p1 cpu) 0 (malbolge-p2 cpu) 0)
@@ -95,7 +95,7 @@
                     +load-long+)
                    (t (set-cell pos code)
                       (setf (malbolge-p2 cpu) (malbolge-p1 cpu) (malbolge-p1 cpu) code
-                            (malbolge-pos cpu) (+ pos 1))
+                            (malbolge-pos cpu) (1+ pos))
                       +load-ok+)))))
        (defun ,lend (cpu)
          (declare (type malbolge cpu))
@@ -111,7 +111,7 @@
                             do (let ((v (mb-crazy n (malbolge-p1 cpu) (malbolge-p2 cpu))))
                                  (set-cell pos v)
                                  (setf (malbolge-p2 cpu) (malbolge-p1 cpu) (malbolge-p1 cpu) v)
-                                 (setq pos (+ pos 1)))))
+                                 (setq pos (1+ pos)))))
                      (:unshack
                       (dotimes (k 6)
                         (let ((v (mb-crazy n (malbolge-p1 cpu) (malbolge-p2 cpu))))

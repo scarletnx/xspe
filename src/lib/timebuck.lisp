@@ -114,7 +114,7 @@
                             (declare (type s32 b))
                             (when (< b 0) (return))
                             (host-write-char (logand (wrap 32 b) #xFF))
-                            (setq k (wrap 32 (+ k 1))))
+                            (setq k (wrap 32 (1+ k))))
                           (when (>= k 64) (return))))
                       (format t "' is not 0 or 1; using 0~%"))))))
          nil)

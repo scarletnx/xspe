@@ -63,7 +63,7 @@
     (let ((x (if (= ix 0) 0 (br ix))))
       (if (= x m)
           (progn (when (/= ix 0) (set-br ix 0)) (skip24))
-          (when (/= ix 0) (set-br ix (+ x 1)))))))
+          (when (/= ix 0) (set-br ix (1+ x)))))))
 
 (defc48-24 ijp
   (let ((ix (logand b 3)))
@@ -140,7 +140,7 @@
     (declare (type (unsigned-byte 32) ix v n))
     (loop
       (when (or (>= n m) (/= (bit-at v 22) (bit-at v 23))) (return))
-      (setq v (rot 24 v 1) n (+ n 1)))
+      (setq v (rot 24 v 1) n (1+ n)))
     (set-ar24 v)
     (when (/= ix 0) (set-br ix n))))
 

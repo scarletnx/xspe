@@ -86,18 +86,18 @@
     (loop for u from #x04 to #x65 do
       (when (and (< n 6) (/= (host-hid-key u) 0))
         (setf (aref cur (+ 2 n)) u)
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     ;; pad 0 (live gamepad or --pad-script): D-pad -> arrows, Cross/Start -> Enter, Circle/Select -> Esc
     (let ((pad (host-hid-sample 0)))
       (declare (type u64 pad))
-      (when (and (< n 6) (logbitp 4 pad)) (setf (aref cur (+ 2 n)) #x52) (setq n (+ n 1)))
-      (when (and (< n 6) (logbitp 6 pad)) (setf (aref cur (+ 2 n)) #x51) (setq n (+ n 1)))
-      (when (and (< n 6) (logbitp 7 pad)) (setf (aref cur (+ 2 n)) #x50) (setq n (+ n 1)))
-      (when (and (< n 6) (logbitp 5 pad)) (setf (aref cur (+ 2 n)) #x4F) (setq n (+ n 1)))
+      (when (and (< n 6) (logbitp 4 pad)) (setf (aref cur (+ 2 n)) #x52) (setq n (1+ n)))
+      (when (and (< n 6) (logbitp 6 pad)) (setf (aref cur (+ 2 n)) #x51) (setq n (1+ n)))
+      (when (and (< n 6) (logbitp 7 pad)) (setf (aref cur (+ 2 n)) #x50) (setq n (1+ n)))
+      (when (and (< n 6) (logbitp 5 pad)) (setf (aref cur (+ 2 n)) #x4F) (setq n (1+ n)))
       (when (and (< n 6) (or (logbitp 14 pad) (logbitp 3 pad)))
-        (setf (aref cur (+ 2 n)) #x28) (setq n (+ n 1)))
+        (setf (aref cur (+ 2 n)) #x28) (setq n (1+ n)))
       (when (and (< n 6) (or (logbitp 13 pad) (logbitp 0 pad)))
-        (setf (aref cur (+ 2 n)) #x29) (setq n (+ n 1)))))
+        (setf (aref cur (+ 2 n)) #x29) (setq n (1+ n)))))
   nil)
 
 ;;; SETUP's requests by their bRequest ([USB20] table 9-4; the class's [HID111] 7.2); WVAL is wValue, WLEN wLength.
@@ -155,7 +155,7 @@
   (let* ((pos (uhk-ep0-pos k))
          (b (if (< pos (uhk-ep0-len k)) (aref (uhk-ep0 k) pos) 0)))
     (declare (type u32 pos b))
-    (when (< pos (uhk-ep0-len k)) (setf (uhk-ep0-pos k) (+ pos 1)))
+    (when (< pos (uhk-ep0-len k)) (setf (uhk-ep0-pos k) (1+ pos)))
     b))
 
 (defun usb-hid-kbd-ep0-status-in (k)

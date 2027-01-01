@@ -98,7 +98,7 @@
 
 ;;; ---- ALD, AST ([SCARLETNX] execute_ALD, execute_AST; [NAK] from_nir.rs; [MESAGM107] readTessCoord)
 (defsm53 ald (:doc "ALD: attribute words to registers")
-  (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
+  (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (1+ size)))
     (if (or (and (/= rc 255) (= patch 1))
             (and (/= rc 255) (= output 1) (or (< a #x2f0) (> size 1) (> a (- #x2f4 (* 4 size))))))
         (raise :not-described)
@@ -111,7 +111,7 @@
                            ((/= rc 255) (shade-input-v (ash a -2) v))
                            (t (ain-word a))))
             (when (>= size 1)
-              (set-reg gpr (wrap 8 (+ rd 1))
+              (set-reg gpr (wrap 8 (1+ rd))
                        (cond ((and (= output 1) (/= rc 255)) (ain-word (+ a 4)))
                              ((= output 1) (aout-word (+ a 4)))
                              ((/= rc 255) (shade-input-v (ash (+ a 4) -2) v))
@@ -128,19 +128,19 @@
                              (t (ain-word (+ a 12)))))))))))
 
 (defsm53 ast (:doc "AST: registers to output attribute words")
-  (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
+  (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (1+ size)))
     (if (and (= patch 1) (/= rc 255))
         (raise :not-described)
         (with-attr (a n)
           (if (/= rc 255)
               (let ((v (reg gpr rc)))
                 (shade-mesh-out-store (ash a -2) v (reg gpr rd))
-                (when (>= size 1) (shade-mesh-out-store (ash (+ a 4) -2) v (reg gpr (wrap 8 (+ rd 1)))))
+                (when (>= size 1) (shade-mesh-out-store (ash (+ a 4) -2) v (reg gpr (wrap 8 (1+ rd)))))
                 (when (>= size 2) (shade-mesh-out-store (ash (+ a 8) -2) v (reg gpr (wrap 8 (+ rd 2)))))
                 (when (>= size 3) (shade-mesh-out-store (ash (+ a 12) -2) v (reg gpr (wrap 8 (+ rd 3))))))
               (progn
                 (setf (aout-word a) (reg gpr rd))
-                (when (>= size 1) (setf (aout-word (+ a 4)) (reg gpr (wrap 8 (+ rd 1)))))
+                (when (>= size 1) (setf (aout-word (+ a 4)) (reg gpr (wrap 8 (1+ rd)))))
                 (when (>= size 2) (setf (aout-word (+ a 8)) (reg gpr (wrap 8 (+ rd 2)))))
                 (when (>= size 3) (setf (aout-word (+ a 12)) (reg gpr (wrap 8 (+ rd 3)))))))))))
 
@@ -287,9 +287,9 @@
 (defconstant +sr-globaltimerhi+ #x53)
 (defsm53 cs2r (:doc "CS2R: 64-bit system register read")
   (let ((lo (if (= rb 255) 0 (aref (sm53-sv cpu) rb)))
-        (hi (if (= rb 255) 0 (aref (sm53-sv cpu) (+ rb 1)))))
+        (hi (if (= rb 255) 0 (aref (sm53-sv cpu) (1+ rb)))))
     (set-reg gpr rd lo)
-    (when (< rd 254) (set-reg gpr (+ rd 1) hi))))
+    (when (< rd 254) (set-reg gpr (1+ rd) hi))))
 
 ;; MEMBAR: memory ordering fence (f8w2: 0 CTA, 1 GL, 2 SYS). HYPOTHESIS: memory
 ;; reads and writes in the single-lane model complete in order, so a fence has

@@ -313,7 +313,7 @@
   (thread-wake +wait-objects+ 0)
   (let ((live 0))
     (declare (type u32 live))
-    (dotimes (k *thr-count*) (when (/= (aref *thr-state* k) +thr-exited+) (setq live (+ live 1))))
+    (dotimes (k *thr-count*) (when (/= (aref *thr-state* k) +thr-exited+) (setq live (1+ live))))
     (if (= live 0)
         (w32-exit code)
         (when (= i *thr-cur*)

@@ -600,15 +600,15 @@
   nil)
 
 (defhost host-dx12p-put16 ((offset u32) (value u32)) nil
-  (when (< (+ offset 1) (length *present-dx12-upload*))
+  (when (< (1+ offset) (length *present-dx12-upload*))
     (setf (aref *present-dx12-upload* offset) (ldb (byte 8 0) value)
-          (aref *present-dx12-upload* (+ offset 1)) (ldb (byte 8 8) value)))
+          (aref *present-dx12-upload* (1+ offset)) (ldb (byte 8 8) value)))
   nil)
 
 (defhost host-dx12p-put32 ((offset u32) (value u32)) nil
   (when (< (+ offset 3) (length *present-dx12-upload*))
     (setf (aref *present-dx12-upload* offset) (ldb (byte 8 0) value)
-          (aref *present-dx12-upload* (+ offset 1)) (ldb (byte 8 8) value)
+          (aref *present-dx12-upload* (1+ offset)) (ldb (byte 8 8) value)
           (aref *present-dx12-upload* (+ offset 2)) (ldb (byte 8 16) value)
           (aref *present-dx12-upload* (+ offset 3)) (ldb (byte 8 24) value)))
   nil)

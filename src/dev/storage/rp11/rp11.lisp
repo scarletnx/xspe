@@ -125,12 +125,12 @@
 
 (defun rp-rd16 (r pa)
   (declare (type rp11 r) (type u64 pa))
-  (logior (rp11-dma-read8 r pa) (ash (rp11-dma-read8 r (+ pa 1)) 8)))
+  (logior (rp11-dma-read8 r pa) (ash (rp11-dma-read8 r (1+ pa)) 8)))
 
 (defun rp-wr16 (r pa v)
   (declare (type rp11 r) (type u64 pa) (type u32 v))
   (rp11-dma-write8 r pa (logand v #xFF))
-  (rp11-dma-write8 r (+ pa 1) (ldb (byte 8 8) v))
+  (rp11-dma-write8 r (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun rp-dt-code (dt)
@@ -282,9 +282,9 @@
                    (hw1 (logior (ash t0 8) s0)))
               (declare (type u32 c0 t0 s0 hw0 hw1))
               (when (and (= fn +fn-rhd+) (>= words 1))
-                (rp-wr16 r pa hw0) (unless bai (setq pa (+ pa 2))) (setq words (- words 1)))
+                (rp-wr16 r pa hw0) (unless bai (setq pa (+ pa 2))) (setq words (1- words)))
               (when (and (= fn +fn-rhd+) (>= words 1))
-                (rp-wr16 r pa hw1) (unless bai (setq pa (+ pa 2))) (setq words (- words 1)))
+                (rp-wr16 r pa hw1) (unless bai (setq pa (+ pa 2))) (setq words (1- words)))
               (when (and (or (= fn +fn-whd+) (= fn +fn-wch+)) (>= words 2))
                 (unless bai (setq pa (+ pa 4))) (setq words (- words 2)))))
           (when (= words 0) (return))
@@ -313,7 +313,7 @@
                  (loop while (< w +rp-sec-words+) do
                    (mem-write 8 (+ ea (* w 2)) 0)
                    (mem-write 8 (+ ea (* w 2) 1) 0)
-                   (setq w (+ w 1))))
+                   (setq w (1+ w))))
                (blk-write m lba ea))
               (t ; +fn-wcd+ / +fn-wch+
                (blk-read m lba ea)
@@ -324,9 +324,9 @@
                    (declare (type u32 dw mw))
                    (unless bai (setq pa (+ pa 2)))
                    (when (/= dw mw) (setq wce 1) (return))))))
-            (setq words (- words sw) lba (+ lba 1))
+            (setq words (- words sw) lba (1+ lba))
             (when (/= wce 0) (return)))))
-      (let* ((nlba (min lba (- max-lba 1)))
+      (let* ((nlba (min lba (1- max-lba)))
              (nsec (mod nlba spt))
              (ntrk (floor nlba spt))
              (nsurf (mod ntrk surfs))
@@ -570,7 +570,7 @@
       ((= (aref (rp11c-present c) u) 0)
        (setf (rp11c-er c) (logior (rp11c-er c) #x0001)
              (rp11c-cs c) (logior (rp11c-cs c) #x8080)))
-      ((= fn 4) (setf (aref (rp11c-cyl c) u) (min cyl (- maxc 1)))) ; Seek
+      ((= fn 4) (setf (aref (rp11c-cyl c) u) (min cyl (1- maxc)))) ; Seek
       ((= fn 6) (setf (aref (rp11c-cyl c) u) 0))                    ; Home seek
       ((or (= fn 1) (= fn 2) (= fn 3))   ; 1=Write, 2=Read, 3=Wchk
        (if (or (>= cyl maxc) (>= surf +rp11c-surfs+) (>= sec +rp11c-spt+))
@@ -599,7 +599,7 @@
                       (mem-write 8 (+ ea (* w 2) 1) (rp11c-dma-read8 c (+ pa (* w 2) 1))))
                     (blk-write m lba ea))
                    (t (blk-read m lba ea)))
-                 (setq pa (+ pa (* sw 2)) words (- words sw) lba (+ lba 1))))
+                 (setq pa (+ pa (* sw 2)) words (- words sw) lba (1+ lba))))
              (setf (rp11c-ba c) (logand pa #xFFFE)
                    (rp11c-wc c) (logand (- #x10000 words) #xFFFF))))))
     (setf (rp11c-cs c) (logior (rp11c-cs c) #x0080))

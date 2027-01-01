@@ -68,7 +68,7 @@
     (labels ((fits (f x &optional signed)
                (let ((w (st-field-width insn f)))
                  (unless (if signed
-                             (<= (- (ash 1 (- w 1))) x (- (ash 1 (- w 1)) 1))
+                             (<= (- (ash 1 (1- w))) x (- (ash 1 (1- w)) 1))
                              (<= 0 x (- (ash 1 w) 1)))
                    (st-asm-error form "~D does not fit ~(~A~) (~D bits~:[~;, signed~])" x f w signed))
                  (list (cons f (ldb (byte w 0) x)))))
@@ -85,7 +85,7 @@
             (ecase kind
               (:split (split2 (first args) (second args) (logand v #xFF)))
               (:hmem (split2 (first args) (second args) (if (>= v #x7F00) (- v #x7F00) v)))
-              (:inc (fits (first args) (- v 1)))
+              (:inc (fits (first args) (1- v)))
               (:pcrel12 (fits (first args) (- v (+ pc 4)) t))
               (:pcrel8-4 (let ((d (- v (+ pc 4))))
                            (unless (<= -128 d 127) (st-asm-error form "rel8 ~D out of range" d))

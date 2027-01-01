@@ -76,7 +76,7 @@
     (declare (type u32 i))
     (loop while (and (/= (aref *exp-addr* i) 0)
                      (not (and (= (aref *exp-nid* i) nid) (= (aref *exp-lib* i) lib))))
-          do (setq i (wrap 16 (+ i 1))))
+          do (setq i (wrap 16 (1+ i))))
     (when (and (= (aref *exp-addr* i) 0) (< *exp-count* (- +exp-slots+ 1)))
       (setf (aref *exp-nid* i) nid (aref *exp-lib* i) lib (aref *exp-addr* i) addr)
       (setq *exp-count* (+ *exp-count* 1)))))
@@ -89,7 +89,7 @@
     (loop while (and (/= (aref *exp-addr* i) 0) (= r 0))
           do (when (and (= (aref *exp-nid* i) nid) (= (aref *exp-lib* i) lib))
                (setq r (aref *exp-addr* i)))
-             (setq i (wrap 16 (+ i 1))))
+             (setq i (wrap 16 (1+ i))))
     r))
 
 ;;; ---- symbols ------------------------------------------------------------------------------
@@ -112,7 +112,7 @@
       (let ((n 0))
         (declare (type u32 n))
         (loop while (and (< n 4) (/= (mem-read 8 (+ ea 12 n)) 35) (/= (mem-read 8 (+ ea 12 n)) 0))
-              do (setq n (+ n 1)))
+              do (setq n (1+ n)))
         (setq *sym-nid* (nid-decode ea)
               *sym-lib* (if (or (= n 0) (> n 3)) -1 (lib-find m (id-decode (+ ea 12) n) kind)))
         (>= *sym-lib* 0))))
@@ -191,7 +191,7 @@
     (let ((align (max 1 (aref *mod-tls-align* m))))
       (setq *tls-static-size* (page-up (+ *tls-static-size* (aref *mod-tls-memsz* m)) align)
             *tls-static-align* (max *tls-static-align* align))
-      (setf (aref *mod-tls-modid* m) (+ m 1) (aref *mod-tls-offset* m) *tls-static-size*))))
+      (setf (aref *mod-tls-modid* m) (1+ m) (aref *mod-tls-offset* m) *tls-static-size*))))
 
 (defun relocate-table (m tab size)
   (declare (type u32 m) (type u64 tab size))

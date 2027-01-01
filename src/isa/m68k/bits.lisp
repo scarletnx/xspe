@@ -26,7 +26,7 @@
              (let ((num ,(if (eq name name-d) '(reg d dx) '(wrap 8 (next-word)))))
                (with-ea (loc ea 1)
                  (let* ((sz (if (= (loc-kind-of loc) 0) 32 8))
-                        (bit (logand num (- sz 1)))
+                        (bit (logand num (1- sz)))
                         (v (if (= sz 32) (reg d (loc-rn loc)) (loc-read 8 loc))))
                    (set-reg-field sr z (- 1 (bit-at v bit)))
                    ,@(when op
@@ -101,7 +101,7 @@
 (defm68k bfexts.ea.bf.d (:doc "BFEXTS <ea>{offset:width},Dn: sign-extended")
   (with-bitfield (old off w) nil
     (bf-codes old w)
-    (set-reg d d1 (wrap 32 (- old (ash (bit-at old (- w 1)) w))))))
+    (set-reg d d1 (wrap 32 (- old (ash (bit-at old (1- w)) w))))))
 (defm68k bfffo.ea.bf.d (:doc "BFFFO <ea>{offset:width},Dn: the offset of the first set bit, or offset + width")
   (with-bitfield (old off w) nil
     (bf-codes old w)

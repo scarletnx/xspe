@@ -420,7 +420,7 @@
         (progn (setf (aref *t-state* i) +t-wait+ (aref *t-wait-kind* i) +w-idle+ (aref *t-wake-at* i) 0)
                (setq *k-resched* 1))
         (let ((d (aref *dpc-q* 0)) (c (tcpu i)))
-          (dotimes (k (- *dpc-n* 1)) (setf (aref *dpc-q* k) (aref *dpc-q* (+ k 1))))
+          (dotimes (k (- *dpc-n* 1)) (setf (aref *dpc-q* k) (aref *dpc-q* (1+ k))))
           (setq *dpc-n* (- *dpc-n* 1) *dpcs-run* (+ *dpcs-run* 1))
           (wr8 (+ d 2) 0)
           (setf (gr c 4) *dpc-top*)

@@ -77,7 +77,7 @@
     (declare (type u128 v) (type u8 n))
     (setq v (cond ((>= g 30) 0) ((>= g 24) (+ 8 (logand g 1))) (t (logand g 7))))
     (dotimes (k n)
-      (setq v (wrap 128 (+ (* v 1000) (dpd-decode (wrap 10 (ash x (* -10 (- (- n 1) k)))))))))
+      (setq v (wrap 128 (+ (* v 1000) (dpd-decode (wrap 10 (ash x (* -10 (- (1- n) k)))))))))
     v))
 (def-dfp dfp-biased (x) (unsigned-byte 14) "a finite number's biased exponent"
   (let* ((g (dfp-comb fmt x)) (n (dfp-cont fmt)) (top (if (>= g 24) (logand (ash g -1) 3) (ash g -3))))
@@ -130,7 +130,7 @@
       0
       (let ((d (ash (* (integer-length n) 1233) -12)))       ; log10(2) from below, to the digit or one less
         (declare (type s32 d))
-        (if (>= n (pow10w (wrap 8 d))) (+ d 1) d))))
+        (if (>= n (pow10w (wrap 8 d))) (1+ d) d))))
 
 (defun dfp-increment (mode sign last part)
   "1 when a magnitude whose last digit is LAST moves up: PART of its unit was lost, 0 none, 1 less than half, 2 half, 3
@@ -177,10 +177,10 @@
   "the member of M 10^Q's cohort, of at most DIGITS digits, with the exponent nearest to WANT: its integer. The exponent
    is Q and what DFP-MOVED says"
   (declare (type u128 m) (type s32 q want) (type u8 digits))
-  (let ((c m) (e q) (limit (s390-pow10 (- digits 1))))
+  (let ((c m) (e q) (limit (s390-pow10 (1- digits))))
     (declare (type u128 c limit) (type s32 e))
-    (loop while (and (< e want) (= (rem c 10) 0)) do (setq c (floor c 10) e (+ e 1)))
-    (loop while (and (> e want) (< c limit)) do (setq c (wrap 128 (* c 10)) e (- e 1)))
+    (loop while (and (< e want) (= (rem c 10) 0)) do (setq c (floor c 10) e (1+ e)))
+    (loop while (and (> e want) (< c limit)) do (setq c (wrap 128 (* c 10)) e (1- e)))
     c))
 (defmacro dfp-moved (m c) "the digits that DFP-TOWARD took from M to C, less than zero for those it added"
   `(- (digits-of ,m) (digits-of ,c)))
@@ -202,7 +202,7 @@
          (c 0) (over 0) (flags 0))
     (declare (type u8 p) (type s32 qmin qmax len k e) (type u1 tiny below up over) (type (unsigned-byte 256) r)
              (type u128 m c) (type u2 part) (type u8 flags))
-    (when (= m (s390-pow10 p)) (setq m (floor m 10) e (+ e 1)))
+    (when (= m (s390-pow10 p)) (setq m (floor m 10) e (1+ e)))
     (setq over (b2i (> (+ (digits-of m) e) (+ p qmax))) c m
           flags (logior (if (/= part 0) 144 0) (ash (logand tiny (b2i (/= part 0))) 3) (ash tiny 5) (ash up 6)))
     (cond ((or (= below 1) (and (= over 1) (= (bit-at rm 3) 1)))
@@ -363,7 +363,7 @@
           ((or (= k 0) (<= drop 0)) (bfp-word (dfp-number fmt s (dfp-biased fmt c) n) 0))
           (t (let* ((r (dfp-drop (wrap 3 rm) s n drop 0)) (m (wrap 128 (ash r -3))) (e (+ (dfp-q fmt c) drop)))
                (declare (type (unsigned-byte 256) r) (type u128 m) (type s32 e))
-               (when (= m (s390-pow10 k)) (setq m (floor m 10) e (+ e 1)))
+               (when (= m (s390-pow10 k)) (setq m (floor m 10) e (1+ e)))
                (if (> e (dfp-qmax fmt))
                    (dfp-invalid fmt)
                    (bfp-word (dfp-number fmt s (wrap 14 (- e (dfp-qmin fmt))) m)
@@ -396,7 +396,7 @@
          (big (b2i (or (/= k 0) (and (/= n 0) (> (+ (digits-of n) q) 21)))))
          (r (cond ((or (= big 1) (= n 0)) 0) ((>= q 0) (wrap 256 (ash (* n (pow10w (wrap 8 q))) 3)))
                   (t (dfp-drop (wrap 3 rm) s n (- q) 0))))
-         (m (wrap 128 (ash r -3))) (least (if (= signed 1) (wrap 128 (ash 1 (- bits 1))) 0)) (most (low-ones (- bits signed))))
+         (m (wrap 128 (ash r -3))) (least (if (= signed 1) (wrap 128 (ash 1 (1- bits))) 0)) (most (low-ones (- bits signed))))
     (declare (type u1 s big) (type u2 k) (type s32 q) (type (unsigned-byte 256) r) (type u128 n m least most))
     (if (or (= big 1) (> m (if (= s 1) least most)))
         (bfp-word (logior (ash 3 64) (if (or (>= k 2) (= s 1)) least most)) 1)

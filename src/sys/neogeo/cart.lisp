@@ -73,7 +73,7 @@
     (arg-file-load (size path-arg (setq buf (stage-alloc size)) 8 #x02000000) "neogeo" "the cartridge"
       (if (and (>= size #x1000)
                (= (mem-read 8 buf) #x4E)        ; 'N'
-               (= (mem-read 8 (+ buf 1)) #x45)  ; 'E'
+               (= (mem-read 8 (1+ buf)) #x45)  ; 'E'
                (= (mem-read 8 (+ buf 2)) #x4F)  ; 'O'
                (= (mem-read 8 (+ buf 3)) 1))
           (cart-parse-neo buf size)

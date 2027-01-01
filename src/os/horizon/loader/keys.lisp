@@ -276,7 +276,7 @@
                  ((= kind key-area)
                   (key-or-made "key_area_key_application_" gen gen out 16 "key_area_key_application_source"
                     (key-kek (+ *keys-work* 16) *keys-work* out)))
-                 ((= kind (+ key-area 1))
+                 ((= kind (1+ key-area))
                   (key-or-made "key_area_key_ocean_" gen gen out 16 "key_area_key_ocean_source"
                     (key-kek (+ *keys-work* 16) *keys-work* out)))
                  (t

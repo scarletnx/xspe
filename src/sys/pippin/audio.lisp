@@ -57,7 +57,7 @@
 
 (defun awacs-read-s16 (pa)
   (declare (type u32 pa))
-  (let ((u (if (< (+ pa 1) +ram-size+)
+  (let ((u (if (< (1+ pa) +ram-size+)
                (if (= (logand *awacs-swap* 1) 1)
                    (mem-read 16 pa :le)
                    (mem-read 16 pa :be))

@@ -20,7 +20,7 @@
          (cf (if (= sz 3)
                  (if (or (< s1 a) (and (/= cin 0) (= s1 #xFFFFFFFFFFFFFFFF))) 1 0)
                  (if (> (+ (+ a b) cin) mask) 1 0)))
-         (sign-pos (- bits 1))
+         (sign-pos (1- bits))
          (of (logand (ash (logand (logxor #xFFFFFFFFFFFFFFFF (logxor a b))
                                   (logxor a res))
                           (- sign-pos))
@@ -38,7 +38,7 @@
          (mask (risc86-size-mask sz))
          (res (logand (wrap 64 (- (wrap 64 (- a b)) bin)) mask))
          (cf (if (or (< a b) (and (/= bin 0) (= a b))) 1 0))
-         (sign-pos (- bits 1))
+         (sign-pos (1- bits))
          (of (logand (ash (logand (logxor a b) (logxor a res)) (- sign-pos)) 1))
          (af (logand (ash (logxor (logxor a b) res) -4) 1)))
     (declare (type u8 bits sign-pos cf of af) (type u64 mask res))
@@ -58,7 +58,7 @@
 (defun risc86-rol-val (v cnt bits mask)
   "Rotate V left by CNT bits within a BITS-wide field."
   (declare (type u64 v mask) (type u8 cnt bits))
-  (let ((c (logand cnt (- bits 1))))
+  (let ((c (logand cnt (1- bits))))
     (declare (type u8 c))
     (if (= c 0)
         (logand v mask)
@@ -67,7 +67,7 @@
 (defun risc86-ror-val (v cnt bits mask)
   "Rotate V right by CNT bits within a BITS-wide field."
   (declare (type u64 v mask) (type u8 cnt bits))
-  (let ((c (logand cnt (- bits 1))))
+  (let ((c (logand cnt (1- bits))))
     (declare (type u8 c))
     (if (= c 0)
         (logand v mask)
@@ -145,7 +145,7 @@
 
 (defr86-regop shl +op-shl+ t
   "Shift left logical: reg2 <- src1 << (src2 & (bits-1)) ([ZENTOOL] test/regop.sh)"
-  (let* ((cnt (logand src2 (- bits 1)))
+  (let* ((cnt (logand src2 (1- bits)))
          (res (logand (ash src1 cnt) mask))
          (cf (if (= cnt 0)
                  (risc86-in-cf cpu ss)
@@ -156,7 +156,7 @@
 
 (defr86-regop shr +op-shr+ t
   "Shift right logical: reg2 <- src1 >> (src2 & (bits-1)) ([ZENTOOL] docs/reference.md)"
-  (let* ((cnt (logand src2 (- bits 1)))
+  (let* ((cnt (logand src2 (1- bits)))
          (res (logand (ash src1 (- cnt)) mask))
          (cf (if (= cnt 0)
                  (risc86-in-cf cpu ss)
@@ -167,7 +167,7 @@
 
 (defr86-regop rol +op-rol+ t
   "Rotate left: reg2 <- rol(src1, src2) ([ZENTOOL] test/regop.sh)"
-  (let* ((cnt (logand src2 (- bits 1)))
+  (let* ((cnt (logand src2 (1- bits)))
          (res (risc86-rol-val src1 cnt bits mask))
          (cf (if (= cnt 0) (risc86-in-cf cpu ss) (logand res 1))))
     (declare (type u8 cnt cf) (type u64 res))
@@ -176,7 +176,7 @@
 
 (defr86-regop ror +op-ror+ t
   "Rotate right: reg2 <- ror(src1, src2) ([ZENTOOL] test/regop.sh)"
-  (let* ((cnt (logand src2 (- bits 1)))
+  (let* ((cnt (logand src2 (1- bits)))
          (res (risc86-ror-val src1 cnt bits mask))
          (cf (if (= cnt 0)
                  (risc86-in-cf cpu ss)
@@ -188,7 +188,7 @@
 (defr86-regop rlc +op-rlc+ nil
   "Rotate left through carry (ECF) (unverified edge counts; [ZENTOOL] risc86.h)"
   (let* ((cin (risc86-in-cf cpu ss))
-         (cnt (logand src2 (- bits 1)))
+         (cnt (logand src2 (1- bits)))
          (v src1)
          (c cin))
     (declare (type u8 cin cnt c) (type u64 v))
@@ -203,14 +203,14 @@
 (defr86-regop rrc +op-rrc+ nil
   "Rotate right through carry (ECF) (unverified edge counts; [ZENTOOL] risc86.h)"
   (let* ((cin (risc86-in-cf cpu ss))
-         (cnt (logand src2 (- bits 1)))
+         (cnt (logand src2 (1- bits)))
          (v src1)
          (c cin))
     (declare (type u8 cin cnt c) (type u64 v))
     (dotimes (i cnt)
       (let ((lsb (logand v 1)))
         (declare (type u8 lsb))
-        (setq v (logand (logior (ash v -1) (ash (logand c 1) (- bits 1))) mask)
+        (setq v (logand (logior (ash v -1) (ash (logand c 1) (1- bits))) mask)
               c lsb)))
     (set-reg gpr reg2 (risc86-merge-dest old v sz))
     (risc86-update-flags cpu sz v c 0 0 ss)))
@@ -218,10 +218,10 @@
 (defr86-regop src +op-src+ nil
   "Shift left with carry fill (ECF) ([ZENTOOL] docs/reference.md, unverified)"
   (let* ((cin (risc86-in-cf cpu ss))
-         (cnt (logand src2 (- bits 1)))
+         (cnt (logand src2 (1- bits)))
          (res (if (= cnt 0)
                   src1
-                  (logand (logior (ash src1 cnt) (ash cin (- cnt 1))) mask)))
+                  (logand (logior (ash src1 cnt) (ash cin (1- cnt))) mask)))
          (cf (if (= cnt 0) cin (logand (ash src1 (- cnt bits)) 1))))
     (declare (type u8 cin cnt cf) (type u64 res))
     (set-reg gpr reg2 (risc86-merge-dest old res sz))
@@ -229,7 +229,7 @@
 
 (defr86-regop bll +op-bll+ nil
   "Bit-level shift left (unverified; [ZENTOOL] risc86.h)"
-  (let* ((cnt (logand src2 (- bits 1)))
+  (let* ((cnt (logand src2 (1- bits)))
          (res (logand (ash src1 cnt) mask)))
     (declare (type u8 cnt) (type u64 res))
     (set-reg gpr reg2 (risc86-merge-dest old res sz))
@@ -237,7 +237,7 @@
 
 (defr86-regop rrd +op-rrd+ nil
   "Rotate right double-width / variant (unverified; [ZENTOOL] risc86.h)"
-  (let* ((cnt (logand src2 (- bits 1)))
+  (let* ((cnt (logand src2 (1- bits)))
          (res (risc86-ror-val src1 cnt bits mask)))
     (declare (type u8 cnt) (type u64 res))
     (set-reg gpr reg2 (risc86-merge-dest old res sz))
@@ -245,8 +245,8 @@
 
 (defr86-regop srd +op-srd+ nil
   "Arithmetic shift right (unverified; [ZENTOOL] risc86.h)"
-  (let* ((cnt (logand src2 (- bits 1)))
-         (sign-bit (if (/= (logand src1 (ash 1 (- bits 1))) 0) 1 0))
+  (let* ((cnt (logand src2 (1- bits)))
+         (sign-bit (if (/= (logand src1 (ash 1 (1- bits))) 0) 1 0))
          (shifted (ash src1 (- cnt)))
          (fill (if (and (/= sign-bit 0) (/= cnt 0))
                    (logand (logxor mask (ash mask (- cnt))) mask)
@@ -268,7 +268,7 @@
 
 (defr86-regop sbit +op-sbit+ nil
   "Set bit (src2 mod bits) in src1 ([ZENTOOL] docs/reference.md)"
-  (let* ((idx (logand src2 (- bits 1)))
+  (let* ((idx (logand src2 (1- bits)))
          (bit (ash 1 idx))
          (cf (if (/= (logand src1 bit) 0) 1 0))
          (res (logand (logior src1 bit) mask)))

@@ -79,7 +79,7 @@
   (case prim
     ((0 1) (logand n 3))
     ((2 3) (mod n 3))
-    (4 (if (= n 0) 0 (+ 1 (logand (- n 1) 1))))
+    (4 (if (= n 0) 0 (+ 1 (logand (1- n) 1))))
     ((5 6) (logand n 1))
     (t 0)))                            ; a point
 
@@ -90,12 +90,12 @@
     ((0 1) (when (= (logand n 3) 3) (gx-host-triangle g 0 1 2) (gx-host-triangle g 0 2 3)))
     (2 (when (= (mod n 3) 2) (gx-host-triangle g 0 1 2)))
     (3 (when (>= n 2)
-            (let ((a (mod (- n 2) 3)) (b (mod (- n 1) 3)) (c (mod n 3)))
+            (let ((a (mod (- n 2) 3)) (b (mod (1- n) 3)) (c (mod n 3)))
               (declare (type (unsigned-byte 2) a b c))
               (if (= (logand n 1) 1) (gx-host-triangle g b a c) (gx-host-triangle g a b c)))))
-    (4 (when (>= n 2) (gx-host-triangle g 0 (+ 1 (logand (- n 2) 1)) (+ 1 (logand (- n 1) 1)))))
+    (4 (when (>= n 2) (gx-host-triangle g 0 (+ 1 (logand (- n 2) 1)) (+ 1 (logand (1- n) 1)))))
     (5 (when (= (logand n 1) 1) (gx-line g 0 1)))
-    (6 (when (>= n 1) (gx-line g (logand (- n 1) 1) (logand n 1))))
+    (6 (when (>= n 1) (gx-line g (logand (1- n) 1) (logand n 1))))
     (7 (gx-point g 0))
     (t nil))
   nil)
@@ -111,7 +111,7 @@
       (setf (fl-vertices g) (wrap 64 (+ (fl-vertices g) 1))
             (fl-xform-usec g) (wrap 64 (+ (fl-xform-usec g) (- (max (gx-host-clock) t0) t0)))))
     (assemble g prim n)
-    (setf (fl-vtx-n g) (+ n 1) (fl-vtx-left g) (- (fl-vtx-left g) 1))
+    (setf (fl-vtx-n g) (1+ n) (fl-vtx-left g) (- (fl-vtx-left g) 1))
     (if (= (fl-vtx-left g) 0)
         (setf (fl-state g) 0)
         (setf (fl-have g) 0 (fl-need g) (fl-vtx-size g))))
@@ -136,7 +136,7 @@
 
 (defgxcmd LOAD_XF_REG "00010000" "n:16 a:16"
   "The N + 1 words that follow go to the XF from address A"
-  (set-reg xf-left (+ n 1))
+  (set-reg xf-left (1+ n))
   (set-reg xf-addr a)
   (set-reg state 2)
   (set-reg need 4)
@@ -147,7 +147,7 @@
   (gx-xf-write-indexed cpu a
                        (wrap 32 (+ (logand (reg cp (+ #xAC list)) (gx-addr-mask cpu))
                                    (* i (gx-field ARRAY_STRIDE stride (reg cp (+ #xBC list))))))
-                       (+ n 1) list))
+                       (1+ n) list))
 
 (defgxcmd CALL_DL "01000000" "a:32 size:32"
   "The SIZE bytes of commands at A"

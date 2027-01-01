@@ -51,7 +51,7 @@
       (when (and (= was-on 1) (= (aref *ps-on* ch) 1))
         (let ((vol (aref *env-vol* ch)))
           (declare (type u8 vol))
-          (cond ((and (= old-div 0) (= old-active 1)) (setq vol (logand (+ vol 1) 15)))
+          (cond ((and (= old-div 0) (= old-active 1)) (setq vol (logand (1+ vol) 15)))
                 ((= old-dir 0) (setq vol (logand (+ vol 2) 15))))
           (when (/= old-dir new-dir) (setq vol (logand (- 16 vol) 15)))
           (setf (aref *env-vol* ch) vol)))))

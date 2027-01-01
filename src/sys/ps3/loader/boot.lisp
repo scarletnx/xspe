@@ -91,9 +91,9 @@
     (let* ((end (- len 17)) (start end))
       (declare (type u32 end start))
       (loop while (and (> start 0) (/= (mem-read 8 (+ path start -1)) 47)) do
-        (setq start (- start 1)))
+        (setq start (1- start)))
       (when (and (> start 0) (> end start) (< (- end start) 32)
-                 (path-has-suffix path (- start 1) "/dev_hdd0/game"))
+                 (path-has-suffix path (1- start) "/dev_hdd0/game"))
         (setq *ldr-game-dir* (+ path start) *ldr-game-dir-len* (- end start))
         t))))
 

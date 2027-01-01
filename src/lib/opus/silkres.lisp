@@ -126,7 +126,7 @@
     ;; the ratio of input to output samples, in Q16, rounded up
     (let ((inv (ash (truncate (ash fs-in (+ 14 up2x)) fs-out) 2)))
       (declare (type (signed-byte 32) inv))
-      (loop while (< (smulww inv fs-out) (ash fs-in up2x)) do (setq inv (+ inv 1)))
+      (loop while (< (smulww inv fs-out) (ash fs-in up2x)) do (setq inv (1+ inv)))
       (setf (rs-inv-ratio-q16 s) inv))))
 
 ;;; ---- the filters ------------------------------------------------------------------------
@@ -194,16 +194,16 @@
                  (fa (+ silk-resampler-frac-fir-12 (ash ti 2)))
                  (fb (+ silk-resampler-frac-fir-12 (ash (- 11 ti) 2)))
                  (res (fit s32 (+ (* (aref pcm b) (aref tab fa))
-                                  (* (aref pcm (+ b 1)) (aref tab (+ fa 1)))
+                                  (* (aref pcm (1+ b)) (aref tab (1+ fa)))
                                   (* (aref pcm (+ b 2)) (aref tab (+ fa 2)))
                                   (* (aref pcm (+ b 3)) (aref tab (+ fa 3)))
                                   (* (aref pcm (+ b 4)) (aref tab (+ fb 3)))
                                   (* (aref pcm (+ b 5)) (aref tab (+ fb 2)))
-                                  (* (aref pcm (+ b 6)) (aref tab (+ fb 1)))
+                                  (* (aref pcm (+ b 6)) (aref tab (1+ fb)))
                                   (* (aref pcm (+ b 7)) (aref tab fb))))))
             (declare (type (unsigned-byte 4) ti) (type (unsigned-byte 16) b fa fb) (type s32 res))
             (setf (aref pcm o) (sat16 (ash (+ res 16384) -15)))
-            (setq o (+ o 1) index (+ index inc)))))
+            (setq o (1+ o) index (+ index inc)))))
       (setq at (+ at n) left (- left n))
       (unless (> left 0) (return))
       (dotimes (i rs-order-fir-12) (setf (aref pcm (+ pcm-buf i)) (aref pcm (+ pcm-buf (* 2 n) i)))))
@@ -227,7 +227,7 @@
           (setf (aref buf (+ order k)) out32)
           (setq out32 (fit (signed-byte 32) (ash out32 2)))
           (setf (aref siir 0) (smlawb (aref siir 1) out32 (aref *silk-s16* coefs))
-                (aref siir 1) (smulwb out32 (aref *silk-s16* (+ coefs 1))))))
+                (aref siir 1) (smulwb out32 (aref *silk-s16* (1+ coefs))))))
       ;; silk_resampler_private_down_FIR_INTERPOL
       (let ((max-index (ash n 16)) (index 0))
         (declare (type (signed-byte 32) max-index index))
@@ -247,7 +247,7 @@
                   (setq res (smlawb res (fit (signed-byte 32) (+ (aref buf (+ b j)) (aref buf (+ b (- 23 j)))))
                                     (aref *silk-s16* (+ fir j))))))
             (setf (aref pcm o) (sat16 (rshift-round res 6)))
-            (setq o (+ o 1) index (+ index inc)))))
+            (setq o (1+ o) index (+ index inc)))))
       (setq at (+ at n) left (- left n))
       ;; the reference goes on while more than one sample is left
       (unless (> left 1) (return))

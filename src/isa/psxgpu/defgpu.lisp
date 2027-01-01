@@ -8,7 +8,7 @@
 ;;;; takes, a form over the encoding's fields:
 ;;;;
 ;;;;   (defgp0 polygon "001 iip:1 vtx:1 tme:1 abe:1 tge:1 color:24"
-;;;;       (:words (+ 1 (* (if (= vtx 1) 4 3) (+ 1 tme)) (* iip (if (= vtx 1) 3 2))))
+;;;;       (:words (+ 1 (* (if (= vtx 1) 4 3) (1+ tme)) (* iip (if (= vtx 1) 3 2))))
 ;;;;     (:doc "Render Polygon")
 ;;;;     ...)                               ; (word i): parameter word i, 0 the command
 ;;;;

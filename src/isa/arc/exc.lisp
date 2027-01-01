@@ -132,7 +132,7 @@
         (declare (type (unsigned-byte 8) lvl))
         (loop while (and (< lvl 16) (= found 16))
               do (when (/= (logand act (ash 1 lvl)) 0) (setq found lvl))
-                 (setq lvl (+ lvl 1)))))
+                 (setq lvl (1+ lvl)))))
     found))
 
 (defun arc-pending-irq-vec (cpu)
@@ -161,7 +161,7 @@
                            (let ((p (aref (arc-irq-prio cpu) v)))
                              (when (and (<= p thresh) (< p act-prio) (< p best-prio))
                                (setq best-prio p best-vec v))))
-                         (setq v (+ v 1)))
+                         (setq v (1+ v)))
                 best-vec))))))
 
 (defun arc-take-irq (cpu vec)

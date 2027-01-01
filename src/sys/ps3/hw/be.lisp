@@ -82,7 +82,7 @@
            (loop while (< lo hi)
                  do (let ((mid (ash (+ lo hi) -1)))
                       (declare (type u32 mid))
-                      (if (< (aref *be-off* mid) off) (setq lo (+ mid 1)) (setq hi mid))))
+                      (if (< (aref *be-off* mid) off) (setq lo (1+ mid)) (setq hi mid))))
            (if (and (< lo ,n) (= (aref *be-off* lo) off)) lo +be-none+)))
        (defun be-reset ()
          "the registers' values at POR"

@@ -168,7 +168,7 @@
 (defun bfin-sext32 (val bits)
   "Sign-extend BITS-bit unsigned value VAL to a signed 64-bit integer."
   (declare (type (unsigned-byte 32) val) (type (unsigned-byte 8) bits))
-  (let* ((sh (- bits 1))
+  (let* ((sh (1- bits))
          (sign-bit (ash 1 sh))
          (mask (- (ash 1 bits) 1))
          (v (logand val mask)))

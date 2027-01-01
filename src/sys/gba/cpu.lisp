@@ -14,7 +14,7 @@
   (declare (type u8 slot) (type u64 at))
   (case slot
     (0 (lcd-event))
-    ((1 2 3 4) (timer-event (- slot 1) at))
+    ((1 2 3 4) (timer-event (1- slot) at))
     (5 (sound-mix-event at))
     (t (sound-seq-event at)))
   nil)

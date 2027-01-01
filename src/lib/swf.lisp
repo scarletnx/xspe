@@ -94,8 +94,8 @@
               (let* ((bp (+ bitpos i))
                      (byte (mem-read 8 (+ buf (ash bp -3))))
                      (bit (logand (ash byte (- (- 7 (logand bp 7)))) 1)))
-                (setq acc (logior (ash acc 1) bit) i (+ i 1))))
-        (if (and (< nbits 32) (/= (logand acc (ash 1 (- nbits 1))) 0))
+                (setq acc (logior (ash acc 1) bit) i (1+ i))))
+        (if (and (< nbits 32) (/= (logand acc (ash 1 (1- nbits))) 0))
             (wrap 32 (- acc (ash 1 nbits)))
             (wrap 32 acc)))))
 
@@ -167,7 +167,7 @@
                     (when (> (+ p 4) blen) (return-from parse fmt-e-format))
                     (setq tlen (le32 (+ body p)) p (+ p 4)))
                   (when (> (+ p tlen) blen) (return-from parse fmt-e-format))
-                  (setq ntags (+ ntags 1) p (+ p tlen))
+                  (setq ntags (1+ ntags) p (+ p tlen))
                   (when (= ttype swf-tag-end) (return))))
           (let* ((top (+ ix +swf-ix-size+))
                  (need (* ntags +swf-tag-size+)))
@@ -194,7 +194,7 @@
                          (write-swf-ix ix
                            :has-bg 1
                            :bg (logior (ash (mem-read 8 pay) 16)
-                                       (ash (mem-read 8 (+ pay 1)) 8)
+                                       (ash (mem-read 8 (1+ pay)) 8)
                                        (mem-read 8 (+ pay 2)))))
                         ((and (= ttype swf-tag-file-attrs) (>= tlen 4))
                          (setf (swf-ix-attrs ix) (le32 pay)))

@@ -79,7 +79,7 @@
              (pcrel (let ((target (vax-value (first a) labels)))
                       (cons #xEF (vax-le-bytes (- target (+ pc 5)) 4))))
              (idx (cons (logior #x40 (second a))
-                        (vax-spec-bytes (first a) acc ty (+ pc 1) labels)))))))))
+                        (vax-spec-bytes (first a) acc ty (1+ pc) labels)))))))))
 
   (defun vax-insn-bytes (form pc labels)
     "the bytes of FORM at PC"

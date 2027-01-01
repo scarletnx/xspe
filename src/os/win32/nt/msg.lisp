@@ -254,11 +254,11 @@
   (let ((n (- *msg-n* 1)))
     (declare (type u32 n))
     (loop for j of-type u32 from i below n
-          do (setf (aref *msg-kind* j) (aref *msg-kind* (+ j 1)) (aref *msg-tid* j) (aref *msg-tid* (+ j 1))
-                   (aref *msg-hwnd* j) (aref *msg-hwnd* (+ j 1)) (aref *msg-msg* j) (aref *msg-msg* (+ j 1))
-                   (aref *msg-wp* j) (aref *msg-wp* (+ j 1)) (aref *msg-lp* j) (aref *msg-lp* (+ j 1))
-                   (aref *msg-time* j) (aref *msg-time* (+ j 1)) (aref *msg-x* j) (aref *msg-x* (+ j 1))
-                   (aref *msg-y* j) (aref *msg-y* (+ j 1))))
+          do (setf (aref *msg-kind* j) (aref *msg-kind* (1+ j)) (aref *msg-tid* j) (aref *msg-tid* (1+ j))
+                   (aref *msg-hwnd* j) (aref *msg-hwnd* (1+ j)) (aref *msg-msg* j) (aref *msg-msg* (1+ j))
+                   (aref *msg-wp* j) (aref *msg-wp* (1+ j)) (aref *msg-lp* j) (aref *msg-lp* (1+ j))
+                   (aref *msg-time* j) (aref *msg-time* (1+ j)) (aref *msg-x* j) (aref *msg-x* (1+ j))
+                   (aref *msg-y* j) (aref *msg-y* (1+ j))))
     (setq *msg-n* n))
   nil)
 

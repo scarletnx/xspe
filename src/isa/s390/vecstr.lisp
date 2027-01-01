@@ -18,7 +18,7 @@
   (declare (type (unsigned-byte 128) v) (type (unsigned-byte 2) es) (type (unsigned-byte 5) i))
   (let ((w (ash 8 es)))
     (declare (type (unsigned-byte 8) w))
-    (logand (wrap 32 (ash v (- (- 128 (* w (+ i 1)))))) (- (ash 1 w) 1))))
+    (logand (wrap 32 (ash v (- (- 128 (* w (1+ i)))))) (- (ash 1 w) 1))))
 
 (defmacro vstr-mask (es (i) test)
   "the mask of the elements I of size ES for which TEST holds"

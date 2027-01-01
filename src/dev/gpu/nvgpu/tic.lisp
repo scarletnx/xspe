@@ -187,8 +187,8 @@
   "Write clamped base-level and view-levels for unit U of GFX from TIC and total LEVELS."
   (declare (type gfx gfx) (type (unsigned-byte 32) u levels)
            (type (simple-array (unsigned-byte 32) (8)) tic) (type (unsigned-byte 8) buf))
-  (let* ((base-lvl (if (/= buf 0) 0 (min (- levels 1) (mxt :tic-bl tic res-view-min-mip-level))))
-         (max-lvl (if (/= buf 0) 0 (max base-lvl (min (- levels 1) (mxt :tic-bl tic res-view-max-mip-level))))))
+  (let* ((base-lvl (if (/= buf 0) 0 (min (1- levels) (mxt :tic-bl tic res-view-min-mip-level))))
+         (max-lvl (if (/= buf 0) 0 (max base-lvl (min (1- levels) (mxt :tic-bl tic res-view-max-mip-level))))))
     (declare (type (unsigned-byte 32) base-lvl max-lvl))
     (setf (gs texture u base-level) base-lvl
           (gs texture u view-levels) (+ 1 (- max-lvl base-lvl))))
@@ -274,7 +274,7 @@
                           1
                           (let ((mx (max width height depth)) (lim 1))
                             (declare (type (unsigned-byte 32) mx lim))
-                            (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
+                            (loop while (> mx 1) do (setq mx (ash mx -1) lim (1+ lim)))
                             (min (+ 1 (mxt :tic-bl tic max-mip-level)) lim)))))
          (declare (type (unsigned-byte 32) width height raw-d depth layers levels))
          (when (or (> width #xFFFF) (> layers #xFFFF))

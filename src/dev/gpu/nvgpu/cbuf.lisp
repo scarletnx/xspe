@@ -196,5 +196,5 @@
                             (gs constant-buffer slot size) (aref *mx-cb-size* idx)
                             (gs constant-buffer slot buffer) 0
                             (gs constant-buffer slot offset) 0)
-                      (setq m (logand m (- m 1))))))))))))
+                      (setq m (logand m (1- m))))))))))))
   nil)

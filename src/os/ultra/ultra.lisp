@@ -64,7 +64,7 @@
                     (push `(,name (ultra-stack-u32 cpu ,(* slot 4))) out)
                     (incf slot))))
             ((eq ty :f64)
-             (setq slot (logand (+ slot 1) (lognot 1)))
+             (setq slot (logand (1+ slot) (lognot 1)))
              (cond ((and (not seen-int) (< fp-idx 2))
                     (let ((freg (if (= fp-idx 0) 12 14)))
                       (push `(,name (vr4300-fpr-read64 cpu ,freg)) out)
@@ -80,7 +80,7 @@
                     (incf slot 2))))
             ((member ty '(:u64 :i64))
              (setq seen-int t
-                   slot (logand (+ slot 1) (lognot 1)))
+                   slot (logand (1+ slot) (lognot 1)))
              (if (<= (+ slot 2) 4)
                  (push `(,name (logior (ash (wrap 32 (aref (mips-gpr cpu) ,(+ 4 slot))) 32)
                                        (wrap 32 (aref (mips-gpr cpu) ,(+ 5 slot)))))

@@ -76,7 +76,7 @@
   (when (/= *smp-on* 0)
     (let* ((a (hw-run-word k)) (n (mem-read 32 a :le)))
       (declare (type u32 a n))
-      (mem-cas 32 a n (wrap 32 (+ n 1)) :le)))
+      (mem-cas 32 a n (wrap 32 (1+ n)) :le)))
   nil)
 
 (defun hw-kick (k)
@@ -106,7 +106,7 @@
         (loop
           (when (= (mem-cas 32 a n n :le) 0) (return))
           (hw-pause tries)
-          (when (< tries #xFFFFFFFF) (setq tries (+ tries 1)))))))
+          (when (< tries #xFFFFFFFF) (setq tries (1+ tries)))))))
   nil)
 
 (defmacro with-hw-lock (&body body)

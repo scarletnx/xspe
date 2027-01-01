@@ -484,8 +484,8 @@
     (declare (type (unsigned-byte 32) n))
     (dotimes (i +acc-nick-max+)
       (when (= (wr8 (+ a i)) 0) (return))
-      (setq n (+ n 1)))
-    (if (or (= n 0) (= (wr8 a) #x20) (= (wr8 (+ a (- n 1))) #x20))
+      (setq n (1+ n)))
+    (if (or (= n 0) (= (wr8 a) #x20) (= (wr8 (+ a (1- n))) #x20))
         nil
         (let ((i 0) (ok 1))
           (declare (type (unsigned-byte 32) i ok))
@@ -494,7 +494,7 @@
               (declare (type (unsigned-byte 32) c))
               (cond ((< c #x80)
                      (when (or (< c #x20) (= c #x7F)) (setq ok 0))
-                     (setq i (+ i 1)))
+                     (setq i (1+ i)))
                     (t
                      (let ((follow 0) (code 0))
                        (declare (type (unsigned-byte 32) follow code))
@@ -551,7 +551,7 @@
     (cond ((= slot +acc-users-max+) rc-acc-invalid-user-id)
           ((= slot *acc-selected*) rc-acc-user-not-exist)
           (t
-           (loop for i from slot below (- *acc-user-count* 1) do (acc-swap-slots i (+ i 1)))
+           (loop for i from slot below (- *acc-user-count* 1) do (acc-swap-slots i (1+ i)))
            (setq *acc-user-count* (- *acc-user-count* 1))
            (setf (aref *acc-uids0* *acc-user-count*) 0
                  (aref *acc-uids1* *acc-user-count*) 0
@@ -567,11 +567,11 @@
       (let ((dst (ldb (byte 32 0) pos)))
         (declare (type (unsigned-byte 32) dst))
         (loop while (> slot dst) do
-          (acc-swap-slots slot (- slot 1))
-          (setq slot (- slot 1)))
+          (acc-swap-slots slot (1- slot))
+          (setq slot (1- slot)))
         (loop while (< slot dst) do
-          (acc-swap-slots slot (+ slot 1))
-          (setq slot (+ slot 1)))))
+          (acc-swap-slots slot (1+ slot))
+          (setq slot (1+ slot)))))
     rc-ok))
 
 (defun acc-profile-get (self user-data user-data-size base)
@@ -647,7 +647,7 @@
              (dotimes (i +acc-nick-max+)
                (let ((b (if (= ended 0) (wr8 (+ base 24 i)) 0)))
                  (declare (type (unsigned-byte 8) b))
-                 (if (= b 0) (setq ended 1) (setq nlen (+ nlen 1)))
+                 (if (= b 0) (setq ended 1) (setq nlen (1+ nlen)))
                  (setf (aref *acc-nick* (+ noff i)) (if (= ended 0) b 0))))
              (setf (aref *acc-nick-len* slot) nlen)
              (dotimes (i +acc-user-data-size+)

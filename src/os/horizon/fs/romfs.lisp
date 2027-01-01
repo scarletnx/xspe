@@ -195,7 +195,7 @@
   (cond ((< slot romfs-open-slots)
          (when (> (aref *romfs-open-pin* slot) 0)
            (setf (aref *romfs-open-pin* slot) (- (aref *romfs-open-pin* slot) 1))))
-        ((= slot (+ romfs-open-slots 1))
+        ((= slot (1+ romfs-open-slots))
          (host-file-close h)))
   nil)
 
@@ -203,7 +203,7 @@
   "Under machine lock: return (values h slot) for file node C via the 12-slot LRU cache, or (values -1 0) on error.
    Caller must pair a non-negative H with (ROMFS-OPEN-RELEASE H SLOT) under machine lock."
   (declare (type u32 c src))
-  (let ((key (+ c 1))
+  (let ((key (1+ c))
         (hit romfs-open-slots))
     (declare (type u32 key hit))
     (dotimes (i romfs-open-slots)
@@ -272,7 +272,7 @@
                           (aref *romfs-open-tick* slot) *romfs-open-clock*
                           (aref *romfs-open-pin* slot) 1)
                     (values h slot))
-                  (values h (+ romfs-open-slots 1)))))))))
+                  (values h (1+ romfs-open-slots)))))))))
 
 (defun romfs-stage-romfs (extra)
   "the game folder's path and \"romfs\" (with '/' when it does not end in a
@@ -307,7 +307,7 @@
           (declare (type u32 nl nm))
           (setq at (- at nl))
           (dotimes (i nl) (mem-write 8 (+ p at i) (pool-byte (+ nm i))))
-          (setq at (- at 1))
+          (setq at (1- at))
           (mem-write 8 (+ p at) 47)
           (setq j (rn :parent j))))
       (setq *romfs-path-len* len)
@@ -333,8 +333,8 @@
     (if (= mlen 0)
         0
         (let* ((lastb (if (< mi +max-mod-dirs+)
-                          (aref *mod-dirs* (+ mbase (- mlen 1)))
-                          (aref *mod-dir* (- mlen 1))))
+                          (aref *mod-dirs* (+ mbase (1- mlen)))
+                          (aref *mod-dir* (1- mlen))))
                (sep (if (path-sep-p lastb) 0 1))
                (base (+ mlen sep))
                (p (stage-alloc (+ base 5 extra))))
@@ -368,7 +368,7 @@
                 (declare (type u32 nl nm))
                 (setq at (- at nl))
                 (dotimes (i nl) (mem-write 8 (+ p at i) (pool-byte (+ nm i))))
-                (setq at (- at 1))
+                (setq at (1- at))
                 (mem-write 8 (+ p at) 47)
                 (setq j (rn :parent j))))
             (setq *romfs-path-len* len)
@@ -492,19 +492,19 @@
                 ((< e 0)
                  (if (= d 0)
                      (setq done 1)
-                     (progn (loop while (not (path-sep-p (mem-read 8 (+ p (- len 1))))) do (setq len (- len 1)))
-                            (setq len (- len 1) d (- d 1))
+                     (progn (loop while (not (path-sep-p (mem-read 8 (+ p (1- len))))) do (setq len (1- len)))
+                            (setq len (1- len) d (1- d))
                             (mem-write 32 (+ stack (* 4 d)) (+ (mem-read 32 (+ stack (* 4 d))) 1)))))
                 (t (let ((nl (wrap 32 (logand e #xFFFF))))
                      (declare (type u32 nl))
                      (setq *rc-nodes* (+ *rc-nodes* 1) *rc-names* (+ *rc-names* nl))
                      (if (/= (logand e #x10000) 0)
-                         (if (>= (+ d 1) rom-depth-max)
+                         (if (>= (1+ d) rom-depth-max)
                              (setq over 1 done 1)
                              (progn (setq *rc-dirs* (+ *rc-dirs* 1)
                                           *rc-dbytes* (+ *rc-dbytes* (name-entry rom-dir-entry nl)))
                                     (mem-write 8 (+ p len) 47)
-                                    (setq len (+ len 1 nl) d (+ d 1))
+                                    (setq len (+ len 1 nl) d (1+ d))
                                     (mem-write 32 (+ stack (* 4 d)) 0)))
                          (progn (setq *rc-files* (+ *rc-files* 1)
                                       *rc-fbytes* (+ *rc-fbytes* (name-entry rom-file-entry nl)))
@@ -544,7 +544,7 @@
           (rn-set :src k +rsrc-game+)
           (rn64-set :size k 0)
           (rn64-set :src-off k 0)
-          (setq *romfs-names-used* (+ *romfs-names-used* len) *romfs-n* (+ k 1))
+          (setq *romfs-names-used* (+ *romfs-names-used* len) *romfs-n* (1+ k))
           k))))
 
 (defun romfs-list ()
@@ -572,10 +572,10 @@
                       (declare (type (signed-byte 64) sz))
                       (when (>= sz 0)
                         (rn64-set :size c (wrap 64 sz)))))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (rn-set :count k (- *romfs-n* (rn :first k)))
           (setq *stage-top* top)))
-      (setq k (+ k 1)))
+      (setq k (1+ k)))
     over))
 
 ;;; ---- the image's header and tables ----------------------------------------------------------
@@ -591,7 +591,7 @@
 (defun m32-get (off)
   (declare (type u64 off))
   (let ((a (+ *romfs-meta* off)))
-    (logior (mem-read 8 a) (ash (mem-read 8 (+ a 1)) 8) (ash (mem-read 8 (+ a 2)) 16) (ash (mem-read 8 (+ a 3)) 24))))
+    (logior (mem-read 8 a) (ash (mem-read 8 (1+ a)) 8) (ash (mem-read 8 (+ a 2)) 16) (ash (mem-read 8 (+ a 3)) 24))))
 
 (defun romfs-hash (parent k)
   "the hash of node K's name in the folder at table offset PARENT"
@@ -611,7 +611,7 @@
              (declare (type u32 c))
              (loop while (or (= (mod c 2) 0) (= (mod c 3) 0) (= (mod c 5) 0) (= (mod c 7) 0) (= (mod c 11) 0)
                              (= (mod c 13) 0) (= (mod c 17) 0))
-                   do (setq c (+ c 1)))
+                   do (setq c (1+ c)))
              c))))
 
 (defun romfs-meta-bytes (ndirs nfiles dbytes fbytes)
@@ -645,8 +645,8 @@
     (declare (type u32 ndirs nfiles dbytes fbytes))
     (dotimes (k *romfs-n*)
       (if (= (rn :dir k) 1)
-          (setq ndirs (+ ndirs 1) dbytes (+ dbytes (entry-size rom-dir-entry k)))
-          (setq nfiles (+ nfiles 1) fbytes (+ fbytes (entry-size rom-file-entry k)))))
+          (setq ndirs (1+ ndirs) dbytes (+ dbytes (entry-size rom-dir-entry k)))
+          (setq nfiles (1+ nfiles) fbytes (+ fbytes (entry-size rom-file-entry k)))))
     (let* ((dbuckets (romfs-buckets ndirs)) (fbuckets (romfs-buckets nfiles))
            (dhash #x50) (dtab (+ dhash (* 4 dbuckets))) (fhash (+ dtab dbytes)) (ftab (+ fhash (* 4 fbuckets)))
            (end (+ ftab fbytes)) (off 0) (data 0) (nf 0))
@@ -682,15 +682,15 @@
                          (rn-set :toff c off)
                          (rn64-set :data c data)
                          (rn-set :file nf c)
-                         (setq nf (+ nf 1) prev off data (+ data (rn64 :size c))
+                         (setq nf (1+ nf) prev off data (+ data (rn64 :size c))
                                off (+ off (entry-size rom-file-entry c)))))))))
       ;; the folders' entries, now that their first files are known
       (dotimes (k *romfs-n*)
         (when (= (rn :dir k) 1)
           (let* ((e (+ dtab (rn :toff k))) (parent (rn :toff (rn :parent k)))
-                 (next (+ k 1)) (sib rom-none) (b (mod (romfs-hash parent k) dbuckets)))
+                 (next (1+ k)) (sib rom-none) (b (mod (romfs-hash parent k) dbuckets)))
             (declare (type u32 e parent next sib b))
-            (loop while (and (< next *romfs-n*) (= (rn :dir next) 0)) do (setq next (+ next 1)))
+            (loop while (and (< next *romfs-n*) (= (rn :dir next) 0)) do (setq next (1+ next)))
             (when (and (/= k 0) (< next *romfs-n*) (= (rn :parent next) (rn :parent k)))
               (setq sib (rn :toff next)))
             (m32 e parent)
@@ -727,7 +727,7 @@
   "Little-endian u32 at flat address A (unaligned-safe)."
   (declare (type u32 a))
   (logior (mem-read 8 a)
-          (ash (mem-read 8 (+ a 1)) 8)
+          (ash (mem-read 8 (1+ a)) 8)
           (ash (mem-read 8 (+ a 2)) 16)
           (ash (mem-read 8 (+ a 3)) 24)))
 
@@ -828,8 +828,8 @@
                  (if (= d 0)
                      (setq done 1)
                      (progn
-                       (loop while (not (path-sep-p (mem-read 8 (+ p (- len 1))))) do (setq len (- len 1)))
-                       (setq len (- len 1) d (- d 1))
+                       (loop while (not (path-sep-p (mem-read 8 (+ p (1- len))))) do (setq len (1- len)))
+                       (setq len (1- len) d (1- d))
                        (mem-write 32 (+ idx-stk (* 4 d)) (+ (mem-read 32 (+ idx-stk (* 4 d))) 1)))))
                 (t (let* ((nl (wrap 32 (logand e #xFFFF)))
                           (is-dir (if (/= (logand e #x10000) 0) 1 0))
@@ -842,11 +842,11 @@
                          (progn
                            (mem-write 32 (+ last-stk (* 4 d)) c)
                            (if (= is-dir 1)
-                               (if (>= (+ d 1) rom-depth-max)
+                               (if (>= (1+ d) rom-depth-max)
                                    (setq over 1 done 1)
                                    (progn
                                      (mem-write 8 (+ p len) 47)
-                                     (setq len (+ len 1 nl) d (+ d 1))
+                                     (setq len (+ len 1 nl) d (1+ d))
                                      (mem-write 32 (+ idx-stk (* 4 d)) 0)
                                      (mem-write 32 (+ dir-stk (* 4 d)) c)
                                      (mem-write 32 (+ last-stk (* 4 d)) rom-none)))
@@ -855,7 +855,7 @@
                                  (rn-set :src c src)
                                  (rn64-set :size c (if (>= sz 0) (wrap 64 sz) 0))
                                  (rn64-set :src-off c 0)
-                                 (mem-write 32 (+ idx-stk (* 4 d)) (+ di 1)))))))))))))
+                                 (mem-write 32 (+ idx-stk (* 4 d)) (1+ di)))))))))))))
     (setq *stage-top* top)
     over))
 
@@ -981,7 +981,7 @@
                     (let ((child (mem-read 32 (+ child-stk (* 4 d)))))
                       (declare (type u32 child))
                       (if (= child rom-none)
-                          (if (= d 0) (setq done 1) (setq d (- d 1)))
+                          (if (= d 0) (setq done 1) (setq d (1- d)))
                           (if (or (= *ri-dirs-left* 0) (> (+ (wrap 64 child) rom-dir-entry) (wrap 64 dtab-sz)))
                               (setq err -1)
                               (progn
@@ -999,7 +999,7 @@
                                         (declare (type u32 parent last c))
                                         (mem-write 32 (+ child-stk (* 4 d)) (flat-le32 (+ e 4)))
                                         (cond
-                                          ((or (= c *rn-cap*) (>= (+ d 1) rom-depth-max))
+                                          ((or (= c *rn-cap*) (>= (1+ d) rom-depth-max))
                                            (setq err -1))
                                           ((/= (romfs-img-add-files src dtab ftab dtab-sz ftab-sz
                                                                     data-off total child c)
@@ -1007,7 +1007,7 @@
                                            (setq err -1))
                                           (t
                                            (mem-write 32 (+ last-stk (* 4 d)) c)
-                                           (setq d (+ d 1))
+                                           (setq d (1+ d))
                                            (mem-write 32 (+ child-stk (* 4 d)) (flat-le32 (+ e 8)))
                                            (mem-write 32 (+ rnode-stk (* 4 d)) c)
                                            (mem-write 32 (+ last-stk (* 4 d)) rom-none))))))))))))))))))
@@ -1042,10 +1042,10 @@
                   (declare (type u32 es))
                   (rn-set :bdir nd c)
                   (rn-set :toff c doff)
-                  (setq doff (+ doff es) dbytes (+ dbytes es) nd (+ nd 1)))
-                (setq nfiles (+ nfiles 1) fbytes (+ fbytes (entry-size rom-file-entry c))))
+                  (setq doff (+ doff es) dbytes (+ dbytes es) nd (1+ nd)))
+                (setq nfiles (1+ nfiles) fbytes (+ fbytes (entry-size rom-file-entry c))))
             (setq c (rn :next c))))
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     ;; 2. Compute table layout, zero tables, fill hash tables with 0xFF
     (let* ((dbuckets (romfs-buckets nd)) (fbuckets (romfs-buckets nfiles))
            (dhash #x50) (dtab (+ dhash (* 4 dbuckets))) (fhash (+ dtab dbytes)) (ftab (+ fhash (* 4 fbuckets)))
@@ -1077,7 +1077,7 @@
                   (rn-set :toff c off)
                   (rn64-set :data c data)
                   (rn-set :file nf c)
-                  (setq nf (+ nf 1) prev off data (+ data (rn64 :size c))
+                  (setq nf (1+ nf) prev off data (+ data (rn64 :size c))
                         off (+ off (entry-size rom-file-entry c)))))
               (setq c (rn :next c))))))
       ;; 4. Emit directories in BFS order
@@ -1085,9 +1085,9 @@
         (let* ((k (rn :bdir i))
                (e (+ dtab (rn :toff k)))
                (parent (rn :toff (rn :parent k)))
-               (sib (if (and (/= i 0) (< (+ i 1) nd)
-                             (= (rn :parent (rn :bdir (+ i 1))) (rn :parent k)))
-                        (rn :toff (rn :bdir (+ i 1)))
+               (sib (if (and (/= i 0) (< (1+ i) nd)
+                             (= (rn :parent (rn :bdir (1+ i))) (rn :parent k)))
+                        (rn :toff (rn :bdir (1+ i)))
                         rom-none))
                (b (mod (romfs-hash parent k) dbuckets)))
           (declare (type u32 k e parent sib b))
@@ -1225,7 +1225,7 @@
 (defun romfs-cbuf-get32 (off)
   (declare (type u32 off))
   (logior (the u32 (aref *romfs-cache-buf* off))
-          (ash (the u32 (aref *romfs-cache-buf* (+ off 1))) 8)
+          (ash (the u32 (aref *romfs-cache-buf* (1+ off))) 8)
           (ash (the u32 (aref *romfs-cache-buf* (+ off 2))) 16)
           (ash (the u32 (aref *romfs-cache-buf* (+ off 3))) 24)))
 
@@ -1249,8 +1249,8 @@
                 (end plen) (prev-sep 0) (ci 0))
             (declare (type u64 klo khi fp) (type u32 name i end prev-sep ci))
             ;; Canonicalise path before hashing: strip trailing '/'/'\' and collapse duplicate separators to '/'
-            (loop while (and (> end 1) (path-sep-p (mem-read 8 (+ p (- end 1))))) do
-              (setq end (- end 1)))
+            (loop while (and (> end 1) (path-sep-p (mem-read 8 (+ p (1- end))))) do
+              (setq end (1- end)))
             (dotimes (j end)
               (let* ((raw (mem-read 8 (+ p j)))
                      (is-sep (if (path-sep-p raw) 1 0))
@@ -1259,7 +1259,7 @@
                 (when (not (and (= is-sep 1) (= prev-sep 1)))
                   (setq klo (romfs-fnv-u8 klo b)
                         khi (romfs-fnv-u8 (logxor khi (the u64 ci)) b)
-                        ci (+ ci 1)))
+                        ci (1+ ci)))
                 (setq prev-sep is-sep)))
             (when (/= name 0)
               (setq fp (romfs-fnv-u64 fp (wrap 64 mt)))
@@ -1277,7 +1277,7 @@
                       (let ((sz (host-file-dirent-size p plen i)))
                         (declare (type (signed-byte 64) sz))
                         (setq fp (romfs-fnv-u64 fp (wrap 64 (if (>= sz 0) sz 0))))))))
-                (setq i (+ i 1)))
+                (setq i (1+ i)))
               (setq fp (romfs-fnv-u64 fp (the u64 i))
                     *romfs-ck-lo* klo *romfs-ck-hi* khi
                     *romfs-ck-mtime* (wrap 64 mt) *romfs-ck-fp* fp
@@ -1315,7 +1315,7 @@
                               (declare (type (signed-byte 64) sz))
                               (when (or (< sz 0) (/= (wrap 64 sz) (rn64 :size c)))
                                 (setq ok 0)))))))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (when (= ok 1)
             (when (>= (host-file-dirent p plen cnt name #x300) 0)
               (setq ok 0)))))
@@ -1327,7 +1327,7 @@
   (declare (type u32 nm nl))
   (when (= nl 0) (return-from romfs-cache-name-safe-p 0))
   (when (and (= nl 1) (= (pool-byte nm) 46)) (return-from romfs-cache-name-safe-p 0))
-  (when (and (= nl 2) (= (pool-byte nm) 46) (= (pool-byte (+ nm 1)) 46))
+  (when (and (= nl 2) (= (pool-byte nm) 46) (= (pool-byte (1+ nm)) 46))
     (return-from romfs-cache-name-safe-p 0))
   (dotimes (i nl)
     (let ((b (pool-byte (+ nm i))))
@@ -1355,8 +1355,8 @@
     (declare (type u64 node-bytes data-bytes dbytes fbytes digest) (type u32 nparts ndirs nfiles))
     (dotimes (k *romfs-n*)
       (if (= (rn :dir k) 1)
-          (setq ndirs (+ ndirs 1) dbytes (+ dbytes (the u64 (entry-size rom-dir-entry k))))
-          (setq nfiles (+ nfiles 1) fbytes (+ fbytes (the u64 (entry-size rom-file-entry k))))))
+          (setq ndirs (1+ ndirs) dbytes (+ dbytes (the u64 (entry-size rom-dir-entry k))))
+          (setq nfiles (1+ nfiles) fbytes (+ fbytes (the u64 (entry-size rom-file-entry k))))))
     (when (or (= *romfs-n* 0) (= nparts 0) (> nparts +romfs-cache-max-parts+)
               (> ndirs +romfs-cache-max-stamps+)
               (= (romfs-cache-meta-fits-p ndirs nfiles dbytes fbytes) 0))
@@ -1372,7 +1372,7 @@
                                               (wrap 64 (+ *romfs-ck-hi* (the u64 part)))
                                               *romfs-cache-buf* pos) 0)
               (setq ok 0))
-            (setq part (+ part 1) pos 0))
+            (setq part (1+ part) pos 0))
           (when (= ok 1)
             (romfs-cbuf-put32 pos (rn :parent k))
             (romfs-cbuf-put32 (+ pos 4) (rn :name k))
@@ -1391,7 +1391,7 @@
                                               (wrap 64 (+ *romfs-ck-hi* (the u64 part)))
                                               *romfs-cache-buf* pos) 0)
               (setq ok 0))
-            (setq part (+ part 1) pos 0))
+            (setq part (1+ part) pos 0))
           (when (= ok 1)
             (let ((chunk (min (- *romfs-names-used* pidx) (- +romfs-cache-buf-cap+ pos))))
               (declare (type u32 chunk))
@@ -1404,8 +1404,8 @@
                                           (wrap 64 (+ *romfs-ck-hi* (the u64 part)))
                                           *romfs-cache-buf* pos) 0)
           (setq ok 0))
-        (setq part (+ part 1)))
-      (when (or (= ok 0) (/= (- part 1) nparts))
+        (setq part (1+ part)))
+      (when (or (= ok 0) (/= (1- part) nparts))
         (return-from romfs-cache-save 0)))
     ;; 2. Collect all directory mtimes and write header part 0 last.
     (let ((nstamps 0))
@@ -1418,7 +1418,7 @@
             (when (>= mt 0)
               (setf (aref *romfs-stamp-dir* nstamps) k
                     (aref *romfs-stamp-mt* nstamps) (wrap 64 mt))
-              (setq nstamps (+ nstamps 1))))))
+              (setq nstamps (1+ nstamps))))))
       (when (/= nstamps ndirs) (return-from romfs-cache-save 0))
       (romfs-cbuf-put32 0 +romfs-cache-magic+)
       (romfs-cbuf-put32 4 +romfs-cache-ver+)
@@ -1505,7 +1505,7 @@
                           (if (<= pg 0)
                               (setq ok 0)
                               (progn
-                                (setq avail (wrap 32 pg) pos 0 part (+ part 1))
+                                (setq avail (wrap 32 pg) pos 0 part (1+ part))
                                 (dotimes (j avail)
                                   (setq dec-digest (romfs-fnv-u8 dec-digest (aref *romfs-cache-buf* j)))))))))
                   (when (= ok 1)
@@ -1531,10 +1531,10 @@
                               (progn
                                 (if (= dr 1)
                                     (progn
-                                      (setq dec-dirs (+ dec-dirs 1)
+                                      (setq dec-dirs (1+ dec-dirs)
                                             dec-dbytes (+ dec-dbytes (the u64 (name-entry rom-dir-entry nl))))
                                       (when (/= cnt 0) (setq next-child (+ fst cnt))))
-                                    (setq dec-files (+ dec-files 1)
+                                    (setq dec-files (1+ dec-files)
                                           dec-fbytes (+ dec-fbytes (the u64 (name-entry rom-file-entry nl)))))
                                 (rn-set :parent k par)
                                 (rn-set :name k nm)
@@ -1564,7 +1564,7 @@
                         (if (<= pg 0)
                             (setq ok 0)
                             (progn
-                              (setq avail (wrap 32 pg) pos 0 part (+ part 1))
+                              (setq avail (wrap 32 pg) pos 0 part (1+ part))
                               (dotimes (j avail)
                                 (setq dec-digest (romfs-fnv-u8 dec-digest (aref *romfs-cache-buf* j)))))))))
                 (when (and (= ok 1) (< pos avail))
@@ -1574,7 +1574,7 @@
                       (mem-write 8 (+ *rn-pool* pidx j) (aref *romfs-cache-buf* (+ pos j))))
                     (setq pos (+ pos chunk) pidx (+ pidx chunk)))))
               (when (and (= ok 1)
-                         (or (/= pidx nnames) (/= pos avail) (/= (- part 1) nparts)
+                         (or (/= pidx nnames) (/= pos avail) (/= (1- part) nparts)
                              (/= dec-digest hdr-digest)))
                 (setq ok 0))
               ;; Validate every non-root node name, parent-child linkage, directory mtimes, and child sizes
@@ -1636,7 +1636,7 @@
     (setq *stage-top* top)
     (cond
       ((>= h 0)
-       (setq *romfs-kind* +romfs-image+ *romfs-h* (+ h 1) *romfs-size* (wrap 64 (max 0 (host-file-size h))))
+       (setq *romfs-kind* +romfs-image+ *romfs-h* (1+ h) *romfs-size* (wrap 64 (max 0 (host-file-size h))))
        (when (and (= has-mods 1) (/= (romfs-build-layered +romfs-image+ *romfs-size*) 0))
          (say 0 "fs: RomFS image tables could not be layered; using base romfs.bin without mods")))
       ((= has-mods 1)
@@ -1705,7 +1705,7 @@
     (if (< h 0)
         (say 0 "fs: the NRO's file could not be opened again for its RomFS (" (hex (wrap 32 h) 8) "): no RomFS")
         (progn
-          (setq *romfs-kind* +romfs-image+ *romfs-h* (+ h 1) *romfs-size* *nro-romfs-size*
+          (setq *romfs-kind* +romfs-image+ *romfs-h* (1+ h) *romfs-size* *nro-romfs-size*
                 *romfs-base* *nro-romfs-off*)
           (if (and (= (romfs-any-mod-romfs-p) 1) (= (romfs-build-layered +romfs-image+ *nro-romfs-size*) 0))
               (say 1 "fs: the RomFS: layered over NRO, " (udec *romfs-dirs*) " folders, " (udec *romfs-files*)
@@ -1788,10 +1788,10 @@
        (loop while (< lo hi) do
          (let ((mid (+ lo (ash (- hi lo) -1))))
            (declare (type u32 mid))
-           (if (<= (rn64 :data (rn :file mid)) off) (setq lo (+ mid 1)) (setq hi mid))))
+           (if (<= (rn64 :data (rn :file mid)) off) (setq lo (1+ mid)) (setq hi mid))))
        (if (= lo 0)
            (values 0 0 0 0)
-           (let* ((c (rn :file (- lo 1)))
+           (let* ((c (rn :file (1- lo)))
                   (rel (- off (rn64 :data c)))
                   (fsize (rn64 :size c)))
              (declare (type u32 c) (type u64 rel fsize))
@@ -1812,7 +1812,7 @@
                      (t
                       ;; Only take unlocked fast path when file node C is already open in the LRU cache
                       ;; (cold misses fall through to romfs-read under machine lock to open & cache it).
-                      (let ((key (+ c 1))
+                      (let ((key (1+ c))
                             (hit romfs-open-slots))
                         (declare (type u32 key hit))
                         (dotimes (i romfs-open-slots)
@@ -1861,8 +1861,8 @@
                   (loop while (< lo hi) do
                     (let ((mid (+ lo (ash (- hi lo) -1))))
                       (declare (type u32 mid))
-                      (if (<= (rn64 :data (rn :file mid)) o) (setq lo (+ mid 1)) (setq hi mid))))
-                  (let ((c (if (> lo 0) (rn :file (- lo 1)) 0)))
+                      (if (<= (rn64 :data (rn :file mid)) o) (setq lo (1+ mid)) (setq hi mid))))
+                  (let ((c (if (> lo 0) (rn :file (1- lo)) 0)))
                     (declare (type u32 c))
                     (if (and (> lo 0) (< (- o (rn64 :data c)) (rn64 :size c)))
                         (progn (setq n (min left (- (+ (rn64 :data c) (rn64 :size c)) o)))

@@ -234,7 +234,7 @@
       ((high (vmap 16 (lambda (s tv) (wrap 16 (ash (* (sext 16 s) (sext 16 tv)) -16))) s-v t-v))
        (low (vmap 16 (lambda (s tv) (wrap 16 (* s tv))) s-v t-v))
        (am (vmap 16 (lambda (h l) (if (logbitp 15 h) (wrap 16 (+ l 31)) l)) high low))
-       (ah (vmap 16 (lambda (h l m) (if (> l m) (wrap 16 (+ h 1)) h)) high low am)))
+       (ah (vmap 16 (lambda (h l m) (if (> l m) (wrap 16 (1+ h)) h)) high low am)))
     (set-reg rspacch ah)
     (set-reg rspaccm am)
     (set-reg rspaccl 0)
@@ -250,7 +250,7 @@
       ((h-v (reg rspacch)) (m-v (reg rspaccm))
        (down (vmap 16 (lambda (h m) (if (or (logbitp 5 m) (logbitp 15 h) (and (= h 0) (< m 32))) 0 #xFFFF)) h-v m-v))
        (am (vmap 16 (lambda (h m d) (if (/= d 0) (wrap 16 (- m 32)) (if (logbitp 15 h) (logior m 32) m))) h-v m-v down))
-       (ah (vmap 16 (lambda (h m d) (if (and (/= d 0) (< m 32)) (wrap 16 (- h 1)) h)) h-v m-v down)))
+       (ah (vmap 16 (lambda (h m d) (if (and (/= d 0) (< m 32)) (wrap 16 (1- h)) h)) h-v m-v down)))
     (set-reg rspacch ah)
     (set-reg rspaccm am)
     (set-reg rspvr vd (rsp-half-clamped ah am))))
@@ -570,14 +570,14 @@
 
 ;; MFC2: "v = vr_byte(vs, e) << 8 | vr_byte(vs, (e + 1) & 15); r[rt] = (i16)v"
 (defmips mfc2 (:only :rsp) (:asm "mfc2" rt vs e) (:doc "Move From COP2 (a vector register's 16 bits at byte e)")
-  (set-gpr32 rt (sext 16 (logior (ash (vbyte vs e) 8) (vbyte vs (+ e 1))))))
+  (set-gpr32 rt (sext 16 (logior (ash (vbyte vs e) 8) (vbyte vs (1+ e))))))
 
 ;; MTC2: "vr_set_byte(vs, e, r[rt] >> 8); if (e != 15) vr_set_byte(vs, e + 1, r[rt])"
 (defmips mtc2 (:only :rsp) (:asm "mtc2" rt vs e) (:doc "Move To COP2 (16 bits into a vector register at byte e)")
   (let ((v (reg gpr rt)))
     (set-vbyte vs e (bit-field v 8 8))
     (unless (= e 15)
-      (set-vbyte vs (+ e 1) (wrap 8 v)))))
+      (set-vbyte vs (1+ e) (wrap 8 v)))))
 
 ;; CFC2: "switch (vs & 3) { 0: VCO; 1: VCC; default: VCE }", sign-extended from 16 bits
 (defmips cfc2 (:only :rsp) (:asm "cfc2" rt vs) (:doc "Move Control From COP2 (VCO, VCC, VCE)")
@@ -672,10 +672,10 @@
          (base (logandc2 vt 7)) (off (ash e -1)))
     (dotimes (n 8)
       (set-vbyte (+ base off) (* 2 n) (dmem8 (+ begin k)))
-      (setq k (wrap 4 (+ k 1)))
+      (setq k (wrap 4 (1+ k)))
       (set-vbyte (+ base off) (+ (* 2 n) 1) (dmem8 (+ begin k)))
-      (setq k (wrap 4 (+ k 1)))
-      (setq off (wrap 3 (+ off 1))))))
+      (setq k (wrap 4 (1+ k)))
+      (setq off (wrap 3 (1+ off))))))
 
 ;; SBV SSV SLV SDV: "for (n = 0; n < size; n++) dmem_w8(addr + n, vr_byte(vt, (e + n) & 15))"
 (defmacro rsp-store-bytes (size)
@@ -732,7 +732,7 @@
     (dotimes (n 8)
       (let ((b (+ e (* n 2))))
         (set-dmem8 (+ base (wrap 4 (+ index (* n 2))))
-                   (logior (ash (vbyte vt b) 1) (ash (vbyte vt (+ b 1)) -7)))))))
+                   (logior (ash (vbyte vt b) 1) (ash (vbyte vt (1+ b)) -7)))))))
 
 ;; SFV: four lanes >> 7, to every fourth byte: "base = addr & 7; addr &= ~7;
 ;; for (n = 0; n < 4; n++) dmem_w8(addr + ((base + n * 4) & 15), valid[e] ?
@@ -764,6 +764,6 @@
          (k (wrap 4 (- (wrap 3 a) (logandc2 e 1)))) (base (logandc2 a 7)))
     (dotimes (i 8)
       (set-dmem8 (+ base k) (vbyte (+ start i) el))
-      (setq k (wrap 4 (+ k 1)) el (+ el 1))
+      (setq k (wrap 4 (1+ k)) el (1+ el))
       (set-dmem8 (+ base k) (vbyte (+ start i) el))
-      (setq k (wrap 4 (+ k 1)) el (+ el 1)))))
+      (setq k (wrap 4 (1+ k)) el (1+ el)))))

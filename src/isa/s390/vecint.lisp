@@ -266,13 +266,13 @@
 (def-vector vsl "Vector Shift Left"
   (let ((a (vin r2)) (b (vin r3)))
     (declare (type (unsigned-byte 128) a b))
-    (vout r1 (vlanes-be 8 (i) (ash (logior (ash (el 8 a i) 8) (if (= i 15) 0 (el 8 a (logand (+ i 1) 15))))
+    (vout r1 (vlanes-be 8 (i) (ash (logior (ash (el 8 a i) 8) (if (= i 15) 0 (el 8 a (logand (1+ i) 15))))
                                    (- (wrap 3 (el 8 b i)) 8))))))
 (defmacro def-shift-right (name doc left)
   `(def-vector ,name ,doc
      (let ((a (vin r2)) (b (vin r3)))
        (declare (type (unsigned-byte 128) a b))
-       (vout r1 (vlanes-be 8 (i) (ash (logior (ash (if (= i 0) ,left (el 8 a (logand (- i 1) 15))) 8) (el 8 a i))
+       (vout r1 (vlanes-be 8 (i) (ash (logior (ash (if (= i 0) ,left (el 8 a (logand (1- i) 15))) 8) (el 8 a i))
                                       (- (wrap 3 (el 8 b i)))))))))
 (def-shift-right vsrl "Vector Shift Right Logical" 0)
 (def-shift-right vsra "Vector Shift Right Arithmetic" (if (= (bit-at a 127) 1) #xFF 0))

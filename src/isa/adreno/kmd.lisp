@@ -266,7 +266,7 @@
 ;; 4, 8 or 16, of which N is a multiple): core's texel plans' :COPY and (:SWAP n) in bulk
 (defhost host-adreno-map-from-guest ((map u32) (off u64) (ea u32) (n u32) (swap u32)) nil
   (let ((m (cdr (assoc map *kmd-maps*))))
-    (dotimes (i n) (setf (aref m (+ off (logxor i (- swap 1)))) (mem-read 8 (wrap 32 (+ ea i)))))) nil)
+    (dotimes (i n) (setf (aref m (+ off (logxor i (1- swap)))) (mem-read 8 (wrap 32 (+ ea i)))))) nil)
 (defhost host-adreno-errno () s32 *kmd-errno*)
 (defhost host-adreno-say-errno ((e s32)) nil
   (host-write-string (if (= e 2) "No such file or directory" "an error")) nil)

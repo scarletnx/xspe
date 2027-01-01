@@ -83,7 +83,7 @@
   (let* ((start (logior (ash (logand (aref (cga-crtc c) 12) #x3F) 8) (aref (cga-crtc c) 13)))
          (o (* 2 (+ start (* row (cga-cols c)) col))))
     (declare (type u32 start o))
-    (logior (cga-mem-read c o) (ash (cga-mem-read c (+ o 1)) 8))))
+    (logior (cga-mem-read c o) (ash (cga-mem-read c (1+ o)) 8))))
 
 (defun cga-size (c)
   "width + 65536 height of the picture"

@@ -56,7 +56,7 @@
   (declare (type u8 port))
   (let ((b (* port card-bytes)))
     (dotimes (i #x2000) (setf (aref *card-data* (+ b i)) 0))
-    (setf (aref *card-data* b) 77 (aref *card-data* (+ b 1)) 67)          ; "MC"
+    (setf (aref *card-data* b) 77 (aref *card-data* (1+ b)) 67)          ; "MC"
     (card-frame-checksum port 0)
     (loop for f from 1 to 15 do
       (let ((o (+ b (* f 128))))

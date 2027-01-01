@@ -95,14 +95,14 @@
   (declare (type (unsigned-byte 32) word-addr))
   (let* ((ba (logand (ash word-addr 1) #x7FFFFE))
          (lo (avr-flash-read8-hook ba))
-         (hi (avr-flash-read8-hook (+ ba 1))))
+         (hi (avr-flash-read8-hook (1+ ba))))
     (logior lo (ash hi 8))))
 
 (defun avr-flash-write16 (word-addr val)
   (declare (type (unsigned-byte 32) word-addr) (type (unsigned-byte 16) val))
   (let ((ba (logand (ash word-addr 1) #x7FFFFE)))
     (avr-flash-write8-hook ba (bit-field val 0 8))
-    (avr-flash-write8-hook (+ ba 1) (bit-field val 8 8)))
+    (avr-flash-write8-hook (1+ ba) (bit-field val 8 8)))
   0)
 
 (defun avr-eeprom-read (cpu addr)
@@ -229,13 +229,13 @@
   "Read 16-bit little-endian register pair r[LO-REG+1]:r[LO-REG]."
   (declare (type avr cpu) (type (unsigned-byte 8) lo-reg))
   (logior (aref (avr-r cpu) lo-reg)
-          (ash (aref (avr-r cpu) (+ lo-reg 1)) 8)))
+          (ash (aref (avr-r cpu) (1+ lo-reg)) 8)))
 
 (defun avr-pair-write (cpu lo-reg val)
   "Write 16-bit little-endian register pair r[LO-REG+1]:r[LO-REG]."
   (declare (type avr cpu) (type (unsigned-byte 8) lo-reg) (type (unsigned-byte 16) val))
   (setf (aref (avr-r cpu) lo-reg) (bit-field val 0 8))
-  (setf (aref (avr-r cpu) (+ lo-reg 1)) (bit-field val 8 8))
+  (setf (aref (avr-r cpu) (1+ lo-reg)) (bit-field val 8 8))
   nil)
 
 (defun avr-push8 (cpu val)
@@ -243,7 +243,7 @@
   (declare (type avr cpu) (type (unsigned-byte 8) val))
   (let ((sp (avr-sp cpu)))
     (avr-data-write cpu sp val)
-    (setf (avr-sp cpu) (wrap 16 (- sp 1))))
+    (setf (avr-sp cpu) (wrap 16 (1- sp))))
   nil)
 
 (defun avr-pop8 (cpu)
@@ -283,7 +283,7 @@
   (declare (type avr cpu))
   (let* ((at (avr-npc cpu))
          (w (avr-flash-read16 at)))
-    (setf (avr-npc cpu) (wrap 22 (+ at 1)))
+    (setf (avr-npc cpu) (wrap 22 (1+ at)))
     w))
 
 (defun avr-two-word-p (word)
@@ -332,7 +332,7 @@
              ;; Fill 16-bit word r1:r0 into temporary page buffer at byte offset Z[7:1]<<1
              (let ((off (logand zaddr #xFE)))
                (setf (aref buf off) (aref (avr-r cpu) 0)
-                     (aref buf (+ off 1)) (aref (avr-r cpu) 1)))))
+                     (aref buf (1+ off)) (aref (avr-r cpu) 1)))))
           ;; Clear self-programming action bits after SPM completes
           (setf (avr-spmcsr cpu) (logand csr #xE0)))))
   0)

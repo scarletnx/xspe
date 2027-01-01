@@ -38,7 +38,7 @@
         (when (or (= cur (pair-modules)) (= cur slot))
           (setf (aref ht b) slot)
           (return-from pair-mod-ht-insert nil)))
-      (setq b (logand (+ b 1) (pair-mod-ht-mask)))))
+      (setq b (logand (1+ b) (pair-mod-ht-mask)))))
   nil)
 
 (defun pair-mod-ht-remove (c slot key)
@@ -56,10 +56,10 @@
         (declare (type u32 cur))
         (when (= cur (pair-modules)) (return-from pair-mod-ht-remove nil))
         (when (= cur slot) (setq hole b) (return)))
-      (setq b (logand (+ b 1) (pair-mod-ht-mask))))
+      (setq b (logand (1+ b) (pair-mod-ht-mask))))
     (when (< hole (pair-mod-ht-cap))
       (setf (aref ht hole) (pair-modules))
-      (let ((cur-b (logand (+ hole 1) (pair-mod-ht-mask))))
+      (let ((cur-b (logand (1+ hole) (pair-mod-ht-mask))))
         (declare (type u32 cur-b))
         (dotimes (step (pair-mod-ht-cap))
           (declare (ignore step))
@@ -74,7 +74,7 @@
                 (setf (aref ht hole) e
                       (aref ht cur-b) (pair-modules)
                       hole cur-b))))
-          (setq cur-b (logand (+ cur-b 1) (pair-mod-ht-mask)))))))
+          (setq cur-b (logand (1+ cur-b) (pair-mod-ht-mask)))))))
   nil)
 
 (defun pair-module-find (c key)
@@ -85,7 +85,7 @@
     (when (and (< hint (pc-mod-count c))
                (/= (aref (pc-mod-handle c) hint) 0)
                (= (aref (pc-mod-key c) hint) key))
-      (return-from pair-module-find (+ hint 1))))
+      (return-from pair-module-find (1+ hint))))
   (let ((ht (pc-mod-ht c))
         (b (pair-mod-hash-bucket key)))
     (declare (type u32 b))
@@ -97,8 +97,8 @@
         (when (and (/= (aref (pc-mod-handle c) i) 0)
                    (= (aref (pc-mod-key c) i) key))
           (setf (pc-mod-last c) i)
-          (return-from pair-module-find (+ i 1))))
-      (setq b (logand (+ b 1) (pair-mod-ht-mask))))))
+          (return-from pair-module-find (1+ i))))
+      (setq b (logand (1+ b) (pair-mod-ht-mask))))))
 
 (defun pair-module-store (c p key handle &optional (keep-first 1))
   "the module HANDLE of KEY kept -> its slot + 1; when KEEP-FIRST = 1 a full cache skips the pinned
@@ -109,12 +109,12 @@
     (if (< (pc-mod-count c) (pair-modules))
         (progn
           (setq slot (pc-mod-count c))
-          (setf (pc-mod-count c) (+ slot 1)))
+          (setf (pc-mod-count c) (1+ slot)))
         (progn
           (setq slot (pc-mod-next c))
           (when (and (= keep-first 1) (= (aref (pc-mod-key c) slot) 1))
-            (setq slot (mod (+ slot 1) (pair-modules))))
-          (setf (pc-mod-next c) (mod (+ slot 1) (pair-modules)))))
+            (setq slot (mod (1+ slot) (pair-modules))))
+          (setf (pc-mod-next c) (mod (1+ slot) (pair-modules)))))
     (let ((old (aref (pc-mod-handle c) slot)))
       (declare (type u64 old))
       (unless (= old 0)
@@ -123,7 +123,7 @@
     (setf (aref (pc-mod-key c) slot) key (aref (pc-mod-handle c) slot) handle)
     (pair-mod-ht-insert c slot key)
     (setf (pc-mod-last c) slot)
-    (+ slot 1)))
+    (1+ slot)))
 
 (defun pair-cs-pipeline (c key module)
   "compute pipeline of MODULE cached in C by KEY -> its handle, 0 on failure"
@@ -458,8 +458,8 @@
                        (t 1))))
     (declare (type boolean is-cube is-arr) (type u32 layers))
     (when (and is-arr (> layers 1) (> layer-stride 0))
-      (let ((rw (aref (pr-target-width p) (- tgt 1)))
-            (rh (aref (pr-target-height p) (- tgt 1)))
+      (let ((rw (aref (pr-target-width p) (1- tgt)))
+            (rh (aref (pr-target-height p) (1- tgt)))
             (base-addr (gfx-ref g texture u address)))
         (declare (type u32 rw rh) (type u64 base-addr))
         (when (and is-cube (/= rw rh))
@@ -469,9 +469,9 @@
             (let ((mt (present-target-at-sized p (wrap 64 (+ base-addr (* (the u64 sl) (the u64 layer-stride)))) rw rh 0)))
               (declare (type u32 mt))
               (unless (and (/= mt 0)
-                           (>= (aref (pr-target-width p) (- mt 1)) rw)
-                           (>= (aref (pr-target-height p) (- mt 1)) rh)
-                           (= (present-surface-vk-format (aref (pr-target-format p) (- mt 1))) vk))
+                           (>= (aref (pr-target-width p) (1- mt)) rw)
+                           (>= (aref (pr-target-height p) (1- mt)) rh)
+                           (= (present-surface-vk-format (aref (pr-target-format p) (1- mt))) vk))
                 (return-from pair-prepare-rtt-array (values 0 0))))))
         (multiple-value-bind (mc slot)
             (present-target-mipchain-get p img rw rh layers 1 vk (if is-cube 1 0))
@@ -482,9 +482,9 @@
             (dotimes (sl layers)
               (let* ((mt (if (= sl 0) tgt
                              (present-target-at-sized p (wrap 64 (+ base-addr (* (the u64 sl) (the u64 layer-stride)))) rw rh 0)))
-                     (mimg (aref (pr-target-image p) (- mt 1))))
+                     (mimg (aref (pr-target-image p) (1- mt))))
                 (declare (type u32 mt mimg))
-                (present-target-touch p (- mt 1))
+                (present-target-touch p (1- mt))
                 (rtcache-touch mimg)
                 (host-vkp-copy-image-slice mc sl mimg rw rh)
                 (host-vkp-image-use mimg 1)
@@ -569,7 +569,7 @@
                 (aref (vkc-crop-flags c) slot) 0 (aref (vkc-crop-vkf c) slot) vkf
                 (aref (vkc-crop-rt-gen c) slot) (logior 1 (ash (+ (pr-pass-serial p) 1) 1))
                 (aref (vkc-crop-used c) slot) 1
-                (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
+                (vkc-crop-next c) (mod (1+ slot) (+vkcache-crops+)))
           img)))))
 
 (defmacro pair-prepare-sampled-unit

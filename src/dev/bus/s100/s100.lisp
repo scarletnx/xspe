@@ -194,7 +194,7 @@
   (let ((lo (aref (s100-rom b) (logand off #xFFF))))
     (declare (type u32 lo))
     (if (= bytes 2)
-        (logior lo (ash (aref (s100-rom b) (logand (+ off 1) #xFFF)) 8))
+        (logior lo (ash (aref (s100-rom b) (logand (1+ off) #xFFF)) 8))
         lo)))
 
 (defun s100-ram-read (b addr bytes)

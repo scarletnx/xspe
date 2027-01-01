@@ -27,7 +27,7 @@
         (declare (type U v) (type :size n))
         (loop while (>= v (cast U base)) do
           (setq v (truncate v (cast U base)))
-          (setq n (+ n 1)))
+          (setq n (1+ n)))
         (when (< (cast :size (p- last first)) n)
           (ret (make "to_chars_result" last "errc::value_too_large")))
         (let ((p (p+ first n))
@@ -35,7 +35,7 @@
           (declare (type (:ptr :char) p) (type :size i))
           (setq v value)
           (loop while (> i 0) do
-            (setq i (- i 1))
+            (setq i (1- i))
             (setq p (p- p 1))
             (op "=" (deref p) (deref (p+ (text "0123456789abcdefghijklmnopqrstuvwxyz") (cast :int (rem v (cast U base))))))
             (setq v (truncate v (cast U base))))
@@ -48,7 +48,7 @@
           (when (or (= c (deref (p+ (text "0123456789abcdefghijklmnopqrstuvwxyz") i)))
                     (= c (deref (p+ (text "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") i))))
             (ret i))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
         (ret base)))
     (:function "to_chars" ((first (:ptr :char)) (last (:ptr :char)) (value :bool) (base :int :default 10)) "to_chars_result"
       (:clause "[charconv.syn]" :deleted t))
@@ -168,7 +168,7 @@
           (setq p (p+ p 1)))
         (let ((most (cast U (max-of T))))
           (declare (type U most))
-          (when negative (setq most (cast U (+ most 1))))
+          (when negative (setq most (cast U (1+ most))))
           (loop while (and (not (p= p last)) (< ("__digit_value" (deref p) base) base)) do
             (let ((d (cast U ("__digit_value" (deref p) base))))
               (declare (type U d))

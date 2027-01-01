@@ -29,7 +29,7 @@
 
 (defmacro pixel-spans-meet (a na b nb size)
   "do NA places from A and NB from B, both around SIZE (a power of two), have one in common?"
-  `(or (< (logand (- ,b ,a) ,(- size 1)) ,na) (< (logand (- ,a ,b) ,(- size 1)) ,nb)))
+  `(or (< (logand (- ,b ,a) ,(1- size)) ,na) (< (logand (- ,a ,b) ,(1- size)) ,nb)))
 
 (defmacro define-pixel-reach (name isa (memory columns rows) &rest insns)
   (dolist (n (list columns rows)) (unless (= (logcount n) 1) (error "define-pixel-reach ~S: ~D is no power of two" name n)))

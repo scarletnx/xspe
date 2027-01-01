@@ -80,7 +80,7 @@
          (level (if (logbitp 0 vs) (nr8 (+ view 2)) 0))
          (base-layer (if (logbitp 1 vs) (nr16 (+ view 6)) 0))
          (eff-fmt (if (logbitp 2 vs) (nr16 (+ view 4)) fmt))
-         (eff-target (if (logbitp 3 vs) (nr8 (+ view 1)) orig-target))
+         (eff-target (if (logbitp 3 vs) (nr8 (1+ view)) orig-target))
          (rx (sext 32 (nr32 region)))
          (ry (sext 32 (nr32 (+ region 4))))
          (rz (max 0 (sext 32 (nr32 (+ region 8)))))
@@ -126,7 +126,7 @@
                  (type (unsigned-byte 64) level-off layer-sz)
                  (type (signed-byte 32) ux uy urw urh))
         (unless is-3d
-          (loop while (and (> lbh 0) (<= uh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1))))
+          (loop while (and (> lbh 0) (<= uh (ash 8 (1- lbh)))) do (setq lbh (1- lbh))))
         (values base-gva is-3d linear pitch bpb uw uh ld lbh level-off layer-sz base-layer eff-fmt
                 ux uy rz urw urh (max 0 rd) lbd)))))
 
@@ -191,7 +191,7 @@
   "emit one DMA copy between linear buffer BUF-GVA and linear or block-linear texture slice TEX-GVA"
   (declare (type (unsigned-byte 64) cb buf-gva tex-gva)
            (type (unsigned-byte 32) buf-pitch tex-pitch bpb lbh lbd uw uh td tl ux uy row-bytes rows))
-  (let* ((b-off (if flip-buf-y-p (* (- rows 1) buf-pitch) 0))
+  (let* ((b-off (if flip-buf-y-p (* (1- rows) buf-pitch) 0))
          (b-gva (+ buf-gva b-off))
          (b-pitch (if flip-buf-y-p (wrap 32 (- buf-pitch)) buf-pitch))
          (t-gva (if linear (+ tex-gva (* uy tex-pitch) (* ux bpb)) tex-gva))
@@ -258,8 +258,8 @@
             (let* ((row-bytes (the (unsigned-byte 32) row-bytes64))
                    (buf-pitch (nvn-copy-pitch cb row-bytes))
                    (slice-bytes (if (> buf-pitch 0) (nvn-copy-image-stride cb buf-pitch urh) 0))
-                   (urh1 (the (unsigned-byte 64) (- urh 1)))
-                   (rd1 (the (unsigned-byte 64) (- rd 1)))
+                   (urh1 (the (unsigned-byte 64) (1- urh)))
+                   (rd1 (the (unsigned-byte 64) (1- rd)))
                    (rows-span (* (the (unsigned-byte 64) buf-pitch) urh1))
                    (limit-rows (- #xFFFFFFFFFFFFFFFF row-bytes))
                    (mir-x (/= (logand flags +nvn-copy-mirror-x+) 0))

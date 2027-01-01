@@ -58,7 +58,7 @@
       +sgst-error-invalid-argument+
       (let ((h 0))
         (dotimes (k +sgst-handles+)
-          (when (and (= h 0) (= (aref *sgst-open* (+ k 1)) 0)) (setq h (+ k 1))))
+          (when (and (= h 0) (= (aref *sgst-open* (1+ k)) 0)) (setq h (1+ k))))
         (when (= h 0) (setq h 1))
         (setf (aref *sgst-open* h) 1)
         h)))

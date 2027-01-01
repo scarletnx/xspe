@@ -234,7 +234,7 @@
   (let* ((octave (ash rate -2))
          (every (ash 1 (- 11 (min 11 octave)))))        ; clocks a turn
     (declare (type u8 octave) (type u16 every))
-    (if (or (< rate 2) (/= (logand count (- every 1)) 0))
+    (if (or (< rate 2) (/= (logand count (1- every)) 0))
         0
         (let* ((turn (logand (floor count every) 7))
                ;; the eight turns of each of the four, a bit a turn; below 8 the chip has only the first and the third
@@ -261,7 +261,7 @@ COUNT, by the registers' rates and the key's SCALE: (logior (ash state 16) level
       (declare (type u8 rate inc))
       (cond ((/= st 1) (setq eg (min 1023 (+ eg inc))))
             ;; a sixteenth of what is left, INC times; the two highest rates are at 0 since the key went down
-            ((< rate 62) (setq eg (- eg (ash (+ (* (+ eg 1) inc) 15) -4)))))
+            ((< rate 62) (setq eg (- eg (ash (+ (* (1+ eg) inc) 15) -4)))))
       (when (and (= st 4) (= eg 1023)) (setq st 0))
       (logior (ash (the u32 st) 16) eg))))
 
@@ -311,7 +311,7 @@ Returns packed u32: bits 0..15=EG, bits 16..17=ST, bit 18=INV, bit 19=1 to reset
            (declare (type u8 eff inc))
            (when (> inc 0)
              ;; Hardware attack curve: eg += (~eg * inc) >> 4
-             (let ((delta (ash (+ (* (+ eg 1) inc) 15) -4)))
+             (let ((delta (ash (+ (* (1+ eg) inc) 15) -4)))
                (declare (type u32 delta))
                (if (<= eg delta)
                    (setq eg 0 st 1)

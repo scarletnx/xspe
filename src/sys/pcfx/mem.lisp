@@ -174,7 +174,7 @@
   "Side-effect-free little-endian 32-bit read at 32-bit V810 memory address A."
   (declare (type u32 a))
   (logior (pcfx-peek8 a)
-          (ash (pcfx-peek8 (wrap 32 (+ a 1))) 8)
+          (ash (pcfx-peek8 (wrap 32 (1+ a))) 8)
           (ash (pcfx-peek8 (wrap 32 (+ a 2))) 16)
           (ash (pcfx-peek8 (wrap 32 (+ a 3))) 24)))
 

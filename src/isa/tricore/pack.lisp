@@ -44,7 +44,7 @@
               (tc-update-v-av cpu
                               (logior ,@(loop for r in xs collect `(,in-range ,width ,r)))
                               (logior ,@(loop for r in xs
-                                              collect `(logxor (bit-field (wrap 32 ,r) ,(- width 1) 1)
+                                              collect `(logxor (bit-field (wrap 32 ,r) ,(1- width) 1)
                                                                (bit-field (wrap 32 ,r) ,(- width 2) 1))))))))))
 
 (def-tc-lane-arith

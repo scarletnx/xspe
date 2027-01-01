@@ -41,7 +41,7 @@
     (declare (type (unsigned-byte 32) r) (type (unsigned-byte 8) i))
     (loop (when (= i 32) (return))
           (setq r (logior r (ash (logand (ash x (- i)) 1) (- 31 i))))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
     r))
 
 (defmacro shl32 (x n) "X shifted left by N (0..31), in 32 bits" `(ash (logand ,x (ash #xFFFFFFFF (- ,n))) ,n))
@@ -68,7 +68,7 @@
 (defmacro first-free (mask)
   "the lowest bit of the 8-bit MASK that is 0, or 8"
   `(let ((m ,mask) (k 0))
-     (loop (when (or (= k 8) (= (logand (ash m (- k)) 1) 0)) (return)) (setq k (+ k 1)))
+     (loop (when (or (= k 8) (= (logand (ash m (- k)) 1) 0)) (return)) (setq k (1+ k)))
      k))
 
 ;; the hub operations ([P1MAN] COGID, COGINIT, COGSTOP, LOCKNEW, LOCKRET,
@@ -136,7 +136,7 @@
       (coginit . (hubop-form 2))
       (cogstop . (hubop-form 3))
       ;; DJNZ: D - 1, a jump to S when it is not 0
-      (djnz . (let ((r (wrap 32 (- dv 1)))) (when (/= r 0) (jump-to sv)) (values r (zero-p r) (if (= dv 0) 1 0))))
+      (djnz . (let ((r (wrap 32 (1- dv)))) (when (/= r 0) (jump-to sv)) (values r (zero-p r) (if (= dv 0) 1 0))))
       (hubop . (let ((op (logand sv 7)))
                  (cond ((= op 0) (hubop-form 0)) ((= op 1) (hubop-form 1)) ((= op 2) (hubop-form 2))
                        ((= op 3) (hubop-form 3)) ((= op 4) (hubop-form 4)) ((= op 5) (hubop-form 5))

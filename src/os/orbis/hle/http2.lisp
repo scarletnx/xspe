@@ -39,7 +39,7 @@
   "the new handle ID's settings: its template's (PARENT a slot), or the defaults"
   (declare (type u64 id parent))
   (when (< id #x80000000)
-    (let ((s (- id 1)))
+    (let ((s (1- id)))
       (if (and (< parent +h2-handles+) (= (aref *h2-kind* parent) +h2-template+))
           (setf (aref *h2-flags* s) (aref *h2-flags* parent) (aref *h2-redirect* s) (aref *h2-redirect* parent)
                 (aref *h2-box* s) (aref *h2-box* parent))
@@ -49,7 +49,7 @@
 
 ;; (memid sslid poolsize maxConcurrentRequest) -> a context id
 (defhle "libSceHttp2" "sceHttp2Init" :ret :i32 :args ((memid :i32) (sslid :i32) (poolsize :usize) (maxreq :i32))
-  (let ((id (h2-new +h2-context+ 0))) (when (< id #x80000000) (setf (aref *h2-pool* (- id 1)) poolsize)) id))
+  (let ((id (h2-new +h2-context+ 0))) (when (< id #x80000000) (setf (aref *h2-pool* (1- id)) poolsize)) id))
 ;; (ctx userAgent httpVer isAutoProxyConf)
 (defhle "libSceHttp2" "sceHttp2CreateTemplate" :ret :i32 :args ((ctx :i32) (ua :addr) (ver :i32) (proxy :i32))
   (let ((s (h2-of ctx +h2-context+))) (if (= s +h2-handles+) +http2-error-invalid-id+ (h2-made (h2-new +h2-template+ s) +h2-handles+))))
@@ -175,7 +175,7 @@
                   (if (/= e 0)
                       e
                       (let ((id (h2-made (h2-new +h2-request+ s) s)))
-                        (when (< id #x80000000) (setf (aref *h2-ws* (- id 1)) 1))
+                        (when (< id #x80000000) (setf (aref *h2-ws* (1- id)) 1))
                         id)))))))))
 (defun ws-send (req opt)
   (declare (type u64 req opt))

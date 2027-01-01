@@ -34,7 +34,7 @@
   (let ((a (if (< off #x30000) off (mod off #x30000))))
     (declare (type u32 a))
     (logior (ash (mem-read 8 (+ +gfxram+ a)) 8)
-            (mem-read 8 (+ +gfxram+ (logand (+ a 1) #x3FFFF))))))
+            (mem-read 8 (+ +gfxram+ (logand (1+ a) #x3FFFF))))))
 
 (defun cps-base-off (reg-idx)
   "decode CPS-A base register REG-IDX to byte offset inside 192 KiB GFX RAM"

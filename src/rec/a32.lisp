@@ -146,12 +146,12 @@
                  t)
                nil)))
         `(let* ((at ,pc) (wide ,bytes) (n (aref *rec-len* ,slot)) (mask (aref *rec-mask* ,slot))
-                (m (min (- n 1) (ctz 64 (lognot mask)))) (cost (,(g "FETCH-CYCLES") at m wide)))
+                (m (min (1- n) (ctz 64 (lognot mask)))) (cost (,(g "FETCH-CYCLES") at m wide)))
            (declare (type u32 at wide n m) (type u64 mask cost))
            (if (,(g "CPU-BLOCK-FITS") (wrap 32 cost) n)
                (progn
                  (setq *rec-board-pc* at *rec-board-n* n *rec-board-mask* mask *rec-board-charged* 0
-                       *rec-board-end* (wrap 32 (+ at (* n wide))) *rec-board-acts* (if (logbitp (- n 1) mask) 0 1)
+                       *rec-board-end* (wrap 32 (+ at (* n wide))) *rec-board-acts* (if (logbitp (1- n) mask) 0 1)
                        *rec-board-bytes* wide *rec-board-done* 0)
                  t)
                nil)))))
@@ -286,7 +286,7 @@
                      (declare (type u32 bytes slot n j) (type u64 r))
                      (when (< j n)
                        (let* ((k (min (- n j) (ctz 64 (lognot (ash (aref *rec-mask* slot) (- j))))))
-                              (m (if (< (+ j k) n) k (- k 1))) ; with the interpreted one, or the last native, M + 1
+                              (m (if (< (+ j k) n) k (1- k))) ; with the interpreted one, or the last native, M + 1
                               (i0 ,(if (build-has :a32-cycles) '(ash (aref *rec-board-idle-0* slot) (- j)) 0))
                               (i1 ,(if (build-has :a32-cycles) '(ash (aref *rec-board-idle-1* slot) (- j)) 0))
                               (im ,(if (build-has :a32-cycles) '(ash (aref *rec-board-idle-m* slot) (- j)) 0))
@@ -296,7 +296,7 @@
                                      cost
                                      (logior (ldb (byte 12 0) cost) (ash (ldb (byte 12 32) cost) 12)
                                              (ash (ldb (byte 6 0) (- (ldb (byte 15 32) cost) (ldb (byte 15 48) cost))) 24)
-                                             (ash (if (logbitp 47 cost) 1 (wrap 32 (+ from (* (+ m 1) bytes)))) 32))))))
+                                             (ash (if (logbitp 47 cost) 1 (wrap 32 (+ from (* (1+ m) bytes)))) 32))))))
                      (unless (= site 0) (setf (aref *rec-board-sites* site) r))
                      r))))
              '((declaim (type u32 *rec-board-charged*) (type u64 *rec-board-mask*))
@@ -328,7 +328,7 @@
                 `(let* ((site *rec-board-site*) (r (aref *rec-board-sites* site)) (pc (arm-pc cpu)) (from (rec-fetch-at pc bytes)))
                    (declare (type u32 site pc from) (type u64 r))
                    (when (= r 0) (setq r (rec-site-fill site pc)))
-                   (unless (= site 0) (setq *rec-board-site* (+ site 1)))
+                   (unless (= site 0) (setq *rec-board-site* (1+ site)))
                    (cond ((logbitp 31 r) nil)
                          ((,(g "CPU-LOOP-ACTS-P")) t)
                          ((logbitp 30 r)
@@ -354,7 +354,7 @@
                            (progn
                              (setq k (min (- n j) (ctz 64 (lognot (ash mask (- j))))))
                              (>= (+ ,(g "*CYCLES*")
-                                    (,(g "FETCH-CYCLES") (wrap 32 (+ *rec-board-pc* (* j bytes))) (if (< (+ j k) n) k (- k 1)) bytes))
+                                    (,(g "FETCH-CYCLES") (wrap 32 (+ *rec-board-pc* (* j bytes))) (if (< (+ j k) n) k (1- k)) bytes))
                                  (,(g "CPU-DUE")))))))))))))
 
 (define-board-steps)
@@ -504,7 +504,7 @@
                        (return total))
                      ;; the page above the pc and what REC-KEY has with it (41 bits): one key for one block. The page
                      ;; counts from 1, as no key is 0 (sys.lisp): the first page mapped at address 0 has a pc of 0 too
-                     (let* ((key (logior (rec-key cpu) (ash (the u64 (+ page 1)) 41)))
+                     (let* ((key (logior (rec-key cpu) (ash (the u64 (1+ page)) 41)))
                             (slot (rec-sys-lookup pc key page)) (len (aref *rec-len* slot)))
                        (declare (type u64 key) (type u32 slot len))
                        (when (> len left)
@@ -570,7 +570,7 @@
                   table has no room left, and each is then worked out when it comes"
                  (declare (type u32 slot))
                  (let* ((n (aref *rec-len* slot)) (mask (aref *rec-mask* slot)) (bytes (if (= *rec-mode* 0) 4 2))
-                        (m (if (= n 0) 0 (min (- n 1) (ctz 64 (lognot mask)))))
+                        (m (if (= n 0) 0 (min (1- n) (ctz 64 (lognot mask)))))
                         (sites (- n (logcount (logand mask (if (>= n 64) #xFFFFFFFFFFFFFFFF (- (ash 1 n) 1)))))) (site 0))
                    (declare (type u32 n bytes m sites site) (type u64 mask))
                    (unless (= *rec-board-sites-gen* *rec-gen*) ; every block was dropped (REC-RESET)
@@ -597,8 +597,8 @@
                           (setq *rec-board-sites-missed* (wrap 32 (+ *rec-board-sites-missed* 1)))))))
                    (setf (aref *rec-board-heads* (* 2 slot)) 0
                          (aref *rec-board-heads* (+ (* 2 slot) 1))
-                         (logior n (ash (* n bytes) 8) (ash (* (+ m 1) bytes) 20)
-                                 (if (or (= n 0) (logbitp (- n 1) mask)) 0 (ash 1 31)) (ash site 32)))
+                         (logior n (ash (* n bytes) 8) (ash (* (1+ m) bytes) 20)
+                                 (if (or (= n 0) (logbitp (1- n) mask)) 0 (ash 1 31)) (ash site 32)))
                    ,@(when (build-has :a32-cycles)
                        '((setf (aref *rec-board-idle-0* slot) *rec-idle-0* (aref *rec-board-idle-1* slot) *rec-idle-1*
                                (aref *rec-board-idle-m* slot) *rec-idle-m*))))
@@ -639,9 +639,9 @@
                t
                (let ((to (aref *rec-cell-to* cell)))
                  (declare (type u32 to))
-                 (if (or (= to 0) (/= (aref *rec-tag* (- to 1)) (wrap 64 (+ (rec-key cpu) 1))))
+                 (if (or (= to 0) (/= (aref *rec-tag* (1- to)) (wrap 64 (+ (rec-key cpu) 1))))
                      t
-                     (let ((slot (- to 1)))
+                     (let ((slot (1- to)))
                        (declare (type u32 slot))
                        (not (rec-board-start slot (arm-pc cpu)
                                              (if (= (ldb (byte 1 5) (arm-cpsr cpu)) 1) 2 4))))))))
@@ -751,12 +751,12 @@
                (loop
                  (when (or early (>= k len)) (return))
                  (let ((leave (rec-step cpu 0)))
-                   (setq k (+ k 1))
-                   (when (and leave (or (< k len) (not (logbitp (- k 1) mask))))
+                   (setq k (1+ k))
+                   (when (and leave (or (< k len) (not (logbitp (1- k) mask))))
                      (setq early t))))
                (if early
                    (progn (setq *ref-chain-native* (+ *ref-chain-native*
-                                                      (logcount (logand mask (- (ash 1 (- k 1)) 1)))))
+                                                      (logcount (logand mask (- (ash 1 (1- k)) 1)))))
                           (return (+ *ref-chain-total* k)))
                    (setq *ref-chain-native* (+ *ref-chain-native*
                                                (logcount (if (>= k 64) mask (logand mask (- (ash 1 k) 1)))))

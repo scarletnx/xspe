@@ -164,11 +164,11 @@
           (cnt (hpdisk-tape-wr-cnt d))
           (pos (hpdisk-tape-pos d)))
       (declare (type u32 start cnt pos))
-      (when (< (+ start 1) +hp-tape-cap+)
-        (setf (aref (hpdisk-tape-mem d) (+ start 1)) (wrap 16 cnt)))
+      (when (< (1+ start) +hp-tape-cap+)
+        (setf (aref (hpdisk-tape-mem d) (1+ start)) (wrap 16 cnt)))
       (when (< pos +hp-tape-cap+)
         (setf (aref (hpdisk-tape-mem d) pos) (wrap 16 cnt)
-              pos (+ pos 1)))
+              pos (1+ pos)))
       (setf (hpdisk-tape-pos d) pos
             (hpdisk-tape-len d) pos
             (hpdisk-phase d) +hp-ph-idle+
@@ -248,8 +248,8 @@
               (declare (type u32 pos))
               (when (< pos +hp-tape-cap+)
                 (setf (aref (hpdisk-tape-mem d) pos) +hp-tape-tm+
-                      (hpdisk-tape-pos d) (+ pos 1)
-                      (hpdisk-tape-len d) (+ pos 1)
+                      (hpdisk-tape-pos d) (1+ pos)
+                      (hpdisk-tape-len d) (1+ pos)
                       (hpdisk-tape-eof d) 1)))
             (setf (hpdisk-phase d) +hp-ph-idle+))
            ((= op +hp-mt-read+)
@@ -259,9 +259,9 @@
               (cond
                 ((>= pos tlen) (setf (hpdisk-tape-eof d) 1 (hpdisk-phase d) +hp-ph-idle+))
                 ((= (aref (hpdisk-tape-mem d) pos) +hp-tape-tm+)
-                 (setf (hpdisk-tape-pos d) (+ pos 1) (hpdisk-tape-eof d) 1 (hpdisk-phase d) +hp-ph-idle+))
-                ((and (= (aref (hpdisk-tape-mem d) pos) +hp-tape-hdr+) (< (+ pos 1) tlen))
-                 (setf (hpdisk-tape-rd-rem d) (aref (hpdisk-tape-mem d) (+ pos 1))
+                 (setf (hpdisk-tape-pos d) (1+ pos) (hpdisk-tape-eof d) 1 (hpdisk-phase d) +hp-ph-idle+))
+                ((and (= (aref (hpdisk-tape-mem d) pos) +hp-tape-hdr+) (< (1+ pos) tlen))
+                 (setf (hpdisk-tape-rd-rem d) (aref (hpdisk-tape-mem d) (1+ pos))
                        (hpdisk-tape-pos d) (+ pos 2)
                        (hpdisk-phase d) +hp-ph-tape-rd+
                        (hpdisk-srq d) 1))
@@ -271,7 +271,7 @@
               (declare (type u32 pos))
               (when (< (+ pos 3) +hp-tape-cap+)
                 (setf (aref (hpdisk-tape-mem d) pos) +hp-tape-hdr+
-                      (aref (hpdisk-tape-mem d) (+ pos 1)) 0
+                      (aref (hpdisk-tape-mem d) (1+ pos)) 0
                       (hpdisk-tape-wr-start d) pos
                       (hpdisk-tape-wr-cnt d) 0
                       (hpdisk-tape-pos d) (+ pos 2)
@@ -284,18 +284,18 @@
               (cond
                 ((>= pos tlen) (setf (hpdisk-tape-eof d) 1))
                 ((= (aref (hpdisk-tape-mem d) pos) +hp-tape-tm+)
-                 (setf (hpdisk-tape-pos d) (+ pos 1) (hpdisk-tape-eof d) 1))
-                ((and (= (aref (hpdisk-tape-mem d) pos) +hp-tape-hdr+) (< (+ pos 1) tlen))
-                 (setf (hpdisk-tape-pos d) (min tlen (+ pos 3 (aref (hpdisk-tape-mem d) (+ pos 1))))))))
+                 (setf (hpdisk-tape-pos d) (1+ pos) (hpdisk-tape-eof d) 1))
+                ((and (= (aref (hpdisk-tape-mem d) pos) +hp-tape-hdr+) (< (1+ pos) tlen))
+                 (setf (hpdisk-tape-pos d) (min tlen (+ pos 3 (aref (hpdisk-tape-mem d) (1+ pos))))))))
             (setf (hpdisk-phase d) +hp-ph-idle+))
            ((= op +hp-mt-bsr+)
             (let ((pos (hpdisk-tape-pos d)))
               (declare (type u32 pos))
               (when (> pos 0)
-                (let ((prev (aref (hpdisk-tape-mem d) (- pos 1))))
+                (let ((prev (aref (hpdisk-tape-mem d) (1- pos))))
                   (declare (type u32 prev))
                   (if (= prev +hp-tape-tm+)
-                      (setf (hpdisk-tape-pos d) (- pos 1) (hpdisk-tape-eof d) 1)
+                      (setf (hpdisk-tape-pos d) (1- pos) (hpdisk-tape-eof d) 1)
                       (let ((need (+ prev 3)))
                         (declare (type u32 need))
                         (setf (hpdisk-tape-pos d) (if (>= pos need) (- pos need) 0)))))))
@@ -323,8 +323,8 @@
        (let* ((idx (hpdisk-xfer-idx d))
               (w (if (< idx +hp-sec-words+) (aref (hpdisk-sec-buf d) idx) 0)))
          (declare (type u32 idx w))
-         (if (< (+ idx 1) (min +hp-sec-words+ (max 1 (hpdisk-xfer-len d))))
-             (setf (hpdisk-xfer-idx d) (+ idx 1))
+         (if (< (1+ idx) (min +hp-sec-words+ (max 1 (hpdisk-xfer-len d))))
+             (setf (hpdisk-xfer-idx d) (1+ idx))
              (progn
                (setf (hpdisk-xfer-idx d) 0
                      (hpdisk-sect d) (wrap 16 (mod (+ (hpdisk-sect d) 1) 48))
@@ -340,10 +340,10 @@
          (if (and (> rem 0) (< pos +hp-tape-cap+))
              (let ((w (aref (hpdisk-tape-mem d) pos)))
                (declare (type u32 w))
-               (setf (hpdisk-tape-pos d) (+ pos 1)
-                     (hpdisk-tape-rd-rem d) (- rem 1))
-               (when (= (- rem 1) 0)
-                 (when (< (+ pos 1) +hp-tape-cap+)
+               (setf (hpdisk-tape-pos d) (1+ pos)
+                     (hpdisk-tape-rd-rem d) (1- rem))
+               (when (= (1- rem) 0)
+                 (when (< (1+ pos) +hp-tape-cap+)
                    (setf (hpdisk-tape-pos d) (+ pos 2)))
                  (setf (hpdisk-phase d) +hp-ph-idle+ (hpdisk-srq d) 0)
                  (hp-set-flag d))
@@ -369,8 +369,8 @@
          (declare (type u32 idx))
          (when (< idx +hp-sec-words+)
            (setf (aref (hpdisk-sec-buf d) idx) (wrap 16 word)))
-         (if (< (+ idx 1) (min +hp-sec-words+ (max 1 (hpdisk-xfer-len d))))
-             (setf (hpdisk-xfer-idx d) (+ idx 1))
+         (if (< (1+ idx) (min +hp-sec-words+ (max 1 (hpdisk-xfer-len d))))
+             (setf (hpdisk-xfer-idx d) (1+ idx))
              (progn
                (hp-store-sector d)
                (setf (hpdisk-xfer-idx d) 0
@@ -382,9 +382,9 @@
       ((= ph +hp-ph-tape-wr+)
        (let ((pos (hpdisk-tape-pos d)))
          (declare (type u32 pos))
-         (when (< (+ pos 1) +hp-tape-cap+)
+         (when (< (1+ pos) +hp-tape-cap+)
            (setf (aref (hpdisk-tape-mem d) pos) (wrap 16 word)
-                 (hpdisk-tape-pos d) (+ pos 1)
+                 (hpdisk-tape-pos d) (1+ pos)
                  (hpdisk-tape-wr-cnt d) (+ (hpdisk-tape-wr-cnt d) 1)))))
       (t
        (hp-exec-command d word))))

@@ -167,14 +167,14 @@
              (try
               (let ((c (mcall (mcall this "rdbuf") "sgetc")) (more t))
                 (declare (type "int_type" c) (type :bool more))
-                (loop while (and more (< i (- n 1))) do
+                (loop while (and more (< i (1- n))) do
                   (cond
                    ((scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")
                     (setq more nil))
                    ((scall traits "eq" (scall traits "to_char_type" c) delim) (setq more nil))
                    (t
                     (op "=" (deref (p+ s i)) (scall traits "to_char_type" c))
-                    (setq i (+ i 1))
+                    (setq i (1+ i))
                     (op "=" (@ "gcount_") i)
                     (setq c (mcall (mcall this "rdbuf") "snextc"))))))
               (:catch :all
@@ -235,12 +235,12 @@
                     (mcall (mcall this "rdbuf") "sbumpc")
                     (op "+=" (@ "gcount_") 1)
                     (setq more nil))
-                   ((or (< n 1) (= i (- n 1)))
+                   ((or (< n 1) (= i (1- n)))
                     (setq state (op "|" state "ios_base::failbit"))
                     (setq more nil))
                    (t
                     (op "=" (deref (p+ s i)) (scall traits "to_char_type" c))
-                    (setq i (+ i 1))
+                    (setq i (1+ i))
                     (op "+=" (@ "gcount_") 1)
                     (setq c (mcall (mcall this "rdbuf") "snextc"))))))
               (:catch :all
@@ -445,7 +445,7 @@
                     (more t))
                 (declare (type (:ref (:const ("ctype" charT))) ct) (type "streamsize" max) (type "int_type" c)
                          (type :bool more))
-                (loop while (and more (< i (- max 1))) do
+                (loop while (and more (< i (1- max))) do
                   (cond
                    ((scall traits "eq_int_type" c (scall traits "eof")) (setq state "ios_base::eofbit")
                     (setq more nil))
@@ -453,7 +453,7 @@
                     (setq more nil))
                    (t
                     (op "=" (op "[]" s i) (cast C (scall traits "to_char_type" c)))
-                    (setq i (+ i 1))
+                    (setq i (1+ i))
                     (setq c (mcall (mcall this "rdbuf") "snextc")))))
                 (op "=" (op "[]" s i) (make C))
                 (mcall this "width" 0))

@@ -18,8 +18,8 @@
     (loop while (and (< n 4)
                      (or (< n minimum)
                          (>= (+ content (* self n))
-                             (if (= n 1) 64 (ash 1 (+ 4 (* 8 (- n 1))))))))
-          do (setq n (+ n 1)))
+                             (if (= n 1) 64 (ash 1 (+ 4 (* 8 (1- n))))))))
+          do (setq n (1+ n)))
     n))
 
 (defun pkg-write (ea n v)
@@ -27,8 +27,8 @@
   (declare (type u32 ea n v))
   (if (= n 1)
       (mem-write 8 ea v)
-      (progn (mem-write 8 ea (logior (ash (- n 1) 6) (logand v #x0F)))
-             (dotimes (k (- n 1)) (mem-write 8 (+ ea 1 k) (ldb (byte 8 (+ 4 (* 8 k))) v)))))
+      (progn (mem-write 8 ea (logior (ash (1- n) 6) (logand v #x0F)))
+             (dotimes (k (1- n)) (mem-write 8 (+ ea 1 k) (ldb (byte 8 (+ 4 (* 8 k))) v)))))
   nil)
 
 (defun ae-pkg-begin ()
@@ -39,10 +39,10 @@
   "the PkgLength at P made for what was written after it"
   (declare (type u32 p minimum))
   (unless (= *ao-full* 1)
-    (let* ((content (- *ao-pos* (+ p 1))) (n (pkg-encoding-bytes content minimum 1)))
+    (let* ((content (- *ao-pos* (1+ p))) (n (pkg-encoding-bytes content minimum 1)))
       (declare (type u32 content n))
       (when (> n 1)
-        (if (> (+ *ao-pos* (- n 1)) *ao-end*)
+        (if (> (+ *ao-pos* (1- n)) *ao-end*)
             (setq *ao-full* 1)
             (progn
               ;; move the object up by N-1, from its end
@@ -54,9 +54,9 @@
                   (setq k (- k 8))
                   (mem-write 64 (+ p n k) (mem-read 64 (+ p 1 k))))
                 (loop while (> k 0) do
-                  (setq k (- k 1))
+                  (setq k (1- k))
                   (mem-write 8 (+ p n k) (mem-read 8 (+ p 1 k)))))
-              (setq *ao-pos* (+ *ao-pos* (- n 1))))))
+              (setq *ao-pos* (+ *ao-pos* (1- n))))))
       (unless (= *ao-full* 1) (pkg-write p n (+ content n)))))
   nil)
 
@@ -67,8 +67,8 @@
     (declare (type u32 n))
     (if (= n 1)
         (ao-u8 v)
-        (progn (ao-u8 (logior (ash (- n 1) 6) (logand v #x0F)))
-               (dotimes (k (- n 1)) (ao-u8 (ldb (byte 8 (+ 4 (* 8 k))) v))))))
+        (progn (ao-u8 (logior (ash (1- n) 6) (logand v #x0F)))
+               (dotimes (k (1- n)) (ao-u8 (ldb (byte 8 (+ 4 (* 8 k))) v))))))
   nil)
 
 (defun aml-encode (i)

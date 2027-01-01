@@ -173,7 +173,7 @@
   :write ((let ((idx (logand (qvss-cur-idx q) #x0F)))
             (declare (type u32 idx))
             (setf (aref (qvss-cur-pat-arr q) idx) (wrap 16 (dev-merge (aref (qvss-cur-pat-arr q) idx) v mask))
-                  (qvss-cur-idx q) (wrap 16 (logand (+ idx 1) #x0F))))))
+                  (qvss-cur-idx q) (wrap 16 (logand (1+ idx) #x0F))))))
 (defdevreg qvss mouse-x   #x10 :access :ro)
 (defdevreg qvss mouse-y   #x12 :access :ro)
 (defdevreg qvss mouse-btn #x14 :access :ro)

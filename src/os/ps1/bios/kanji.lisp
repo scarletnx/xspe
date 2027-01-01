@@ -60,8 +60,8 @@
     (if (or (< c #x8140) (> c #x9872))
         0
         (progn
-          (loop while (and (< i kanji-runs) (<= (aref *kanji-runs* (* 2 i)) c)) do (setq i (+ i 1)))
-          (logand (+ (- c (aref *kanji-runs* (* 2 (- i 1)))) (aref *kanji-runs* (+ (* 2 (- i 1)) 1))) #xFFFF)))))
+          (loop while (and (< i kanji-runs) (<= (aref *kanji-runs* (* 2 i)) c)) do (setq i (1+ i)))
+          (logand (+ (- c (aref *kanji-runs* (* 2 (1- i)))) (aref *kanji-runs* (+ (* 2 (1- i)) 1))) #xFFFF)))))
 
 (defun krom2-raw-add (code)
   "B(51h) Krom2RawAdd: the ROM address of Shift-JIS CODE's glyph; -1 outside both charsets or for one not loaded"
@@ -82,11 +82,11 @@
    has none or GOT is not SIZE (said)"
   (declare (type u32 n at size got))
   (cond ((= got 0)
-         (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " is not in this build (cmake/ps1.cmake could not"
+         (say 0 "bios: the Kanji font's charset " (udec (1+ n)) " is not in this build (cmake/ps1.cmake could not"
               " fetch it): B(51h) Krom2RawAdd answers -1 for its codes")
          0)
         ((/= got size)
-         (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " has " (udec got) " bytes, not "
+         (say 0 "bios: the Kanji font's charset " (udec (1+ n)) " has " (udec got) " bytes, not "
               (udec size) ": B(51h) Krom2RawAdd answers -1 for its codes")
          0)
         (t
@@ -99,7 +99,7 @@
                    (p (+ base (ash i 2))))
                (declare (type u32 w p))
                (mem-write 8 p (logand w #xFF))
-               (mem-write 8 (+ p 1) (logand (ash w -8) #xFF))
+               (mem-write 8 (1+ p) (logand (ash w -8) #xFF))
                (mem-write 8 (+ p 2) (logand (ash w -16) #xFF))
                (mem-write 8 (+ p 3) (logand (ash w -24) #xFF))))
            (when (> rem 0)
@@ -107,7 +107,7 @@
                    (p (+ base (ash words 2))))
                (declare (type u32 w p))
                (when (>= rem 1) (mem-write 8 p (logand w #xFF)))
-               (when (>= rem 2) (mem-write 8 (+ p 1) (logand (ash w -8) #xFF)))
+               (when (>= rem 2) (mem-write 8 (1+ p) (logand (ash w -8) #xFF)))
                (when (>= rem 3) (mem-write 8 (+ p 2) (logand (ash w -16) #xFF))))))
          1)))
 

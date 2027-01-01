@@ -163,7 +163,7 @@
   "the current thread runs fiber F: its entry with argOnInitialize and TO on its context buffer (else at
    SP) the first time, else where it left off, TO written where it asked"
   (declare (type u32 f to sp))
-  (setf (aref *thr-fiber* *cur-thread*) (+ f 1) (aref *fib-running* f) (+ *cur-thread* 1))
+  (setf (aref *thr-fiber* *cur-thread*) (1+ f) (aref *fib-running* f) (+ *cur-thread* 1))
   (if (= (aref *fib-started* f) 0)
       (let ((c *cpu*) (entry (aref *fib-entry* f)))
         (dotimes (k 15) (setf (aref (arm-r c) k) 0))

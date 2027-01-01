@@ -504,7 +504,7 @@
                                                (pdk-extra m))))
         (declare (type u32 slot))
         (progs-disk-apply-meta slot)
-        (+ slot 1)))))
+        (1+ slot)))))
 
 (defmacro present-dx12gfx-progs-module
     ((b a stage key hash guest-bytes dxil-bytes-form translate-and-compile-form
@@ -790,7 +790,7 @@
     (when (or (= bytes 0) (= ssbo-sz 0) (> bytes ssbo-sz) (> dst-ssbo (- ssbo-sz bytes)))
       (return-from present-dx12-tex-cwb-assemble 0))
     (loop while (< pos bytes) do
-      (setq pieces (+ pieces 1))
+      (setq pieces (1+ pieces))
       (when (> pieces 256)
         (return-from present-dx12-tex-cwb-assemble 0))
       (let ((cur (wrap 64 (+ src-addr (the u64 pos))))
@@ -885,7 +885,7 @@
              (eff-pitch64 (if (= bl 1) row-bytes64 (if (= pitch 0) row-bytes64 (the u64 pitch))))
              (slice-bytes64 (* eff-pitch64 h64))
              (copy-bytes (if (> d 1)
-                             (if (> slice-bytes64 size) (+ size 1) (* slice-bytes64 d64))
+                             (if (> slice-bytes64 size) (1+ size) (* slice-bytes64 d64))
                              (+ (* eff-pitch64 (- h64 1)) row-bytes64))))
         (declare (type u64 w64 h64 d64 bpp64 row-bytes64 eff-pitch64 slice-bytes64 copy-bytes))
         (when (and (= bl 0)
@@ -894,7 +894,7 @@
                        (> copy-bytes size)
                        (and (> layers 1)
                             (or (> copy-bytes layer-stride)
-                                (> (* (the u64 (- layers 1)) layer-stride) (- size copy-bytes))))))
+                                (> (* (the u64 (1- layers)) layer-stride) (- size copy-bytes))))))
           (return-from present-dx12-tex-cwb-copy 0))
         ;; Pre-validate all block-linear (lay, lv) bounds before opening frame / mutating any cached image.
         (when (= bl 1)
@@ -908,8 +908,8 @@
                   (let* ((mw (max 1 (ash w (- lv))))
                          (mh (max 1 (ash h (- lv))))
                          (md (if (> d 1) (max 1 (ash d (- lv))) 1))
-                         (mbx (floor (+ mw (- fmt-bw 1)) fmt-bw))
-                         (mby (floor (+ mh (- fmt-bh 1)) fmt-bh))
+                         (mbx (floor (+ mw (1- fmt-bw)) fmt-bw))
+                         (mby (floor (+ mh (1- fmt-bh)) fmt-bh))
                          (m-row-bytes64 (* (the u64 mbx) bpp64))
                          (lbh (core:gfx-bl-level-bh mby bh))
                          (lbd (if (> d 1) (core:gfx-bl-level-bd d bd lv) 0))
@@ -993,8 +993,8 @@
                         (let* ((mw (max 1 (ash w (- lv))))
                                (mh (max 1 (ash h (- lv))))
                                (md (if (> d 1) (max 1 (ash d (- lv))) 1))
-                               (mbx (floor (+ mw (- fmt-bw 1)) fmt-bw))
-                               (mby (floor (+ mh (- fmt-bh 1)) fmt-bh))
+                               (mbx (floor (+ mw (1- fmt-bw)) fmt-bw))
+                               (mby (floor (+ mh (1- fmt-bh)) fmt-bh))
                                (m-row-bytes64 (* (the u64 mbx) bpp64))
                                (lbh (core:gfx-bl-level-bh mby bh))
                                (lbd (if (> d 1) (core:gfx-bl-level-bd d bd lv) 0))

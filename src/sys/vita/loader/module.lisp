@@ -127,7 +127,7 @@
                   (setf (aref *exp-lib* e) lib (aref *exp-nid* e) nid (aref *exp-addr* e) v (aref *exp-module* e) m
                         (aref *exp-kind* e) (cond ((< i nf) +exp-function+) ((< i (+ nf nv)) +exp-variable+)
                                                   (t +exp-tls+)))
-                  (setq *exp-count* (+ e 1))
+                  (setq *exp-count* (1+ e))
                   (cond ((= nid +nid-module-start+) (setf (aref *mod-start* m) v))
                         ((= nid +nid-module-stop+) (setf (aref *mod-stop* m) v))
                         ((= nid +nid-process-param+) (setf (aref *mod-procparam* m) v)))))
@@ -214,5 +214,5 @@
         (when (= r fmt-ok)
           (dotimes (i 16)
             (when (/= (aref *seg-loaded* i) 0) (hash-range (aref *seg-base* i) (aref *seg-vsize* i))))
-          (setq *mod-count* (+ m 1)))
+          (setq *mod-count* (1+ m)))
         (if (= r fmt-ok) m r))))

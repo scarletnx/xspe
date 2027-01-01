@@ -192,8 +192,8 @@
     (declare (type u64 q))
     (buf-put d off 0)
     (if (>= q (* 256 4500))
-        (progn (buf-put d (+ off 1) #xFF) (buf-put d (+ off 2) #x3B) (buf-put d (+ off 3) #x4A))
-        (progn (buf-put d (+ off 1) (floor q 4500))
+        (progn (buf-put d (1+ off) #xFF) (buf-put d (+ off 2) #x3B) (buf-put d (+ off 3) #x4A))
+        (progn (buf-put d (1+ off) (floor q 4500))
                (buf-put d (+ off 2) (mod (floor q 75) 60))
                (buf-put d (+ off 3) (mod q 75)))))
   nil)
@@ -214,7 +214,7 @@
            (when (<= track 1)                                           ; track 1's descriptor
              (buf-put d 5 #x14) (buf-put d 6 1) (toc-address d 8 0 msf)
              (setq at 12))
-           (buf-put d (+ at 1) #x14) (buf-put d (+ at 2) #xAA)         ; the lead-out's
+           (buf-put d (1+ at) #x14) (buf-put d (+ at 2) #xAA)         ; the lead-out's
            (toc-address d (+ at 4) (ad-blocks d) msf)
            (buf-put d 1 (+ at 6))                                       ; TOC Data Length: the bytes after it
            (packet-in c d (min alloc (+ at 8)) 0)))
@@ -242,7 +242,7 @@
   "a feature descriptor's header at byte AT ([MMC5] table 84): CODE, FLAGS (version, persistent, current), LEN -> the
    byte after it"
   (declare (type atad d) (type u32 at code flags len))
-  (buf-put d at (ash code -8)) (buf-put d (+ at 1) (logand code #xFF))
+  (buf-put d at (ash code -8)) (buf-put d (1+ at) (logand code #xFF))
   (buf-put d (+ at 2) flags) (buf-put d (+ at 3) len)
   (+ at 4))
 
@@ -263,7 +263,7 @@
           (when (= disc 1) (buf-put d 7 #x10))                            ; the current profile: DVD-ROM
           (when (feature-p rt start 0 1)                                  ; Profile List (5.3.1)
             (setq at (feature d at 0 3 8))
-            (buf-put d (+ at 1) #x10) (buf-put d (+ at 2) disc)           ; DVD-ROM
+            (buf-put d (1+ at) #x10) (buf-put d (+ at 2) disc)           ; DVD-ROM
             (buf-put d (+ at 5) #x08)                                     ; CD-ROM
             (setq at (+ at 8)))
           (when (feature-p rt start 1 1)                                  ; Core (5.3.2): ATAPI, DBE

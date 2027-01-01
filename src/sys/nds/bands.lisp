@@ -169,7 +169,7 @@
   "do LINE's registers choose the code that the line above has? DISPCNT, BGxCNT, WININ and WINOUT, BLDCNT, the
    capture's control, the master brightness's mode, the engines on, the screens; the rest are values"
   (declare (type u32 line))
-  (let ((same (= (aref *row-top* line) (aref *row-top* (- line 1)))))
+  (let ((same (= (aref *row-top* line) (aref *row-top* (1- line)))))
     (dotimes (b 2)
       (let* ((k (+ (* 2 line) b)) (at (* k +row-regs+)) (above (- at (* 2 +row-regs+))))
         (declare (type u32 k at above))
@@ -301,7 +301,7 @@
       (dotimes (i 98304)
         (when (/= (aref *bands-frame* i) (aref *nds-frame* i))
           (when (= bad 0) (setq at i))
-          (setq bad (+ bad 1))))
+          (setq bad (1+ bad))))
       (when (> bad 0)
         (when (< *bands-bad-frames* 8)
           (say 0 "nds: bands: frame " (udec *gpu-frames*) ": " (udec bad) " pixels differ, the first at x "

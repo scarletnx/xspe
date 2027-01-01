@@ -58,7 +58,7 @@
                                (when (= results 0) (setq r (kerr id) stop 1)))
                         (progn (when (/= ids 0) (mem-write 32 (+ ids (* 4 i)) id :le))
                                (when (/= sizes 0) (mem-write 64 (+ sizes (* 8 i)) *apr-size* :le))
-                               (setq good (+ good 1)))))))
+                               (setq good (1+ good)))))))
               (when (/= results 0) (setq r good))))
         (setq *stage-top* top)
         r)))

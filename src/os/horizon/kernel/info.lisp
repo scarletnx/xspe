@@ -307,7 +307,7 @@
                 (aref *reslimit-limits* (+ (* idx 5) 2)) 800
                 (aref *reslimit-limits* (+ (* idx 5) 3)) 256
                 (aref *reslimit-limits* (+ (* idx 5) 4)) 64)
-          (setq *reslimit-next* (if (>= (+ idx 1) +reslimit-custom-max+) 1 (+ idx 1)))
+          (setq *reslimit-next* (if (>= (1+ idx) +reslimit-custom-max+) 1 (1+ idx)))
           (setq out-handle h)
           rc-ok))))
 

@@ -43,7 +43,7 @@
       (loop while (and (> fs laplace-minp) (>= fm (+ fl (* 2 fs)))) do
         (setq fs (* 2 fs) fl (+ fl fs)
               fs (+ (ash (* (- fs (* 2 laplace-minp)) decay) -15) laplace-minp)
-              val (+ val 1)))
+              val (1+ val)))
       ;; beyond it, each value has the frequency LAPLACE_MINP
       (when (<= fs laplace-minp)
         (let ((di (ash (- fm fl) -1)))
@@ -114,4 +114,4 @@
                    (offset (ash (- (ash q2 db-shift) 512) (- (+ (aref fq i) 1))))
                    (k (+ i (* ch celt-nb-ebands))))
               (setf (aref old k) (fit s16 (+ (aref old k) offset)))
-              (setq bits-left (- bits-left 1)))))))))
+              (setq bits-left (1- bits-left)))))))))

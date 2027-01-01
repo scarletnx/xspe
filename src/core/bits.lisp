@@ -258,7 +258,7 @@
                      (multiple-value-bind (n found) (gethash x memo)
                        (if found
                            n
-                           (setf (gethash x memo) (min (+ limit 1) (+ 1 (size (car x)) (size (cdr x))))))))))
+                           (setf (gethash x memo) (min (1+ limit) (+ 1 (size (car x)) (size (cdr x))))))))))
         (> (size e) limit))))
 
   (defun mentions-name-p (x name)
@@ -1466,7 +1466,7 @@
             (push `(wrap 64 (vmap 64 (lambda (%m0 %m1) (wrap 64 (* (sext 32 %m0) (sext 32 %m1)))) ,a ,b)) out)
             (when (and (funcall fits-fn a) (funcall fits-fn b))
               (push `(wrap 64 (* (sext 32 (bit-field ,a 0 32)) (sext 32 (bit-field ,b 0 32)))) out))))
-        ;; Scalar 64-bit rounding right shift: (wrap 64 (ash (+ x (ash 1 (- n 1))) (- n))), 1 <= n <= 63
+        ;; Scalar 64-bit rounding right shift: (wrap 64 (ash (+ x (ash 1 (1- n))) (- n))), 1 <= n <= 63
         ;; avoids 65-bit overflow of (+ x 2^(n-1)) via (x >> n) + ((x >> (n-1)) & 1)
         (when (and (not lane-p) (eql ww 64) (= w 64) range-fn (consp inner) (eq (car inner) 'ash) (= (length inner) 3)
                    (consp (second inner)) (eq (car (second inner)) '+) (= (length (second inner)) 3)
@@ -1677,7 +1677,7 @@
                  (declare (type u32 f x x2 x3 x4 x5 val))
                  (if (= k 0)
                      (if (>= val 65536) #xFFFFFFFF (wrap 32 (ash val 16)))
-                     (wrap 32 (ash (wrap 32 (ash val 15)) (- (- k 1)))))))))))
+                     (wrap 32 (ash (wrap 32 (ash val 15)) (- (1- k)))))))))))
 
 (declare-pure wrap sext bit-field bit-at b2i rotl rotr bswap clz ctz popcnt ones
               carry-out add-overflow saturate borrow-out sub-overflow even-parity

@@ -403,7 +403,7 @@
               (when (= logical 0)
                 ;; the bits from 39-sv up must all be the sign for nothing to be lost
                 (let ((top (ash v (- (- 39 sv)))))
-                  (ceva-set-fv cpu (if (or (= top 0) (= top (ceva-mask40 (- (ash 1 (+ sv 1)) 1)))) 0 1))))
+                  (ceva-set-fv cpu (if (or (= top 0) (= top (ceva-mask40 (- (ash 1 (1+ sv)) 1)))) 0 1))))
               (when (> sv 0) (setq carry (logand (ash v (- (- 40 sv))) 1)))
               (setq out (ash (logand v (ash #xFFFFFFFFFF (- sv))) sv))))
         (let ((n (logand (- #x10000 sv) #xFFFF)))
@@ -412,7 +412,7 @@
                 (setq carry (if (= logical 0) sign 0))
                 (setq out (if (= carry 1) #xFFFFFFFFFF 0)))
               (progn
-                (setq carry (logand (ash v (- (- n 1))) 1))
+                (setq carry (logand (ash v (- (1- n))) 1))
                 (setq out (ash v (- n)))
                 (when (and (= logical 0) (= sign 1))
                   (setq out (logior out (logxor #xFFFFFFFFFF (ash #xFFFFFFFFFF (- n))))))))
@@ -540,8 +540,8 @@ wraps after MOD, a step down wraps below 0.  STRICT (the second two-step way) do
     (if (< s #x8000)
         (progn
           (setq next (logand (+ address s) mask))
-          (when (= next (logand (+ mod 1) mask)) (setq next 0)))
-        (setq next (logand (+ (if (= low 0) (+ mod 1) low) s) mask)))
+          (when (= next (logand (1+ mod) mask)) (setq next 0)))
+        (setq next (logand (+ (if (= low 0) (1+ mod) low) s) mask)))
     (logior (logand address (logxor mask #xFFFF)) next)))
 
 (defun ceva-step-address (cpu unit address code dmod)
@@ -564,7 +564,7 @@ wraps after MOD, a step down wraps below 0.  STRICT (the second two-step way) do
            ;; the first two-step way takes two steps of one
            (when (= twice 1)
              (setq s (if (= code 4) 1 #xFFFF)))
-           (dotimes (i (+ 1 twice))
+           (dotimes (i (1+ twice))
              (setq next (if (or (= lite 1) (= strict 1))
                             (ceva-wrap-lite next s mod strict)
                             (ceva-wrap-teak next s mod)))))
@@ -595,11 +595,11 @@ modulo).  -1 under modulo has no known behaviour and is refused."
                     (mask (ceva-smear16 (logior mod 1))))
                (if (= (logand address mask) mod)
                    (logand address (logxor mask #xFFFF))
-                   (logand (+ address 1) #xFFFF)))
-             (logand (+ address 1) #xFFFF)))
+                   (logand (1+ address) #xFFFF)))
+             (logand (1+ address) #xFFFF)))
       (2 (when emod (setf (ceva-exc cpu) 3))
-         (logand (- address 1) #xFFFF))
-      (t (logand (- address 1) #xFFFF)))))
+         (logand (1- address) #xFFFF))
+      (t (logand (1- address) #xFFFF)))))
 
 (defun ceva-rn-step-ex (cpu rn code)
   "The data address of Rn[RN], then step it by the 3-bit CODE."
@@ -622,7 +622,7 @@ modulo).  -1 under modulo has no known behaviour and is refused."
   (declare (type ceva cpu))
   (let* ((sp (ceva-sp cpu))
          (v (ceva-dmem-read cpu sp)))
-    (setf (ceva-sp cpu) (logand (+ sp 1) #xFFFF))
+    (setf (ceva-sp cpu) (logand (1+ sp) #xFFFF))
     v))
 
 (defun ceva-push-pc (cpu addr)
@@ -647,7 +647,7 @@ modulo).  -1 under modulo has no known behaviour and is refused."
   "Fetch 16-bit LE extension word at npc and advance npc by 1 word."
   (declare (type ceva cpu))
   (let ((addr (ceva-npc cpu)))
-    (setf (ceva-npc cpu) (logand (+ addr 1) #x3FFFF))
+    (setf (ceva-npc cpu) (logand (1+ addr) #x3FFFF))
     (with-isa (ceva)
       (mem 16 (ash addr 1)))))
 

@@ -339,7 +339,7 @@
       (when (and (= (aref *thr-state* i) +thr-blocked+) (= (aref *thr-wait-kind* i) kind)
                  (= (aref *thr-wait-obj* i) obj))
         (setf (aref *thr-state* i) +thr-run+ (aref *thr-wake-at* i) 0 (aref *thr-canceled* i) 1)
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun thread-wait-seq () "the count of blocking waits begun so far" *wait-seq*)
@@ -360,7 +360,7 @@
       (when (and (= (aref *thr-state* i) +thr-blocked+) (= (aref *thr-wait-kind* i) kind)
                  (= (aref *thr-wait-obj* i) obj))
         (setf (aref *thr-state* i) +thr-run+ (aref *thr-wake-at* i) 0)
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun thread-wake-one (kind obj)
@@ -405,7 +405,7 @@
    when there is no room"
   (declare (type u64 i size))
   (cond ((and (< i +stack-slots+) (<= size +thr-stack-slot+))
-         (+ +thr-stack-first+ (* (- i 1) +thr-stack-slot+) (- +thr-stack-slot+ size)))
+         (+ +thr-stack-first+ (* (1- i) +thr-stack-slot+) (- +thr-stack-slot+ size)))
         ((>= (aref *thr-own-stacksize* i) size)
          (+ (aref *thr-own-stack* i) (- (aref *thr-own-stacksize* i) size)))
         (t (unless (= (aref *thr-own-stack* i) 0)
@@ -448,7 +448,7 @@
          (if (or (= base 0) (= tcb-base 0))
           (progn (say 1 "kernel: no memory for a thread's stack of " (hex size 8) " bytes") 35)   ; EAGAIN
           (progn
-          (when (= i *thr-count*) (setq *thr-count* (wrap 32 (+ i 1))))
+          (when (= i *thr-count*) (setq *thr-count* (wrap 32 (1+ i))))
           (dotimes (r 16) (setf (aref *thr-gpr* (+ (* i 16) r)) 0 (aref *thr-xmm* (+ (* i 16) r)) 0
                                 (aref *thr-ymmh* (+ (* i 16) r)) 0))
           (dotimes (k 256) (setf (aref *thr-tsd* (+ (* i 256) k)) 0))
@@ -947,19 +947,19 @@
   (when (= l 0) (return-from rwlock-lock 22))
   (let* ((o (rwlock-obj l)) (w (mem-read 32 o :le)) (r (mem-read 32 (+ o 4) :le)) (me (+ *cur-thread* 1)))
     (cond ((= w me) (if (= try 1) 16 11))                                ; EBUSY / EDEADLK ([FPPS4] ps4_rwlock.pas)
-          ((and (= wr 0) (= w 0)) (mem-write 32 (+ o 4) (+ r 1) :le) 0)
+          ((and (= wr 0) (= w 0)) (mem-write 32 (+ o 4) (1+ r) :le) 0)
           ((and (= wr 1) (= w 0) (= r 0)) (mem-write 32 o me :le) 0)
           ((= try 1) 16)                                                 ; EBUSY
           ((= (thread-block +wait-rwlock+ o 0) 1) 0)
           ((= wr 1) (mem-write 32 o me :le) 0)
-          (t (mem-write 32 (+ o 4) (+ r 1) :le) 0))))
+          (t (mem-write 32 (+ o 4) (1+ r) :le) 0))))
 
 (defun rwlock-unlock (l)
   (declare (type u64 l))
   (when (= l 0) (return-from rwlock-unlock 22))
   (let* ((o (rwlock-obj l)) (w (mem-read 32 o :le)) (r (mem-read 32 (+ o 4) :le)) (me (+ *cur-thread* 1)))
     (cond ((= w me) (mem-write 32 o 0 :le) (thread-wake +wait-rwlock+ o) 0)
-          ((and (= w 0) (> r 0)) (mem-write 32 (+ o 4) (- r 1) :le) (thread-wake +wait-rwlock+ o) 0)
+          ((and (= w 0) (> r 0)) (mem-write 32 (+ o 4) (1- r) :le) (thread-wake +wait-rwlock+ o) 0)
           (t 1))))                                                       ; EPERM
 
 (defun rwlock-lock-timed (l wr usec)
@@ -968,7 +968,7 @@
   (when (= l 0) (return-from rwlock-lock-timed 22))
   (let* ((o (rwlock-obj l)) (w (mem-read 32 o :le)) (r (mem-read 32 (+ o 4) :le)) (me (+ *cur-thread* 1)))
     (cond ((= w me) 11)                                                  ; EDEADLK
-          ((and (= wr 0) (= w 0)) (mem-write 32 (+ o 4) (+ r 1) :le) 0)
+          ((and (= wr 0) (= w 0)) (mem-write 32 (+ o 4) (1+ r) :le) 0)
           ((and (= wr 1) (= w 0) (= r 0)) (mem-write 32 o me :le) 0)
           ((= (thread-timed-out-p) 1) (setf (aref *thr-timed-out* *cur-thread*) 0) 60)
           ((= usec 0) 60)

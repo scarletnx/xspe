@@ -15,7 +15,7 @@
       pos
       (progn
         (setf (aref code pos)       (logand (ash word -16) #xFF)
-              (aref code (+ pos 1)) (logand (ash word -24) #xFF))
+              (aref code (1+ pos)) (logand (ash word -24) #xFF))
         (+ pos 2))))
 
 (defun mep-emit32 (code pos word)
@@ -26,7 +26,7 @@
       pos
       (progn
         (setf (aref code pos)       (logand (ash word -16) #xFF)
-              (aref code (+ pos 1)) (logand (ash word -24) #xFF)
+              (aref code (1+ pos)) (logand (ash word -24) #xFF)
               (aref code (+ pos 2)) (logand word #xFF)
               (aref code (+ pos 3)) (logand (ash word -8) #xFF))
         (+ pos 4))))

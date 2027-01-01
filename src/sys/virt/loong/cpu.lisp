@@ -52,6 +52,6 @@
                (devices-turn)))
             (t
              (la-step c)
-             (setq *insns* (+ *insns* 1) *cycles* (+ *cycles* 1) left (- left 1) turn (+ turn 1))
+             (setq *insns* (+ *insns* 1) *cycles* (+ *cycles* 1) left (1- left) turn (1+ turn))
              (when (= turn 4096) (setq turn 0) (devices-turn))))))
   *stop-why*)

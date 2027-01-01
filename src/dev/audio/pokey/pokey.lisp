@@ -155,7 +155,7 @@
          ((case ch (1 (logbitp 4 *pokey-audctl*)) (3 (logbitp 3 *pokey-audctl*)) (t nil)) (ended ch))
          (t (base)))
   (:every (+ (aref *pokey-audf* ch) 1) :down (aref *pokey-cnt* ch))
-  (:pulse ended (+ ch 1))
+  (:pulse ended (1+ ch))
   (:branch                              ; AUDC: bit 4 the volume alone, 7 past the 5-bit poly
    (:while (not (logbitp 4 (aref *pokey-audc* ch))))
    (:while (or (logbitp 7 (aref *pokey-audc* ch)) (logbitp 0 *pokey-poly5*)))

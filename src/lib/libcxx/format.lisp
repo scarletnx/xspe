@@ -44,7 +44,7 @@
          (op "=" (@ "indexing_") "indexing::automatic")
          (let ((id (@ "next_arg_id_")))
            (declare (type :size id))
-           (op "=" (@ "next_arg_id_") (+ id 1))
+           (op "=" (@ "next_arg_id_") (1+ id))
            (ret id)))
        (:method "check_arg_id" ((id :size)) :void (:constexpr t :throws ("format_error"))
          (when (op "==" (@ "indexing_") "indexing::automatic")

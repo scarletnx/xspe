@@ -799,7 +799,7 @@
       (if (= line-cnt 1)
           line-len
           (when (and (integerp pitch) (> pitch 0))
-            (+ (* pitch (- line-cnt 1)) line-len)))))
+            (+ (* pitch (1- line-cnt)) line-len)))))
 
   (defun rsx-texture-byte-span (rect ctrl3 fmt)
     "Conservative byte size of a fragment or vertex texture from IMAGE_RECT, CONTROL3, and FORMAT

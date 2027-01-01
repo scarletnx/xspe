@@ -212,7 +212,7 @@
          ;; the frame starts when the last one's completion wakes the thread: a FIFO's way
          (let* ((start (+ after (if (eq way :helper) handoff 0)))
                 (k (ceiling (+ start crit latch) refresh)))
-           (setq lead (+ crit latch) repeats (- k 1) latency (- (* k refresh) start)
+           (setq lead (+ crit latch) repeats (1- k) latency (- (* k refresh) start)
                  waste (max 0 (- (* k refresh) (+ crit (if (eq mix :after-present) movable 0)) start)))))
         (:pace
          ;; a clock of its own: the vblank's phase is uniform, half a period on average; a path with no

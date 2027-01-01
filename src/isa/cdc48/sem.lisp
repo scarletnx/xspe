@@ -191,13 +191,13 @@
          (progn (set-ar 0) (set-qr 0))
          (progn
            (loop (when (< m (ash (the (unsigned-byte 128) 1) 84)) (return))
-                 (setq m (ash m -1) e (+ e 1)))
+                 (setq m (ash m -1) e (1+ e)))
            (loop (when (= (ldb (byte 1 83) m) 1) (return))
-                 (setq m (ash m 1) e (- e 1)))
+                 (setq m (ash m 1) e (1- e)))
            (let ((q (ldb (byte 48 0) m)))
              (when (= (ldb (byte 1 47) m) 1)
                (setq m (+ m (ash (the (unsigned-byte 128) 1) 48)))
-               (when (= (ldb (byte 1 84) m) 1) (setq m (ash m -1) e (+ e 1))))
+               (when (= (ldb (byte 1 84) m) 1) (setq m (ash m -1) e (1+ e))))
              (when (or (> e #o1777) (< e (- #o1777))) (fault +fault-exponent+))
              (let ((w (logior (ash (the (unsigned-byte 64) (ldb (byte 11 0) (if (>= e 0) (+ e #o2000) (+ e #o1777)))) 36)
                               (ldb (byte 36 48) m))))
@@ -255,7 +255,7 @@
       (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) n))
       (loop
         (when (or (>= n kk) (/= (bit-at v 46) (bit-at v 47))) (return))
-        (setq v (rot 48 v 1) n (+ n 1)))
+        (setq v (rot 48 v 1) n (1+ n)))
       (set-ar v)
       (when (and (>= bb 1) (<= bb 6)) (set-br bb n)))))
 (defc48 scq
@@ -264,7 +264,7 @@
       (declare (type (unsigned-byte 128) v) (type (unsigned-byte 32) n))
       (loop
         (when (or (>= n kk) (/= (ldb (byte 1 94) v) (ldb (byte 1 95) v))) (return))
-        (setq v (rot 96 v 1) n (+ n 1)))
+        (setq v (rot 96 v 1) n (1+ n)))
       (set-ar (ldb (byte 48 48) v))
       (set-qr (ldb (byte 48 0) v))
       (when (and (>= bb 1) (<= bb 6)) (set-br bb n)))))
@@ -314,7 +314,7 @@
     (let ((x (if (<= bb 6) (br bb) 0)))
       (if (= x yy)
           (progn (when (and (>= bb 1) (<= bb 6)) (set-br bb 0)) (full-exit))
-          (progn (when (and (>= bb 1) (<= bb 6)) (set-br bb (+ x 1))) (half-exit))))))
+          (progn (when (and (>= bb 1) (<= bb 6)) (set-br bb (1+ x))) (half-exit))))))
 ;; IJP: "If this quantity is not zero, the quantity is reduced one count and
 ;; a jump is executed to program step m"
 (defc48 ijp

@@ -47,7 +47,7 @@
                              (setf (mbx-head k) 0)))
                      (return)))
               (setf (mbx-head k) next)
-              (setq c (+ c 1))
+              (setq c (1+ c))
               (when (> c (mbx-count k)) (setq r +sce-error-illegal-addr+) (return))))
           (when (= r 0)
             (put32 (logand out #x1FFFFFFF) ptr)

@@ -41,7 +41,7 @@
         (loop while (and (<= i 63) (= found 0))
               do (when (/= (logand mask (wrap 64 (ash 1 i))) 0)
                    (setq found i))
-                 (setq i (+ i 1)))))
+                 (setq i (1+ i)))))
     found))
 
 (defun avr-irq-vector-addr (cpu vec)

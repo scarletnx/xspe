@@ -46,7 +46,7 @@
   (declare (type u8 ch) (type u32 c))
   (let* ((most (if (= ch 3) #xFFFF #x3FFF)) (n (logand c most)))
     (declare (type u32 most n))
-    (if (= n 0) (+ most 1) n)))
+    (if (= n 0) (1+ most) n)))
 
 (defun dma7-run (ch count)
   "COUNT units of channel CH now, on the ARM7's bus; when none is left its end: off without the repeat bit, else its
@@ -54,8 +54,8 @@
   (declare (type u8 ch) (type u32 count))
   (let* ((c (aref *dma7-cnt* ch)) (width (if (logbitp 26 c) 32 16)) (bytes (if (logbitp 26 c) 4 2))
          (to (ldb (byte 2 21) c)) (from (ldb (byte 2 23) c)) (cpu *running-cpu*)
-         (s (logand (aref *dma7-at-src* ch) (lognot (- bytes 1))))
-         (d (logand (aref *dma7-at-dst* ch) (lognot (- bytes 1)))))
+         (s (logand (aref *dma7-at-src* ch) (lognot (1- bytes))))
+         (d (logand (aref *dma7-at-dst* ch) (lognot (1- bytes)))))
     (declare (type u32 s d bytes) (type u8 width to from cpu))
     ;; the ARM7's interrupt and timer registers are the running CPU's (io7.lisp): at the vertical blank the ARM9 is it
     (when (= cpu 0) (board-cpu-switch 1))

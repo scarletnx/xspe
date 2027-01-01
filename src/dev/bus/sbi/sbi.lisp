@@ -165,7 +165,7 @@
         (let ((tail (logand (+ (sbi-silo-head s) cnt) 15)))
           (declare (type u32 tail))
           (setf (aref (sbi-silo s) tail) word
-                (sbi-silo-count s) (+ cnt 1)))
+                (sbi-silo-count s) (1+ cnt)))
         (progn
           (setf (aref (sbi-silo s) (sbi-silo-head s)) word
                 (sbi-silo-head s) (logand (+ (sbi-silo-head s) 1) 15)))))

@@ -350,7 +350,7 @@
    + downstream alignment bonus (nodes sharing the same non-zero *GRV-PK-SEED* or feeding the same consumer)."
   (declare (type u32 cnt))
   (when (<= cnt 1) (return-from grv-pk-pack-score 0))
-  (let ((score (* (- cnt 1) *grv-pk-cost-op*))
+  (let ((score (* (1- cnt) *grv-pk-cost-op*))
         (uses-lit 0)
         (seed-hits 0)
         (s0 (aref *grv-pk-seed* (aref *grv-pk-cur-nodes* 0))))
@@ -366,14 +366,14 @@
               (when (or (= sk 2) (= sk 3)) (setq hl 1))))
           (incf uses-lit hl)))
       (when (> uses-lit 1)
-        (incf score (* (- uses-lit 1) *grv-pk-cost-lit*))))
+        (incf score (* (1- uses-lit) *grv-pk-cost-lit*))))
     ;; Seed alignment bonus: co-packing siblings of the same output / sample-coord vector eliminates moves
     (when (/= s0 0)
       (dotimes (i cnt)
         (when (= (aref *grv-pk-seed* (aref *grv-pk-cur-nodes* i)) s0)
           (incf seed-hits)))
       (when (> seed-hits 1)
-        (incf score (* (- seed-hits 1) *grv-pk-cost-move*))))
+        (incf score (* (1- seed-hits) *grv-pk-cost-move*))))
     ;; Consumer-pair bonus: if two nodes in the pack feed the same op-class downstream (enabling vector chaining)
     (let ((chain-hits 0))
       (declare (type u32 chain-hits))
@@ -384,7 +384,7 @@
           (when (/= ex +grv-none+)
             (let ((ux (aref *grv-pk-use-to* ex)))
               (declare (type u32 ux))
-              (let ((j (+ i 1)))
+              (let ((j (1+ i)))
                 (declare (type u32 j))
                 (loop while (< j cnt) do
                   (let* ((y (aref *grv-pk-cur-nodes* j))
@@ -421,7 +421,7 @@
               (setq best-score sc best-cnt 2)
               (setf (aref *grv-pk-best-nodes* 0) anchor (aref *grv-pk-best-nodes* 1) b)))
           ;; Size 3
-          (let ((j (+ i 1)))
+          (let ((j (1+ i)))
             (declare (type u32 j))
             (loop while (< j lim) do
               (let ((c (aref *grv-pk-cands* j)))
@@ -437,7 +437,7 @@
                               (aref *grv-pk-best-nodes* 1) b
                               (aref *grv-pk-best-nodes* 2) c)))
                     ;; Size 4
-                    (let ((k (+ j 1)))
+                    (let ((k (1+ j)))
                       (declare (type u32 k))
                       (loop while (< k lim) do
                         (let ((d (aref *grv-pk-cands* k)))
@@ -494,7 +494,7 @@
             (setq mask (logior mask (ash 1 lane)))))))
     (setf (aref *grv-pk-mask* g) mask)
     (when (> cnt 1)
-      (incf *grv-pk-saved-ops* (- cnt 1))
+      (incf *grv-pk-saved-ops* (1- cnt))
       (when (= *grv-pk-inline-lit4* 1)
         (let ((lit-nodes 0))
           (declare (type u32 lit-nodes))
@@ -507,7 +507,7 @@
                   (when (or (= sk 2) (= sk 3)) (setq has 1))))
               (when (= has 1) (incf lit-nodes))))
           (when (> lit-nodes 1)
-            (incf *grv-pk-saved-lits* (- lit-nodes 1))))))
+            (incf *grv-pk-saved-lits* (1- lit-nodes))))))
     ;; If a sample node was committed, register its live OUT nodes as belonging to this group at lanes 0..3
     (when (= cnt 1)
       (let ((x (aref *grv-pk-best-nodes* 0)))

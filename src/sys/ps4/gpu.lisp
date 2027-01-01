@@ -65,7 +65,7 @@
         (isa.gcn:gcn-say-op op)
         ;; the size with a literal (v_madmk/v_madak's K too: src/isel/amdspvt.lisp)
         (setq at (wrap 32 (+ at (* 4 (isel::gcn-insn-dwords lo))))
-              n (+ n 1))
+              n (1+ n))
         (when (or (= lo #xBF810000) (< (isa.gcn::gcn-format-of lo) 0)) (return))))
     (host-newline)
     ;; the program's words (for an outside disassembler: llvm-mc -triple=amdgcn -mcpu=bonaire --disassemble)
@@ -87,7 +87,7 @@
 (defun gpu-walk (lvp w pgm user &optional (nuser 16))
   "walk the GCN program at PGM with NUSER user SGPRs from USER -> 1 or 0"
   (declare (type lvp lvp) (type isel:gcn-walk w) (type u32 pgm user nuser))
-  (let ((address (wrap 32 (ash (logior (pm4-reg lvp pgm) (ash (ldb (byte 8 0) (pm4-reg lvp (+ pgm 1))) 32)) 8))))
+  (let ((address (wrap 32 (ash (logior (pm4-reg lvp pgm) (ash (ldb (byte 8 0) (pm4-reg lvp (1+ pgm))) 32)) 8))))
     (when (= address 0) (return-from gpu-walk 0))
     (dotimes (i 16)
       (let ((v (if (< i nuser) (pm4-reg lvp (+ user i)) 0)))

@@ -36,7 +36,7 @@
   (let ((region 0))
     (declare (type u32 region))
     (loop while (and (< region *iso-regions*) (> s (aref *iso-region-end* region))) do
-      (setq region (+ region 1)))
+      (setq region (1+ region)))
     (and (< region *iso-regions*) (logbitp 0 region))))
 
 (defun iso-read (lba n ea)

@@ -190,7 +190,7 @@
             (mem-write 32 s 24 :le)
             (mem-write 32 (+ s 8) b :le)
             (mem-write 32 (+ s 12) (aref *modseg-size* (+ (* m 16) i)) :le)
-            (setq k (+ k 1)))))))
+            (setq k (1+ k)))))))
   0)
 
 (defvhle "sceKernelGetModuleInfo" :ret :u32 :args ((uid :u32) (info :addr))

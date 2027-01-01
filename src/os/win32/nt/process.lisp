@@ -63,7 +63,7 @@
     (dotimes (j lim)
       (let* ((c (mem-read 8 (+ all j)))
              (drive-colon
-               (and (= sep 58) (= c 58) (= cur 1) (< (+ j 1) lim)
+               (and (= sep 58) (= c 58) (= cur 1) (< (1+ j) lim)
                     (let ((prv (mem-read 8 (- (+ all j) 1)))
                           (nxt (mem-read 8 (+ all j 1))))
                       (and (or (and (>= prv 65) (<= prv 90))
@@ -71,12 +71,12 @@
                            (or (= nxt 92) (= nxt 47)))))))
         (cond ((and (= c sep) (not drive-colon))
                (when (= item k) (setq r len))
-               (setq item (+ item 1) cur 0 len 0))
+               (setq item (1+ item) cur 0 len 0))
               (t
-               (setq cur (+ cur 1))
+               (setq cur (1+ cur))
                (when (= item k)
                  (mem-write 8 (+ dst len) c)
-                 (setq len (+ len 1)))))))
+                 (setq len (1+ len)))))))
     (when (and (> n 0) (= item k)) (setq r len))
     r))
 
@@ -92,10 +92,10 @@
                    do (let ((n (arg-item *opt-dll-override* k 44 buf)))
                         (cond ((< n 0) (setq more 0))
                               ((and (= n 3) (lower-prefix-p buf 3 "all")) (setq hit 1))
-                              ((and (> n 1) (= (mem-read 8 buf) 45) (= (dll-hash (+ buf 1) (wrap 32 (- n 1))) h))
+                              ((and (> n 1) (= (mem-read 8 buf) 45) (= (dll-hash (1+ buf) (wrap 32 (1- n))) h))
                                (setq out 1))
                               ((= (dll-hash buf (wrap 32 n)) h) (setq hit 1)))
-                        (setq k (+ k 1))))
+                        (setq k (1+ k))))
              (and (= hit 1) (= out 0))))))
 
 (defun load-dll (name len)
@@ -119,7 +119,7 @@
                                     (host-file-exists-p path (+ n 1 len)))
                            (setq r (load-image path (+ n 1 len)))
                            (say 1 "win32: " (text name len) " from " (text path (+ n 1 len)) " (an override)"))))
-                   (setq k (+ k 1))))))
+                   (setq k (1+ k))))))
     (when (and (< r 0) (> *prog-dir-len* 0) (not (hle-dll-p (dll-hash name len))))
       (guest-move path *prog-path* *prog-dir-len*)
       (mem-write 8 (+ path *prog-dir-len*) 47)
@@ -189,7 +189,7 @@
                 (when (or (= c 47) (= c 92)) (setq *prog-dir-len* i has-slash 1))))
             (if (= has-slash 0)
                 (progn
-                  (dotimes (k (wrap 32 (+ n 1)))
+                  (dotimes (k (wrap 32 (1+ n)))
                     (let ((j (wrap 32 (- n k))))
                       (mem-write 8 (+ +buf-base+ j 2) (mem-read 8 (+ +buf-base+ j)))))
                   (mem-write 8 +buf-base+ 46)
@@ -215,7 +215,7 @@
                   (let ((m 0))
                     (declare (type u32 m))
                     (load-deps-of 0)
-                    (loop while (< m *mod-count*) do (pe-link m) (setq m (+ m 1)))
+                    (loop while (< m *mod-count*) do (pe-link m) (setq m (1+ m)))
                     (dotimes (k *mod-count*) (vm-note-image (aref *mod-base* k) (aref *mod-size* k)))
                     (say 1 "win32: " (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
                          (udec *link-hle*) " virtual, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
@@ -246,7 +246,7 @@
   "\"C:\\\" and the executable's file name at DST -> its length"
   (declare (type u32 dst))
   (let ((n (- *prog-len* *prog-dir-len* 1)))
-    (mem-write 8 dst 67) (mem-write 8 (+ dst 1) 58) (mem-write 8 (+ dst 2) 92)
+    (mem-write 8 dst 67) (mem-write 8 (1+ dst) 58) (mem-write 8 (+ dst 2) 92)
     (guest-move (+ dst 3) (+ *prog-path* *prog-dir-len* 1) n)
     (+ n 3)))
 
@@ -275,7 +275,7 @@
       (when (= space 1) (mem-write 8 c 34) (setq k 1))
       (guest-move (+ c k) tmp n)
       (setq k (+ k n))
-      (when (= space 1) (mem-write 8 (+ c k) 34) (setq k (+ k 1)))
+      (when (= space 1) (mem-write 8 (+ c k) 34) (setq k (1+ k)))
       (when (/= *opt-args* #xFFFFFFFF)
         (let ((a (host-arg *opt-args* (+ c k 1) 3000)))
           (when (> a 0) (mem-write 8 (+ c k) 32) (setq k (wrap 32 (+ k 1 a))))))

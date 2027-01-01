@@ -38,7 +38,7 @@
   "BODY, unless EA is not a multiple of SIZE: the manual requires it and gives no other result."
   (if (= size 1)
       `(progn ,@body)
-      `(progn (when (/= (logand ,ea ,(- size 1)) 0) (raise :misaligned)) ,@body)))
+      `(progn (when (/= (logand ,ea ,(1- size)) 0) (raise :misaligned)) ,@body)))
 
 ;;; ---- Byte, halfword, word, doubleword, non-aligned loads & stores ----
 

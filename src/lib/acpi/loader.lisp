@@ -157,7 +157,7 @@
           (ao-zero w)
           ;; by the table's own address: two tables of one signature (SSDTs) are both listed
           (when (< *fx-count* +fix-max+)
-            (setf (aref *fx-at* *fx-count*) at (aref *fx-w* *fx-count*) w (aref *fx-sig* *fx-count*) (+ k 1)))
+            (setf (aref *fx-at* *fx-count*) at (aref *fx-w* *fx-count*) w (aref *fx-sig* *fx-count*) (1+ k)))
           (setq *fx-count* (+ *fx-count* 1))))))
   nil)
 
@@ -240,7 +240,7 @@
     (loader-allocate tn tl 64 +zone-high+)
     (dotimes (k *fx-count*)
       (let* ((at (aref *fx-at* k)) (w (aref *fx-w* k)) (s (aref *fx-sig* k))
-             (target (if (<= s +set-max+) (if (= s 0) 0 (aref *st-ea* (- s 1))) (set-find s)))
+             (target (if (<= s +set-max+) (if (= s 0) 0 (aref *st-ea* (1- s))) (set-find s)))
              (in-rsdp (and (>= at *set-rsdp*) (< at (+ *set-rsdp* 64)))))
         (declare (type u32 at w s target))
         (if (= target 0)

@@ -140,7 +140,7 @@
       ;; Contiguous 1:1 mono or stereo fast path: PCM-SILK is already in output order
       ((and (/= sp 0) (= nch ch)
             (= (aref map 0) base)
-            (or (= ch 1) (= (aref map 1) (+ base 1)))
+            (or (= ch 1) (= (aref map 1) (1+ base)))
             (<= (* n ch) 5760))
        (let* ((nsamp (wrap 32 (* n ch)))
               (head (min nsamp 4096)))

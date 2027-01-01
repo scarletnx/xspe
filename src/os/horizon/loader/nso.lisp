@@ -72,7 +72,7 @@
           (module-clear m)
           (setf (aref *mod-base* m) *mod-next* (aref *mod-size* m) size (aref *mod-kind* m) kind
                 (aref *mod-name* m) name (aref *mod-namelen* m) namelen (aref *mod-bss* m) bss)
-          (setq *mod-count* (+ m 1) *mod-next* (+ *mod-next* size))
+          (setq *mod-count* (1+ m) *mod-next* (+ *mod-next* size))
           m))))
 
 (defun module-place (kind name namelen base size)
@@ -88,7 +88,7 @@
           (module-clear m)
           (setf (aref *mod-base* m) base (aref *mod-size* m) size (aref *mod-kind* m) kind
                 (aref *mod-name* m) name (aref *mod-namelen* m) namelen)
-          (when (= m *mod-count*) (setq *mod-count* (+ m 1)))
+          (when (= m *mod-count*) (setq *mod-count* (1+ m)))
           m))))
 
 ;; the little-endian u32 at offset OFF of the staged file F

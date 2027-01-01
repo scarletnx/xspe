@@ -237,7 +237,7 @@
       (declare (type (unsigned-byte 128) m r) (type (unsigned-byte 1) neg ovf))
       (cond ((< sh 0)
              (let ((s (- sh)))
-               (setq r (floor (wrap 128 (+ m (* m2 (s390-pow10 (- s 1))))) (s390-pow10 s)))))
+               (setq r (floor (wrap 128 (+ m (* m2 (s390-pow10 (1- s))))) (s390-pow10 s)))))
             ((>= sh nd)
              (setq ovf (if (= m 0) 0 1) r 0))
             (t
@@ -256,7 +256,7 @@
 ;; [S370POP] 7-27: the numeric (right) four bits of each second-operand byte
 ;; into the first operand, left to right, each byte stored after its fetches
 (defs390 mvn (:since :s360) (:doc "Move Numerics [S370POP] 7-27")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)))
     (with-ar b2 (probe-fetch a2 n))
     (probe-store a1 n)
     (dotimes (k n)
@@ -267,7 +267,7 @@
 
 ;; [S370POP] 7-28: as MVN for the zone (left) four bits
 (defs390 mvz (:since :s360) (:doc "Move Zones [S370POP] 7-28")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)))
     (with-ar b2 (probe-fetch a2 n))
     (probe-store a1 n)
     (dotimes (k n)
@@ -305,7 +305,7 @@
               (set-mem 8 p1 (logior (ash (logand x 15) 4) (ash x -4))))
             (let* ((i (- (* 2 j) 1))
                    (lo (if (<= i l2) (logand (with-ar b2 (mem 8 (dec-addr a2 (- l2 i)))) 15) 0))
-                   (hi (if (<= (+ i 1) l2) (logand (with-ar b2 (mem 8 (dec-addr a2 (- l2 (+ i 1))))) 15) 0)))
+                   (hi (if (<= (1+ i) l2) (logand (with-ar b2 (mem 8 (dec-addr a2 (- l2 (1+ i))))) 15) 0)))
               (set-mem 8 p1 (logior (ash hi 4) lo))))))))
 
 ;; [S370POP] 7-40: packed to zoned, right to left. The rightmost byte's
@@ -321,8 +321,8 @@
         (let ((x (if (<= k l2) (with-ar b2 (mem 8 (dec-addr a2 (- l2 k)))) 0)))
           (set-mem 8 (dec-addr a1 (- l1 j)) (logior #xF0 (logand x 15)))
           (when (< j l1)
-            (set-mem 8 (dec-addr a1 (- l1 (+ j 1))) (logior #xF0 (ash x -4))))
-          (setq j (+ j 2) k (+ k 1)))))))
+            (set-mem 8 (dec-addr a1 (- l1 (1+ j))) (logior #xF0 (ash x -4))))
+          (setq j (+ j 2) k (1+ k)))))))
 
 ;;; ---- EDIT and EDIT AND MARK -------------------------------------------------
 
@@ -340,10 +340,10 @@
 ;; block is gone through once without a store ([S370POP] 5-12, "Trial Execution for Editing Instructions").
 (defmacro dec-edit-trial ()
   (if *s390-bus-on*
-      '(when (crosses-block-p (ea-bd b2 d2) (+ l 1))
+      '(when (crosses-block-p (ea-bd b2 d2) (1+ l))
          (let ((s (ea-bd b2 d2)) (half 0))
            (declare (type (unsigned-byte 64) s) (type (unsigned-byte 1) half))
-           (dotimes (k (+ l 1))
+           (dotimes (k (1+ l))
              (let ((pb (mem 8 (dec-addr (ea-bd b1 d1) k))))
                (when (or (= pb #x20) (= pb #x21))
                  (if (= half 1)
@@ -353,7 +353,7 @@
       nil))
 
 (defmacro dec-edit (mark)
-  `(let* ((a1 (ea-bd b1 d1)) (src (ea-bd b2 d2)) (n (+ l 1))
+  `(let* ((a1 (ea-bd b1 d1)) (src (ea-bd b2 d2)) (n (1+ l))
           (fb (mem 8 a1)) (si 0) (nz 0) (right 0) (cur 0)
           ,@(when mark '((mk 0) (marked 0))))
      (declare (type (unsigned-byte 64) src) (type (unsigned-byte 8) cur)
@@ -412,21 +412,21 @@
 (defmacro def-pack-chars (pack unpack w doc)
   `(progn
      (defs390 ,pack (:since :esa390) (:doc ,(format nil "Pack ~A" doc))
-       (when (or (> l ,(- (* 32 w) 1)) (/= (logand l ,(- w 1)) ,(- w 1))) (raise :specification))
-       (let ((src (ea-bd b2 d2)) (dst (ea-bd b1 d1)) (v 12) (n (min 31 (ash (+ l 1) ,(- 1 w)))))
+       (when (or (> l ,(- (* 32 w) 1)) (/= (logand l ,(1- w)) ,(1- w))) (raise :specification))
+       (let ((src (ea-bd b2 d2)) (dst (ea-bd b1 d1)) (v 12) (n (min 31 (ash (1+ l) ,(- 1 w)))))
          (declare (type u128 v))
          (with-ar b2
-           (probe-fetch src (+ l 1))
+           (probe-fetch src (1+ l))
            (dotimes (k n)
              (setq v (logior v (wrap 128 (ash (logand (mem 8 (dec-addr src (- l (* ,w k)))) 15) (+ 4 (* 4 k))))))))
          (dec-store dst 16 v)))
      (defs390 ,unpack (:since :esa390) (:doc ,(format nil "Unpack ~A" doc))
-       (when (or (> l ,(- (* 32 w) 1)) (/= (logand l ,(- w 1)) ,(- w 1))) (raise :specification))
+       (when (or (> l ,(- (* 32 w) 1)) (/= (logand l ,(1- w)) ,(1- w))) (raise :specification))
        (let* ((dst (ea-bd b1 d1)) (v (with-ar b2 (dec-fetch (ea-bd b2 d2) 16))) (sign (logand v 15)) (x (ash v -4)))
          (declare (type u128 v x))
-         (probe-store dst (+ l 1))
+         (probe-store dst (1+ l))
          ;; past the 31 digits X is zero
-         (dotimes (k (ash (+ l 1) ,(- 1 w)))
+         (dotimes (k (ash (1+ l) ,(- 1 w)))
            (set-mem 8 (dec-addr dst (- l (* ,w k))) (logior #x30 (logand x 15)))
            ,@(when (= w 2) '((set-mem 8 (dec-addr dst (- l (* 2 k) 1)) 0)))
            (setq x (ash x -4)))

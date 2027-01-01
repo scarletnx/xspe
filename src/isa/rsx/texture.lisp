@@ -77,7 +77,7 @@
   "a BITS-wide fixed-point VALUE with FRAC fraction bits as a float"
   (declare (type u32 value) (type u8 bits frac) (type u1 signed))
   (let ((v (ldb (byte bits 0) value)))
-    (/ (float (if (and (= signed 1) (logbitp (- bits 1) v)) (- v (ash 1 bits)) v) 1.0)
+    (/ (float (if (and (= signed 1) (logbitp (1- bits) v)) (- v (ash 1 bits)) v) 1.0)
        (float (ash 1 frac) 1.0))))
 
 (defun rsx-anisotropy (code)

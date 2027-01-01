@@ -180,7 +180,7 @@
         (let ((len 0))
           (declare (type u32 len))
           (loop while (and (< (+ p len) *ultra-ram*) (/= (ultra-rd8 (+ p len)) 0)) do
-            (setq len (+ len 1)))
+            (setq len (1+ len)))
           (ultra-charge (+ 6 (* len 2)))
           len))))
 
@@ -198,7 +198,7 @@
                 (setq found (wrap 32 (+ s i)))
                 (return))
               (when (= b 0) (return))
-              (setq i (+ i 1))))
+              (setq i (1+ i))))
           (ultra-charge (+ 8 (* i 2)))
           found))))
 
@@ -215,7 +215,7 @@
               (when (or (/= a b) (= a 0))
                 (setq diff (wrap 32 (- a b)))
                 (return))
-              (setq i (+ i 1))))
+              (setq i (1+ i))))
           (ultra-charge (+ 8 (* i 3)))
           diff))))
 
@@ -230,7 +230,7 @@
             (let ((b (ultra-rd8 (+ ps i))))
               (declare (type u8 b))
               (ultra-wr8 (+ pd i) b)
-              (setq i (+ i 1))
+              (setq i (1+ i))
               (when (= b 0) (return))))
           (ultra-charge (+ 8 (* i 3)))
           dst))))
@@ -282,7 +282,7 @@
             (declare (type u8 d))
             (setf (aref buf n)
                   (if (< d 10) (+ 48 d) (+ (if (= upper 1) 65 97) (- d 10))))
-            (setq v (floor v base) n (+ n 1))))
+            (setq v (floor v base) n (1+ n))))
         n)))
 
 (defultra "sprintf" :ret :i32 :args ((dst :addr) (fmt :addr)) :variadic 1
@@ -297,80 +297,80 @@
             (let ((ch (ultra-rd8 (+ pf fi))))
               (declare (type u8 ch))
               (when (= ch 0) (return))
-              (setq fi (+ fi 1))
+              (setq fi (1+ fi))
               (if (/= ch 37) ; '%'
-                  (progn (ultra-wr8 (+ pd out) ch) (setq out (+ out 1)))
+                  (progn (ultra-wr8 (+ pd out) ch) (setq out (1+ out)))
                   ;; Parse flags, width, precision, length, specifier
                   (let ((left 0) (zero 0) (plus 0) (space 0) (width 0) (prec -1) (is-ll 0) (spec 0))
                     (declare (type u8 left zero plus space is-ll spec) (type u32 width) (type s32 prec))
                     (loop while (< (+ pf fi) *ultra-ram*) do
                       (let ((c (ultra-rd8 (+ pf fi))))
                         (declare (type u8 c))
-                        (cond ((= c 45) (setq left 1 fi (+ fi 1)))   ; '-'
-                              ((= c 48) (setq zero 1 fi (+ fi 1)))   ; '0'
-                              ((= c 43) (setq plus 1 fi (+ fi 1)))   ; '+'
-                              ((= c 32) (setq space 1 fi (+ fi 1)))  ; ' '
+                        (cond ((= c 45) (setq left 1 fi (1+ fi)))   ; '-'
+                              ((= c 48) (setq zero 1 fi (1+ fi)))   ; '0'
+                              ((= c 43) (setq plus 1 fi (1+ fi)))   ; '+'
+                              ((= c 32) (setq space 1 fi (1+ fi)))  ; ' '
                               (t (return)))))
                     (loop while (< (+ pf fi) *ultra-ram*) do
                       (let ((c (ultra-rd8 (+ pf fi))))
                         (declare (type u8 c))
                         (if (and (>= c 48) (<= c 57))
-                            (setq width (+ (* width 10) (- c 48)) fi (+ fi 1))
+                            (setq width (+ (* width 10) (- c 48)) fi (1+ fi))
                             (return))))
                     (when (and (< (+ pf fi) *ultra-ram*) (= (ultra-rd8 (+ pf fi)) 46)) ; '.'
-                      (setq fi (+ fi 1) prec 0)
+                      (setq fi (1+ fi) prec 0)
                       (loop while (< (+ pf fi) *ultra-ram*) do
                         (let ((c (ultra-rd8 (+ pf fi))))
                           (declare (type u8 c))
                           (if (and (>= c 48) (<= c 57))
-                              (setq prec (+ (* prec 10) (- c 48)) fi (+ fi 1))
+                              (setq prec (+ (* prec 10) (- c 48)) fi (1+ fi))
                               (return)))))
                     ;; Length modifiers: h, l, ll
                     (loop while (< (+ pf fi) *ultra-ram*) do
                       (let ((c (ultra-rd8 (+ pf fi))))
                         (declare (type u8 c))
-                        (cond ((= c 108) (setq is-ll (+ is-ll 1) fi (+ fi 1))) ; 'l'
-                              ((= c 104) (setq fi (+ fi 1)))                   ; 'h'
+                        (cond ((= c 108) (setq is-ll (1+ is-ll) fi (1+ fi))) ; 'l'
+                              ((= c 104) (setq fi (1+ fi)))                   ; 'h'
                               (t (return)))))
                     (when (< (+ pf fi) *ultra-ram*)
-                      (setq spec (ultra-rd8 (+ pf fi)) fi (+ fi 1)))
+                      (setq spec (ultra-rd8 (+ pf fi)) fi (1+ fi)))
                     (cond
                       ((= spec 37) ; '%%'
-                       (ultra-wr8 (+ pd out) 37) (setq out (+ out 1)))
+                       (ultra-wr8 (+ pd out) 37) (setq out (1+ out)))
                       ((= spec 99) ; '%c'
                        (let ((v (wrap 8 (ultra-vararg-u32 cpu slot))))
                          (declare (type u8 v))
-                         (setq slot (+ slot 1))
+                         (setq slot (1+ slot))
                          (when (and (= left 0) (> width 1))
-                           (dotimes (k (- width 1))
-                             (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (+ out 1)))))
-                         (ultra-wr8 (+ pd out) v) (setq out (+ out 1))
+                           (dotimes (k (1- width))
+                             (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (1+ out)))))
+                         (ultra-wr8 (+ pd out) v) (setq out (1+ out))
                          (when (and (= left 1) (> width 1))
-                           (dotimes (k (- width 1))
-                             (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (+ out 1)))))))
+                           (dotimes (k (1- width))
+                             (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (1+ out)))))))
                       ((= spec 115) ; '%s'
                        (let* ((sva (ultra-vararg-u32 cpu slot))
                               (spa (if (/= sva 0) (ultra-vtop cpu sva) #xFFFFFFFF))
                               (slen 0))
                          (declare (type u32 sva spa slen))
-                         (setq slot (+ slot 1))
+                         (setq slot (1+ slot))
                          (when (and (/= spa #xFFFFFFFF) (< spa *ultra-ram*))
                            (loop while (and (< (+ spa slen) *ultra-ram*) (/= (ultra-rd8 (+ spa slen)) 0)
                                             (or (< prec 0) (< slen (wrap 32 prec)))) do
-                             (setq slen (+ slen 1))))
+                             (setq slen (1+ slen))))
                          (let ((pad (if (> width slen) (- width slen) 0)))
                            (declare (type u32 pad))
                            (when (= left 0)
                              (dotimes (k pad)
-                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (+ out 1)))))
+                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (1+ out)))))
                            (when (and (/= spa #xFFFFFFFF) (< spa *ultra-ram*))
                              (dotimes (k slen)
                                (when (< (+ pd out 1) *ultra-ram*)
                                  (ultra-wr8 (+ pd out) (ultra-rd8 (+ spa k)))
-                                 (setq out (+ out 1)))))
+                                 (setq out (1+ out)))))
                            (when (= left 1)
                              (dotimes (k pad)
-                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (+ out 1))))))))
+                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (1+ out))))))))
                       ((or (= spec 100) (= spec 105) (= spec 117) (= spec 120) (= spec 88) (= spec 111) (= spec 112))
                        (let ((signed-p (if (or (= spec 100) (= spec 105)) 1 0))
                              (base (cond ((or (= spec 120) (= spec 88) (= spec 112)) 16)
@@ -382,7 +382,7 @@
                          (declare (type u8 signed-p upper sign-ch) (type u32 base) (type u64 uval))
                          (if (>= is-ll 2)
                              (progn
-                               (setq slot (logand (+ slot 1) (lognot 1)))
+                               (setq slot (logand (1+ slot) (lognot 1)))
                                (let ((raw (ultra-vararg-u64 cpu slot)))
                                  (declare (type u64 raw))
                                  (setq slot (+ slot 2))
@@ -391,7 +391,7 @@
                                      (setq uval raw))))
                              (let ((raw (ultra-vararg-u32 cpu slot)))
                                (declare (type u32 raw))
-                               (setq slot (+ slot 1))
+                               (setq slot (1+ slot))
                                (if (and (= signed-p 1) (< (sext 32 raw) 0))
                                    (setq sign-ch 45 uval (wrap 32 (- 0 raw)))
                                    (setq uval raw))))
@@ -405,19 +405,19 @@
                            (declare (type u32 nd tot pad) (type u8 pad-ch))
                            (when (and (= left 0) (= pad-ch 32))
                              (dotimes (k pad)
-                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (+ out 1)))))
+                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (1+ out)))))
                            (when (and (/= sign-ch 0) (< (+ pd out 1) *ultra-ram*))
-                             (ultra-wr8 (+ pd out) sign-ch) (setq out (+ out 1)))
+                             (ultra-wr8 (+ pd out) sign-ch) (setq out (1+ out)))
                            (when (and (= left 0) (= pad-ch 48))
                              (dotimes (k pad)
-                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 48) (setq out (+ out 1)))))
+                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 48) (setq out (1+ out)))))
                            (dotimes (k nd)
                              (when (< (+ pd out 1) *ultra-ram*)
                                (ultra-wr8 (+ pd out) (aref digs (- nd 1 k)))
-                               (setq out (+ out 1))))
+                               (setq out (1+ out))))
                            (when (= left 1)
                              (dotimes (k pad)
-                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (+ out 1))))))))
+                               (when (< (+ pd out 1) *ultra-ram*) (ultra-wr8 (+ pd out) 32) (setq out (1+ out))))))))
                       (t nil))))))
           (when (< (+ pd out) *ultra-ram*) (ultra-wr8 (+ pd out) 0))
           (ultra-charge (+ 40 (* out 4)))

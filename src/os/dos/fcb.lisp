@@ -22,7 +22,7 @@
 (defun put-name-byte (at c)
   (declare (type u32 at) (type u8 c))
   (dos-poke8 (+ +name-scratch+ at) c)
-  (+ at 1))
+  (1+ at))
 
 ;; FCB F's name as "C:NAME.EXT" at +NAME-SCRATCH+ -> 0, or 1 for a name with '?' or a drive that is not C:
 (defun fcb-path (f)
@@ -64,7 +64,7 @@
       (dos-poke16 (+ f 14) 128)
       (dos-poke32 (+ f 16) (if (= (aref *sf-kind* s) +disk+) (wrap 32 (dos-fs-size (aref *sf-host* s))) 0))
       (dos-fill (+ f 20) 12 0)
-      (dos-poke8 (+ f 24) (+ s 1))
+      (dos-poke8 (+ f 24) (1+ s))
       (fcb-answer 0))))
 
 (defun dos-fcb-open () (fcb-open-as 2))
@@ -149,9 +149,9 @@
               (when (<= got 0) (return-from fcb-transfer 1))
               (when (< got size)
                 (dos-fill (+ ea (wrap 32 got)) (- size (wrap 32 got)) 0)
-                (setq *fcb-done* (+ i 1))
+                (setq *fcb-done* (1+ i))
                 (return-from fcb-transfer 3))))
-        (setq *fcb-done* (+ i 1))))))
+        (setq *fcb-done* (1+ i))))))
 
 (defun fcb-seq (write)
   (declare (type u8 write))
@@ -252,14 +252,14 @@
         (when (< i n)
           (cond ((= c #x2A) (loop (when (>= i n) (return))
                                   (dos-poke8 (+ to i) #x3F)
-                                  (setq i (+ i 1)))
+                                  (setq i (1+ i)))
                  (setq *parse-wild* 1))
                 (t (when (= c #x3F) (setq *parse-wild* 1))
                    (dos-poke8 (+ to i) (dos-upcase c))
-                   (setq i (+ i 1)))))))
+                   (setq i (1+ i)))))))
     (loop (when (>= i n) (return))
           (dos-poke8 (+ to i) 32)
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
 
 ;; AL: 01h pass over one leading separator; 02h, 04h, 08h keep the drive, name, extension the FCB has when the
 ;; line gives none. Answers 0, 1 with a wildcard, FFh for a drive that is not there
@@ -270,7 +270,7 @@
     (declare (type u8 how bad) (type u32 f))
     (setq *parse-at* (dos-reg +si+) *parse-wild* 0)
     (when (= (logand how 2) 0) (dos-poke8 f 0))
-    (when (= (logand how 4) 0) (dos-fill (+ f 1) 8 32))
+    (when (= (logand how 4) 0) (dos-fill (1+ f) 8 32))
     (when (= (logand how 8) 0) (dos-fill (+ f 9) 3 32))
     (dos-fill (+ f 12) 4 0)
     (parse-blanks)
@@ -284,7 +284,7 @@
         (dos-poke8 f (logand drive #xFF))
         (setq *parse-at* (+ *parse-at* 2))))
     (unless (parse-ends (parse-byte-at 0))
-      (parse-field (+ f 1) 8))
+      (parse-field (1+ f) 8))
     (when (= (parse-byte-at 0) #x2E)
       (setq *parse-at* (+ *parse-at* 1))
       (parse-field (+ f 9) 3))

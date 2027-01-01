@@ -177,7 +177,7 @@
        (let ((cnt 0))
          (declare (type (unsigned-byte 32) cnt))
          (dotimes (i 32)
-           (when (= (bit-at b i) 1) (setq cnt (+ cnt 1))))
+           (when (= (bit-at b i) 1) (setq cnt (1+ cnt))))
          (setq res cnt)))
       ((= op +alu-ffs+)
        (let ((found 32))
@@ -349,9 +349,9 @@
          (cur (aref (ixp-lm-addr cpu) r)))
     (declare (type (unsigned-byte 8) r) (type (unsigned-byte 16) cur))
     (when (= inc-mode 1)
-      (setf (aref (ixp-lm-addr cpu) r) (mod (+ cur 1) 640)))
+      (setf (aref (ixp-lm-addr cpu) r) (mod (1+ cur) 640)))
     (when (and (= inc-mode 2) (> cur 0))
-      (setf (aref (ixp-lm-addr cpu) r) (- cur 1))))
+      (setf (aref (ixp-lm-addr cpu) r) (1- cur))))
   nil)
 
 (defun ixp-lmem-read (cpu dst-bank dst-reg dst-mode lm-reg disp inc-mode)
@@ -472,7 +472,7 @@
   (let ((ptr (logand (ixp-nn-put-ptr cpu) 127)))
     (declare (type (unsigned-byte 8) ptr))
     (setf (aref (ixp-nn cpu) ptr) (wrap 32 val)
-          (ixp-nn-put-ptr cpu) (mod (+ ptr 1) 128)
+          (ixp-nn-put-ptr cpu) (mod (1+ ptr) 128)
           (ixp-steps cpu) (+ (ixp-steps cpu) 1)))
   nil)
 
@@ -482,7 +482,7 @@
   (let* ((ptr (logand (ixp-nn-get-ptr cpu) 127))
          (val (aref (ixp-nn cpu) ptr)))
     (declare (type (unsigned-byte 8) ptr) (type (unsigned-byte 32) val))
-    (setf (ixp-nn-get-ptr cpu) (mod (+ ptr 1) 128))
+    (setf (ixp-nn-get-ptr cpu) (mod (1+ ptr) 128))
     (unless (= dst-bank +bank-none+)
       (ixp-gpr-set cpu dst-bank dst-reg dst-mode val))
     (setf (ixp-steps cpu) (+ (ixp-steps cpu) 1))
@@ -501,7 +501,7 @@
             (ixp-ctx-enables cpu) (logior (ixp-ctx-enables cpu) (ash 1 target-ctx)))
       (when (= target-ctx (ixp-ctx cpu))
         (setf (ixp-pc cpu) w
-              (ixp-npc cpu) (wrap 32 (+ w 1))))
+              (ixp-npc cpu) (wrap 32 (1+ w))))
       (setf (ixp-steps cpu) (+ (ixp-steps cpu) 1))))
   nil)
 

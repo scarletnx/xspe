@@ -350,7 +350,7 @@
            (let ((s (if (/= (bit-at spec 30) 0)
                         (dpb (ldb (byte 5 16) spec) (byte 8 8) spec)
                         spec)))
-             (logior (logand s #x3FFFFFE0) (+ d 1))))
+             (logior (logand s #x3FFFFFE0) (1+ d))))
           ((= d 31) (logior (logand spec #x3FFFFFE0) #x80000000))
           (t (logior #xC0000000 (logand spec #x3FE0E0E0) (ash m 16) (ash (- d 32) 8))))))
 
@@ -467,7 +467,7 @@
     (set-reg gpr rt
              (if (< sh 0)
                  (let ((r (min (- sh) 31)))    ; a count of 32 shifts 31
-                   (wrap 32 (ash (+ a (ash 1 (- r 1))) (- r))))
+                   (wrap 32 (ash (+ a (ash 1 (1- r))) (- r))))
                  (nds-sat32 cpu (ash a (min sh 31)))))))
 
 (defnds rdov (:doc "Read PSW.OV Saturation Flag")
@@ -491,7 +491,7 @@
 (defnds movd44 (:doc "16-bit Move Double Register Pair")
   (let ((d (ash rt5e 1)) (s (ash ra5e 1)))
     (set-reg gpr d (reg gpr s))
-    (set-reg gpr (+ d 1) (reg gpr (+ s 1)))))
+    (set-reg gpr (1+ d) (reg gpr (1+ s)))))
 
 (defnds add45 (:doc "16-bit Add rt4 += ra5")
   (let ((d (nds-r45 rt4)))

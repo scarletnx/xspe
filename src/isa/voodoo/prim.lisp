@@ -107,7 +107,7 @@
               (v (if (= tclampt 1) (min (max ti 0) tmax) ti))
               (bpp (if (< tformat 8) 1 2)))
          (set-reg ,(n-of "TADDR")
-                  (wrap 32 (+ (reg ,(n-of "LODOFF")) (* bpp (+ (logand u smax) (* (logand v tmax) (+ smax 1)))))))))))
+                  (wrap 32 (+ (reg ,(n-of "LODOFF")) (* bpp (+ (logand u smax) (* (logand v tmax) (1+ smax)))))))))))
 (defvd-address 0 #x10 +vd-s0+ +vd-t0+ +vd-w0+)
 (defvd-address 1 #x11 +vd-s1+ +vd-t1+ +vd-w1+)
 

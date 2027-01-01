@@ -216,7 +216,7 @@
 (defun tt-model-p (u at)
   "the four characters at AT of the terminal type name a 3270 model"
   (declare (type u32 u at))
-  (let ((m (logior (ash (acc u at) 24) (ash (acc u (+ at 1)) 16) (ash (acc u (+ at 2)) 8) (acc u (+ at 3)))))
+  (let ((m (logior (ash (acc u at) 24) (ash (acc u (1+ at)) 16) (ash (acc u (+ at 2)) 8) (acc u (+ at 3)))))
     (declare (type u32 m))
     ;; "3270" "3277" "3278" "3279" "3178" "3179" "3180" "3287", ASCII
     (or (= m #x33323730) (= m #x33323737) (= m #x33323738) (= m #x33323739)
@@ -260,7 +260,7 @@
        (when (and (>= n 3) (acc-is u +iac+ 251 31)) (acc-take u 3) (setq n (- n 3)))
        (let ((se n))
          (declare (type u32 se))
-         (dotimes (i n) (when (and (= se n) (> i 0) (= (acc u (- i 1)) +iac+) (= (acc u i) 240)) (setq se (- i 1))))
+         (dotimes (i n) (when (and (= se n) (> i 0) (= (acc u (1- i)) +iac+) (= (acc u i) 240)) (setq se (1- i))))
          (cond
            ((and (= se n) (>= n +tn-acc+)) (tn-drop u))
            ((= se n) nil)
@@ -318,7 +318,7 @@
                  " bytes from the client: the rest is lost")))
         (progn
           (setf (aref *ca-in* (+ (* u +in-max+) r)) c)
-          (setf (aref *ca-rlen* u) (+ r 1)))))
+          (setf (aref *ca-rlen* u) (1+ r)))))
   nil)
 
 (defun tn-byte (u c)

@@ -220,7 +220,7 @@
 (defun agc-dma-patch (cmd i v)
   (declare (type u64 cmd i v))
   (if (= (agc-op cmd) +pm4-op-dma-data+)
-      (progn (agc-set-dw cmd i 0 v) (agc-set-dw cmd (+ i 1) 0 (ash v -32)))
+      (progn (agc-set-dw cmd i 0 v) (agc-set-dw cmd (1+ i) 0 (ash v -32)))
       +agc-error-invalid-packet+))
 (defhle "libSceAgc" "sceAgcDmaDataPatchSetDstAddressOrOffset" :ret :i32 :args ((cmd :addr) (addr :u64)) (agc-dma-patch cmd 4 addr))
 (defhle "libSceAgc" "sceAgcDmaDataPatchSetSrcAddressOrOffsetOrImmediate" :ret :i32 :args ((cmd :addr) (addr :u64)) (agc-dma-patch cmd 2 addr))
@@ -243,7 +243,7 @@
   "slot I's target; POLICY 4 keeps the slot's cache policy"
   (declare (type u64 cmd i policy target size))
   (if (agc-branch-p cmd)
-      (progn (agc-set-dw cmd i 3 target) (agc-set-dw cmd (+ i 1) 0 (ash target -32))
+      (progn (agc-set-dw cmd i 3 target) (agc-set-dw cmd (1+ i) 0 (ash target -32))
              (if (= policy 4)
                  (agc-set-dw cmd (+ i 2) #xFFF00000 size)
                  (agc-set-dw cmd (+ i 2) #xCFF00000 (logior (logand size #xFFFFF) (ash (logand policy 3) 28)))))

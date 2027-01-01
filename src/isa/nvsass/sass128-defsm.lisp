@@ -18,7 +18,7 @@
       (dolist (e encodings (nreverse out))
         (let* ((n (symbol-name (first e))) (dash (position #\- n :from-end t)))
           (when dash
-            (let ((head (subseq n 0 dash)) (form (subseq n (+ dash 1))))
+            (let ((head (subseq n 0 dash)) (form (subseq n (1+ dash))))
               (when (member form *sass128-alu-forms* :test #'string=)
                 (cond ((string= head b) (push (list (first e) 0 form) out))
                       ((string= head (concatenate 'string "U" b)) (push (list (first e) 1 form) out))))))))))
@@ -39,9 +39,9 @@
            (cb '(cbuf cbuf-bank cbuf-offset))
            (cb-next '(cbuf cbuf-bank (+ cbuf-offset 4)))
            (ub '(reg ugpr ub))
-           (ub-next '(reg ugpr (if (= (wrap 6 ub) 63) 63 (wrap 6 (+ ub 1)))))
+           (ub-next '(reg ugpr (if (= (wrap 6 ub) 63) 63 (wrap 6 (1+ ub)))))
            (uc '(reg ugpr uc))
-           (uc-next '(reg ugpr (if (= (wrap 6 uc) 63) 63 (wrap 6 (+ uc 1)))))
+           (uc-next '(reg ugpr (if (= (wrap 6 uc) 63) 63 (wrap 6 (1+ uc)))))
            (bc (cond ((string= form "RR") (list (funcall r 'rb) (funcall r-next 'rb) (funcall r 'rc) (funcall r-next 'rc)))
                      ((string= form "RI") (list (funcall r 'rb) (funcall r-next 'rb) 'imm nil))
                      ((string= form "RC") (list (funcall r 'rb) (funcall r-next 'rb) cb cb-next))
@@ -151,8 +151,8 @@
 
 (defmacro set-dst-next (u v)
   (if (eql u 1)
-      `(unless (= (wrap 6 rd) 63) (set-reg ugpr (wrap 6 (+ rd 1)) ,v))
-      `(unless (= rd 255) (set-reg gpr (wrap 8 (+ rd 1)) ,v))))
+      `(unless (= (wrap 6 rd) 63) (set-reg ugpr (wrap 6 (1+ rd)) ,v))
+      `(unless (= rd 255) (set-reg gpr (wrap 8 (1+ rd)) ,v))))
 
 (defmacro pred-at (u n neg)
   (let ((v (gensym "V")))

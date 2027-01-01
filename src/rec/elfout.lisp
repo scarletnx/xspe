@@ -331,7 +331,7 @@
   (declare (type u64 name value size) (type u32 len) (type u8 section kind global))
   (let ((k *elf-nsyms*))
     (when (>= k +elf-max-syms+)
-      (setq *elf-failed* 1 *elf-nsyms* (+ k 1))
+      (setq *elf-failed* 1 *elf-nsyms* (1+ k))
       (return-from elf-symbol 0))
     (setf (aref *elf-sym-name* k) (elf-string name len)
           (aref *elf-sym-info* k)
@@ -340,18 +340,18 @@
           (aref *elf-sym-sec* k) section
           (aref *elf-sym-value* k) value
           (aref *elf-sym-size* k) size)
-    (setq *elf-nsyms* (+ k 1))
+    (setq *elf-nsyms* (1+ k))
     k))
 
 (defun elf-reloc (section offset symbol type addend)
   (declare (type u8 section) (type u16 type) (type u64 offset addend) (type u32 symbol))
   (let ((k *elf-nrel*))
     (when (>= k +elf-max-relocs+)
-      (setq *elf-failed* 1 *elf-nrel* (+ k 1))
+      (setq *elf-failed* 1 *elf-nrel* (1+ k))
       (return-from elf-reloc nil))
     (setf (aref *elf-rel-sec* k) section (aref *elf-rel-offset* k) offset (aref *elf-rel-sym* k) symbol
           (aref *elf-rel-type* k) type (aref *elf-rel-addend* k) addend)
-    (setq *elf-nrel* (+ k 1))
+    (setq *elf-nrel* (1+ k))
     nil))
 
 (defun elf-init-add (symbol rtype)
@@ -359,10 +359,10 @@
   (declare (type u32 symbol) (type u16 rtype))
   (let ((k *elf-ninit*))
     (when (>= k +elf-max-init+)
-      (setq *elf-failed* 1 *elf-ninit* (+ k 1))
+      (setq *elf-failed* 1 *elf-ninit* (1+ k))
       (return-from elf-init-add nil))
     (setf (aref *elf-init-sym* k) symbol (aref *elf-init-type* k) rtype)
-    (setq *elf-ninit* (+ k 1))
+    (setq *elf-ninit* (1+ k))
     nil))
 
 ;;; ---- the file --------------------------------------------------------------------------
@@ -516,16 +516,16 @@
     (setf (aref *elf-sym-file* 0) 0)
     (loop for k from 1 below nsyms
           when (= (ash (aref *elf-sym-info* k) -4) 0)
-            do (setf (aref *elf-sym-file* k) nloc) (setq nloc (+ nloc 1)))
+            do (setf (aref *elf-sym-file* k) nloc) (setq nloc (1+ nloc)))
     (let ((g nloc))
       (declare (type u64 g))
       (loop for k from 1 below nsyms
             when (/= (ash (aref *elf-sym-info* k) -4) 0)
-              do (setf (aref *elf-sym-file* k) g) (setq g (+ g 1))))
+              do (setf (aref *elf-sym-file* k) g) (setq g (1+ g))))
     (dotimes (k *elf-nrel*)
-      (cond ((= (aref *elf-rel-sec* k) +elf-text+) (setq nreltext (+ nreltext 1)))
-            ((= (aref *elf-rel-sec* k) +elf-eh+) (setq nreleh (+ nreleh 1)))
-            (t (setq nreldata (+ nreldata 1)))))
+      (cond ((= (aref *elf-rel-sec* k) +elf-text+) (setq nreltext (1+ nreltext)))
+            ((= (aref *elf-rel-sec* k) +elf-eh+) (setq nreleh (1+ nreleh)))
+            (t (setq nreldata (1+ nreldata)))))
     (let* ((off-rt (elf-align (+ off-str *elf-nstrtab*) walign)) (off-rd (+ off-rt (* relsize nreltext)))
            (off-re (+ off-rd (* relsize nreldata)))
            (off-ri (+ off-re (* relsize nreleh)))
@@ -533,7 +533,7 @@
       (declare (type u64 off-rt off-rd off-re off-ri off-sh off-shdr))
       ;; the header
       (dotimes (i (+ off-shdr (* nsh shsize))) (mem-write 8 (+ ea i) 0))
-      (mem-write 8 ea #x7F) (mem-write 8 (+ ea 1) #x45) (mem-write 8 (+ ea 2) #x4C) (mem-write 8 (+ ea 3) #x46)
+      (mem-write 8 ea #x7F) (mem-write 8 (1+ ea) #x45) (mem-write 8 (+ ea 2) #x4C) (mem-write 8 (+ ea 3) #x46)
       (mem-write 8 (+ ea 4) *elf-class*) (mem-write 8 (+ ea 5) (if (elf-be-p) 2 1)) (mem-write 8 (+ ea 6) 1)
       (elf-put 2 (+ ea 16) 1) (elf-put 2 (+ ea 18) *elf-machine*) (elf-put 4 (+ ea 20) 1)
       (if is32
@@ -643,7 +643,7 @@
           (elf-shdr (+ sh (* 12 shsize)) (+ base-len 28) reltype #x40 off-re (* relsize nreleh) 4 10 walign relsize)) ; .rel(a).eh_frame
         (when (> ninit 0)
           (elf-shdr (+ sh (* s-init shsize)) init-nm-off 14 3 off-init init-bytes 0 0 walign walign) ; .init_array, WA
-          (elf-shdr (+ sh (* (+ s-init 1) shsize)) (+ init-nm-off 12) reltype #x40 off-ri (* relsize ninit) 4 s-init walign relsize)) ; .rel(a).init_array
+          (elf-shdr (+ sh (* (1+ s-init) shsize)) (+ init-nm-off 12) reltype #x40 off-ri (* relsize ninit) 4 s-init walign relsize)) ; .rel(a).init_array
         (when (> ntdata 0)
           (elf-shdr (+ sh (* s-tdata shsize)) tls-nm-off 1 #x403 off-tdata ntdata 0 0 *elf-tdata-align* 0)) ; .tdata, WAT
         (when (> ntbss 0)

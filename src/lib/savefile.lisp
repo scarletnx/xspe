@@ -256,7 +256,7 @@
                      (say 0 "save: a state was loaded, and the game saves over " (text path len)
                           ", which may be newer: what it had is kept as " (text kept klen)))
                    (return)))
-               (setq i (+ i 1))))))
+               (setq i (1+ i))))))
     (when (>= h 0) (host-fs-close h))
     (setq *stage-top* top)
     r))

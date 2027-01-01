@@ -90,7 +90,7 @@
   (let* ((a (rx-npc cpu))
          (v (mem-read 8 a :le)))
     (declare (type u32 a) (type u8 v))
-    (setf (rx-npc cpu) (wrap 32 (+ a 1)))
+    (setf (rx-npc cpu) (wrap 32 (1+ a)))
     v))
 
 (defun rx-fetch16 (cpu)

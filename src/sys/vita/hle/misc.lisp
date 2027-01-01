@@ -154,7 +154,7 @@
   (declare (type u32 o))
   (let ((kept (logior (aref *obj-a* o) (ash (aref *obj-b* o) 32)))
         (start (logior (aref *obj-c* o) (ash (aref *obj-d* o) 32))))
-    (if (= start 0) kept (+ kept (- (process-usec) (- start 1))))))
+    (if (= start 0) kept (+ kept (- (process-usec) (1- start))))))
 (defun timer-set (o v run)
   (declare (type u32 o run) (type u64 v))
   (let ((s (if (= run 1) (+ (process-usec) 1) 0)))

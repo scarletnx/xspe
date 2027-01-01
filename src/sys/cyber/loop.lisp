@@ -58,7 +58,7 @@
       (pp-step p)
       (when (= (isa.cdc12:cdc12-wait p) 0) (setq *pp-insns* (+ *pp-insns* 1)))
       (when (/= (isa.cdc12:cdc12-exc p) 0)
-        (setq *cyber-stop* (+ k 1)))))
+        (setq *cyber-stop* (1+ k)))))
   (let ((cp *cp*))
     (when (= (isa.cdc60:cdc60-stop cp) isa.cdc60:+stop-run+)
       (dotimes (i (cyber-cp-per-round))

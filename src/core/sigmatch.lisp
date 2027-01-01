@@ -237,7 +237,7 @@
      every other key; (values nil 1) when the root reads no word"
     (if (eq (first tree) :leaf)
         (values nil 1)
-        (let* ((o (second tree)) (m (third tree)) (cap (+ o 1)) (table nil))
+        (let* ((o (second tree)) (m (third tree)) (cap (1+ o)) (table nil))
           (dolist (q pats)
             (loop for tt from 1 to o
                   do (let ((w (nth (- o tt) q)))
@@ -376,7 +376,7 @@
                                                    (loop while (< lo hi)
                                                          do (let ((mid (floor (+ lo hi) 2)))
                                                               (cond ((= (aref ,e-key mid) key) (setq next (aref ,e-to mid) lo hi))
-                                                                    ((< (aref ,e-key mid) key) (setq lo (+ mid 1)))
+                                                                    ((< (aref ,e-key mid) key) (setq lo (1+ mid)))
                                                                     (t (setq hi mid)))))
                                                    ;; the root's word: the shift by its key (SIGMATCH-SHIFTS), the
                                                    ;; keys sorted
@@ -386,7 +386,7 @@
                                                            (loop while (< lo hi)
                                                                  do (let ((mid (floor (+ lo hi) 2)))
                                                                       (cond ((= (aref ,s-key mid) key) (setq adv (aref ,s-by mid) lo hi))
-                                                                            ((< (aref ,s-key mid) key) (setq lo (+ mid 1)))
+                                                                            ((< (aref ,s-key mid) key) (setq lo (1+ mid)))
                                                                             (t (setq hi mid))))))))))
                                                (setq node next))))))
                           (setq a (+ a (* adv ,word-bytes)))))

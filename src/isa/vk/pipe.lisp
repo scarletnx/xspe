@@ -42,7 +42,7 @@
   (let ((k (vkm-pipe-count vk)))
     (when (>= k (vk-pipeline-capacity))
       (return-from vk-pipeline-bake 0))
-    (setf (vkm-pipe-count vk) (+ k 1))
+    (setf (vkm-pipe-count vk) (1+ k))
     (let ((gfx (aref (vkm-pipes vk) k)) (m (vkm-arena vk)) (dynamic 0))
       ;; the dynamic states
       (let ((d (vk-read m VkGraphicsPipelineCreateInfo info :p-dynamic-state)))
@@ -73,7 +73,7 @@
                       (gs vertex-binding b input-rate)
                       (vk->gfx input-rate (vk-read m VkVertexInputBindingDescription d :input-rate))
                       (gs vertex-binding b divisor) 1)
-                (setq n (max n (+ b 1)))))
+                (setq n (max n (1+ b)))))
             (setf (gs vertex-binding count) n)
             (let ((div-info (vk-chain m vi VkPipelineVertexInputDivisorStateCreateInfoEXT)))
               (unless (= div-info 0)
@@ -254,7 +254,7 @@
             (setf (gs depth-target format) (vk-read m VkPipelineRenderingCreateInfo r :depth-attachment-format)
                   (gs depth-target stencil-format)
                   (vk-read m VkPipelineRenderingCreateInfo r :stencil-attachment-format)))))
-      (+ k 1))))
+      (1+ k))))
 
 (defvk vkCreateGraphicsPipelines (device cache count infos allocator pipelines)
   (:cost :create)
@@ -286,8 +286,8 @@
      "Bind pipeline HANDLE: its baked fields replace the state's, except the dynamic ones"
      (declare (type vk-model vk) (type (unsigned-byte 64) handle))
      (when (and (> handle 0) (<= handle (vkm-pipe-count vk)))
-       (let ((src (aref (vkm-pipes vk) (- handle 1)))
-             (dynamic (aref (vkm-pipe-dynamic vk) (- handle 1)))
+       (let ((src (aref (vkm-pipes vk) (1- handle)))
+             (dynamic (aref (vkm-pipe-dynamic vk) (1- handle)))
              (gfx (vkm-gfx vk)))
          (declare (ignorable dynamic))
          ,@(mapcar (lambda (f)

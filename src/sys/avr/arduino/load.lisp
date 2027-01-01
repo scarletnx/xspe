@@ -19,7 +19,7 @@
 (defun hex-byte-at (addr)
   (declare (type u32 addr))
   (let ((hi (hex-nibble (mem-read 8 addr)))
-        (lo (hex-nibble (mem-read 8 (+ addr 1)))))
+        (lo (hex-nibble (mem-read 8 (1+ addr)))))
     (declare (type u8 hi lo))
     (if (or (= hi #xFF) (= lo #xFF)) 0 (logior (ash hi 4) lo))))
 
@@ -53,7 +53,7 @@
                                              (hex-byte-at (+ +stage+ pos 11))) 16)))
                 (t nil))
               (setq pos (+ pos 11 (* reclen 2))))
-            (setq pos (+ pos 1))))))
+            (setq pos (1+ pos))))))
   fmt-ok)
 
 (defun load-avr-elf (size)

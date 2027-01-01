@@ -150,7 +150,7 @@
                 `(arc-logic32 cpu ,r0 (logxor ,v1 (ash 1 (logand ,v2 31))) ,ff))
                ((member bin '("bmsk" "bmsk_s") :test #'string=)
                 `(let* ((b ,v1) (m (logand ,v2 31))
-                        (mask (if (= m 31) #xFFFFFFFF (- (ash 1 (+ m 1)) 1))))
+                        (mask (if (= m 31) #xFFFFFFFF (- (ash 1 (1+ m)) 1))))
                    (arc-logic32 cpu ,r0 (logand b mask) ,ff)))
                ;; ---- Min / Max ----
                ((string= bin "min")

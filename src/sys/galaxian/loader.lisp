@@ -32,7 +32,7 @@
   (gx-pal-init)
   (if (and (>= n 20)
            (= (mem-read 8 buf) #x47)       ; G
-           (= (mem-read 8 (+ buf 1)) #x41) ; A
+           (= (mem-read 8 (1+ buf)) #x41) ; A
            (= (mem-read 8 (+ buf 2)) #x4C) ; L
            (= (mem-read 8 (+ buf 3)) #x58)) ; X
       (let* ((zsz (min #x4000 (gx-rd-le32 buf 4)))

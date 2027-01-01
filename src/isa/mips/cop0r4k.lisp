@@ -204,7 +204,7 @@
       (when (= (bit-at (aref c 5) (+ 14 (* 2 pair))) 1)
         (setq mask (logior mask (ash 3 (+ 13 (* 2 pair)))))))
     (setf (aref tlb k) (logand (aref (mips-cop0w cpu) 10) (wrap 64 (lognot mask)) #xC00000FFFFFFE0FF)
-          (aref tlb (+ k 1)) (logand (aref c 2) #x03FFFFFE)
+          (aref tlb (1+ k)) (logand (aref c 2) #x03FFFFFE)
           (aref tlb (+ k 2)) (logand (aref c 3) #x03FFFFFE)
           (aref tlb (+ k 3)) (logior mask (logand (aref c 2) (aref c 3) 1)))
     nil))
@@ -221,7 +221,7 @@
            (pm (aref tlb (+ k 3))) (g (bit-at pm 0)) (mask (logand pm #x1FFE000)))
       (setf (aref c 5) mask
             (aref (mips-cop0w cpu) 10) (logand (aref tlb k) (wrap 64 (lognot mask)))
-            (aref c 2) (logior (wrap 32 (aref tlb (+ k 1))) g)
+            (aref c 2) (logior (wrap 32 (aref tlb (1+ k))) g)
             (aref c 3) (logior (wrap 32 (aref tlb (+ k 2))) g)))))
 
 ;; TLBP: "Index <- the matching entry, or Index.P (bit 31) <- 1 when none"

@@ -216,7 +216,7 @@
       (let ((w (if (/= (cdc48-sys-mode cpu) 0)
                    (cdc48-sys-read48 cpu mv 0)
                    (wrap 48 (mem-read 64 (* 8 (logior bank mv)) :be)))))
-        (setq bv (ldb (byte 3 15) w) mv (ldb (byte 15 0) w) n (+ n 1))))
+        (setq bv (ldb (byte 3 15) w) mv (ldb (byte 15 0) w) n (1+ n))))
     (the (unsigned-byte 32) (logior (ash bv 15) mv))))
 
 (defmacro with-indirect ((bv mv) &body body)
@@ -353,7 +353,7 @@
         (declare (type (unsigned-byte 32) pa w nb nm nix))
         (setq addr (if (= nix 0) nm (oc-add 15 nm (aref (cdc48-b cpu) nix)))
               ind (if (>= nb 4) 1 0)
-              n (+ n 1))))
+              n (1+ n))))
     (the (unsigned-byte 32) addr)))
 
 (defmacro with-m24 ((mm) &body body)

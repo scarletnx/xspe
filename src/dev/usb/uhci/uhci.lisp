@@ -219,13 +219,13 @@
 
 (defun uhci-rd32-unaligned (u a)
   (declare (type uhci u) (type u64 a))
-  (logior (usb-hc-rd8 u a) (ash (usb-hc-rd8 u (+ a 1)) 8)
+  (logior (usb-hc-rd8 u a) (ash (usb-hc-rd8 u (1+ a)) 8)
           (ash (usb-hc-rd8 u (+ a 2)) 16) (ash (usb-hc-rd8 u (+ a 3)) 24)))
 
 (defun uhci-complete-td (u td cs actual err-bits)
   "Write back TD Control & Status word: ActLen, clear Active, apply ERR-BITS, update USBSTS."
   (declare (type uhci u) (type u64 td) (type u32 cs actual err-bits))
-  (let* ((actlen (if (= actual 0) #x7FF (logand (- actual 1) #x7FF)))
+  (let* ((actlen (if (= actual 0) #x7FF (logand (1- actual) #x7FF)))
          (ncs (logior (logand cs #xFF00F800) actlen err-bits)))
     (declare (type u32 actlen ncs))
     (usb-hc-wr32 u (+ td 4) ncs)
@@ -340,7 +340,7 @@
            (addr (ldb (byte 7 8) tok))
            (en (ldb (byte 4 15) tok))
            (ml-raw (ldb (byte 11 21) tok))
-           (maxlen (if (= ml-raw #x7FF) 0 (+ ml-raw 1)))
+           (maxlen (if (= ml-raw #x7FF) 0 (1+ ml-raw)))
            (r (uhci-service-kbd u td cs pid addr en maxlen bpa)))
       (declare (type u32 pid addr en ml-raw maxlen r))
       (when (= r 2) (setq r (uhci-service-dev u td cs pid addr en maxlen bpa)))
@@ -405,7 +405,7 @@
                 (uhci-exec-td u pa)
                 (setq ptr next)))))
       ;; Advance 11-bit Frame Number modulo 2048
-      (setf (uhci-intr-frnum u) (dpb (logand (+ frnum 1) #x7FF) (byte 11 16) (uhci-intr-frnum u)))
+      (setf (uhci-intr-frnum u) (dpb (logand (1+ frnum) #x7FF) (byte 11 16) (uhci-intr-frnum u)))
       (when (= (uhci-fault u) 1)
         (setf (uhci-cmd-sts u) (logior (uhci-cmd-sts u) +sts-hse+)))
       (uhci-irq-update u)))

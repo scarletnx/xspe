@@ -74,7 +74,7 @@
            (loop
              (when (or (/= (saturn-exc cpu) +exc-none+) (>= n max)) (return n))
              (,step cpu)
-             (when (= (saturn-exc cpu) +exc-none+) (setq n (+ n 1))))))
+             (when (= (saturn-exc cpu) +exc-none+) (setq n (1+ n))))))
        (defun ,interrupt (cpu)
          (declare (type saturn cpu))
          (with-isa (,isa)

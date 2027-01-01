@@ -93,8 +93,8 @@
   (let ((c 0) (i 0))
     (declare (type (unsigned-byte 32) c i))
     (loop while (< i 8) do
-      (when (/= (logand (ash b (- i)) 1) 0) (setq c (+ c 1)))
-      (setq i (+ i 1)))
+      (when (/= (logand (ash b (- i)) 1) 0) (setq c (1+ c)))
+      (setq i (1+ i)))
     c))
 
 (defun c6x-bitr32 (x)
@@ -104,7 +104,7 @@
     (loop while (< i 32) do
       (when (/= (logand (ash x (- i)) 1) 0)
         (setq r (logior r (ash 1 (- 31 i)))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     r))
 
 ;;; ---- Packed arithmetic & comparisons ----

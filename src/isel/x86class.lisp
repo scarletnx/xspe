@@ -50,7 +50,7 @@
         (let* ((parts (loop with start = 0
                             for dot = (position #\. s :start start)
                             collect (subseq s start dot)
-                            while dot do (setq start (+ dot 1))))
+                            while dot do (setq start (1+ dot))))
                (vi (position :vvvv (isa.x86:x86f-operands fx) :key #'second))
                (keep (cons (subseq (first parts) 1)
                            (loop for p in (rest parts) for i from 0 unless (eql i vi) collect p)))

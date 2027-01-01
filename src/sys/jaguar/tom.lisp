@@ -180,7 +180,7 @@
       (when (>= i (op-past s)) (return))
       (setf (op-i s) i)
       (dotimes (k +op-steps+) (op-pixel-step s (aref (op-program s) k)))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   (op-retire-step s 0)
   (code-line-check (logand at #x1FFFF8)))
 
@@ -295,12 +295,12 @@
 
 (defun gpu-sram-r16 (off)
   (declare (type u32 off))
-  (logior (ash (aref *gpu-sram* off) 8) (aref *gpu-sram* (+ off 1))))
+  (logior (ash (aref *gpu-sram* off) 8) (aref *gpu-sram* (1+ off))))
 
 (defun gpu-sram-w16 (off v)
   (declare (type u32 off) (type u16 v))
   (setf (aref *gpu-sram* off) (ldb (byte 8 8) v)
-        (aref *gpu-sram* (+ off 1)) (ldb (byte 8 0) v))
+        (aref *gpu-sram* (1+ off)) (ldb (byte 8 0) v))
   nil)
 
 ;; The GPU's SRAM lies in the middle of the registers, as Jerry's does (jerry.lisp): TOM-READ16 and TOM-WRITE16 take the

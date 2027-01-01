@@ -28,7 +28,7 @@
   (let* ((pc (mcs48-pc cpu))
          (v (mcs48-rom-read8 pc)))
     (declare (type u16 pc) (type u8 v))
-    (setf (mcs48-pc cpu) (logior (logand pc #x800) (logand (+ pc 1) #x7FF)))
+    (setf (mcs48-pc cpu) (logior (logand pc #x800) (logand (1+ pc) #x7FF)))
     v))
 
 (defsemantics mcs48 mcs48-push-pc ()
@@ -38,8 +38,8 @@
          (pc (mcs48-pc cpu)))
     (declare (type u8 psw sp slot) (type u16 pc))
     (mcs48-ram-write cpu slot (logand pc #xFF))
-    (mcs48-ram-write cpu (+ slot 1) (logior (logand psw #xF0) (logand (ash pc -8) #x0F)))
-    (set-reg psw (logior (logand psw #xF8) (logand (+ sp 1) 7) +psw-fixed+)))
+    (mcs48-ram-write cpu (1+ slot) (logior (logand psw #xF0) (logand (ash pc -8) #x0F)))
+    (set-reg psw (logior (logand psw #xF8) (logand (1+ sp) 7) +psw-fixed+)))
   nil)
 
 (defsemantics mcs48 mcs48-pop-pc ((restore-psw u8))
@@ -47,7 +47,7 @@
          (sp (logand (- (logand psw +psw-sp-mask+) 1) 7))
          (slot (+ #x08 (* sp 2)))
          (lo (mcs48-ram-read cpu slot))
-         (hi (mcs48-ram-read cpu (+ slot 1))))
+         (hi (mcs48-ram-read cpu (1+ slot))))
     (declare (type u8 psw sp slot lo hi))
     (setf (mcs48-pc cpu) (logior (ash (logand hi #x0F) 8) lo))
     (if (/= restore-psw 0)

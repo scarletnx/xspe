@@ -44,7 +44,7 @@
       (setq d (+ d 8) s (+ s 8) rem (- rem 8)))
     (loop while (> rem 0) do
       (ww8 d (wr8 s))
-      (setq d (+ d 1) s (+ s 1) rem (- rem 1))))
+      (setq d (1+ d) s (1+ s) rem (1- rem))))
   nil)
 
 (defun nn-memcpy-bwd (dst src n)
@@ -68,7 +68,7 @@
       (setq rem (- rem 8))
       (ww64 (+ dst rem) (wr64 (+ src rem))))
     (loop while (> rem 0) do
-      (setq rem (- rem 1))
+      (setq rem (1- rem))
       (ww8 (+ dst rem) (wr8 (+ src rem)))))
   nil)
 
@@ -92,7 +92,7 @@
       (setq d (+ d 8) rem (- rem 8)))
     (loop while (> rem 0) do
       (ww8 d b)
-      (setq d (+ d 1) rem (- rem 1))))
+      (setq d (1+ d) rem (1- rem))))
   dst)
 
 (defun mem-move (dst src size)

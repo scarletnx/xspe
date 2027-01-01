@@ -42,7 +42,7 @@
 (defhle "libkernel" "sigismember" :ret :u64 :args ((set :u64) (sig :u64))
   (cond ((not (sig-ok sig)) (set-errno 22) #xFFFFFFFF)
         ((= set 0) (set-errno 14) #xFFFFFFFF)
-        (t (if (logbitp (mod (- sig 1) 32) (mem-read 32 (+ set (* 4 (floor (- sig 1) 32))) :le)) 1 0))))
+        (t (if (logbitp (mod (1- sig) 32) (mem-read 32 (+ set (* 4 (floor (1- sig) 32))) :le)) 1 0))))
 (defposix ("sighold") (sig) (if (sig-ok sig) 0 (kerr -22)))
 (defposix ("sigrelse") (sig) (if (sig-ok sig) 0 (kerr -22)))
 (defposix ("sigignore") (sig) (if (sig-ok sig) 0 (kerr -22)))

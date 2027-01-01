@@ -7,7 +7,7 @@
   "configure standard vs MegaCart banking and read 55h AAh / AAh 55h START_GAME vector at 800Ah"
   (if (> *cart-size* #x8000)
       (let* ((banks (wrap 8 (max 2 (min 64 (ash (+ *cart-size* #x3FFF) -14)))))
-             (fixed (ash (the u32 (- banks 1)) 14)))
+             (fixed (ash (the u32 (1- banks)) 14)))
         (declare (type u8 banks) (type u32 fixed))
         (setq *mega-mode* 1
               *mega-banks* banks
@@ -21,7 +21,7 @@
             *mega-fixed-off* 0))
   (let* ((hdr (+ +cart+ *mega-fixed-off*))
          (b0 (mem-read 8 hdr))
-         (b1 (mem-read 8 (+ hdr 1))))
+         (b1 (mem-read 8 (1+ hdr))))
     (declare (type u32 hdr) (type u8 b0 b1))
     (if (and (>= *cart-size* 12)
              (or (and (= b0 #x55) (= b1 #xAA))

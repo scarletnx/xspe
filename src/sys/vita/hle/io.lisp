@@ -71,10 +71,10 @@
   (let* ((len (cstr-len path 1023)) (colon len) (buf (stage-alloc 2048)))
     (declare (type u32 len colon))
     (dotimes (i len) (when (and (= colon len) (= (mem-read 8 (+ path i)) 58)) (setq colon i)))
-    (let* ((rest (if (= colon len) path (+ path colon 1))) (rlen (- len (if (= colon len) 0 (+ colon 1))))
+    (let* ((rest (if (= colon len) path (+ path colon 1))) (rlen (- len (if (= colon len) 0 (1+ colon))))
            (app (or (= colon len) (and (= colon 4) (bytes= path "app0")))))
       ;; skip the path's leading slashes
-      (loop while (and (> rlen 0) (= (mem-read 8 rest) 47)) do (setq rest (+ rest 1) rlen (- rlen 1)))
+      (loop while (and (> rlen 0) (= (mem-read 8 rest) 47)) do (setq rest (1+ rest) rlen (1- rlen)))
       (if app
           (progn
             (setq *io-dev* 0)
@@ -115,7 +115,7 @@
   (declare (type u32 path))
   (let ((n (cond ((bytes= path "sdtty") (+ path 5)) ((bytes= path "tty") (+ path 3)) (t 0))))
     (declare (type u32 n))
-    (if (and (/= n 0) (<= 48 (mem-read 8 n) 57) (= (mem-read 8 (+ n 1)) 58)) (- (mem-read 8 n) 48) -1)))
+    (if (and (/= n 0) (<= 48 (mem-read 8 n) 57) (= (mem-read 8 (1+ n)) 58)) (- (mem-read 8 n) 48) -1)))
 
 (defvhle "sceIoOpen" :ret :u32 :args ((file :addr) (flags :u32) (mode :u32))
   (let* ((top *stage-top*) (p (io-path file)) (fd (fd-new)) (r (io-error 2)) (tty (tty-device file)))
@@ -256,7 +256,7 @@
   "the start of the app0: guest PATH's path in the game (after the device and leading slashes)"
   (declare (type u32 path))
   (let ((rest (if (bytes= path "app0:") (+ path 5) path)))
-    (loop while (= (mem-read 8 rest) 47) do (setq rest (+ rest 1)))
+    (loop while (= (mem-read 8 rest) 47) do (setq rest (1+ rest)))
     rest))
 
 (defun app-dir-path (top rel n name name-len)
@@ -303,7 +303,7 @@
              (e (game-dirent d *io-len* i name 255)))
         (cond ((< e 0)
                (if game (return) (setf (aref *fd-pos* fd) #x100000000)))
-              (t (setf (aref *fd-pos* fd) (+ pos 1))
+              (t (setf (aref *fd-pos* fd) (1+ pos))
                  (let ((k (logand e #xFFFF)))
                    ;; the game's entry that the update has too was listed already
                    (unless (and game (/= *game-patch-len* 0)

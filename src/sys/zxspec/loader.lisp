@@ -48,7 +48,7 @@
   ;; Pop PC from stack at SP
   (let* ((sp (logior (aref *sna-hdr* 23) (ash (aref *sna-hdr* 24) 8)))
          (lo (zx-read8 sp))
-         (hi (zx-read8 (wrap 16 (+ sp 1))))
+         (hi (zx-read8 (wrap 16 (1+ sp))))
          (pc (logior lo (ash hi 8))))
     (declare (type u16 sp pc) (type u8 lo hi))
     (setf (z80-sp cpu) (wrap 16 (+ sp 2))

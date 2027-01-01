@@ -59,13 +59,13 @@
 
 (defa29k jmpfdec ()
   (let ((v (a29k-read-reg cpu ra +sr-ipa+)))
-    (a29k-write-reg cpu ra (m32 (- v 1)) +sr-ipa+)
+    (a29k-write-reg cpu ra (m32 (1- v)) +sr-ipa+)
     (when (zerop (logand v #x80000000))
       (a29k-schedule-branch cpu (a29k-pcrel cpu immh imml)))))
 
 (defa29k jmpfdec.a ()
   (let ((v (a29k-read-reg cpu ra +sr-ipa+)))
-    (a29k-write-reg cpu ra (m32 (- v 1)) +sr-ipa+)
+    (a29k-write-reg cpu ra (m32 (1- v)) +sr-ipa+)
     (when (zerop (logand v #x80000000))
       (a29k-schedule-branch cpu (a29k-abs immh imml)))))
 

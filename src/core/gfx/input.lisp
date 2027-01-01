@@ -94,7 +94,7 @@
     (when (and (/= goff #xFFFFFFFF)
                (or (not (logbitp 31 goff))
                    (and (= draw-input 1) (/= (present-storage-input-buffer) 0)))
-               (or (<= align 1) (= (logand goff (- align 1)) 0)))
+               (or (<= align 1) (= (logand goff (1- align)) 0)))
       (gfx-win-wb-note-direct-bind bytes)
       (return-from present-stage goff)))
   (when (= (gfx-win-wb-overlaps-p address bytes) 1)
@@ -245,8 +245,8 @@
                                       (dotimes (k chunk)
                                         (let* ((o (* k elem))
                                                (idx (cond ((= elem 1) (aref s o))
-                                                          ((= elem 2) (logior (aref s o) (ash (aref s (+ o 1)) 8)))
-                                                          (t (logior (aref s o) (ash (aref s (+ o 1)) 8)
+                                                          ((= elem 2) (logior (aref s o) (ash (aref s (1+ o)) 8)))
+                                                          (t (logior (aref s o) (ash (aref s (1+ o)) 8)
                                                                      (ash (aref s (+ o 2)) 16)
                                                                      (ash (aref s (+ o 3)) 24))))))
                                           (declare (type u32 o idx))
@@ -283,7 +283,7 @@
                      (declare (type u64 end))
                      (when (> end max-end) (setq max-end end)))))
                (let* ((attr-need (if (> max-end 0)
-                                     (+ (* (the u64 (if (> elem-cnt 0) (- elem-cnt 1) 0)) (the u64 stride)) max-end)
+                                     (+ (* (the u64 (if (> elem-cnt 0) (1- elem-cnt) 0)) (the u64 stride)) max-end)
                                      0))
                       (need (max (the u64 (gfx-vertex-buffer-bytes gfx b max-v cap))
                                  base-need attr-need)))
@@ -321,7 +321,7 @@
                   (setq new-buf (aref *gfx-so-host-buf* so)
                         new-off off
                         new-bytes (min #xFFFFFFFF (min size rem))
-                        n (+ n 1)))
+                        n (1+ n)))
                 (progn
                   (when (and (> size (min +present-vb-most+ vb-cap)) (= have-max-v 0))
                     (setq max-v (present-draw-max-vertex p gfx)
@@ -351,7 +351,7 @@
                       (setq new-buf (if (= buf 0) (present-input-buffer-of p at) buf)
                             new-off (if (= buf 0) (present-input-local p at) poff)
                             new-bytes bytes
-                            n (+ n 1))))))))
+                            n (1+ n))))))))
         (setf (gfx-ref gfx vertex-buffer b buffer) new-buf
               (gfx-ref gfx vertex-buffer b offset) new-off
               (aref *present-vb-staged-bytes* b) new-bytes)))
@@ -374,5 +374,5 @@
             (unless (= at #xFFFFFFFF)
               (setf (gfx-ref gfx constant-buffer i buffer) (present-upload-buffer-of p at)
                     (gfx-ref gfx constant-buffer i offset) (present-upload-local p at))
-              (setq n (+ n 1)))))))
+              (setq n (1+ n)))))))
     n))

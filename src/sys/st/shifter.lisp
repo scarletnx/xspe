@@ -95,7 +95,7 @@
   (declare (type u32 addr))
   (let ((a (logand addr #x3FFFFE)))
     (declare (type u32 a))
-    (if (< (+ a 1) *ram-size*)
+    (if (< (1+ a) *ram-size*)
         (logior (ash (mem-read 8 (+ +ram+ a)) 8)
                 (mem-read 8 (+ +ram+ a 1)))
         0)))

@@ -275,10 +275,10 @@ a function's macros may be expanded when it is first called)"
               (error "~A: :count ~S :stride ~S are no rows, each a multiple of the one before and no shorter" where count stride))
             (setq dims (mapcar #'list count stride) count (reduce #'* count) stride (first stride)))
           (when (and dims (not (and (integerp base) (<= 0 base)
-                                    (< (+ base (loop for (n s) in dims sum (* s (- n 1)))) (getf (cdr d) :size)))))
+                                    (< (+ base (loop for (n s) in dims sum (* s (1- n)))) (getf (cdr d) :size)))))
             (error "~A: its rows from ~S leave a window of ~X bytes" where base (getf (cdr d) :size)))
           (unless (and (integerp base) (<= 0 base) (= 0 (mod base unit)) (integerp count) (< 0 count) (integerp stride)
-                       (< 0 stride) (= 0 (mod stride unit)) (or dims (< (+ base (* stride (- count 1))) (getf (cdr d) :size))))
+                       (< 0 stride) (= 0 (mod stride unit)) (or dims (< (+ base (* stride (1- count))) (getf (cdr d) :size))))
             (error "~A: ~:[~S~;~X~] is no multiple of ~D in a window of ~X bytes" where (integerp offset) offset unit (getf (cdr d) :size)))
           (unless (member access '(:rw :ro :wo)) (error "~A: :access ~S is not :rw, :ro or :wo" where access))
           (when sizes
@@ -495,12 +495,12 @@ a function's macros may be expanded when it is first called)"
            (ranges (remove nil clauses :key #'caar))
            (case-form `(case at ,@(mapcar #'cdr (remove-if #'caar clauses)) (t ,@(or rest '(nil))))))
       (when (and (getf (cdr (device-entry device)) :aligned) (> unit 1))
-        (let ((inside `(/= 0 (logand off ,(- unit 1)))))
+        (let ((inside `(/= 0 (logand off ,(1- unit)))))
           (setq case-form (if ranges
                               `(cond (,inside ,@(or rest '(nil))) ,@(rest (device-ranges-form ranges case-form)))
                               `(if ,inside (progn ,@(or rest '(nil))) ,case-form))
                 ranges nil)))
-      `(let ((at (logand ,(if (= unit 1) 'off `(ash off ,(- (integer-length (- unit 1))))) ,words)))
+      `(let ((at (logand ,(if (= unit 1) 'off `(ash off ,(- (integer-length (1- unit))))) ,words)))
          (declare (type u32 at))
          ,(if ranges (device-ranges-form ranges case-form) case-form))))
 
@@ -1002,9 +1002,9 @@ a function's macros may be expanded when it is first called)"
                     (part (if (= width 64) `(ash #xFFFFFFFFFFFFFFFF (- (* 8 bytes) 64)) `(- (ash 1 (* 8 bytes)) 1)))
                     (aligned (and (> bytes 1) (getf (cdr d) :aligned)))
                     ;; one that would pass the word's end is at the last place where it fits
-                    (at `(min (logand off ,@(when aligned '((lognot (- bytes 1)))) ,(- bytes 1)) (- ,bytes bytes)))
+                    (at `(min (logand off ,@(when aligned '((lognot (1- bytes)))) ,(1- bytes)) (- ,bytes bytes)))
                     ;; the offset of a part's word: the reader and the writer have no register inside one
-                    (off (if aligned `(if (< bytes ,bytes) (logand off ,(logxor (- bytes 1) #xFFFFFFFF)) off) 'off))
+                    (off (if aligned `(if (< bytes ,bytes) (logand off ,(logxor (1- bytes) #xFFFFFFFF)) off) 'off))
                     (shift (if (eq order :be) `(* 8 (- ,bytes bytes ,at)) `(* 8 ,at))))
                `((defun ,(first parts) (,@args off bytes)
                    ,(format nil "the BYTES bytes that ~(~A~) gives at OFF, within a word" name)
@@ -1036,5 +1036,5 @@ a function's macros may be expanded when it is first called)"
                              (logand 1 (ash ,(loop for w below (floor size unit)
                                                    unless (or (devreg-read-changes-p device (* unit w)) (devreg-moves-p device (* unit w)))
                                                      sum (ash 1 w))
-                                            (- ,(if (= unit 1) `(logand address ,(- size 1)) `(ash (logand address ,(- size 1)) ,(- (integer-length (- unit 1))))))))))
+                                            (- ,(if (= unit 1) `(logand address ,(1- size)) `(ash (logand address ,(1- size)) ,(- (integer-length (1- unit))))))))))
            (t 0))))

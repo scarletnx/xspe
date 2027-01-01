@@ -214,7 +214,7 @@
                 (aref *psm-ses-ev* o) event-max
                 (aref *psm-ses-charger-en* o) 0 (aref *psm-ses-supply-en* o) 0
                 (aref *psm-ses-volt-en* o) 0 (aref *psm-ses-cmd5-en* o) 0)
-          (setq session (+ o 1))
+          (setq session (1+ o))
           rc-ok))))
 
 (defipc-command "nn::psm::IPsmServer" 12 "GetBatteryVoltageState"

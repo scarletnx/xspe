@@ -96,7 +96,7 @@
   (let ((k (aref (mips-gaps cpu) n)))
     (when (= k 0)
       (host-write-string "vr4300: ") (vr4300-gap-name n) (host-newline))
-    (setf (aref (mips-gaps cpu) n) (min (+ k 1) #xFFFFFFFF))
+    (setf (aref (mips-gaps cpu) n) (min (1+ k) #xFFFFFFFF))
     nil))
 
 (defun vr4300-refuse (cpu n)

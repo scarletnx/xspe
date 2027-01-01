@@ -93,7 +93,7 @@
       (loop while (and (< n 64) (/= (rd16 (+ at (* 2 n))) 0))
             do (let ((c (rd16 (+ at (* 2 n)))))
                  (setf (aref *title-text* n) (if (and (>= c 32) (< c 127)) c 63)))
-               (setq n (+ n 1)))
+               (setq n (1+ n)))
       (setq *title-len* n *region-lockout* (rd32 (+ ea #x2018)))))
   nil)
 

@@ -49,7 +49,7 @@
   "fopen's work: the file at PATH with MODE (both wide when WIDE/WIDE-MODE) -> a FILE* (the handle), or 0"
   (declare (type u64 path mode) (type u32 wide wide-mode))
   (let ((m0 (if (= wide-mode 1) (mem-read 16 mode :le) (mem-read 8 mode :le)))
-        (m1 (if (= wide-mode 1) (mem-read 16 (+ mode 2) :le) (mem-read 8 (+ mode 1) :le)))
+        (m1 (if (= wide-mode 1) (mem-read 16 (+ mode 2) :le) (mem-read 8 (1+ mode) :le)))
         (m2 (if (= wide-mode 1) (mem-read 16 (+ mode 4) :le) (mem-read 8 (+ mode 2) :le))))
     (declare (type u32 m0 m1 m2))
     (if (and (= m0 114) (/= m1 43) (/= m2 43) (/= m1 119) (/= m1 97))

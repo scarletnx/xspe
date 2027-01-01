@@ -287,7 +287,7 @@
      (let* ((dot (or (= code 1) (= code 2)))
             (smask (if (dual-vector-load code) (if dot (if (= cct 1) 15 7) wmask) 1))
             (a (usse-load cpu base smask 0))
-            (b (if (> count 1) (usse-load cpu (+ base 1) smask 0) 0))
+            (b (if (> count 1) (usse-load cpu (1+ base) smask 0) 0))
             (c (if (> count 2) (usse-load cpu (+ base 2) smask 0) 0)))
        (case code
          (1 (vec4-splat (vec4-dot (if (= cct 1) 4 3) a b)))

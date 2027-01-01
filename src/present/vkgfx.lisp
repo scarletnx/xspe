@@ -288,7 +288,7 @@
       (let ((w (aref words i)) (off (* 4 i)))
         (declare (type u32 w off))
         (setf (aref dst off) (logand w #xFF)
-              (aref dst (+ off 1)) (logand (ash w -8) #xFF)
+              (aref dst (1+ off)) (logand (ash w -8) #xFF)
               (aref dst (+ off 2)) (logand (ash w -16) #xFF)
               (aref dst (+ off 3)) (logand (ash w -24) #xFF))))
     nbytes))
@@ -308,7 +308,7 @@
         (declare (type u32 off))
         (setf (aref words i)
               (logior (aref src off)
-                      (ash (aref src (+ off 1)) 8)
+                      (ash (aref src (1+ off)) 8)
                       (ash (aref src (+ off 2)) 16)
                       (ash (aref src (+ off 3)) 24)))))
     (if (= (aref words 0) #x07230203) nw 0)))
@@ -1185,7 +1185,7 @@
   (let* ((hbytes (vk-format-host-bytes code :texture)) (eshift 0)
          (out-bytes (* cols rows hbytes)))
     (declare (type u32 hbytes eshift out-bytes))
-    (loop while (> (ash 1 eshift) 0) do (when (= (ash 1 eshift) hbytes) (return)) (setq eshift (+ eshift 1)) (when (>= eshift 8) (return-from present-vkgfx-upload-tex-detile 2)))
+    (loop while (> (ash 1 eshift) 0) do (when (= (ash 1 eshift) hbytes) (return)) (setq eshift (1+ eshift)) (when (>= eshift 8) (return-from present-vkgfx-upload-tex-detile 2)))
     (let* ((src 16) (src-words (floor (+ (* pcols prows hbytes) 15) 16)) (dst (+ src (* 4 src-words)))
            (out-words (floor (+ out-bytes 3) 4)) (end (+ dst (* 4 (floor (+ out-words 3) 4))))
            (at (detile-place p (* 4 end))))
@@ -1272,7 +1272,7 @@
              (slot (stage-cache-store sc p hash handle inputs samplers aux)))
         (declare (type u32 inputs samplers slot) (type u16 aux))
         (setf (vgx-made ctx) (+ (vgx-made ctx) 1))
-        (+ slot 1)))))
+        (1+ slot)))))
 
 (defun present-vkgfx-compile-stage-cache (ctx p sc frag-p hash aux allow-fpow
                                           &optional (state-key 0) (guest-hash 0) (guest-bytes 0))
@@ -1304,7 +1304,7 @@
                            (pdk-units *progs-disk-meta*) (pdk-unit-bindless *progs-disk-meta*)
                            *progs-disk-payload* nbytes)))
       (setf (vgx-made ctx) (+ (vgx-made ctx) 1))
-      (+ slot 1))))
+      (1+ slot))))
 
 (defun present-vkgfx-bind-programs (ctx up vp fp)
   "deduplicated binding of vertex/fragment UBO offsets VP and FP for upload generation UP"
@@ -1366,7 +1366,7 @@
   (declare (type present p) (type u32 slot bpp) (type u8 write-back))
   (when (or (= slot 0) (= write-back 0) (= (present-writeback-sync-p write-back) 0))
     (return-from present-vkgfx-record-readback 0))
-  (let* ((i (- slot 1)) (code (aref (pr-target-format p) i)))
+  (let* ((i (1- slot)) (code (aref (pr-target-format p) i)))
     (when (= (vk-format-transform code :color) 1) (return-from present-vkgfx-record-readback 0))
     (if (= (host-vkp-read-image (aref (pr-target-image p) i) (aref (pr-target-width p) i)
                                 (aref (pr-target-height p) i) 0 bpp) 0)
@@ -1669,7 +1669,7 @@
         (let ((ok 0) (ret #xFFFFFFFF))
           (declare (type u8 ok) (type u32 ret))
           (when (and (<= span *gfx-writeback-limit*)
-                     (= (logand lo #x80000000) (logand (- hi 1) #x80000000))
+                     (= (logand lo #x80000000) (logand (1- hi) #x80000000))
                      (or (<= span live) (<= (- span live) 4096))
                      (= (host-vkp-read-upload lo span) 0))
             (dotimes (i n)
@@ -1736,7 +1736,7 @@
         (let ((ok 0) (ret #xFFFFFFFF) (tail 0))
           (declare (type u8 ok) (type u32 ret tail))
           (when (and (<= (+ (the u64 dst-base) (the u64 span)) (the u64 cap-tail))
-                     (= (logand lo #x80000000) (logand (- hi 1) #x80000000))
+                     (= (logand lo #x80000000) (logand (1- hi) #x80000000))
                      (or (<= span live) (<= (- span live) 4096))
                      (= (host-vkp-read-upload-at lo dst-base span) 0))
             (let ((sel 0))
@@ -1744,7 +1744,7 @@
               (dotimes (i n)
                 (when (/= (gfx-win-wb-mark-p i) 0)
                   (gfx-win-wb-set-pack-off sel (wrap 32 (+ dst-base (- (gfx-win-wb-off i) lo))))
-                  (setq sel (+ sel 1)))))
+                  (setq sel (1+ sel)))))
             (setq ok 1 ret lo tail (wrap 32 (+ dst-base span))))
           (when (= ok 0)
             (let ((dst dst-base) (sel 0) (all-ok 1))
@@ -1758,7 +1758,7 @@
                         (progn
                           (gfx-win-wb-set-pack-off sel dst)
                           (setq dst (wrap 32 (+ dst sz))
-                                sel (+ sel 1)))
+                                sel (1+ sel)))
                         (setq all-ok 0)))))
               (when (= all-ok 1)
                 (setq ok 1 ret 0 tail dst))))
@@ -2286,7 +2286,7 @@
   "prepare pipeline, bind textures, emit dynamic state over W x H, bind upload VB 0, draw VCOUNT -> 0 ok, 5 pipe, 8 desc"
   (declare (type vkgfx ctx) (type present p) (type gfx g pg) (type u32 vs-slot fs-slot tex-mask vertices vcount nvec4 w h))
   (let ((pc (vgx-pc ctx)) (a *present-arena*) (cb (pr-cb p)))
-    (present-prepare-pipeline-gfx p pg g (pair-module-at pc (- vs-slot 1)) (pair-module-at pc (- fs-slot 1)))
+    (present-prepare-pipeline-gfx p pg g (pair-module-at pc (1- vs-slot)) (pair-module-at pc (1- fs-slot)))
     (present-vkgfx-vec4-vertex-input pg nvec4)
     (setf (gfx-ref pg primitive topology) (gfx-code topology triangle-list)
           (gfx-ref pg depth-target stencil-format) 0 (gfx-ref pg stencil test) 0
@@ -2329,8 +2329,8 @@
     (dotimes (i 8) (setf (gfx-ref cg color-target i format) (if (< i 2) (present-surface-vk-format fmt-code) 0)))
     (setf (gfx-ref cg color-target count) 2 (gfx-ref cg blend count) 2
           (gfx-ref cg depth-target format) 0 (gfx-ref cg depth-target stencil-format) 0
-          (gfx-ref cg program (gfx-code shade-stage vertex) identity) (pair-module-at pc (- vs-slot 1))
-          (gfx-ref cg program (gfx-code shade-stage fragment) identity) (pair-module-at pc (- fs-slot 1))
+          (gfx-ref cg program (gfx-code shade-stage vertex) identity) (pair-module-at pc (1- vs-slot))
+          (gfx-ref cg program (gfx-code shade-stage fragment) identity) (pair-module-at pc (1- fs-slot))
           (gfx-ref cg primitive topology) (gfx-code topology triangle-list) (gfx-ref cg primitive restart) 0
           (gfx-ref cg raster discard) 0 (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
           (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)

@@ -92,7 +92,7 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
 (defun nv-skip-count (reason)
   "Return the refusal count recorded for +NV-SKIP-*+ REASON (1..12; others map to other)."
   (declare (type u32 reason))
-  (let ((idx (if (and (>= reason 1) (<= reason +nv-skip-other+)) (- reason 1) (- +nv-skip-other+ 1))))
+  (let ((idx (if (and (>= reason 1) (<= reason +nv-skip-other+)) (1- reason) (- +nv-skip-other+ 1))))
     (declare (type u32 idx))
     (aref *nv-skip-counts* idx)))
 
@@ -228,7 +228,7 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
     (setq *nv-last* value
           *nv-dispatches* (wrap 32 (+ *nv-dispatches* 1))
           *nv-pending* (+ *nv-pending* 1)
-          *nv-slot* (mod (+ slot 1) +nv-qring-slots+))
+          *nv-slot* (mod (1+ slot) +nv-qring-slots+))
     (nv-3d-after-compute)
     1))
 
@@ -354,8 +354,8 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
     (nv-words-set32 #x14 dst-pitch-dwords)
     (nv-words-set32 #x18 bx)
     (nv-words-set32 #x1C src-pitch-dwords)
-    (nv-words-set32 #x20 (- src-w 1))
-    (nv-words-set32 #x24 (- src-h 1))
+    (nv-words-set32 #x20 (1- src-w))
+    (nv-words-set32 #x24 (1- src-h))
     (nv-words-set32 #x28 (wrap 32 u0-q16))
     (nv-words-set32 #x2C (wrap 32 du-q16))
     (nv-words-set32 #x30 (wrap 32 v0-q16))
@@ -417,7 +417,7 @@ or Blackwell's QMD[256..639] and PB[640..1023]")
           (when (= src-fits 0)
             (loop
               (let ((ya (nv-clamp-tex-row band-v0 src-h))
-                    (yb (nv-clamp-tex-row (+ band-v0 (* (the s32 (- band-h 1)) dv-q16)) src-h)))
+                    (yb (nv-clamp-tex-row (+ band-v0 (* (the s32 (1- band-h)) dv-q16)) src-h)))
                 (declare (type s32 ya yb))
                 (setq sy0 (min ya yb)
                       sy1 (max ya yb)
@@ -828,7 +828,7 @@ Blackwell, which runs neither's words."
                      (declare (type u32 i))
                      (loop while (and (= ok 1) (<= (+ i 3) imm-n)) do
                        (when (= (nv-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
-                                                           wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
+                                                           wmask32 prmt-sel alpha-or i (1+ i) (+ i 2))
                                 0)
                          (setq ok 0))
                        (incf dispatched)
@@ -838,7 +838,7 @@ Blackwell, which runs neither's words."
                      (declare (type u32 i))
                      (loop while (and (= ok 1) (<= (+ i 3) imm-n)) do
                        (when (= (nv-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
-                                                           wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
+                                                           wmask32 prmt-sel alpha-or i (1+ i) (+ i 2))
                                 0)
                          (setq ok 0))
                        (incf dispatched)
@@ -848,7 +848,7 @@ Blackwell, which runs neither's words."
                      (declare (type u32 i))
                      (loop while (and (= ok 1) (<= (+ i 2) imm-n)) do
                        (when (= (nv-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
-                                                           wmask32 prmt-sel alpha-or 0 i (+ i 1))
+                                                           wmask32 prmt-sel alpha-or 0 i (1+ i))
                                 0)
                          (setq ok 0))
                        (incf dispatched)
@@ -858,7 +858,7 @@ Blackwell, which runs neither's words."
                      (declare (type u32 i))
                      (loop while (and (= ok 1) (<= (+ i 4) imm-n)) do
                        (when (= (nv-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
-                                                           wmask32 prmt-sel alpha-or i (+ i 1) (+ i 2))
+                                                           wmask32 prmt-sel alpha-or i (1+ i) (+ i 2))
                                 0)
                          (setq ok 0))
                        (when (= (nv-draw-tri-idx gfx xy-frac bx0 band-y0 stg-gpu bw band-h
@@ -873,9 +873,9 @@ Blackwell, which runs neither's words."
                      (loop while (and (= ok 1) (<= (+ i 2) imm-n)) do
                        (let* ((vx0 (nv-imm-coord-q4 (gfx-ref gfx immediate i x) xy-frac))
                               (vy0 (nv-imm-coord-q4 (gfx-ref gfx immediate i y) xy-frac))
-                              (vx1 (nv-imm-coord-q4 (gfx-ref gfx immediate (+ i 1) x) xy-frac))
-                              (vy1 (nv-imm-coord-q4 (gfx-ref gfx immediate (+ i 1) y) xy-frac))
-                              (c (gfx-ref gfx immediate (+ i 1) color))
+                              (vx1 (nv-imm-coord-q4 (gfx-ref gfx immediate (1+ i) x) xy-frac))
+                              (vy1 (nv-imm-coord-q4 (gfx-ref gfx immediate (1+ i) y) xy-frac))
+                              (c (gfx-ref gfx immediate (1+ i) color))
                               (x0 (- (min vx0 vx1) (ash bx0 4)))
                               (y0 (- (min vy0 vy1) (ash band-y0 4)))
                               (x1 (- (max vx0 vx1) (ash bx0 4)))
@@ -905,7 +905,7 @@ Blackwell, which runs neither's words."
 (defun present-nv-skip (p reason)
   "Count an unlowered draw under its named +NV-SKIP-*+ REASON."
   (declare (type present p) (type u32 reason))
-  (let ((idx (if (and (>= reason 1) (<= reason +nv-skip-other+)) (- reason 1) (- +nv-skip-other+ 1))))
+  (let ((idx (if (and (>= reason 1) (<= reason +nv-skip-other+)) (1- reason) (- +nv-skip-other+ 1))))
     (declare (type u32 idx))
     (setf (aref *nv-skip-counts* idx) (wrap 32 (+ (aref *nv-skip-counts* idx) 1))))
   (setq *nv-skipped* (wrap 32 (+ *nv-skipped* 1)))
@@ -959,7 +959,7 @@ Blackwell, which runs neither's words."
           (when (> c 0)
             (when (= first 0) (host-write-string ", "))
             (setq first 0)
-            (host-write-string (nv-skip-reason-name (+ i 1)))
+            (host-write-string (nv-skip-reason-name (1+ i)))
             (host-write-string " ")
             (host-write-udec c))))
       (host-write-string ")")))

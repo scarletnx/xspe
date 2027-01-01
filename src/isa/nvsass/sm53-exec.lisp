@@ -130,7 +130,7 @@
           (setf (aref (sm53-warp-am-mask w) d) (sm53-warp-mask w)
                 (aref (sm53-warp-am-active w) d) ran
                 (aref (sm53-warp-am-done w) d) done-mask
-                (sm53-warp-am-depth w) (+ d 1)
+                (sm53-warp-am-depth w) (1+ d)
                 (sm53-warp-mask w) #xFFFFFFFF)
           (dotimes (lane +warp+)
             (let ((cpu (aref (sm53-warp-lanes w) lane)))
@@ -144,7 +144,7 @@
     (declare (type (unsigned-byte 8) d))
     (if (= d 0)
         (setf (sm53-warp-exc w) +exc-crs+)
-        (let* ((top (- d 1))
+        (let* ((top (1- d))
                (code (sm53-code (aref (sm53-warp-lanes w) 0)))
                (next (sm53-next-pc pc code))
                (ran (aref (sm53-warp-am-active w) top))
@@ -226,7 +226,7 @@
   (declare (type sm53-warp w) (type (unsigned-byte 32) limit))
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n limit) (= (sm53-warp-step w) 1)) do (setf n (+ n 1)))
+    (loop while (and (< n limit) (= (sm53-warp-step w) 1)) do (setf n (1+ n)))
     n))
 
 ;; The modifiers a translator plans together (GUEST-FRONT's COMBINE), on top of each one alone: the sets a

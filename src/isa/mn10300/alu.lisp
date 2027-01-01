@@ -160,7 +160,7 @@
                  (c (if (= cnt 0)
                         0
                         ,(ecase dir
-                           ((:asr :lsr) `(bit-at v (- cnt 1)))
+                           ((:asr :lsr) `(bit-at v (1- cnt)))
                            (:asl `(bit-at v (- 32 cnt)))))))
             (declare (type u32 cnt v r) (type u8 c))
             ,(mn-write-atom dst-op 'r)
@@ -422,7 +422,7 @@
                 (loop while (and (>= i 0) (= found 0)) do
                   (when (= (bit-at v i) want)
                     (setq pos (wrap 32 i) found 1))
-                  (setq i (- i 1)))
+                  (setq i (1- i)))
                 ,(mn-write-atom dst 'pos)
                 (mn-set-flags cpu (if (= found 0) 1 0) 0 0 0))))
           ;; 2-op: bsch src, dst -> search src from MSB for 1-bit
@@ -435,7 +435,7 @@
                 (loop while (and (>= i 0) (= found 0)) do
                   (when (= (bit-at v i) 1)
                     (setq pos (wrap 32 i) found 1))
-                  (setq i (- i 1)))
+                  (setq i (1- i)))
                 ,(mn-write-atom dst 'pos)
                 (mn-set-flags cpu (if (= found 0) 1 0) 0 0 0)))))))
 

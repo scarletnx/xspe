@@ -77,8 +77,8 @@
     "\"1.3\" -> 103"
     (let ((dot (position #\. version)))
       (+ (* 100 (parse-integer version :end dot))
-         (parse-integer version :start (+ dot 1)
-                                :end (position #\. version :start (+ dot 1))))))
+         (parse-integer version :start (1+ dot)
+                                :end (position #\. version :start (1+ dot))))))
 
   (defun vk-core-provider-p (name)
     "is NAME, what brought a registry entry in, a core version up to the build's (\"VK_COMPUTE_VERSION_1_1\")?
@@ -141,7 +141,7 @@
             (maphash (lambda (k e)
                        (declare (ignore k))
                        (when (eq (eq (vkl-kind e) :feature) feature-p)
-                         (setq n (+ n 1))))
+                         (setq n (1+ n))))
                      *vk-limits*)
             n)))))
 

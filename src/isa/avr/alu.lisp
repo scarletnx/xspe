@@ -200,7 +200,7 @@
 
 (defavr dec (:asm "dec" rr) (:doc "Decrement")
   (let* ((a (reg gpr rr))
-         (res (wrap 8 (- a 1)))
+         (res (wrap 8 (1- a)))
          (vf (b2i (= a #x80)))
          (nf (bit-at res 7))
          (zf (b2i (= res 0)))

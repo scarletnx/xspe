@@ -36,6 +36,6 @@
            (loop
              (when (or (= (rv64-pc cpu) stop) (/= (rv64-exc cpu) 0) (>= n max)) (return n))
              (rv64-step cpu)
-             (setq n (+ n 1))))))))
+             (setq n (1+ n))))))))
 
 (define-rv-exec)

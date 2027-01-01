@@ -113,7 +113,7 @@
     (cond ((= buf 0) +ss-error-parameter+)
           ;; ID 6: system/console name (*unverified* whether PS4 returns "PS4" or user nickname; [FPPS4])
           ((and (= pid 6) (>= size 4))
-           (mem-write 8 buf 107) (mem-write 8 (+ buf 1) 105) (mem-write 8 (+ buf 2) 116) (mem-write 8 (+ buf 3) 0) 0)
+           (mem-write 8 buf 107) (mem-write 8 (1+ buf) 105) (mem-write 8 (+ buf 2) 116) (mem-write 8 (+ buf 3) 0) 0)
           (t (when (>= size 1) (mem-write 8 buf 0)) 0))))
 
 ;;; ---- the running application -----------------------------------------------------------------------

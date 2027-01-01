@@ -40,7 +40,7 @@ Returns 1 if accepted (PC vectors to FFFFFE00h + LEVEL*16), 0 if masked by PSW."
     (if (or (/= (logand psw (logior +psw-id+ +psw-ep+ +psw-np+)) 0)
             (< lvl imask))
         0
-        (let* ((next-imask (if (< lvl 15) (+ lvl 1) 15))
+        (let* ((next-imask (if (< lvl 15) (1+ lvl) 15))
                (new-psw (logior (logand psw (logxor #xFFFFFFFF +psw-imask+))
                                 (ash next-imask 16)
                                 +psw-ep+

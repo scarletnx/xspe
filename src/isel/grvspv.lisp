@@ -408,7 +408,7 @@
     (loop
       (when (= (aref *gs-cid* h) 0) (return))
       (when (= (aref *gs-ckey* h) key) (return-from gs-const (aref *gs-cid* h)))
-      (setq h (logand (+ h 1) (- +gs-consts+ 1))))
+      (setq h (logand (1+ h) (- +gs-consts+ 1))))
     (when (>= *gs-cn* (- +gs-consts+ 1))
       (gs-refuse 4 0)
       (return-from gs-const 0))
@@ -444,7 +444,7 @@
     (loop
       (when (= (aref *gs-c64cid* h) 0) (return))
       (when (= (aref *gs-c64val* h) v) (return-from gs-const64 (aref *gs-c64cid* h)))
-      (setq h (logand (+ h 1) 511)))
+      (setq h (logand (1+ h) 511)))
     (when (>= *gs-c64n* 511)
       (gs-refuse 4 0)
       (return-from gs-const64 0))
@@ -612,7 +612,7 @@
     (when (/= *gs-sb-flat* 0)
       (when (= k 0) (return-from gs-param (gs-u32 0)))
       (let* ((sb (gs-binding 1))
-             (ptr (isa.spirv:spv-op m isa.spirv::OpAccessChain *gs-p-sb-u32* :new sb (gs-u32 0) (gs-u32 (- k 1)))))
+             (ptr (isa.spirv:spv-op m isa.spirv::OpAccessChain *gs-p-sb-u32* :new sb (gs-u32 0) (gs-u32 (1- k)))))
         (declare (type u32 sb ptr))
         (return-from gs-param (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-u32* :new ptr))))
     (when (= (aref *gs-cbank-used* 0) 1)
@@ -923,13 +923,13 @@
         (when (= (aref *gs-out-dirty* slot) 1)
           (let* ((base (* 4 slot))
                  (c0 (if (/= (aref *gs-out-comp* base) 0) (aref *gs-out-comp* base) z))
-                 (c1 (if (/= (aref *gs-out-comp* (+ base 1)) 0) (aref *gs-out-comp* (+ base 1)) z))
+                 (c1 (if (/= (aref *gs-out-comp* (1+ base)) 0) (aref *gs-out-comp* (1+ base)) z))
                  (c2 (if (/= (aref *gs-out-comp* (+ base 2)) 0) (aref *gs-out-comp* (+ base 2)) z))
                  (c3 (if (/= (aref *gs-out-comp* (+ base 3)) 0) (aref *gs-out-comp* (+ base 3)) z))
                  (v4 (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v4f32) :new c0 c1 c2 c3)))
             (declare (type u32 base c0 c1 c2 c3 v4))
             (isa.spirv:spv-op m isa.spirv::OpStore (gs-out-var slot) v4)
-            (setf (aref *gs-out-dirty* slot) 0 (aref *gs-out-comp* base) 0 (aref *gs-out-comp* (+ base 1)) 0
+            (setf (aref *gs-out-dirty* slot) 0 (aref *gs-out-comp* base) 0 (aref *gs-out-comp* (1+ base)) 0
                   (aref *gs-out-comp* (+ base 2)) 0 (aref *gs-out-comp* (+ base 3)) 0))))))
   nil)
 
@@ -1398,7 +1398,7 @@
                                                            (isa.spirv:spv-op m isa.spirv::OpBitwiseAnd *gs-t-u32* :new a (gs-u32 #xFFFF))
                                                            (isa.spirv:spv-op m isa.spirv::OpShiftRightLogical *gs-t-u32* :new a (gs-u32 16))) (gs-u32 0)))))
           (t (setq ptr (gs-word-ptr b (gs-val (grv-arg-of x a-idx)) 0))))
-    (let* ((v (gs-val (grv-arg-of x (- n 1)))) (sc (gs-u32 (if lds-p 2 1))) (rel (gs-u32 0)))
+    (let* ((v (gs-val (grv-arg-of x (1- n)))) (sc (gs-u32 (if lds-p 2 1))) (rel (gs-u32 0)))
       (declare (type u32 v sc rel))
       (setf (aref *gs-id* x)
             (if cas-p (isa.spirv:spv-op m isa.spirv::OpAtomicCompareExchange *gs-t-u32* :new ptr sc rel rel v (gs-val (grv-arg-of x (- n 2))))
@@ -1881,7 +1881,7 @@
       (when (or (>= x end) (/= *grvspv-why* 0)) (return))
       (when (and (= (aref *grv-region* x) r) (grv-live-p x) (= (aref *grv-p-absorbed* x) 0))
         (gs-node x))
-      (setq x (+ x 1))))
+      (setq x (1+ x))))
   nil)
 
 ;;; ---- the module

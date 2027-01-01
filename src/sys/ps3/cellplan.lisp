@@ -446,8 +446,8 @@
           ;; Wait for current tile GET (tag cur-tag)
           (setq forms (append forms (cell-emit-spu-mfc-wait cur-tag)))
           ;; Overlap: kick next tile GET into nxt-buf (nxt-tag) before computing current tile!
-          (when (< (+ ti 1) ntiles)
-            (let* ((nxt-off (* (+ ti 1) tile-bytes))
+          (when (< (1+ ti) ntiles)
+            (let* ((nxt-off (* (1+ ti) tile-bytes))
                    (nxt-sz (min tile-bytes (- total-bytes nxt-off))))
               ;; Ensure previous PUT on nxt-tag completed before reusing nxt-buf
               (when (>= ti 1)
@@ -576,7 +576,7 @@
                                (vfirst (or (getf p :first-vertex) 0))
                                (vcount (max 3 (or (getf p :vertex-count) 3))))
                           (push '(NV4097_SET_BEGIN_END 5) rsx-items)
-                          (push `(NV4097_DRAW_ARRAYS ,(logior vfirst (ash (- vcount 1) 24))) rsx-items)
+                          (push `(NV4097_DRAW_ARRAYS ,(logior vfirst (ash (1- vcount) 24))) rsx-items)
                           (push '(NV4097_SET_BEGIN_END 0) rsx-items)))))))))
             (t
              ;; Standalone :op step on :ppu, :spu, or :rsx

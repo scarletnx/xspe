@@ -162,7 +162,7 @@
             (declare (type (unsigned-byte 32) i))
             (loop (when (>= i n) (return))
                   (with-isa (avm2) (set-mem 8 (+ a i) 0))
-                  (setq i (+ i 1))))
+                  (setq i (1+ i))))
           a))))
 
 (defun avm2-make-str (cpu src len)
@@ -176,7 +176,7 @@
           (declare (type (unsigned-byte 32) i))
           (loop (when (>= i len) (return))
                 (set-mem 8 (+ s +avm2-str-data+ i) (mem 8 (+ src i)))
-                (setq i (+ i 1))))
+                (setq i (1+ i))))
         (set-mem 8 (+ s +avm2-str-data+ len) 0)))
     s))
 
@@ -206,7 +206,7 @@
         (loop (when (>= i la) (return 1))
               (unless (= (mem 8 (+ a +avm2-str-data+ i)) (mem 8 (+ b +avm2-str-data+ i)))
                 (return 0))
-              (setq i (+ i 1)))))))
+              (setq i (1+ i)))))))
 
 (defun avm2-make-obj (cpu cls cap)
   (declare (type avm2 cpu) (type (unsigned-byte 32) cls cap))
@@ -235,7 +235,7 @@
       (loop (when (>= i cnt) (return #xFFFFFFFF))
             (when (= (avm2-str-eq (mem 32 (+ ents (* i +avm2-ent-size+) +avm2-ent-key+)) key-str) 1)
               (return i))
-            (setq i (+ i 1))))))
+            (setq i (1+ i))))))
 
 (declaim (type (unsigned-byte 8) *avm2-res-tag*) (type (unsigned-byte 64) *avm2-res-val*))
 (defparameter *avm2-res-tag* 0)
@@ -277,7 +277,7 @@
               (declare (type (unsigned-byte 32) i))
               (loop (when (>= i (* cnt +avm2-ent-size+)) (return))
                     (set-mem 8 (+ nents i) (mem 8 (+ ents i)))
-                    (setq i (+ i 1))))
+                    (setq i (1+ i))))
             (set-mem 32 (+ obj +avm2-obj-cap+) ncap)
             (set-mem 32 (+ obj +avm2-obj-ents+) nents)
             (setq ents nents)))
@@ -285,7 +285,7 @@
           (set-mem 32 (+ e +avm2-ent-key+) key-str)
           (set-mem 32 (+ e +avm2-ent-tag+) tag)
           (set-mem 64 (+ e +avm2-ent-val+) val)
-          (set-mem 32 (+ obj +avm2-obj-count+) (+ cnt 1))
+          (set-mem 32 (+ obj +avm2-obj-count+) (1+ cnt))
           1)))))
 
 ;;; AS3 / ECMA-262 conversions [AVM2] 3

@@ -159,7 +159,7 @@
            (let* ((mant (logior #x800000 frac))
                   (sh (- 150 exp)))
              (declare (type u64 mant) (type u32 sh))
-             (wrap 8 (min 255 (ash (+ (* mant 255) (ash 1 (- sh 1))) (- sh)))))))))
+             (wrap 8 (min 255 (ash (+ (* mant 255) (ash 1 (1- sh))) (- sh)))))))))
 
 (defun vk-f32-to-fix16 (bits)
   "Convert IEEE-754 binary32 to signed 16.16 fixed-point s64."
@@ -208,9 +208,9 @@
     (declare (type s64 area))
     (when (= area 0) (return-from vk-raster-tri nil))
     (let ((minx (max 0 (min x0 (min x1 x2))))
-          (maxx (min (- w 1) (max x0 (max x1 x2))))
+          (maxx (min (1- w) (max x0 (max x1 x2))))
           (miny (max 0 (min y0 (min y1 y2))))
-          (maxy (min (- h 1) (max y0 (max y1 y2)))))
+          (maxy (min (1- h) (max y0 (max y1 y2)))))
       (declare (type s64 minx maxx miny maxy))
       (when (or (> minx maxx) (> miny maxy)) (return-from vk-raster-tri nil))
       (let ((py miny))
@@ -227,8 +227,8 @@
                           (and (>= e0 0) (>= e1 0) (>= e2 0))
                           (and (<= e0 0) (<= e1 0) (<= e2 0)))
                   (wmem-write 32 (+ va (* (+ (* (wrap 32 py) w) (wrap 32 px)) 4)) rgba)))
-              (setq px (+ px 1))))
-          (setq py (+ py 1))))))
+              (setq px (1+ px))))
+          (setq py (1+ py))))))
   nil)
 
 ;;; ---- Handle allocators & command buffer recording/execution -------------------------------
@@ -242,12 +242,12 @@
             (aref *vk-img-h* i) h
             (aref *vk-img-fmt* i) fmt
             (aref *vk-img-va* i) va)
-      (return-from vk-alloc-img (+ i 1)))))
+      (return-from vk-alloc-img (1+ i)))))
 
 (defun vk-cb-push (cb op a0 a1 a2 a3)
   (declare (type u64 cb a0 a1 a2 a3) (type u8 op))
   (when (and (>= cb 1) (<= cb +vk-max-cbs+))
-    (let* ((idx (wrap 32 (- cb 1)))
+    (let* ((idx (wrap 32 (1- cb)))
            (cnt (aref *vk-cb-count* idx)))
       (declare (type u32 idx cnt))
       (when (< cnt 32)
@@ -258,14 +258,14 @@
                 (aref *vk-cmd-a1* slot) a1
                 (aref *vk-cmd-a2* slot) a2
                 (aref *vk-cmd-a3* slot) a3
-                (aref *vk-cb-count* idx) (+ cnt 1))))))
+                (aref *vk-cb-count* idx) (1+ cnt))))))
   nil)
 
 (defun vk-exec-cb (cb)
   "Execute recorded commands in command buffer CB onto bound framebuffer/swapchain images."
   (declare (type u64 cb))
   (when (or (< cb 1) (> cb +vk-max-cbs+)) (return-from vk-exec-cb nil))
-  (let* ((idx (wrap 32 (- cb 1)))
+  (let* ((idx (wrap 32 (1- cb)))
          (cnt (aref *vk-cb-count* idx))
          (cur-va 0) (cur-w 0) (cur-h 0) (cur-vb 0))
     (declare (type u32 idx cnt cur-w cur-h) (type u64 cur-va cur-vb))
@@ -284,9 +284,9 @@
              (let ((img (aref *vk-fb-img* (wrap 32 (- a0 1)))))
                (declare (type u32 img))
                (when (and (>= img 1) (<= img +vk-max-objs+))
-                 (setq cur-va (aref *vk-img-va* (- img 1))
-                       cur-w (aref *vk-img-w* (- img 1))
-                       cur-h (aref *vk-img-h* (- img 1)))
+                 (setq cur-va (aref *vk-img-va* (1- img))
+                       cur-w (aref *vk-img-w* (1- img))
+                       cur-h (aref *vk-img-h* (1- img)))
                  (when (/= (ash a3 -32) 0)
                    (let* ((rx (wrap 32 a1))
                           (ry (wrap 32 (ash a1 -32)))
@@ -341,7 +341,7 @@
 (defun vk-next-id ()
   (let ((id *vk-next-handle*))
     (declare (type u32 id))
-    (setq *vk-next-handle* (+ id 1))
+    (setq *vk-next-handle* (1+ id))
     id))
 
 (defun android-vulkan-call (hook-id a0 a1 a2 a3 a4 a5)
@@ -445,7 +445,7 @@
                (aref *vk-sc-fmt* sc) fmt
                (aref *vk-sc-img0* sc) img0
                (aref *vk-sc-img1* sc) img1)
-         (wmem-write 64 a3 (+ sc 1))
+         (wmem-write 64 a3 (1+ sc))
          +vk-success+)))
     (#.+vk-destroy-swapchain+
      (when (and (>= a1 1) (<= a1 16))
@@ -471,7 +471,7 @@
             (idx (aref *vk-sc-next* sc)))
        (declare (type u32 sc n idx))
        (wmem-write 32 a5 idx)
-       (setf (aref *vk-sc-next* sc) (wrap 8 (mod (+ idx 1) n))))
+       (setf (aref *vk-sc-next* sc) (wrap 8 (mod (1+ idx) n))))
      +vk-success+)
     (#.+vk-create-buffer+
      ;; VkBufferCreateInfo: +24 size
@@ -482,7 +482,7 @@
          (when (= (aref *vk-buf-sz* i) 0)
            (setf (aref *vk-buf-sz* i) (max sz 16)
                  (aref *vk-buf-va* i) 0)
-           (wmem-write 64 a3 (+ i 1))
+           (wmem-write 64 a3 (1+ i))
            (return +vk-success+)))))
     (#.+vk-destroy-buffer+
      (when (and (>= a1 1) (<= a1 +vk-max-objs+))
@@ -540,7 +540,7 @@
              (when (= va 0) (return +vk-error-oom+))
              (setf (aref *vk-mem-va* i) va
                    (aref *vk-mem-sz* i) sz)
-             (wmem-write 64 a3 (+ i 1))
+             (wmem-write 64 a3 (1+ i))
              (return +vk-success+))))))
     (#.+vk-free-memory+
      (when (and (>= a1 1) (<= a1 +vk-max-objs+))
@@ -563,7 +563,7 @@
        (dotimes (i +vk-max-objs+ +vk-error-oom+)
          (when (= (aref *vk-view-img* i) 0)
            (setf (aref *vk-view-img* i) img)
-           (wmem-write 64 a3 (+ i 1))
+           (wmem-write 64 a3 (1+ i))
            (return +vk-success+)))))
     (#.+vk-destroy-image-view+
      (when (and (>= a1 1) (<= a1 +vk-max-objs+))
@@ -593,14 +593,14 @@
             (w (wmem-read 32 (+ a1 48)))
             (h (wmem-read 32 (+ a1 52)))
             (view (if (and (> acnt 0) (/= patts 0)) (wrap 32 (wmem-read 64 patts)) 0))
-            (img (if (and (>= view 1) (<= view +vk-max-objs+)) (aref *vk-view-img* (- view 1)) 0)))
+            (img (if (and (>= view 1) (<= view +vk-max-objs+)) (aref *vk-view-img* (1- view)) 0)))
        (declare (type u32 acnt w h view img) (type u64 patts))
        (dotimes (i +vk-max-objs+ +vk-error-oom+)
          (when (= (aref *vk-fb-img* i) 0)
            (setf (aref *vk-fb-img* i) (max img 1)
                  (aref *vk-fb-w* i) w
                  (aref *vk-fb-h* i) h)
-           (wmem-write 64 a3 (+ i 1))
+           (wmem-write 64 a3 (1+ i))
            (return +vk-success+)))))
     (#.+vk-destroy-framebuffer+
      (when (and (>= a1 1) (<= a1 +vk-max-objs+))
@@ -629,7 +629,7 @@
        (declare (type u32 cnt))
        (dotimes (i cnt)
          (setf (aref *vk-cb-count* i) 0)
-         (wmem-write 64 (+ a2 (* i 8)) (+ i 1))))
+         (wmem-write 64 (+ a2 (* i 8)) (1+ i))))
      +vk-success+)
     (#.+vk-free-cmd-bufs+ 0)
     ((#.+vk-begin-cmd-buf+ #.+vk-reset-cmd-buf+)
@@ -702,13 +702,13 @@
                  (iidx (if (/= pidx 0) (wmem-read 32 pidx) 0)))
              (declare (type u64 sc) (type u32 iidx))
              (when (and (>= sc 1) (<= sc 16))
-               (let* ((s (wrap 32 (- sc 1)))
+               (let* ((s (wrap 32 (1- sc)))
                       (img (if (and (= iidx 1) (/= (aref *vk-sc-img1* s) 0))
                                (aref *vk-sc-img1* s)
                                (aref *vk-sc-img0* s))))
                  (declare (type u32 s img))
                  (when (and (>= img 1) (<= img +vk-max-objs+))
-                   (let ((im (- img 1)))
+                   (let ((im (1- img)))
                      (declare (type u32 im))
                      (setq *fb-addr* (aref *vk-img-va* im)
                            *fb-w* (aref *vk-img-w* im)

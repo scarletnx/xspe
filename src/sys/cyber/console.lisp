@@ -158,7 +158,7 @@
   (setq *dsp-frames* (+ *dsp-frames* 1))
   (dotimes (i 532480)
     (let ((v (aref *scr* i)))
-      (when (> v 0) (setf (aref *scr* i) (- v 1)))))
+      (when (> v 0) (setf (aref *scr* i) (1- v)))))
   nil)
 
 ;; display code to ASCII, for the text dump ([DTCYBER] charset.c's consoleToAscii)

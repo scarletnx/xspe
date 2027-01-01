@@ -83,7 +83,7 @@
     (declare (type u16 n))
     (when (< n 270)
       (setf (aref (rfid-resp-buf r) n) byte
-            (rfid-resp-len r) (+ n 1))))
+            (rfid-resp-len r) (1+ n))))
   nil)
 
 (defun rfid-resp-finish (r)
@@ -140,7 +140,7 @@
          (setf (rfid-quiet r) 1))
         ;; 0x20 READ_SINGLE_BLOCK
         (#x20
-         (if (< len (+ param-off 1))
+         (if (< len (1+ param-off))
              (rfid-resp-err r #x02)
              (let ((blk (aref (rfid-cmd-buf r) param-off)))
                (declare (type u8 blk))
@@ -168,7 +168,7 @@
                   (rfid-resp-finish r))))))
         ;; 0x22 LOCK_BLOCK
         (#x22
-         (if (< len (+ param-off 1))
+         (if (< len (1+ param-off))
              (rfid-resp-err r #x02)
              (let ((blk (aref (rfid-cmd-buf r) param-off)))
                (declare (type u8 blk))
@@ -183,7 +183,7 @@
          (if (< len (+ param-off 2))
              (rfid-resp-err r #x02)
              (let* ((first-blk (aref (rfid-cmd-buf r) param-off))
-                    (cnt (+ (aref (rfid-cmd-buf r) (+ param-off 1)) 1)))
+                    (cnt (+ (aref (rfid-cmd-buf r) (1+ param-off)) 1)))
                (declare (type u32 first-blk cnt))
                (if (> (+ first-blk cnt) (rfid-block-count r))
                    (rfid-resp-err r #x10)
@@ -221,7 +221,7 @@
          (if (< len (+ param-off 2))
              (rfid-resp-err r #x02)
              (let* ((first-blk (aref (rfid-cmd-buf r) param-off))
-                    (cnt (+ (aref (rfid-cmd-buf r) (+ param-off 1)) 1)))
+                    (cnt (+ (aref (rfid-cmd-buf r) (1+ param-off)) 1)))
                (declare (type u32 first-blk cnt))
                (if (> (+ first-blk cnt) (rfid-block-count r))
                    (rfid-resp-err r #x10)
@@ -253,7 +253,7 @@
            (declare (type u8 n))
            (when (< n 64)
              (setf (aref (rfid-cmd-buf r) n) (si2c-tx-byte i2c)
-                   (rfid-cmd-len r) (+ n 1))))
+                   (rfid-cmd-len r) (1+ n))))
          (si2c-ack i2c 1))
         ;; 3 = RX byte from RFID response buffer to SPG290 master
         (3
@@ -263,7 +263,7 @@
            (if (< pos len)
                (progn
                  (si2c-push-rx i2c (aref (rfid-resp-buf r) pos))
-                 (setf (rfid-resp-pos r) (+ pos 1)))
+                 (setf (rfid-resp-pos r) (1+ pos)))
                (si2c-push-rx i2c #xFF))))
         ;; 4 = STOP: execute collected command frame if any bytes were written
         (4

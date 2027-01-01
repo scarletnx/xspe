@@ -44,7 +44,7 @@
         (declare (type (integer 0 64) n))
         (do-px-pixels (p command from to x y)
           (setf (px-loops-at n x) (wrap 32 x) (px-loops-at n y) (wrap 32 y))
-          (setq n (min 64 (+ n 1)))
+          (setq n (min 64 (1+ n)))
           (when (= n 64) (px-line-run p 64) (setq n 0)))
         (when (> n 0) (px-line-run p n))))
   nil)

@@ -133,7 +133,7 @@
   `(defxt ,name (:asm ,(string-downcase (symbol-name name)) ss (:pcrelu imm8))
      (:doc ,doc)
      (let ((n (reg ar ss)) (end (wrap 32 (br-target imm8))))
-       (set-reg lcount (wrap 32 (- n 1)))
+       (set-reg lcount (wrap 32 (1- n)))
        (set-reg lbeg (link-address))
        (set-reg lend end)
        ,@(when skip `((when ,skip (jump end)))))))

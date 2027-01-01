@@ -209,7 +209,7 @@
       (let* ((pc (rogue-usc-pc usc))
              (base (* pc 4))
              (w0 (aref (rogue-usc-code usc) base))
-             (w1 (aref (rogue-usc-code usc) (+ base 1)))
+             (w1 (aref (rogue-usc-code usc) (1+ base)))
              (w2 (aref (rogue-usc-code usc) (+ base 2)))
              (w3 (aref (rogue-usc-code usc) (+ base 3)))
              (alutype  (logand w0 3))

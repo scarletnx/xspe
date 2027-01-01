@@ -281,7 +281,7 @@
           (unless (or (member b *hid-set1-replies*) (= b #xE0) (= b #xE1))
             (let* ((u (aref inv (+ (* e0 128) (logand b #x7F))))
                    (g (and (/= u 0) (/= (aref kb u) 0) (hid-pad-guest-bit name (- (aref kb u) 1)))))
-              (when g (setf (aref v (+ (* e0 256) b)) (+ g 1))))))))))
+              (when g (setf (aref v (+ (* e0 256) b)) (1+ g))))))))))
 
 ;; (hid-pad-kbd-byte TABLE ST PAD B): byte B of the host's set-1 stream onto the guest pad's buttons in the place
 ;; PAD, by TABLE (a variable holding HID-PAD-KBD-TABLE's vector), the prefix state in the place ST

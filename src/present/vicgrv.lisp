@@ -708,13 +708,13 @@
           (aref *vic-ms-mat-en* s) mat-en (aref *vic-ms-msh* s) msh
           (aref *vic-ms-blend* s) blend (aref *vic-ms-alpha10* s) alpha10
           (aref *vic-ms-clo* s) clo (aref *vic-ms-chi* s) chi
-          (aref *vic-ms-mat* mb) m00 (aref *vic-ms-mat* (+ mb 1)) m01
+          (aref *vic-ms-mat* mb) m00 (aref *vic-ms-mat* (1+ mb)) m01
           (aref *vic-ms-mat* (+ mb 2)) m02 (aref *vic-ms-mat* (+ mb 3)) m03
           (aref *vic-ms-mat* (+ mb 4)) m10 (aref *vic-ms-mat* (+ mb 5)) m11
           (aref *vic-ms-mat* (+ mb 6)) m12 (aref *vic-ms-mat* (+ mb 7)) m13
           (aref *vic-ms-mat* (+ mb 8)) m20 (aref *vic-ms-mat* (+ mb 9)) m21
           (aref *vic-ms-mat* (+ mb 10)) m22 (aref *vic-ms-mat* (+ mb 11)) m23)
-    (setq *vic-ms-count* (+ s 1))
+    (setq *vic-ms-count* (1+ s))
     *vic-ms-count*))
 
 (defun present-vic-multi-has-bl-src-p ()

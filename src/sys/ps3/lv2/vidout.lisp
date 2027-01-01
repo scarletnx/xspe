@@ -251,7 +251,7 @@
                (if (= id cell_video_out_resolution_720) cell_video_out_scan_mode_progressive *video-system-scan*))
     (guest-set cell-video-out-display-mode aspect m aspect)
     (guest-set cell-video-out-display-mode refresh-rates m rates))
-  (+ k 1))
+  (1+ k))
 
 (defhle "cellSysutil" "cellVideoOutGetDeviceInfo" ((video-out u32) (device-index u32) (info u32))
   (cond ((= info 0) cell_video_out_error_illegal_parameter)

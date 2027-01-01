@@ -511,12 +511,12 @@
                                  (setq indirect t))           ; the work list is full: nothing is called cold
                                (when (and (>= ,p lo) (< ,p hi) (not (logtest (aref *fr-hot* o) bit)) (< sp (- +fr-max+ 2)))
                                  (setf (aref *fr-hot* o) (logior (aref *fr-hot* o) bit)
-                                       (aref stack sp) (ldb (byte 8 0) o) (aref stack (+ sp 1)) (ldb (byte 8 8) o))
+                                       (aref stack sp) (ldb (byte 8 0) o) (aref stack (1+ sp)) (ldb (byte 8 8) o))
                                  (setq sp (+ sp 2))))))
       (push-pc start)
       (loop while (> sp 0) do
         (setq sp (- sp 2))
-        (let* ((pc (wrap 32 (+ lo (aref stack sp) (ash (aref stack (+ sp 1)) 8))))
+        (let* ((pc (wrap 32 (+ lo (aref stack sp) (ash (aref stack (1+ sp)) 8))))
                (f (x86-decode-at pc d)))
           (declare (type u32 pc))
           (when (>= f 0)

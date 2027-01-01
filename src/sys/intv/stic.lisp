@@ -141,7 +141,7 @@
   (declare (type u8 card r0 r1 r2 r3 r4 r5 r6 r7))
   (let ((base (ash (the u16 card) 3)))
     (declare (type u16 base))
-    (setf (aref *grom* (+ base 0)) r0 (aref *grom* (+ base 1)) r1
+    (setf (aref *grom* (+ base 0)) r0 (aref *grom* (1+ base)) r1
           (aref *grom* (+ base 2)) r2 (aref *grom* (+ base 3)) r3
           (aref *grom* (+ base 4)) r4 (aref *grom* (+ base 5)) r5
           (aref *grom* (+ base 6)) r6 (aref *grom* (+ base 7)) r7))
@@ -245,11 +245,11 @@
                              (py (+ base-y (* cy 2))))
                         (declare (type u8 on) (type u32 rgb) (type s32 px py))
                         (stic-put-bg-px px py rgb on)
-                        (stic-put-bg-px px (+ py 1) rgb on))))))
+                        (stic-put-bg-px px (1+ py) rgb on))))))
               ;; ---- Color Stack Mode (Normal Cards + Colored Squares) ----
               (progn
                 (when (and (logbitp 13 w) (not (and (logbitp 12 w) (not (logbitp 11 w)))))
-                  (setq csp (logand (+ csp 1) 3)))
+                  (setq csp (logand (1+ csp) 3)))
                 (let ((bg-idx (aref *stic-cs* csp)))
                   (declare (type u8 bg-idx))
                   (if (and (logbitp 12 w) (not (logbitp 11 w)))
@@ -291,7 +291,7 @@
                                      (py (+ base-y (* cy 2))))
                                 (declare (type u8 on) (type u32 rgb) (type s32 px py))
                                 (stic-put-bg-px px py rgb on)
-                                (stic-put-bg-px px (+ py 1) rgb on)))))))))))))
+                                (stic-put-bg-px px (1+ py) rgb on)))))))))))))
     ;; Apply border extension masks (0032h: bit 0 left 8px, bit 1 top 16 lines)
     (when (logbitp 0 *stic-border-ext*)
       (dotimes (y +screen-h+)
@@ -343,7 +343,7 @@
                      (type u32 rgb))
             (dotimes (r rows)
               (let* ((src-r (if (= yflip 1) (- rows 1 r) r))
-                     (rcard (if (>= src-r 8) (logand (+ card 1) #xFF) card))
+                     (rcard (if (>= src-r 8) (logand (1+ card) #xFF) card))
                      (bits (stic-card-row is-gram rcard (logand src-r 7))))
                 (declare (type s32 src-r) (type u8 rcard bits))
                 (when (/= bits 0)

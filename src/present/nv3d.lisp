@@ -236,7 +236,7 @@
     (table (point-list :points) (line-list :lines) (line-loop :line-loop) (line-strip :line-strip) (triangle-list :triangles)
            (triangle-strip :triangle-strip) (triangle-fan :triangle-fan) (quad-list :quads) (quad-strip :quad-strip) (polygon :polygon))))
 
-(defun nv3d-align64 (val align) (declare (type u64 val) (type u32 align)) (logandc2 (wrap 64 (+ val (- align 1))) (- align 1)))
+(defun nv3d-align64 (val align) (declare (type u64 val) (type u32 align)) (logandc2 (wrap 64 (+ val (1- align))) (1- align)))
 
 (defun nv3d-pick-gob-bh (height)
   "Optimal Pascal/Ampere blocklinear GOB height log2 (0..5, i.e. 1..32 GOBs of 8 rows) for HEIGHT."
@@ -401,7 +401,7 @@
 (defvar *nv3d-srgb8-mid*
   (let ((a (make-array 255 :element-type 'single-float :initial-element 0.0)))
     (dotimes (i 255 a)
-      (setf (aref a i) (* 0.5 (+ (aref *nv3d-srgb8-to-lin* i) (aref *nv3d-srgb8-to-lin* (+ i 1))))))))
+      (setf (aref a i) (* 0.5 (+ (aref *nv3d-srgb8-to-lin* i) (aref *nv3d-srgb8-to-lin* (1+ i))))))))
 (declaim (type (simple-array single-float (256)) *nv3d-srgb8-to-lin*)
          (type (simple-array single-float (255)) *nv3d-srgb8-mid*))
 
@@ -422,7 +422,7 @@
         (declare (type u32 mid))
         (if (< v (aref *nv3d-srgb8-mid* mid))
             (setq hi mid)
-            (setq lo (+ mid 1)))))
+            (setq lo (1+ mid)))))
     lo))
 
 ;; Card-resident VRAM surface cache & ownership (OS-neutral & SM-neutral, zero runtime funcall).
@@ -789,8 +789,8 @@
                      (gy (ash (+ br 7) -3))
                      (bh-g (ash 1 (core:gfx-bl-level-bh br bh-log)))
                      (bd-g (ash 1 (core:gfx-bl-level-bd depth bd-log l)))
-                     (y-gobs (* (floor (+ gy (- bh-g 1)) bh-g) bh-g))
-                     (z-gobs (* (floor (+ ld (- bd-g 1)) bd-g) bd-g))
+                     (y-gobs (* (floor (+ gy (1- bh-g)) bh-g) bh-g))
+                     (z-gobs (* (floor (+ ld (1- bd-g)) bd-g) bd-g))
                      (lbytes (wrap 64 (* 512 (wrap 64 gx) (wrap 64 y-gobs) (wrap 64 z-gobs)))))
                 (declare (type u32 gx gy bh-g bd-g y-gobs z-gobs) (type u64 lbytes))
                 (when (> (+ layer-bytes lbytes) #xFFFFFFFF)
@@ -844,11 +844,11 @@
           (let ((base (wrap 64 (+ code (* 32 (wrap 64 b))))) (stop 0) (any 0))
             (declare (type u64 base) (type u32 stop any))
             (dotimes (j 3)
-              (let* ((ea (wrap 64 (+ base (* 8 (wrap 64 (+ j 1))))))
+              (let* ((ea (wrap 64 (+ base (* 8 (wrap 64 (1+ j))))))
                      (lo (present-sw-read32 ea)) (hi (present-sw-read32 (wrap 64 (+ ea 4)))))
                 (declare (type u64 ea) (type u32 lo hi))
                 (cond ((and (= lo 0) (= hi 0))
-                       (setq scan-end (+ (* 32 b) (* 8 (+ j 1))) stop 1) (return))
+                       (setq scan-end (+ (* 32 b) (* 8 (1+ j))) stop 1) (return))
                       ((and (= lo (bra-lo)) (= hi (bra-hi)))
                        (setq scan-end (+ (* 32 b) (* 8 (+ j 2))) any 1 stop 1) (return))
                       (t (let ((why (nv3d-insn-refusal hi lo)))
@@ -859,7 +859,7 @@
                              (return-from nv3d-scan-program (values +nv3d-r-tex+ 0))))
                          (when (/= (nv3d-rel-branch-p hi lo) 0)
                            (let* ((off (nv3d-rel-target hi lo))
-                                  (pc (+ (* 32 b) (* 8 (+ j 1))))
+                                  (pc (+ (* 32 b) (* 8 (1+ j))))
                                   (dest (+ (the s32 pc) 8 off)))
                              (declare (type u32 pc) (type s32 off dest))
                              (when (< dest 0) (return-from nv3d-scan-program (values +nv3d-r-prog+ 0)))
@@ -868,7 +868,7 @@
                                (when (/= (logand du 7) 0) (return-from nv3d-scan-program (values +nv3d-r-prog+ 0)))
                                (when (> du max-target) (setq max-target du)))))
                          (setq any 1)))))
-            (when (= any 1) (setq bundles (+ b 1)))
+            (when (= any 1) (setq bundles (1+ b)))
             (when (= stop 1) (setq ended 1) (return))))
         (let ((limit (min scan-end (* 32 bundles))))
           (declare (type u32 limit))
@@ -991,7 +991,7 @@
       (when (or (= vs-src 0) (= fs-src 0)) (return-from nv3d-stage-draw +nv3d-r-prog+))
       (dotimes (u 32)
         (when (/= (g texture u enable) 0)
-          (setq tcount (+ tcount 1) tmask (logior tmask (ash 1 u)))))
+          (setq tcount (1+ tcount) tmask (logior tmask (ash 1 u)))))
       (let ((vs-allow 0) (gs-allow 0) (fs-allow 0) (vb 0) (gb 0) (fb 0))
         (declare (type u32 vs-allow gs-allow fs-allow vb gb fb))
         (if (= remap-cb-p 0)
@@ -1040,7 +1040,7 @@
             (put-prog fs-src fb nv3ds-fs-va))
           ;; Keep region low 32 bits 0 when all programs lie inside one 4 GiB window.
           (when (/= mem-map 0)
-            (let* ((lo (nv3ds-vs-va st)) (hi (wrap 64 (+ (nv3ds-fs-va st) (wrap 64 (- fb 1))))))
+            (let* ((lo (nv3ds-vs-va st)) (hi (wrap 64 (+ (nv3ds-fs-va st) (wrap 64 (1- fb))))))
               (declare (type u64 lo hi))
               (setf (nv3ds-region-va st) (if (= (ash lo -32) (ash hi -32)) (ash (ash lo -32) 32) (logandc2 lo 255))))))
           (dotimes (gi 3)
@@ -1197,7 +1197,7 @@
                                   (setf (aref (nv3ds-tex-va st) u) tva)
                                   (when (/= (hostisa.nvrm:nvrm-3d-texture-head gfx u key tva *nv3d-head-words*) 0)
                                     (return-from nv3d-stage-draw +nv3d-r-tex+))
-                                  (let ((slot-off (* 32 (+ u 1))))
+                                  (let ((slot-off (* 32 (1+ u))))
                                     (declare (type u32 slot-off))
                                     (dotimes (k 8)
                                       (w32 (+ tic-off (wrap 64 (+ slot-off (* 4 k)))) (aref *nv3d-head-words* k)))
@@ -1224,7 +1224,7 @@
                                    (sidx (+ (* gi +nv3d-cb-slots+) hbank))
                                    (cva (aref (nv3ds-cb-va st) sidx))
                                    (csz (aref (nv3ds-cb-size st) sidx))
-                                   (newh (logior (+ u 1) (ash (+ u 1) 20))))
+                                   (newh (logior (1+ u) (ash (1+ u) 20))))
                               (declare (type u32 hbank hoff hstage gi sidx csz newh) (type u64 cva))
                               (when (or (= cva 0) (> (+ (wrap 64 hoff) 4) (wrap 64 csz)))
                                 (return-from nv3d-stage-draw +nv3d-r-tex+))
@@ -1267,7 +1267,7 @@
                                       (aref (nv3ds-so-base-va st) b) sbase
                                       (aref (nv3ds-so-total-sz st) b) stot
                                       (aref (nv3ds-so-wp st) b) swp))
-                              (setq cur rend so-act (+ so-act 1))))
+                              (setq cur rend so-act (1+ so-act))))
                           (when (/= mem-map 0)
                             (setf (aref (nv3ds-so-va st) b) 0
                                   (aref (nv3ds-so-size st) b) 0
@@ -1822,7 +1822,7 @@
                                     (dotimes (x width)
                                       (let* ((at (+ base (* 4 (+ row-px x))))
                                              (r (if (= srgb-p 1) (nv3d-linear-to-srgb8 (aref *sw-color* at)) (sw-unorm-int (aref *sw-color* at) 8)))
-                                             (g (if (= srgb-p 1) (nv3d-linear-to-srgb8 (aref *sw-color* (+ at 1))) (sw-unorm-int (aref *sw-color* (+ at 1)) 8)))
+                                             (g (if (= srgb-p 1) (nv3d-linear-to-srgb8 (aref *sw-color* (1+ at))) (sw-unorm-int (aref *sw-color* (1+ at)) 8)))
                                              (b (if (= srgb-p 1) (nv3d-linear-to-srgb8 (aref *sw-color* (+ at 2))) (sw-unorm-int (aref *sw-color* (+ at 2)) 8)))
                                              (a (sw-unorm-int (aref *sw-color* (+ at 3)) 8))
                                              (p (logior r (ash g 8) (ash b 16) (ash a 24)))
@@ -1885,7 +1885,7 @@
                                         (declare (type u64 off) (type u32 p at))
                                         (if (= srgb-p 1)
                                             (setf (aref *sw-color* at) (nv3d-srgb8-to-linear (ldb (byte 8 0) p))
-                                                  (aref *sw-color* (+ at 1)) (nv3d-srgb8-to-linear (ldb (byte 8 8) p))
+                                                  (aref *sw-color* (1+ at)) (nv3d-srgb8-to-linear (ldb (byte 8 8) p))
                                                   (aref *sw-color* (+ at 2)) (nv3d-srgb8-to-linear (ldb (byte 8 16) p))
                                                   (aref *sw-color* (+ at 3)) (/ (float (ldb (byte 8 24) p) 1.0) 255.0))
                                             (dotimes (c 4)

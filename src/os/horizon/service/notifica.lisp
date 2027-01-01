@@ -106,7 +106,7 @@
 
 (defipc-command "nn::notification::server::INotificationServices" 1500 "SetNotificationPresentationSetting"
   :args ((in-raw (bytes #x11 1)))
-  (setq *sh-notif-pres0* (wr64 (+ in-raw 1)) *sh-notif-pres1* (wr64 (+ in-raw 9))) rc-ok)
+  (setq *sh-notif-pres0* (wr64 (1+ in-raw)) *sh-notif-pres1* (wr64 (+ in-raw 9))) rc-ok)
 
 (defipc-command "nn::notification::server::INotificationServices" 1510 "GetNotificationPresentationSetting"
   :args ((in-raw (bytes #x1 1)))

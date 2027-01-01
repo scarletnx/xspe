@@ -315,7 +315,7 @@
                          255))
              (aspect (vd-field tLOD lod-aspect tl)) (wider (vd-field tLOD lod-s-is-wider tl))
              (smax (ash (if (= wider 1) 255 (ash 255 (- aspect))) (- lod)))
-             (addr (+ (vd-lod-offset vd tmu lod) (* bpp (+ ss (* tt (+ smax 1))))))
+             (addr (+ (vd-lod-offset vd tmu lod) (* bpp (+ ss (* tt (1+ smax))))))
              (base (* tmu +vd-tex-bytes+)))
         (dotimes (i 4)
           (setf (aref (vd-tex vd) (+ base (logand (+ addr i) (- +vd-tex-bytes+ 1)))) (ldb (byte 8 (* 8 i)) data)))))

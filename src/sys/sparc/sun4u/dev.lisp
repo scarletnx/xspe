@@ -54,7 +54,7 @@
       (declare (type u32 si))
       (when (/= si 0)
         (dotimes (i 15)
-          (let ((lvl (+ i 1)))
+          (let ((lvl (1+ i)))
             (declare (type u8 lvl))
             (when (and (> lvl pil) (logbitp lvl si)) (setq pil lvl))))))
     pil))

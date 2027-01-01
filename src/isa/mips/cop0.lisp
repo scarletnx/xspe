@@ -185,7 +185,7 @@
   `(let ((k (* 4 ,i)) (c (mips-cop0 cpu)) (tlb (mips-tlb cpu)))
      (when (< ,i +tlb-entries+)
        (setf (aref tlb k) (logand (aref c 5) #x01FFE000)
-             (aref tlb (+ k 1)) (logand (aref c 10) #xFFFFE0FF)
+             (aref tlb (1+ k)) (logand (aref c 10) #xFFFFE0FF)
              (aref tlb (+ k 2)) (aref c 2)
              (aref tlb (+ k 3)) (aref c 3)))))
 
@@ -200,7 +200,7 @@
     (when (< i +tlb-entries+)
       (let ((k (* 4 i)))
         (setf (aref c 5) (aref tlb k)
-              (aref c 10) (aref tlb (+ k 1))
+              (aref c 10) (aref tlb (1+ k))
               (aref c 2) (aref tlb (+ k 2))
               (aref c 3) (aref tlb (+ k 3)))))))
 
@@ -211,7 +211,7 @@
     (dotimes (i +tlb-entries+)
       (let* ((k (* 4 i))
              (mask (wrap 32 (lognot (logior (aref tlb k) #x1FFF))))
-             (ehi (aref tlb (+ k 1)))
+             (ehi (aref tlb (1+ k)))
              (g (logand (aref tlb (+ k 2)) (aref tlb (+ k 3)) 1)))
         (when (and (= found #x80000000)
                    (= (logand ehi mask) (logand probe mask))

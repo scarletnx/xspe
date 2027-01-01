@@ -145,11 +145,11 @@
           (cnt (cdc6681-tape-wr-cnt d))
           (pos (cdc6681-tape-pos d)))
       (declare (type u32 start cnt pos))
-      (when (< (+ start 1) +cdc6681-tape-cap+)
-        (setf (aref (cdc6681-tape-mem d) (+ start 1)) (wrap 16 (logand cnt #xFFF))))
+      (when (< (1+ start) +cdc6681-tape-cap+)
+        (setf (aref (cdc6681-tape-mem d) (1+ start)) (wrap 16 (logand cnt #xFFF))))
       (when (< pos +cdc6681-tape-cap+)
         (setf (aref (cdc6681-tape-mem d) pos) (wrap 16 (logand cnt #xFFF))
-              pos (+ pos 1)))
+              pos (1+ pos)))
       (setf (cdc6681-tape-pos d) pos
             (cdc6681-tape-len d) pos
             (cdc6681-phase d) +ph-idle+)))
@@ -212,11 +212,11 @@
            ((>= pos tlen)
             (setf (cdc6681-tape-eof d) 1 (cdc6681-phase d) +ph-idle+))
            ((= (aref (cdc6681-tape-mem d) pos) +tape-mark-word+)
-            (setf (cdc6681-tape-pos d) (+ pos 1)
+            (setf (cdc6681-tape-pos d) (1+ pos)
                   (cdc6681-tape-eof d) 1
                   (cdc6681-phase d) +ph-idle+))
-           ((and (= (aref (cdc6681-tape-mem d) pos) +tape-rec-hdr+) (< (+ pos 1) tlen))
-            (let ((rlen (aref (cdc6681-tape-mem d) (+ pos 1))))
+           ((and (= (aref (cdc6681-tape-mem d) pos) +tape-rec-hdr+) (< (1+ pos) tlen))
+            (let ((rlen (aref (cdc6681-tape-mem d) (1+ pos))))
               (declare (type u32 rlen))
               (setf (cdc6681-tape-pos d) (+ pos 2)
                     (cdc6681-tape-rec-rem d) rlen
@@ -234,7 +234,7 @@
              (if (< (+ pos 3) +cdc6681-tape-cap+)
                  (progn
                    (setf (aref (cdc6681-tape-mem d) pos) +tape-rec-hdr+
-                         (aref (cdc6681-tape-mem d) (+ pos 1)) 0
+                         (aref (cdc6681-tape-mem d) (1+ pos)) 0
                          (cdc6681-tape-wr-start d) pos
                          (cdc6681-tape-wr-cnt d) 0
                          (cdc6681-tape-pos d) (+ pos 2)
@@ -247,8 +247,8 @@
          (let ((pos (cdc6681-tape-pos d)))
            (declare (type u32 pos))
            (setf (aref (cdc6681-tape-mem d) pos) +tape-mark-word+
-                 (cdc6681-tape-pos d) (+ pos 1)
-                 (cdc6681-tape-len d) (+ pos 1)
+                 (cdc6681-tape-pos d) (1+ pos)
+                 (cdc6681-tape-len d) (1+ pos)
                  (cdc6681-tape-eof d) 1)))
        (setf (cdc6681-phase d) +ph-idle+))
       ((= op +cdc6681-tfn-bsr+)
@@ -256,10 +256,10 @@
        (let ((pos (cdc6681-tape-pos d)))
          (declare (type u32 pos))
          (when (> pos 0)
-           (let ((prev (aref (cdc6681-tape-mem d) (- pos 1))))
+           (let ((prev (aref (cdc6681-tape-mem d) (1- pos))))
              (declare (type u32 prev))
              (if (= prev +tape-mark-word+)
-                 (setf (cdc6681-tape-pos d) (- pos 1) (cdc6681-tape-eof d) 1)
+                 (setf (cdc6681-tape-pos d) (1- pos) (cdc6681-tape-eof d) 1)
                  (let ((need (+ prev 3)))
                    (declare (type u32 need))
                    (setf (cdc6681-tape-pos d) (if (>= pos need) (- pos need) 0)))))))
@@ -298,8 +298,8 @@
        (let* ((idx (cdc6681-xfer-idx d))
               (w (if (< idx +cdc6681-pru-words12+) (aref (cdc6681-pru d) idx) 0)))
          (declare (type u32 idx w))
-         (if (< (+ idx 1) +cdc6681-pru-words12+)
-             (setf (cdc6681-xfer-idx d) (+ idx 1))
+         (if (< (1+ idx) +cdc6681-pru-words12+)
+             (setf (cdc6681-xfer-idx d) (1+ idx))
              (progn
                (setf (cdc6681-xfer-idx d) 0
                      (cdc6681-sector d) (mod (+ (cdc6681-sector d) 1) (max 1 (cdc6681-max-sector d)))
@@ -312,11 +312,11 @@
          (if (and (> rem 0) (< pos +cdc6681-tape-cap+))
              (let ((w (aref (cdc6681-tape-mem d) pos)))
                (declare (type u32 w))
-               (setf (cdc6681-tape-pos d) (+ pos 1)
-                     (cdc6681-tape-rec-rem d) (- rem 1))
-               (when (= (- rem 1) 0)
+               (setf (cdc6681-tape-pos d) (1+ pos)
+                     (cdc6681-tape-rec-rem d) (1- rem))
+               (when (= (1- rem) 0)
                  ;; Skip trailing length word
-                 (when (< (+ pos 1) +cdc6681-tape-cap+)
+                 (when (< (1+ pos) +cdc6681-tape-cap+)
                    (setf (cdc6681-tape-pos d) (+ pos 2)))
                  (setf (cdc6681-phase d) +ph-idle+))
                (logand w #xFFF))
@@ -347,8 +347,8 @@
          (declare (type u32 idx))
          (when (< idx +cdc6681-pru-words12+)
            (setf (aref (cdc6681-pru d) idx) (wrap 16 w)))
-         (if (< (+ idx 1) +cdc6681-pru-words12+)
-             (setf (cdc6681-xfer-idx d) (+ idx 1))
+         (if (< (1+ idx) +cdc6681-pru-words12+)
+             (setf (cdc6681-xfer-idx d) (1+ idx))
              (progn
                (c6681-store-pru d)
                (setf (cdc6681-xfer-idx d) 0
@@ -357,9 +357,9 @@
       ((= ph +ph-tape-write+)
        (let ((pos (cdc6681-tape-pos d)))
          (declare (type u32 pos))
-         (if (< (+ pos 1) +cdc6681-tape-cap+)
+         (if (< (1+ pos) +cdc6681-tape-cap+)
              (setf (aref (cdc6681-tape-mem d) pos) (wrap 16 w)
-                   (cdc6681-tape-pos d) (+ pos 1)
+                   (cdc6681-tape-pos d) (1+ pos)
                    (cdc6681-tape-wr-cnt d) (+ (cdc6681-tape-wr-cnt d) 1))
              (setf (cdc6681-tape-err d) 1 (cdc6681-phase d) +ph-idle+))))))
   nil)

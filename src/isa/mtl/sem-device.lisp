@@ -11,7 +11,7 @@
   (let ((idx (mtlm-buf-count mtl)))
     (if (< idx 32)
         (progn
-          (setf (mtlm-buf-count mtl) (+ idx 1)
+          (setf (mtlm-buf-count mtl) (1+ idx)
                 (aref (mtlm-buf-size mtl) idx) len
                 (aref (mtlm-buf-opts mtl) idx) opts)
           (mtl-tag-handle #xB0 idx))
@@ -127,7 +127,7 @@
   (let ((idx (mtlm-fence-count mtl)))
     (if (< idx 32)
         (progn
-          (setf (mtlm-fence-count mtl) (+ idx 1)
+          (setf (mtlm-fence-count mtl) (1+ idx)
                 (mtlm-fence-signaled mtl)
                 (logand (mtlm-fence-signaled mtl) (logxor #xFFFFFFFF (ash 1 idx))))
           (mtl-tag-handle #xFE idx))
@@ -138,7 +138,7 @@
   (let ((idx (mtlm-event-count mtl)))
     (if (< idx 32)
         (progn
-          (setf (mtlm-event-count mtl) (+ idx 1)
+          (setf (mtlm-event-count mtl) (1+ idx)
                 (aref (mtlm-event-value mtl) idx) 0)
           (mtl-tag-handle #xE7 idx))
         (mtl-alloc-handle mtl #xE7))))
@@ -148,7 +148,7 @@
   (let ((idx (mtlm-event-count mtl)))
     (if (< idx 32)
         (progn
-          (setf (mtlm-event-count mtl) (+ idx 1)
+          (setf (mtlm-event-count mtl) (1+ idx)
                 (aref (mtlm-event-value mtl) idx) 0)
           (mtl-tag-handle #xE7 idx))
         (mtl-alloc-handle mtl #xE7))))
@@ -158,7 +158,7 @@
   (let ((idx (mtlm-event-count mtl)))
     (if (< idx 32)
         (progn
-          (setf (mtlm-event-count mtl) (+ idx 1)
+          (setf (mtlm-event-count mtl) (1+ idx)
                 (aref (mtlm-event-value mtl) idx) 0)
           (mtl-tag-handle #xE7 idx))
         (mtl-alloc-handle mtl #xE7))))
@@ -262,13 +262,13 @@
 (defmtl ("MTLDevice" "newComputePipelineStateWithFunction:error:") (fn err)
   (:cost :create)
   (let ((idx (mtlm-compute-pipe-count mtl)))
-    (setf (mtlm-compute-pipe-count mtl) (ldb (byte 8 0) (+ idx 1)))
+    (setf (mtlm-compute-pipe-count mtl) (ldb (byte 8 0) (1+ idx)))
     (mtl-tag-handle #xC9 idx)))
 
 (defmtl ("MTLDevice" "newComputePipelineStateWithFunction:options:reflection:error:") (fn opts refl err)
   (:cost :create)
   (let ((idx (mtlm-compute-pipe-count mtl)))
-    (setf (mtlm-compute-pipe-count mtl) (ldb (byte 8 0) (+ idx 1)))
+    (setf (mtlm-compute-pipe-count mtl) (ldb (byte 8 0) (1+ idx)))
     (mtl-tag-handle #xC9 idx)))
 
 (defmtl ("MTLDevice" "newComputePipelineStateWithFunction:completionHandler:") (fn handler)
@@ -284,7 +284,7 @@
 (defmtl ("MTLDevice" "newComputePipelineStateWithDescriptor:options:reflection:error:") (desc opts refl err)
   (:cost :create)
   (let ((idx (mtlm-compute-pipe-count mtl)))
-    (setf (mtlm-compute-pipe-count mtl) (ldb (byte 8 0) (+ idx 1)))
+    (setf (mtlm-compute-pipe-count mtl) (ldb (byte 8 0) (1+ idx)))
     (mtl-tag-handle #xC9 idx)))
 
 (defmtl ("MTLDevice" "newComputePipelineStateWithDescriptor:options:completionHandler:") (desc opts handler)
@@ -401,9 +401,9 @@
                    :origin.x (floor (mtl-read mtl-mem MTLRegion p :origin.x) tw)
                    :origin.y (floor (mtl-read mtl-mem MTLRegion p :origin.y) th)
                    :origin.z (floor (mtl-read mtl-mem MTLRegion p :origin.z) td)
-                   :size.width (floor (+ (mtl-read mtl-mem MTLRegion p :size.width) (- tw 1)) tw)
-                   :size.height (floor (+ (mtl-read mtl-mem MTLRegion p :size.height) (- th 1)) th)
-                   :size.depth (floor (+ (mtl-read mtl-mem MTLRegion p :size.depth) (- td 1)) td))))))
+                   :size.width (floor (+ (mtl-read mtl-mem MTLRegion p :size.width) (1- tw)) tw)
+                   :size.height (floor (+ (mtl-read mtl-mem MTLRegion p :size.height) (1- th)) th)
+                   :size.depth (floor (+ (mtl-read mtl-mem MTLRegion p :size.depth) (1- td)) td))))))
   nil)
 
 (defmtl ("MTLDevice" "convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:")

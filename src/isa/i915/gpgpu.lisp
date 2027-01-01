@@ -53,7 +53,7 @@
   (when (or (>= k +cs-surfaces+) (= w 0) (= h 0) (> w 16384) (> h 16384) (< pitch (* 4 w)) (/= (logand pitch 3) 0))
     (return-from i915-cs-surface 0))
   (setf (aref *cs-surf-off* k) off (aref *cs-surf-w* k) w (aref *cs-surf-h* k) h (aref *cs-surf-pitch* k) pitch)
-  (setq *cs-nsurf* (max *cs-nsurf* (+ k 1)))
+  (setq *cs-nsurf* (max *cs-nsurf* (1+ k)))
   1)
 
 (defun i915-cs-buffer (k off bytes)
@@ -63,7 +63,7 @@
   (when (or (>= k +cs-surfaces+) (= bytes 0) (/= (logand (logior off bytes) 3) 0))
     (return-from i915-cs-buffer 0))
   (setf (aref *cs-surf-off* k) off (aref *cs-surf-w* k) bytes (aref *cs-surf-h* k) 1 (aref *cs-surf-pitch* k) 0)
-  (setq *cs-nsurf* (max *cs-nsurf* (+ k 1)))
+  (setq *cs-nsurf* (max *cs-nsurf* (1+ k)))
   1)
 
 (defun i915-cs-no-surfaces () "the next dispatch has none" (setq *cs-nsurf* 0) nil)
@@ -83,7 +83,7 @@
    (bits 0-6), Height (7-20) and Depth (21-31), the pitch is a byte ([KBLPRM2D] pages 476-479)"
   (declare (type u32 map at bytes) (type u64 address))
   (setq *cs-map* map *cs-at* at)
-  (let ((last (- bytes 1)))
+  (let ((last (1- bytes)))
     (declare (type u32 last))
     (i915-emit cs-put :struct "RENDER_SURFACE_STATE" ("Surface Type" "SURFTYPE_BUFFER") ("Surface Format" +surf-raw+)
                ("Tile Mode" 0) ("Surface Horizontal Alignment" 1) ("Surface Vertical Alignment" 1)
@@ -169,7 +169,7 @@
             ("Instruction MOCS" +cs-mocs+) ("Instruction Buffer Size" spages)
             ("Instruction Buffer size Modify Enable" 1))
     (cs-pipe-control 2)
-    (cs-cmd "MEDIA_VFE_STATE" ("Maximum Number of Threads" (- threads 1)) ("Number of URB Entries" 2)
+    (cs-cmd "MEDIA_VFE_STATE" ("Maximum Number of Threads" (1- threads)) ("Number of URB Entries" 2)
             ("CURBE Allocation Size" 2))
     (cs-pipe-control 0)
     (cs-cmd "MEDIA_CURBE_LOAD" ("CURBE Total Data Length" 64) ("CURBE Data Start Address" +cs-curbe+))

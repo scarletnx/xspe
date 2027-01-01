@@ -54,7 +54,7 @@
         (aref (sd-io-regs c) 1) #x02
         (aref (sd-io-regs c) 8) #x03)   ; CMD52 during data, blocks in CMD53
   (dotimes (f 8)                        ; each function's description starts at 1000h x (f + 1)
-    (setf (aref (sd-io-regs c) (+ (* #x100 f) #x0A)) (* #x10 (+ f 1))))
+    (setf (aref (sd-io-regs c) (+ (* #x100 f) #x0A)) (* #x10 (1+ f))))
   (setf (sd-io-left c) 0 (sd-src c) +sd-src-none+)
   (sdio-enable c 0)
   nil)
@@ -77,7 +77,7 @@
 (defun sdio-block-size (c fn)
   (declare (type sdcard c) (type u32 fn))
   (let ((at (+ (* #x100 fn) #x10)))
-    (logior (aref (sd-io-regs c) at) (ash (aref (sd-io-regs c) (+ at 1)) 8))))
+    (logior (aref (sd-io-regs c) at) (ash (aref (sd-io-regs c) (1+ at)) 8))))
 
 ;; Function 0's registers, one byte each.  An offset with no declaration is kept as written below 800h; the
 ;; description reads from 1000h

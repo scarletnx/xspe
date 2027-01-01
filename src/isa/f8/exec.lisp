@@ -41,7 +41,7 @@
            (let* ((pc (insn-pc))
                   (op (mem 8 pc))
                   (n (f8-insn-length op))
-                  (b1 (if (> n 1) (mem 8 (wrap 16 (+ pc 1))) 0))
+                  (b1 (if (> n 1) (mem 8 (wrap 16 (1+ pc))) 0))
                   (b2 (if (> n 2) (mem 8 (wrap 16 (+ pc 2))) 0)))
              (declare (type (unsigned-byte 8) op n b1 b2))
              (setf (f8-hold cpu) 0)
@@ -57,7 +57,7 @@
            (loop
              (when (or (= (f8-pc0 cpu) stop) (/= (f8-exc cpu) +exc-none+) (>= k max)) (return k))
              (,step cpu)
-             (when (= (f8-exc cpu) +exc-none+) (setq k (+ k 1))))))
+             (when (= (f8-exc cpu) +exc-none+) (setq k (1+ k))))))
        (defun ,reset (cpu)
          (declare (type f8 cpu))
          (setf (f8-pc1 cpu) (f8-pc0 cpu)

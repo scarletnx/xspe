@@ -157,7 +157,7 @@
         (setf (aref *ev-triggered* s) 1)
         ;; a thread waiting on the slot's queue runs again (its wait is made again: thread.lisp)
         (thread-wake +wait-equeue+ (+ +eq-handle-base+ (floor s +eq-events+)))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun equeue-block (handle timeout)
@@ -202,7 +202,7 @@
                     (= (aref *ev-filter* s) +filter-timer+)
                     (= (aref *ev-filter* s) +filter-hrtimer+))
             (setf (aref *ev-data* s) 0))
-          (setq n (+ n 1)))))
+          (setq n (1+ n)))))
     n))
 
 ;; (*eq name)

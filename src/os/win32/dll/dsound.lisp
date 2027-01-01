@@ -155,7 +155,7 @@
                      sr (if (>= ch 2) (* (float (the s32 (sext 16 (mem-read 16 (+ base 2) :le))) 1.0) (/ 1.0 32768.0)) sl)))
               ((= bits 8)
                (setq sl (* (float (- (the s32 (mem-read 8 base)) 128) 1.0) (/ 1.0 128.0))
-                     sr (if (>= ch 2) (* (float (- (the s32 (mem-read 8 (+ base 1))) 128) 1.0) (/ 1.0 128.0)) sl))))
+                     sr (if (>= ch 2) (* (float (- (the s32 (mem-read 8 (1+ base))) 128) 1.0) (/ 1.0 128.0)) sl))))
         (audio-put (* sl g) (* sr g)))))
   nil)
 
@@ -249,7 +249,7 @@
 
 (defwin32-stdcall "$ds$Release" :ret :u64 :args ((this :addr))
   (if (= this 0) 0
-      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (- c 1) 0)))
+      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (1- c) 0)))
         (mem-write 64 (+ this 16) n :le) n)))
 
 (defwin32-stdcall "$ds$NoopOk" :ret :u64 :args ((this :addr)) +ds-ok+)

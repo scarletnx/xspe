@@ -48,7 +48,7 @@
   (declare (type usse cpu) (type (unsigned-byte 4) pred))
   (with-isa (usse)
     (cond ((= pred 0) 1)
-          ((<= pred 4) (reg-field pred p (- pred 1)))
+          ((<= pred 4) (reg-field pred p (1- pred)))
           ((<= pred 6) (logxor 1 (reg-field pred p (- pred 5))))
           (t (setf (usse-why cpu) +why-encoding+) (raise :unsupported) 0))))
 

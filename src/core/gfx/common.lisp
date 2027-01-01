@@ -245,7 +245,7 @@
   (declare (type present p) (type u32 at))
   (let* ((chunk (max 1 (pr-upload-chunk p)))
          (k (floor at chunk))
-         (chunk-end (* (+ k 1) chunk)))
+         (chunk-end (* (1+ k) chunk)))
     (setf (pr-upload p) at
           (pr-upload-size p) (min (pr-upload-limit p) chunk-end)
           (pr-upload-buffer p) (aref (pr-upload-buffers p) (min k 7))))
@@ -368,7 +368,7 @@
                    (<= (wrap 32 (- stamp (aref (pr-target-use p) carry)))
                        (wrap 32 (- stamp (aref (pr-target-use p) cur)))))
           (setf (aref ht b) carry carry cur)))
-      (setq b (logand (+ b 1) (present-target-ht-mask)))))
+      (setq b (logand (1+ b) (present-target-ht-mask)))))
   nil)
 
 (defun present-target-used (p slot)
@@ -514,7 +514,7 @@
                           :on-step (setf (pr-target-probe-steps p) (+ (pr-target-probe-steps p) 1)))
       (when (and (= (aref (pr-target-address p) i) address)
                  (/= (aref (pr-target-image p) i) 0))
-        (return-from present-target-at (+ i 1)))))
+        (return-from present-target-at (1+ i)))))
   0)
 
 (defun present-color-target-at (p address)
@@ -527,7 +527,7 @@
       (when (and (= (aref (pr-target-address p) i) address)
                  (/= (aref (pr-target-image p) i) 0)
                  (= (present-surface-depth-p (aref (pr-target-format p) i)) 0))
-        (return-from present-color-target-at (+ i 1)))))
+        (return-from present-color-target-at (1+ i)))))
   0)
 
 (defun present-depth-target-at (p address)
@@ -540,7 +540,7 @@
       (when (and (= (aref (pr-target-address p) i) address)
                  (/= (aref (pr-target-image p) i) 0)
                  (/= (present-surface-depth-p (aref (pr-target-format p) i)) 0))
-        (return-from present-depth-target-at (+ i 1)))))
+        (return-from present-depth-target-at (1+ i)))))
   0)
 
 (defun present-target-at-sized (p address w h aspect)
@@ -562,9 +562,9 @@
           (when (or (= w 0) (= h 0)
                     (and (= (aref (pr-target-width p) i) w)
                          (= (aref (pr-target-height p) i) h)))
-            (return-from present-target-at-sized (+ i 1)))
+            (return-from present-target-at-sized (1+ i)))
           (when (= fallback 0)
-            (setq fallback (+ i 1))))))
+            (setq fallback (1+ i))))))
     fallback))
 
 (defun present-color-target-image (p address)
@@ -572,7 +572,7 @@
   (declare (type present p) (type u64 address))
   (let ((slot (if (= (pr-open p) 0) 0 (present-color-target-at p address))))
     (declare (type u32 slot))
-    (if (= slot 0) 0 (aref (pr-target-image p) (- slot 1)))))
+    (if (= slot 0) 0 (aref (pr-target-image p) (1- slot)))))
 
 (defun present-has-target-image-p (p image)
   "Non-nil when presenter P currently tracks IMAGE in PR-TARGET-IMAGE"
@@ -640,7 +640,7 @@
       (when (< n +present-target-lost-cap+)
         (setf (aref (pr-target-lost-addrs p) n) address
               (aref (pr-target-lost-said p) n) 0
-              (pr-target-lost-n p) (+ n 1)))))
+              (pr-target-lost-n p) (1+ n)))))
   nil)
 
 (defun present-target-clear-lost-addr (p address)
@@ -651,7 +651,7 @@
     (when (and (> n 0) (/= address 0))
       (dotimes (i n)
         (when (= (aref (pr-target-lost-addrs p) i) address)
-          (let ((last (- n 1)))
+          (let ((last (1- n)))
             (declare (type u8 last))
             (when (< i last)
               (setf (aref (pr-target-lost-addrs p) i) (aref (pr-target-lost-addrs p) last)
@@ -786,7 +786,7 @@
         (when (= (aref (pr-target-address p) i) address)
           (if (and (= (aref (pr-target-width p) i) width) (= (aref (pr-target-height p) i) height)
                    (= (aref (pr-target-format p) i) format))
-              (setf (aref (pr-target-pitch p) i) pitch (aref (pr-target-new p) i) 1 slot (+ i 1))
+              (setf (aref (pr-target-pitch p) i) pitch (aref (pr-target-new p) i) 1 slot (1+ i))
               (setf (aref (pr-target-new p) i) 0)))))
     slot))
 
@@ -1715,7 +1715,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
                               (declare (type u32 rlen))
                               (setf (aref out-offs nruns) rstart
                                     (aref out-lens nruns) rlen)
-                              (setq dbytes (+ dbytes rlen) nruns (+ nruns 1))))
+                              (setq dbytes (+ dbytes rlen) nruns (1+ nruns))))
                           (setq rstart a rend b in-run 1))))))))
           (when (= in-run 1)
             (when (>= nruns cap)
@@ -1725,7 +1725,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
               (declare (type u32 rlen))
               (setf (aref out-offs nruns) rstart
                     (aref out-lens nruns) rlen)
-              (setq dbytes (+ dbytes rlen) nruns (+ nruns 1))))
+              (setq dbytes (+ dbytes rlen) nruns (1+ nruns))))
           (values nruns dbytes))))))
 
 (declaim (type u32 *present-input-hits*))
@@ -2562,7 +2562,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
         (declare (type u32 k))
         (setf (aref *gfx-win-addr* k) addr
               (aref *gfx-win-size* k) size
-              *gfx-win-count* (+ k 1)))))
+              *gfx-win-count* (1+ k)))))
   nil)
 
 (defun gfx-win-count () *gfx-win-count*)
@@ -2599,7 +2599,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
     (let ((end (present-u64-end addr (the u64 size))))
       (declare (type u64 end))
       (dotimes (step n #xFFFFFFFF)
-        (let* ((i (- (- n 1) step))
+        (let* ((i (- (1- n) step))
                (wa (aref *gfx-win-wb-addr* i))
                (ws (the u64 (aref *gfx-win-wb-size* i)))
                (we (present-u64-end wa ws)))
@@ -2621,7 +2621,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
     (when (or (= n 0) (= addr 0))
       (return-from gfx-win-wb-span-from 0))
     (dotimes (step n 0)
-      (let* ((i (- (- n 1) step))
+      (let* ((i (- (1- n) step))
              (wa (aref *gfx-win-wb-addr* i))
              (ws (the u64 (aref *gfx-win-wb-size* i)))
              (we (present-u64-end wa ws)))
@@ -2796,7 +2796,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
                     (aref *gfx-win-wb-off* keep) wo
                     (aref *gfx-win-wb-entry-gen* keep) (aref *gfx-win-wb-entry-gen* i)
                     (aref *gfx-win-wb-flushed-gen* keep) (aref *gfx-win-wb-flushed-gen* i)))
-            (setq keep (+ keep 1))))))
+            (setq keep (1+ keep))))))
     (let ((removed (- n keep)))
       (declare (type u32 removed))
       (setq *gfx-win-wb-count* keep)
@@ -2829,7 +2829,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
                     (aref *gfx-win-wb-off* keep) wo
                     (aref *gfx-win-wb-entry-gen* keep) eg
                     (aref *gfx-win-wb-flushed-gen* keep) fg))
-            (setq keep (+ keep 1))))))
+            (setq keep (1+ keep))))))
     (let ((removed (- n keep)))
       (declare (type u32 removed))
       (setq *gfx-win-wb-count* keep)
@@ -2856,7 +2856,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
                  (end (present-u64-end addr (the u64 span)))
                  (blocked 0))
             (declare (type u32 ws span) (type u64 end) (type u1 blocked))
-            (dotimes (step (- (- n 1) i))
+            (dotimes (step (- (1- n) i))
               (let* ((j (+ i 1 step))
                      (ja (aref *gfx-win-wb-addr* j))
                      (js (the u64 (aref *gfx-win-wb-size* j)))
@@ -2883,7 +2883,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
               (aref *gfx-win-wb-off* k) buf-off
               (aref *gfx-win-wb-entry-gen* k) *gfx-win-wb-write-gen*
               (aref *gfx-win-wb-flushed-gen* k) 0
-              *gfx-win-wb-count* (+ k 1)))))
+              *gfx-win-wb-count* (1+ k)))))
   nil)
 
 (defun gfx-win-wb-count () *gfx-win-wb-count*)
@@ -2994,7 +2994,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
     (declare (type u32 n hits lo hi))
     (when (= n 0) (return-from gfx-win-wb-close-marks (values 0 0 0)))
     (dotimes (step n)
-      (let ((j (- (- n 1) step)))
+      (let ((j (- (1- n) step)))
         (declare (type u32 j))
         (when (/= (aref *gfx-win-sel-mark* j) 0)
           (let* ((ja (aref *gfx-win-wb-addr* j))
@@ -3003,7 +3003,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
                  (off (aref *gfx-win-wb-off* j))
                  (oend (wrap 32 (+ off (aref *gfx-win-wb-size* j)))))
             (declare (type u64 ja js je) (type u32 off oend))
-            (setq hits (+ hits 1))
+            (setq hits (1+ hits))
             (when (< off lo) (setq lo off))
             (when (> oend hi) (setq hi oend))
             (dotimes (i j)
@@ -3035,7 +3035,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
               (setf (aref *gfx-win-sel-addr* sel) wa
                     (aref *gfx-win-sel-size* sel) ws32
                     (aref *gfx-win-sel-off* sel) wo)
-              (setq sel (+ sel 1)))
+              (setq sel (1+ sel)))
             (progn
               (when (/= keep i)
                 (setf (aref *gfx-win-wb-addr* keep) wa
@@ -3043,7 +3043,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
                       (aref *gfx-win-wb-off* keep) wo
                       (aref *gfx-win-wb-entry-gen* keep) (aref *gfx-win-wb-entry-gen* i)
                       (aref *gfx-win-wb-flushed-gen* keep) (aref *gfx-win-wb-flushed-gen* i)))
-              (setq keep (+ keep 1))))))
+              (setq keep (1+ keep))))))
     (setq *gfx-win-wb-count* keep)
     (when (= keep 0) (setq *gfx-win-wb-next-word* 448))
     (when (> sel 0) (gfx-win-wb-gen-bump))
@@ -3091,7 +3091,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
           (when (and (< addr we) (< wa end)
                      (or (= fg 0) (< fg eg)))
             (setf (aref *gfx-win-sel-mark* i) 1)
-            (setq marked (+ marked 1)))))
+            (setq marked (1+ marked)))))
       (when (= marked 0) (return-from gfx-win-wb-mark-dirty-range 0)))
     (multiple-value-bind (lo hi hits) (gfx-win-wb-close-marks)
       (declare (ignore lo hi))
@@ -3185,7 +3185,7 @@ or clock (bit 63 = 0) when HW-watched across signals."
   (when (< level 16)
     (setf (aref *gfx-rt-mip-offs* level) off)
     (when (>= level *gfx-rt-mip-count*)
-      (setq *gfx-rt-mip-count* (+ level 1))))
+      (setq *gfx-rt-mip-count* (1+ level))))
   nil)
 
 (defun gfx-rt-mip-offs-get (level)

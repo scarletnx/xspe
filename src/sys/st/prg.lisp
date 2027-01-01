@@ -62,7 +62,7 @@
           (loop while (< pos size) do
             (let ((b (mem-read 8 (+ buf pos))))
               (declare (type u8 b))
-              (setq pos (+ pos 1))
+              (setq pos (1+ pos))
               (cond
                 ((= b 0) (return))
                 ((= b 1) (setq off (+ off 254)))

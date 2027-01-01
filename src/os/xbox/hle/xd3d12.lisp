@@ -244,7 +244,7 @@
           ((= s +xd3-max+) +xd3-bad-handle+)
           (t (let ((tok (aref *xd3-next* s)))
                (declare (type u64 tok))
-               (setf (aref *xd3-next* s) (wrap 64 (+ tok 1)) (aref *xd3-issued* s) tok)
+               (setf (aref *xd3-next* s) (wrap 64 (1+ tok)) (aref *xd3-issued* s) tok)
                (mem-write 64 out tok :le)
                0)))))
 
@@ -570,7 +570,7 @@
                    (declare (type u32 i))
                    (mem-write 64 o vt :le)
                    (setf (aref *xd3-dev* i) o)
-                   (setq *xd3-ndev* (+ i 1))
+                   (setq *xd3-ndev* (1+ i))
                    (mem-write 64 pp o :le)
                    0))))))
 

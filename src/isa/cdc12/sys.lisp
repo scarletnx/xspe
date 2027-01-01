@@ -23,7 +23,7 @@
          (m (cdc12-m cpu)))
     (declare (type (unsigned-byte 32) wa bi))
     (the (unsigned-byte 16)
-         (logand (logior (ash (aref m bi) 8) (aref m (+ bi 1))) #o7777))))
+         (logand (logior (ash (aref m bi) 8) (aref m (1+ bi))) #o7777))))
 
 (defun cdc12-mem-wr (cpu bank addr val)
   "Write 12-bit word VAL to BANK (0..7) at 12-bit word address ADDR."
@@ -35,7 +35,7 @@
          (m (cdc12-m cpu)))
     (declare (type (unsigned-byte 32) wa bi) (type (unsigned-byte 16) v))
     (setf (aref m bi) (logand (ash v -8) #xFF)
-          (aref m (+ bi 1)) (logand v #xFF)))
+          (aref m (1+ bi)) (logand v #xFF)))
   nil)
 
 ;;; ---- CDC 160-A Buffer Channel ([CDC160ARM] ch. III) ------------------------
@@ -67,8 +67,8 @@
     (loop
       (when (or (= a end) (>= limit 4096)) (return))
       (cdc12-mem-wr cpu b a val)
-      (setq a (logand (+ a 1) #o7777)
-            limit (+ limit 1)))
+      (setq a (logand (1+ a) #o7777)
+            limit (1+ limit)))
     (setf (cdc12-ber cpu) a))
   nil)
 
@@ -103,7 +103,7 @@
            (when (/= (cdc12-buf-ready cpu) 0)
              (cdc12-mem-wr cpu b ber (cdc12-buf-data cpu))
              (setf (cdc12-buf-ready cpu) 0
-                   (cdc12-ber cpu) (logand (+ ber 1) #o7777))
+                   (cdc12-ber cpu) (logand (1+ ber) #o7777))
              (when (= (cdc12-ber cpu) bxr)
                (setf (cdc12-buf-active cpu) +buf-idle+
                      (cdc12-ipend cpu) (logior (cdc12-ipend cpu) 1)))))
@@ -111,7 +111,7 @@
            (when (= (cdc12-buf-ready cpu) 0)
              (setf (cdc12-buf-data cpu) (cdc12-mem-rd cpu b ber)
                    (cdc12-buf-ready cpu) 1
-                   (cdc12-ber cpu) (logand (+ ber 1) #o7777))
+                   (cdc12-ber cpu) (logand (1+ ber) #o7777))
              (when (= (cdc12-ber cpu) bxr)
                (setf (cdc12-buf-active cpu) +buf-idle+
                      (cdc12-ipend cpu) (logior (cdc12-ipend cpu) 1)))))))))
@@ -156,8 +156,8 @@
         (setf (cdc12-ipend cpu) (logand (cdc12-ipend cpu) (logxor #x0F (ash 1 line)))
               (cdc12-ilock cpu) 1
               (aref (cdc12-bank cpu) +bank-r+) 0
-              (cdc12-pc cpu) (logand (+ vec 1) #o7777)
-              (cdc12-npc cpu) (logand (+ vec 1) #o7777))
+              (cdc12-pc cpu) (logand (1+ vec) #o7777)
+              (cdc12-npc cpu) (logand (1+ vec) #o7777))
         (the (unsigned-byte 8) 1)))))
 
 ;;; ---- PP 24-Channel R/W/F/A/D State Machine ([C6000HR], [C170HR] 4-72..74) --

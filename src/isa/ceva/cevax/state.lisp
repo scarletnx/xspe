@@ -122,7 +122,7 @@
   (let ((base (logand addr #x7FFFF))
         (dmem (cevax-dmem cpu)))
     (logior (aref dmem base)
-            (ash (aref dmem (logand (+ base 1) #x7FFFF)) 8)
+            (ash (aref dmem (logand (1+ base) #x7FFFF)) 8)
             (ash (aref dmem (logand (+ base 2) #x7FFFF)) 16)
             (ash (aref dmem (logand (+ base 3) #x7FFFF)) 24))))
 
@@ -131,7 +131,7 @@
   (let ((base (logand addr #x7FFFF))
         (dmem (cevax-dmem cpu)))
     (setf (aref dmem base) (logand val #xFF)
-          (aref dmem (logand (+ base 1) #x7FFFF)) (logand (ash val -8) #xFF)
+          (aref dmem (logand (1+ base) #x7FFFF)) (logand (ash val -8) #xFF)
           (aref dmem (logand (+ base 2) #x7FFFF)) (logand (ash val -16) #xFF)
           (aref dmem (logand (+ base 3) #x7FFFF)) (logand (ash val -24) #xFF))
     0))

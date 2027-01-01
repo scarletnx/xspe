@@ -76,7 +76,7 @@
                     (frame-push (vax-npc cpu))
                     (let ((i 8))
                       (loop while (> i 0)
-                            do (setq i (- i 1))
+                            do (setq i (1- i))
                                (frame-push (if (< i (vax-nemu cpu)) (aref (vax-emu cpu) i) 0))))
                     (frame-push (vax-pc cpu))
                     (frame-push (vax-opcode cpu))))

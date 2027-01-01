@@ -59,7 +59,7 @@
           ;; falling edge -> odd phase (1, 3, 5, 7)
           (setf (aref *pad-cnt* p) (logand (+ (logior c 1) (if (logbitp 0 c) 2 0)) 7))
           ;; rising edge -> even phase (2, 4, 6, 0)
-          (setf (aref *pad-cnt* p) (logand (+ c 1) 7)))))
+          (setf (aref *pad-cnt* p) (logand (1+ c) 7)))))
   nil)
 
 (defun pad-lines (p th)

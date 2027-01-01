@@ -102,7 +102,7 @@
           (aref *cfg-svc-verb* slot) 1
           (aref *cfg-svc-size* slot) 26)
     (dotimes (k 26) (setf (aref *cfg-svc-data* (+ base k)) 0))
-    (setf (aref *cfg-svc-data* (+ base 0)) #x01 (aref *cfg-svc-data* (+ base 1)) #x01
+    (setf (aref *cfg-svc-data* (+ base 0)) #x01 (aref *cfg-svc-data* (1+ base)) #x01
           (aref *cfg-svc-data* (+ base 2)) #x02 (aref *cfg-svc-data* (+ base 3)) #x02
           (aref *cfg-svc-data* (+ base 10)) #x05 (aref *cfg-svc-data* (+ base 11)) #x4C
           (aref *cfg-svc-data* (+ base 12)) #x02 (aref *cfg-svc-data* (+ base 13)) #x68
@@ -152,7 +152,7 @@
   (declare (type (unsigned-byte 32) lis-slot svc-slot) (type (unsigned-byte 8) registered))
   (let ((h-tag (aref *cfg-lis-hdl* lis-slot)))
     (when (= h-tag 0) (return-from cfg-post-service-event nil))
-    (let* ((h-slot (- h-tag 1))
+    (let* ((h-slot (1- h-tag))
            (eq-tag (aref *cfg-hdl-eq* h-slot)))
       (when (= eq-tag 0) (return-from cfg-post-service-event nil))
       (let ((eslot cfg-evt-max))
@@ -163,10 +163,10 @@
         (let* ((eid *cfg-next-evt-id*)
                (dsize (if (= registered 1) (aref *cfg-svc-size* svc-slot) 0))
                (buf-needed (if (= registered 1) (+ 40 dsize) 24))
-               (lis-id (logior cfg-lis-base (+ lis-slot 1)))
-               (hdl-id (logior cfg-hdl-base (+ h-slot 1))))
+               (lis-id (logior cfg-lis-base (1+ lis-slot)))
+               (hdl-id (logior cfg-hdl-base (1+ h-slot))))
           (declare (type (unsigned-byte 32) eid dsize buf-needed lis-id hdl-id))
-          (setq *cfg-next-evt-id* (wrap 32 (+ eid 1)))
+          (setq *cfg-next-evt-id* (wrap 32 (1+ eid)))
           (when (= *cfg-next-evt-id* 0) (setq *cfg-next-evt-id* 1))
           (setf (aref *cfg-evt-hdl* eslot) h-tag
                 (aref *cfg-evt-reg* eslot) registered
@@ -179,7 +179,7 @@
           (dotimes (k dsize)
             (setf (aref *cfg-evt-data* (+ (* eslot cfg-data-max) k))
                   (aref *cfg-svc-data* (+ (* svc-slot cfg-data-max) k))))
-          (let ((eq-slot (- eq-tag 1)))
+          (let ((eq-slot (1- eq-tag)))
             (when (= (aref *obj-kind* eq-slot) obj-equeue)
               (eq-send eq-slot cfg-event-source-service hdl-id
                        (logior eid (ash registered 32)) buf-needed)))
@@ -197,15 +197,15 @@
                (if (= slot cfg-hdl-max)
                    cell_eagain
                    (progn
-                     (setf (aref *cfg-hdl-eq* slot) (+ eq-s 1))
-                     (mem-write 32 out-hdl (logior cfg-hdl-base (+ slot 1)))
+                     (setf (aref *cfg-hdl-eq* slot) (1+ eq-s))
+                     (mem-write 32 out-hdl (logior cfg-hdl-base (1+ slot)))
                      cell_ok)))))))
 
 (deflv2 517 "sys_config_close" ((config-hdl u32))
   (let ((s (cfg-hdl-slot config-hdl)))
     (if (= s cfg-hdl-max)
         cell_esrch
-        (let ((tag (+ s 1)))
+        (let ((tag (1+ s)))
           (setf (aref *cfg-hdl-eq* s) 0)
           (dotimes (i cfg-lis-max)
             (when (= (aref *cfg-lis-hdl* i) tag) (setf (aref *cfg-lis-hdl* i) 0)))
@@ -217,7 +217,7 @@
   (let ((h (cfg-hdl-slot config-hdl)))
     (cond ((= h cfg-hdl-max) cell_esrch)
           ((= dst 0) cell_efault)
-          (t (let ((tag (+ h 1)) (eslot cfg-evt-max))
+          (t (let ((tag (1+ h)) (eslot cfg-evt-max))
                (declare (type (unsigned-byte 32) tag eslot))
                (dotimes (i cfg-evt-max)
                  (when (and (= eslot cfg-evt-max) (= (aref *cfg-evt-hdl* i) tag)
@@ -258,12 +258,12 @@
                (if (= slot cfg-lis-max)
                    cell_eagain
                    (progn
-                     (setf (aref *cfg-lis-hdl* slot) (+ h 1)
+                     (setf (aref *cfg-lis-hdl* slot) (1+ h)
                            (aref *cfg-lis-type* slot) (logand ltype 1)
                            (aref *cfg-lis-f0* slot) (if (and (/= in 0) (> size 0)) (mem-read 8 in) 0)
                            (aref *cfg-lis-svc-id* slot) service-id
                            (aref *cfg-lis-min-verb* slot) min-verb)
-                     (mem-write 32 out-lis (logior cfg-lis-base (+ slot 1)))
+                     (mem-write 32 out-lis (logior cfg-lis-base (1+ slot)))
                      ;; Deliver any matching past registrations
                      (dotimes (i cfg-svc-max)
                        (when (and (/= (aref *cfg-svc-used* i) 0)
@@ -299,7 +299,7 @@
                        (dotimes (k dsize)
                          (setf (aref *cfg-svc-data* (+ (* slot cfg-data-max) k))
                                (mem-read 8 (+ data-buf k)))))
-                     (mem-write 32 out-svc (logior cfg-svc-base (+ slot 1)))
+                     (mem-write 32 out-svc (logior cfg-svc-base (1+ slot)))
                      (dotimes (i cfg-lis-max)
                        (when (and (/= (aref *cfg-lis-hdl* i) 0)
                                   (cfg-listener-matches-p i slot))
@@ -359,7 +359,7 @@
   "the I-th reported storage device ID (0..16), matching [RPCS3] sys_storage_report_devices"
   (declare (type (unsigned-byte 32) i))
   (cond ((= i 0) stor-dev-usb0)
-        ((and (>= i 1) (<= i 7)) (logior stor-dev-nand (ash (- i 1) 32)))
+        ((and (>= i 1) (<= i 7)) (logior stor-dev-nand (ash (1- i) 32)))
         ((and (>= i 8) (<= i 10)) (logior stor-dev-ata-hdd (ash (- i 8) 32)))
         ((= i 11) stor-dev-bdvd)
         ((and (>= i 12) (<= i 15)) (logior stor-dev-nor (ash (- i 12) 32)))
@@ -377,7 +377,7 @@
                  cell_eagain
                  (progn
                    (setf (aref *stor-dev* slot) device)
-                   (mem-write 32 fd (logior stor-id-base (+ slot 1)))
+                   (mem-write 32 fd (logior stor-id-base (1+ slot)))
                    cell_ok))))))
 
 (deflv2 601 "sys_storage_close" ((fd u32))
@@ -849,7 +849,7 @@
         (t
          (let ((off 0) (tot (ldb (byte 32 0) size)))
            (declare (type (unsigned-byte 32) off tot))
-           (loop while (< (+ off 8) (+ tot 1)) do
+           (loop while (< (+ off 8) (1+ tot)) do
              (let* ((len (mem-read 16 (+ buf off 2)))
                     (psz (+ len 4)))
                (when (or (= len #xFFFC) (> (+ off psz) tot))
@@ -880,7 +880,7 @@
   (cond ((> device-type 3) cell_einval)
         ((= handle 0) cell_efault)
         (t (let ((h *hid-next-handle*))
-             (setq *hid-next-handle* (+ h 1))
+             (setq *hid-next-handle* (1+ h))
              (mem-write 32 handle h)
              cell_ok))))
 

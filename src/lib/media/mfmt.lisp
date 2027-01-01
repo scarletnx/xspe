@@ -42,7 +42,7 @@
     (declare (type u32 nu first end-bit last i) (type u64 v))
     (loop while (<= i last) do
       (setq v (wrap 64 (logior (wrap 64 (ash v 8)) (the u64 (aref buf i))))
-            i (wrap 32 (+ i 1))))
+            i (wrap 32 (1+ i))))
     (let* ((rshift (wrap 32 (- 7 (logand end-bit 7))))
            (mask (if (= nu 32) #xFFFFFFFF (wrap 64 (- (wrap 64 (ash (the u64 1) nu)) 1))))
            (res (logand (ash v (- (the s32 rshift))) mask)))
@@ -74,7 +74,7 @@
   (let ((z 0))
     (declare (type s64 z))
     (loop while (and (= *mf-err* 0) (= (mfmt-u buf 1) 0)) do
-      (setq z (+ z 1))
+      (setq z (1+ z))
       (when (> z 31)
         (setq *mf-err* 1)
         (return-from mfmt-ue 0)))
@@ -90,7 +90,7 @@
   (let ((k (mfmt-ue buf)))
     (declare (type s64 k))
     (if (/= (logand k 1) 0)
-        (ash (+ k 1) -1)
+        (ash (1+ k) -1)
         (- (ash k -1)))))
 
 (defun mfmt-more-rbsp (buf)
@@ -100,11 +100,11 @@
     (let ((i *mf-bits*))
       (declare (type u32 i))
       (loop while (and (> i 0)
-                       (= (logand (ash (aref buf (ash (- i 1) -3))
-                                       (- (the s32 (- 7 (logand (- i 1) 7)))))
+                       (= (logand (ash (aref buf (ash (1- i) -3))
+                                       (- (the s32 (- 7 (logand (1- i) 7)))))
                                   1)
                           0)) do
-        (setq i (wrap 32 (- i 1))))
+        (setq i (wrap 32 (1- i))))
       (setq *mf-rbsp-end* i)))
   (if (and (> *mf-rbsp-end* 0) (< (+ *mf-pos* 1) *mf-rbsp-end*)) 1 0))
 
@@ -118,7 +118,7 @@
         (r (rem x y)))
     (declare (type s64 q r))
     (if (and (/= r 0) (or (and (< x 0) (> y 0)) (and (> x 0) (< y 0))))
-        (- q 1)
+        (1- q)
         q)))
 
 (defun mfmt-mod (x y)
@@ -137,7 +137,7 @@
   (let ((n 0) (v 1))
     (declare (type s64 n v))
     (loop while (and (< v x) (< n 62)) do
-      (setq v (ash v 1) n (+ n 1)))
+      (setq v (ash v 1) n (1+ n)))
     n))
 
 ;;; ---- Compile-time mediafmt -> static Lisp compiler ------------------------------------------
@@ -475,10 +475,10 @@
                (if (and (>= zeros ,z) (= b ,eb))
                    (setq zeros 0)
                    (progn
-                     (setq zeros (if (= b 0) (+ zeros 1) 0))
+                     (setq zeros (if (= b 0) (1+ zeros) 0))
                      (setf (aref dst o) b)
-                     (setq o (+ o 1)))))
-             (setq i (+ i 1)))
+                     (setq o (1+ o)))))
+             (setq i (1+ i)))
            o)))))
 
 (defmacro define-media-start-code-next (fn-name framing)
@@ -500,9 +500,9 @@
            (declare (type u32 i))
            (loop while (and (<= (+ i 3) n)
                             (not (and (= (aref buf i) 0)
-                                      (= (aref buf (+ i 1)) 0)
+                                      (= (aref buf (1+ i)) 0)
                                       (= (aref buf (+ i 2)) ,pfx-byte)))) do
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (when (> (+ i 3) n)
              (return-from ,fn-name 0))
            (let* ((s (+ i ,pfx-len))
@@ -510,14 +510,14 @@
              (declare (type u32 s e))
              (loop while (and (<= (+ e 3) n)
                               (not (and (= (aref buf e) 0)
-                                        (= (aref buf (+ e 1)) 0)
+                                        (= (aref buf (1+ e)) 0)
                                         (= (aref buf (+ e 2)) ,pfx-byte)))) do
-               (setq e (+ e 1)))
+               (setq e (1+ e)))
              (when (> (+ e 3) n)
                (setq e n))
              (setq *mf-unit-at* e)
-             (loop while (and (> e s) (= (aref buf (- e 1)) 0)) do
-               (setq e (- e 1)))
+             (loop while (and (> e s) (= (aref buf (1- e)) 0)) do
+               (setq e (1- e)))
              (setq *mf-unit-off* s
                    *mf-unit-len* (- e s))
              1))))))

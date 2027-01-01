@@ -469,8 +469,8 @@
 
 (defxhle "xgameruntime.dll" "XTaskQueueUnregisterMonitor"
   (let ((q (q-of queue)))
-    (when (and (>= q 0) (>= token (+ (* q +monitors+) 1)) (<= token (* (+ q 1) +monitors+)))
-      (setf (aref *q-mon-cb* (- token 1)) 0))
+    (when (and (>= q 0) (>= token (+ (* q +monitors+) 1)) (<= token (* (1+ q) +monitors+)))
+      (setf (aref *q-mon-cb* (1- token)) 0))
     0))
 
 ;;; ---- XAsync ----------------------------------------------------------------------------------
@@ -481,7 +481,7 @@
   (if (or (= block 0) (/= (mem-read 32 (+ block 36) :le) +async-signature+))
       -1
       (let ((s (mem-read 64 (+ block 24) :le)))
-        (if (or (= s 0) (> s +asyncs+) (= (aref *as-used* (- s 1)) 0)) -1 (- s 1)))))
+        (if (or (= s 0) (> s +asyncs+) (= (aref *as-used* (1- s)) 0)) -1 (1- s)))))
 
 (defun block-status (block)
   "the status a block holds (a detached operation's last), E_INVALIDARG when it holds none"
@@ -508,7 +508,7 @@
         (mem-write 64 d block :le) (mem-write 64 (+ d 8) 0 :le) (mem-write 64 (+ d 16) 0 :le)
         (mem-write 64 (+ d 24) ctx :le))
       (guest-zero (wrap 32 (+ block 24)) 32)
-      (mem-write 64 (+ block 24) (+ r 1) :le)
+      (mem-write 64 (+ block 24) (1+ r) :le)
       (mem-write 32 (+ block 32) +e-pending+ :le)
       (mem-write 32 (+ block 36) +async-signature+ :le))
     r))
@@ -524,7 +524,7 @@
   "operation S unlinked from its block (which keeps its last status)"
   (declare (type u32 s))
   (let ((b (aref *as-block* s)))
-    (when (and (= (mem-read 32 (+ b 36) :le) +async-signature+) (= (mem-read 64 (+ b 24) :le) (+ s 1)))
+    (when (and (= (mem-read 32 (+ b 36) :le) +async-signature+) (= (mem-read 64 (+ b 24) :le) (1+ s)))
       (mem-write 64 (+ b 24) 0 :le)))
   nil)
 
@@ -546,7 +546,7 @@
   (when (and (/= result +e-pending+) (= (aref *as-status* s) +e-pending+))
     (let ((b (aref *as-block* s)))
       (setf (aref *as-status* s) (wrap 32 result) (aref *as-size* s) (if (hr-failed-p result) 0 size))
-      (when (= (mem-read 64 (+ b 24) :le) (+ s 1)) (mem-write 32 (+ b 32) (wrap 32 result) :le))
+      (when (= (mem-read 64 (+ b 24) :le) (1+ s)) (mem-write 32 (+ b 32) (wrap 32 result) :le))
       (let ((cb (mem-read 64 (+ b 16) :le)) (q (aref *as-queue* s)))
         (cond ((and (/= cb 0) (= (submit q 1 0 s 0 +item-done+) 0)) nil)
               ((= (aref *as-size* s) 0) (async-cleanup s))

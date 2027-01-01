@@ -737,7 +737,7 @@
         (let ((r (rem (+ (- (cast :llong x) 1) (mcall y "count")) 12)))
           (declare (type :llong r))
           (when (< r 0) (setq r (+ r 12)))
-          (ret (make "month" (cast :uint (+ r 1))))))
+          (ret (make "month" (cast :uint (1+ r))))))
       (:function "operator-" ((x (:ref (:const "month"))) (y (:ref (:const "months")))) "month"
         (:clause "[time.cal.month.nonmembers]" :constexpr t :noexcept t)
         (ret (op "+" x (op "-" y))))
@@ -975,9 +975,9 @@
                 (q (truncate z 12)))
             (declare (type :llong r q))
             ;; towards minus infinity, so that the month is in range
-            (when (< r 0) (setq r (+ r 12)) (setq q (- q 1)))
+            (when (< r 0) (setq r (+ r 12)) (setq q (1- q)))
             (ret (make "year_month" (make "chrono::year" (cast :int (+ y q)))
-                       (make "chrono::month" (cast :uint (+ r 1))))))))
+                       (make "chrono::month" (cast :uint (1+ r))))))))
       (:function "operator+" ((dm (:ref (:const "months"))) (x (:ref (:const "year_month")))) "year_month"
         (:clause "[time.cal.ym.nonmembers]" :constexpr t :noexcept t)
         (ret (op "+" x dm)))
@@ -1445,13 +1445,13 @@
         (let ((r (rem num den))
               (w 0))
           (declare (type "intmax_t" r) (type :uint w))
-          (loop while (and (< w 18) (/= r 0)) do (setq r (rem (* r 10) den)) (setq w (+ w 1)))
+          (loop while (and (< w 18) (/= r 0)) do (setq r (rem (* r 10) den)) (setq w (1+ w)))
           (if (/= r 0) (ret 6) (ret w))))
       (:function "__pow10" ((n :uint)) "intmax_t" (:clause "[time.hms.members]" :constexpr t)
         (let ((p 1)
               (i 0))
           (declare (type "intmax_t" p) (type :uint i))
-          (loop while (< i n) do (setq p (* p 10)) (setq i (+ i 1)))
+          (loop while (< i n) do (setq p (* p 10)) (setq i (1+ i)))
           (ret p)))
       (:class "hh_mm_ss" (:clause "[time.hms]" :template ((:type Duration)))
         (:public

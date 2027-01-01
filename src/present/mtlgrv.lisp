@@ -322,7 +322,7 @@
       (loop while (and (< x core::*grv-n*) (= *mtl-grv-why* 0) (= (ais-failed sh) 0)) do
         (when (core::grv-live-p x)
           (mg-emit-node sh stage f x))
-        (setq x (+ x 1))))
+        (setq x (1+ x))))
     (when (or (/= *mtl-grv-why* 0) (/= (ais-failed sh) 0))
       (when (= *mtl-grv-why* 0) (mg-refuse 5 0))
       (return-from present-mtl-compile-grv-stage 0))
@@ -387,10 +387,10 @@
       (when (/= fn 0)
         (let ((slot (if (< *mtl-gx-fs-count* +mtl-gx-cache+)
                         (let ((n *mtl-gx-fs-count*))
-                          (setq *mtl-gx-fs-count* (+ n 1))
+                          (setq *mtl-gx-fs-count* (1+ n))
                           n)
                         (let ((ev *mtl-gx-fs-next*))
-                          (setq *mtl-gx-fs-next* (logand (+ ev 1) (- +mtl-gx-cache+ 1)))
+                          (setq *mtl-gx-fs-next* (logand (1+ ev) (- +mtl-gx-cache+ 1)))
                           (when (/= (aref *mtl-gx-fs-fn* ev) 0)
                             (present-retire-object *present* (aref *mtl-gx-fs-fn* ev)))
                           ev))))
@@ -470,7 +470,7 @@
                      (if (= imm 0)
                          (isa.air::ais-const-i32 sh 0)
                          (isa.air::ais-buffer-load sh buf-p isa.air::+aty-i32+ isa.air::+aty-ptr-i32-dev+
-                                                   (isa.air::ais-const-i32 sh (- imm 1)) 4)))))
+                                                   (isa.air::ais-const-i32 sh (1- imm)) 4)))))
             ((= k (core::grv-kind "load"))
              (let ((widx (ais-binop sh isa.air::+aty-i32+ isa.air::+binop-lshr+
                                     (mg-val (core::grv-arg-of x 1)) (isa.air::ais-const-i32 sh 2))))
@@ -515,7 +515,7 @@
                (isa.air::ais-set-target sh (- be 1000) 0 lm)))
             (t
              (mg-emit-node sh (gfx-code shade-stage compute) *mtl-gx-iface* x)))))
-      (setq x (+ x 1))))
+      (setq x (1+ x))))
   nil)
 
 (defun present-mtl-compile-grv-compute ()

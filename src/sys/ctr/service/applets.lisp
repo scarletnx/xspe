@@ -60,7 +60,7 @@
   (let ((most (swkbd-cfg16 #x20)) (units (floor (ob *swkbd-text*) 2)))
     (declare (type u32 most units))
     (when (= most 0) (setq most #xFDE8))
-    (min most (if (> units 0) (- units 1) 0) 2047)))
+    (min most (if (> units 0) (1- units) 0) 2047)))
 
 (defun swkbd-initial (most)
   "the game's initial text into *SWKBD-BUF*, up to MOST units -> its units, 0 for none"
@@ -72,7 +72,7 @@
         (declare (type u32 va units))
         (loop while (and go (< n units) (< n most))
               do (let ((u (rd16 (+ va (* 2 n)))))
-                   (if (= u 0) (setq go nil) (progn (wr16 (+ *swkbd-buf* (* 2 n)) u) (setq n (+ n 1))))))))
+                   (if (= u 0) (setq go nil) (progn (wr16 (+ *swkbd-buf* (* 2 n)) u) (setq n (1+ n))))))))
     n))
 
 (defun swkbd-broken (n most)
@@ -84,10 +84,10 @@
     (dotimes (i n)
       (let ((u (rd16 (+ *swkbd-buf* (* 2 i)))))
         (declare (type u32 u))
-        (when (and (>= u 48) (<= u 57)) (setq digits (+ digits 1)))
-        (when (= u 64) (setq at (+ at 1)))
-        (when (= u 37) (setq percent (+ percent 1)))
-        (when (= u 92) (setq backslash (+ backslash 1)))
+        (when (and (>= u 48) (<= u 57)) (setq digits (1+ digits)))
+        (when (= u 64) (setq at (1+ at)))
+        (when (= u 37) (setq percent (1+ percent)))
+        (when (= u 92) (setq backslash (1+ backslash)))
         (unless (or (= u 32) (= u #x3000) (and (>= u 9) (<= u 13))) (setq blank 0))))
     (cond ((and (logbitp 0 filters) (> digits most-digits))
            (say 1 "ctr: swkbd: the text has " (udec digits) " digits, the game takes " (udec most-digits) " at most") 1)

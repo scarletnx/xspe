@@ -150,7 +150,7 @@
                ((< d 0) (setq x (qf-shrjam x (- d)) e be)))
          (let ((sum (+ x y)))
            (if (>= sum (ash 1 64))
-               (qp-make ac as (+ e 1) (logior (qf-shrjam (wrap 64 sum) 1) #x8000000000000000))
+               (qp-make ac as (1+ e) (logior (qf-shrjam (wrap 64 sum) 1) #x8000000000000000))
                (qp-make ac as e sum)))))
       ((and (= ac +qc-zero+) (= bc +qc-zero+)) a)
       ((or (= ac +qc-inf+) (= bc +qc-inf+)) (qp-make +qc-inf+ as ae af))
@@ -168,7 +168,7 @@
          (declare (type (unsigned-byte 64) f) (type (signed-byte 32) e))
          (if (logbitp 63 f)
              (qp-make +qc-normal+ s e f)
-             (qp-make +qc-normal+ s (- e 1) (wrap 64 (+ f f))))))
+             (qp-make +qc-normal+ s (1- e) (wrap 64 (+ f f))))))
       ((or (and (= ac +qc-inf+) (= bc +qc-zero+)) (and (= ac +qc-zero+) (= bc +qc-inf+))
            (= ac +qc-nan+) (= bc +qc-nan+))
        (refuse +refused-hvx+) 0)
@@ -226,10 +226,10 @@
          (cond
            ((= midpoint 1)
             (when (< shift 41) (refuse +refused-hvx+))   ; QEMU's g_assert
-            (cond ((<= low (ash 3 (- shift 3))) (wrap 64 (+ base 1)))
+            (cond ((<= low (ash 3 (- shift 3))) (wrap 64 (1+ base)))
                   ((<= low (ash 5 (- shift 3))) (logior (ash 1 64) (wrap 64 (+ base 2))))
                   (t (wrap 64 (+ base 3)))))
-           ((<= low (ash 1 (- shift 1))) (wrap 64 (+ base 1)))
+           ((<= low (ash 1 (1- shift))) (wrap 64 (1+ base)))
            (t (wrap 64 (+ base 3)))))))))
 
 ;; legacy_rnd_sat_qf: the parts P rounded into a qf of SIZE (32 or 16) bits at the exponent EXP
@@ -237,26 +237,26 @@
   (let* ((fb (if (= size 32) 23 10)) (emax (if (= size 32) 128 16)) (emin (if (= size 32) -127 -15))
          (bias (if (= size 32) 127 15)) (mask (if (= size 32) #x7FFFFF #x3FF)) (eb (if (= size 32) 8 5))
          (cls (qp-cls p)) (sign (qp-sign p)) (pexp (qp-exp p)) (frac (qp-frac p))
-         (neg2 (and (= sign 1) (= pexp (+ exp 1)) (= frac #x8000000000000000)))
-         (ovf (and (/= cls +qc-zero+) (>= pexp (+ exp 1)) (not neg2)))
+         (neg2 (and (= sign 1) (= pexp (1+ exp)) (= frac #x8000000000000000)))
+         (ovf (and (/= cls +qc-zero+) (>= pexp (1+ exp)) (not neg2)))
          (sig 0) (e 0))
     (declare (type (unsigned-byte 32) sig) (type (signed-byte 32) e))
     (cond
       ((= cls +qc-zero+) (return-from hex-sem 0))
-      ((or (>= exp (+ emax 1)) (and ovf (= exp emax)))
-       (setq sig (logand (wrap 32 (- sign 1)) mask) e (+ emax bias)))
+      ((or (>= exp (1+ emax)) (and ovf (= exp emax)))
+       (setq sig (logand (wrap 32 (1- sign)) mask) e (+ emax bias)))
       ((<= exp (- emin 2))
        (setq sig (logand (wrap 32 (- sign)) mask) e (+ emin bias)))
       (t
        ;; legacy_round_n asserts a normal value
        (unless (= cls +qc-normal+) (refuse +refused-hvx+))
-       (let* ((adj (if (or (= exp (- emin 1)) (and ovf (< exp emax))) 1 0))
+       (let* ((adj (if (or (= exp (1- emin)) (and ovf (< exp emax))) 1 0))
               (mid (if (and (= adj 0) (>= exp emin) (< exp emax)) 1 0))
               (r (mcall qf-round-n frac sign pexp exp fb adj mid))
               (half (ldb (byte 1 64) r))
               (n (ldb (byte 64 0) r))
               (m (if (logbitp 63 n) (wrap 64 (- n)) n)))
-         (setq sig (logand (ash m (- (+ half 1))) mask))
+         (setq sig (logand (ash m (- (1+ half))) mask))
          (when (= sign 1) (setq sig (wrap 32 (lognot sig))))
          (setq e (+ exp bias adj half)))))
     (wrap 32 (logior (ash (logior (ash sign fb) (logand sig mask)) eb) (ldb (byte eb 0) e)))))
@@ -378,7 +378,7 @@
              (type (unsigned-byte 32) msig))
     ;; a zero: the least exponent, R, E and Q (L, R for a qf16)
     (when (= (qp-cls p) +qc-zero+) (return-from hex-sem (if (= size 32) #x807 3)))
-    (when (>= (- pexp e) 1) (setq e (+ e 1)))
+    (when (>= (- pexp e) 1) (setq e (1+ e)))
     (cond
       ((or (> e emax) (and (= e emax) (> frac #x8000000000000000)))
        ;; qfloat_ext_overflow: the largest significand at the greatest exponent, L and Q
@@ -396,8 +396,8 @@
          (cond ((> shift 64) (setq sticky 1))
                ((= shift 64) (setq half (ldb (byte 1 63) frac) sticky (if (= (ldb (byte 63 0) frac) 0) 0 1)))
                ((> shift 0) (setq int (ash frac (- shift))
-                                  half (ldb (byte 1 (- shift 1)) frac)
-                                  sticky (if (= (ldb (byte (- shift 1) 0) frac) 0) 0 1)))
+                                  half (ldb (byte 1 (1- shift)) frac)
+                                  sticky (if (= (ldb (byte (1- shift) 0) frac) 0) 0 1)))
                ((> shift -64) (setq int (wrap 64 (ash frac (- shift)))))
                (t (refuse +refused-hvx+)))       ; a C shift of 64 or more (undefined): never met
          (let* ((q (wrap 64 (+ (wrap 64 (* int 4)) (* half 2) sticky)))

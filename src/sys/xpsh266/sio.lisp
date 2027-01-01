@@ -117,7 +117,7 @@
 (defdevice sio-cfg :size 256 :width 8)
 (defdevreg sio-cfg ldn #x07 :place *sio-ldn-sel*)
 (defdevreg sio-cfg sid #x20 :access :ro :read (aref *sio-glob* 0))
-(defdevreg sio-cfg sioc (#x21 :count 4) :place (aref *sio-glob* (+ i 1)))
+(defdevreg sio-cfg sioc (#x21 :count 4) :place (aref *sio-glob* (1+ i)))
 (defdevreg sio-cfg shared (#x25 :count 11) :access :ro :read (aref *sio-glob* (+ i 5)))
 ;; 30h-FFh are the selected logical device's, 0-8
 (defdevreg sio-cfg activate #x30 :when (< *sio-ldn-sel* 9) :keep 0 :read (ldn-read #x30) :write ((activate-write v)))

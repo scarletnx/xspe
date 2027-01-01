@@ -97,7 +97,7 @@
         (let* ((h (aref (ttysimh-fifo-h d) c))
                (b (aref (ttysimh-fifo d) (+ (* c 256) h))))
           (declare (type u32 h b))
-          (setf (aref (ttysimh-fifo-h d) c) (logand (+ h 1) 255)
+          (setf (aref (ttysimh-fifo-h d) c) (logand (1+ h) 255)
                 (aref (ttysimh-fifo-n d) c) (- (aref (ttysimh-fifo-n d) c) 1))
           (+ b 256)))))
 

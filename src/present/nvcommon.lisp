@@ -328,8 +328,8 @@ workspace. Code is for SM89 (128-bit words, SM75 and later) or for SM61 (Pascal)
                (host-newline))
              (return-from ,runs-fn 0))
            (when (< sm 75) (return-from ,runs-fn 1))
-           (loop while (< (+ i 16) (+ bytes 1)) do
-             (let ((op (logior (aref ,code-var i) (ash (logand (aref ,code-var (+ i 1)) #xF) 8))))
+           (loop while (< (+ i 16) (1+ bytes)) do
+             (let ((op (logior (aref ,code-var i) (ash (logand (aref ,code-var (1+ i)) #xF) 8))))
                (declare (type u32 op))
                (when (= (hostisa.nvrm:nvrm-sass-sm89-op-runs-p sm op) 0)
                  (when (= ,said-var 0)

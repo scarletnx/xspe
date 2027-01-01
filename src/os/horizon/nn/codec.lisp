@@ -166,7 +166,7 @@
       (ww8 (+ guest reset-off) 0))
     (if (= flag 1)
         (ww8 (+ guest obj-off) 1)
-        (hwopus-nn-word-put word (+ guest obj-off) (+ slot 1)))
+        (hwopus-nn-word-put word (+ guest obj-off) (1+ slot)))
     0))
 
 (defun hwopus-nn-open-multi (guest rate channels streams stereo-streams map-ea
@@ -203,7 +203,7 @@
            (type (unsigned-byte 32) room time-off reset-off word))
   (when (or (< in-size +opus-header+) (= in 0))
     (return-from hwopus-nn-decode +opus-short-input+))
-  (let ((pkt-size (logior (ash (wr8 in) 24) (ash (wr8 (+ in 1)) 16)
+  (let ((pkt-size (logior (ash (wr8 in) 24) (ash (wr8 (1+ in)) 16)
                           (ash (wr8 (+ in 2)) 8) (wr8 (+ in 3)))))
     (declare (type (unsigned-byte 32) pkt-size))
     (when (> (+ pkt-size +opus-header+) in-size)
@@ -374,7 +374,7 @@
             (samples 0))
         (declare (type (unsigned-byte 32) oi rate channels samples))
         (when (and (< oi +codec-opus-pool+) (/= data 0) (>= size 8))
-          (let ((pkt-size (logior (ash (wr8 data) 24) (ash (wr8 (+ data 1)) 16)
+          (let ((pkt-size (logior (ash (wr8 data) 24) (ash (wr8 (1+ data)) 16)
                                   (ash (wr8 (+ data 2)) 8) (wr8 (+ data 3))))
                 (pkt (+ data 8)))
             (declare (type (unsigned-byte 32) pkt-size) (type (unsigned-byte 64) pkt))
@@ -445,7 +445,7 @@
             (setf (aref *cod-pcm-used* pb) 0))
           (setf (aref *cod-req-pcm* ri) +codec-pcm-none+
                 (aref *cod-req-samples* ri) 0
-                (aref *cod-head* slot) (mod (+ head 1) +codec-requests+)
+                (aref *cod-head* slot) (mod (1+ head) +codec-requests+)
                 (aref *cod-completed* slot) (- (aref *cod-completed* slot) 1))))
       (when (/= samples-out 0) (ww32 samples-out n))
       0)))
@@ -555,7 +555,7 @@
   :family codec :ret :u32 :key :sdk :lo #x000000 :hi #x020000
   :args ((self :addr) (rate :i32) (channels :i32) (work :addr) (size :u64))
   (declare (ignorable work size))
-  (hwopus-nn-open self rate channels 1 (- channels 1) 0 0 8 1 #xC #x10 0 0 0 0 8))
+  (hwopus-nn-open self rate channels 1 (1- channels) 0 0 8 1 #xC #x10 0 0 0 0 8))
 
 (defhook hwopus-class-init "_ZN2nn5codec19HardwareOpusDecoder10InitializeEiiPvm"
   :family codec :ret :u32 :key :sdk :lo #x030000 :hi #x050000
@@ -654,19 +654,19 @@
   :family codec :ret :u32 :key :sdk :lo #x050000 :hi #x060000
   :args ((decoder :addr) (rate :i32) (channels :i32) (work :addr) (size :u64) (option :i32))
   (declare (ignorable work size option))
-  (hwopus-nn-open decoder rate channels 1 (- channels 1) 0 0 0 0 #x18 #x1C 0 0 0 0 8))
+  (hwopus-nn-open decoder rate channels 1 (1- channels) 0 0 0 0 #x18 #x1C 0 0 0 0 8))
 
 (defhook hwopus-init-timed "_ZN2nn5codec29InitializeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEiiPvmi"
   :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x170000
   :args ((decoder :addr) (rate :i32) (channels :i32) (work :addr) (size :u64) (option :i32))
   (declare (ignorable work size option))
-  (hwopus-nn-open decoder rate channels 1 (- channels 1) 0 0 0 0 #x18 #x1C 0 0 #x20 #x28 8))
+  (hwopus-nn-open decoder rate channels 1 (1- channels) 0 0 0 0 #x18 #x1C 0 0 #x20 #x28 8))
 
 (defhook hwopus-init-timed32 "_ZN2nn5codec29InitializeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEiiPvji"
   :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x0B0000 :a32 1
   :args ((decoder :addr) (rate :i32) (channels :i32) (work :addr) (size :u64) (option :i32))
   (declare (ignorable work size option))
-  (hwopus-nn-open decoder rate channels 1 (- channels 1) 0 0 0 0 #xC #x10 0 0 #x18 #x20 4))
+  (hwopus-nn-open decoder rate channels 1 (1- channels) 0 0 0 0 #xC #x10 0 0 #x18 #x20 4))
 
 (defhook hwopus-decode "_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOpusDecoderTypeEPmPiPsmPKvm"
   :family codec :ret :u32 :key :sdk :lo #x050000 :hi #x060000

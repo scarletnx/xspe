@@ -141,7 +141,7 @@
                 (declare (type u32 tgt))
                 (aplic-clear-bit (aplic-pending a) id)
                 (aplic-push-msi a (ldb (byte 14 18) tgt) (ldb (byte 6 12) tgt) (ldb (byte 11 0) tgt))))
-            (setq cand (logand cand (wrap 32 (- cand 1)))))))))
+            (setq cand (logand cand (wrap 32 (1- cand)))))))))
   nil)
 
 (defun aplic-idc-topi (a idc)
@@ -170,7 +170,7 @@
                                (or (= thresh 0) (< prio thresh))
                                (< prio best-prio))
                       (setq best-id id best-prio prio))))
-                (setq cand (logand cand (wrap 32 (- cand 1))))))))
+                (setq cand (logand cand (wrap 32 (1- cand))))))))
         (if (= best-id 0) 0 (logior (ash best-id 16) best-prio)))))
 
 (defun aplic-update (a)
@@ -278,7 +278,7 @@
              (id (logior (ash w 5) b)))
         (declare (type u32 b id))
         (aplic-try-set-pending a id)
-        (setq bits (logand bits (wrap 32 (- bits 1)))))))
+        (setq bits (logand bits (wrap 32 (1- bits)))))))
   (aplic-update a)
   nil)
 
@@ -291,7 +291,7 @@
              (id (logior (ash w 5) b)))
         (declare (type u32 b id))
         (aplic-try-clear-pending a id)
-        (setq bits (logand bits (wrap 32 (- bits 1)))))))
+        (setq bits (logand bits (wrap 32 (1- bits)))))))
   (aplic-update a)
   nil)
 
@@ -305,7 +305,7 @@
         (declare (type u32 b id))
         (when (aplic-source-active-p a id)
           (aplic-set-bit (aplic-enable a) id))
-        (setq bits (logand bits (wrap 32 (- bits 1)))))))
+        (setq bits (logand bits (wrap 32 (1- bits)))))))
   (aplic-update a)
   nil)
 
@@ -339,8 +339,8 @@
 
 (defdevreg aplic domaincfg    #x0000 :keep 0 :read (aplic-domaincfg a)
   :write ((aplic-write-domaincfg a written mask)))
-(defdevreg aplic sourcecfg    (#x0004 :count 1023) :keep 0 :read (aref (aplic-sourcecfg a) (+ i 1))
-  :write ((aplic-write-sourcecfg a (+ i 1) written mask)))
+(defdevreg aplic sourcecfg    (#x0004 :count 1023) :keep 0 :read (aref (aplic-sourcecfg a) (1+ i))
+  :write ((aplic-write-sourcecfg a (1+ i) written mask)))
 (defdevreg aplic mmsiaddrcfg  #x1BC0 :place (aplic-mmsiaddrcfg a) :reset 0)
 (defdevreg aplic mmsiaddrcfgh #x1BC4 :place (aplic-mmsiaddrcfgh a) :reset 0)
 (defdevreg aplic smsiaddrcfg  #x1BC8 :place (aplic-smsiaddrcfg a) :reset 0)
@@ -368,8 +368,8 @@
 (defdevreg aplic genmsi       #x3000 :keep 0 :read 0
   :write ((aplic-write-genmsi a written)))
 (defdevreg aplic target       (#x3004 :count 1023) :keep 0
-  :read (if (aplic-source-active-p a (+ i 1)) (aref (aplic-target a) (+ i 1)) 0)
-  :write ((aplic-write-target a (+ i 1) written mask)))
+  :read (if (aplic-source-active-p a (1+ i)) (aref (aplic-target a) (1+ i)) 0)
+  :write ((aplic-write-target a (1+ i) written mask)))
 (defdevreg aplic idelivery    (#x4000 :count 16 :stride #x20) :keep 0
   :read (aref (aplic-idelivery a) i)
   :write ((setf (aref (aplic-idelivery a) i) (logand (dev-merge (aref (aplic-idelivery a) i) written mask) 1))
@@ -475,7 +475,7 @@
             (if (= hart target-hart)
                 (progn
                   (imsic-deliver im eiid)
-                  (setq delivered (+ delivered 1)))
+                  (setq delivered (1+ delivered)))
                 (aplic-push-msi a hart guest eiid))))))
     (when (> delivered 0) (aplic-flush-msi a))
     delivered))

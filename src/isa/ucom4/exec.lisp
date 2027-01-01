@@ -16,7 +16,7 @@
 (defun ucom4-inc-pc (pc)
   "Increment PC within the current 256-byte page (upper bits do not roll over)."
   (declare (type (unsigned-byte 16) pc))
-  (logand (logior (logandc2 pc #xFF) (logand (+ pc 1) #xFF)) (uc-prg-mask)))
+  (logand (logior (logandc2 pc #xFF) (logand (1+ pc) #xFF)) (uc-prg-mask)))
 
 (defun ucom4-fetch (cpu addr)
   "Read normalized 16-bit word (op << 8) | arg starting at ADDR."

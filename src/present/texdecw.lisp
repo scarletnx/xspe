@@ -64,7 +64,7 @@
                   (dotimes (i (* bw bh) t)
                     (when (= (tdw-texel row b bw bh (mod i bw) (floor i bw)) (symbol-value err)) (return nil))))
           (push b out)
-          (setq k (+ k 1)))))
+          (setq k (1+ k)))))
     (coerce (nreverse out) 'vector)))
 
 (defun tdw-block-of (i w bw bh)
@@ -84,7 +84,7 @@
     (setq *sxg-cd-priv-binding* binding *sxg-cd-priv-shift* shift)
     (dotimes (b blocks) (dotimes (j words) (setf (aref *tdw-mem* (+ src (* b words) j)) (aref (aref bs b) j))))
     ;; texdecg.lisp's parameter block
-    (loop for v in (list texels src out w (ceiling w bw) (- out 1) (* 16 (ceiling items 16)) 0 bw bh)
+    (loop for v in (list texels src out w (ceiling w bw) (1- out) (* 16 (ceiling items 16)) 0 bw bh)
           for i from 0 do (setf (aref *tdw-mem* i) v))
     (setf (aref *tdw-frame* isel::+gf-ctl+) 1 (aref *tdw-frame* isel::+gf-param+) 0)
     (dotimes (k 7) (setf (aref *tdw-frame* (+ isel::+gf-param+ 1 k)) (aref *tdw-mem* k)))
@@ -107,7 +107,7 @@
                     (:r16 (ldb (byte 16 (* 16 (mod i 2))) (aref *tdw-mem* (+ out (floor i 2)))))
                     (:rgba16 (logior (aref *tdw-mem* (+ out (* 2 i))) (ash (aref *tdw-mem* (+ out (* 2 i) 1)) 32)))
                     (t (aref *tdw-mem* (+ out i))))))
-        (unless (= got want) (setq differ (+ differ 1)))))
+        (unless (= got want) (setq differ (1+ differ)))))
     (values differ why)))
 
 (defun texdec-work (kind bw bh blocks wave)

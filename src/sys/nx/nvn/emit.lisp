@@ -212,13 +212,13 @@
 (defun nvn-emit-inc (cb sub method count)
   "emit an increasing pushbuffer header on subchannel SUB for COUNT words starting at METHOD"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) sub method count))
-  (nvn-cb-ensure cb +nvn-mem-event-cmd+ (* 4 (+ 1 count)))
+  (nvn-cb-ensure cb +nvn-mem-event-cmd+ (* 4 (1+ count)))
   (nvn-emit-word cb (pb-header +pb-increasing+ sub method count)))
 
 (defun nvn-emit-noninc (cb sub method count)
   "emit a non-increasing pushbuffer header on subchannel SUB for COUNT words to METHOD"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) sub method count))
-  (nvn-cb-ensure cb +nvn-mem-event-cmd+ (* 4 (+ 1 count)))
+  (nvn-cb-ensure cb +nvn-mem-event-cmd+ (* 4 (1+ count)))
   (nvn-emit-word cb (pb-header +pb-non-increasing+ sub method count)))
 
 (defun nvn-emit-imm (cb sub method val)

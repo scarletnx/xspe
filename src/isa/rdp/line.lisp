@@ -81,7 +81,7 @@
             (rdp-loops-at i attr 2) (ldb (byte 18 14) a2) (rdp-loops-at i attr 3) (ldb (byte 18 14) a3)
             (rdp-loops-at i st 0) (ldb (byte 16 16) a4) (rdp-loops-at i st 1) (ldb (byte 16 16) a5)
             (rdp-loops-at i w) (ldb (byte 16 16) a6) (rdp-loops-at i zin) (ldb (byte 22 10) a7))
-      (setq i (min 64 (+ i 1)))
+      (setq i (min 64 (1+ i)))
       (when (= i 64)
         (let ((past *line-past*)) (declare (type (unsigned-byte 1) past)) (setq *line-n* 64) (line-run p) (setq i 0 *line-past* past))))
     (setq *line-n* i))

@@ -31,7 +31,7 @@
   "T when [EA, EA + LEN) is plain host RAM (flat if WIDE=0, wide if WIDE=1) and guest-plain."
   (declare (type u64 ea len) (type u8 wide write))
   (when (= len 0) (return-from rec-idiom-range-plain-p t))
-  (when (> (- len 1) (- #xFFFFFFFFFFFFFFFF ea)) (return-from rec-idiom-range-plain-p nil))
+  (when (> (1- len) (- #xFFFFFFFFFFFFFFFF ea)) (return-from rec-idiom-range-plain-p nil))
   (let ((host-ok (if (= wide 1)
                      (= (host-wmem-plain-p ea len write) 1)
                      (and (< ea #x100000000)
@@ -47,9 +47,9 @@
          (g (if (> lw 0) (truncate k lw) 0))
          (r (- k (* g lw))))
     (declare (type u64 lw g r))
-    (when (and (>= vec 64) (>= r 64)) (setq g (+ g 1) r (- r 64)))
-    (when (and (>= vec 32) (>= r 32)) (setq g (+ g 1) r (- r 32)))
-    (when (>= r 16) (setq g (+ g 1)))
+    (when (and (>= vec 64) (>= r 64)) (setq g (1+ g) r (- r 64)))
+    (when (and (>= vec 32) (>= r 32)) (setq g (1+ g) r (- r 32)))
+    (when (>= r 16) (setq g (1+ g)))
     g))
 
 (define-entry rec-idiom-check "rec_idiom_check" (dst src k flags)

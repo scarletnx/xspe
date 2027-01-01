@@ -160,7 +160,7 @@
                   (setq hash (wrap 64 (* (logxor hash v) #x100000001B3)))
                   (unless (= (logand v #xFFFFFF00FFFFFF00) first2) (setq one 0))))
               (when (logbitp 0 w)
-                (let ((v (mem-read 32 (wrap 32 (+ row (* (- w 1) 4))) :le)))
+                (let ((v (mem-read 32 (wrap 32 (+ row (* (1- w) 4))) :le)))
                   (setq hash (wrap 64 (* (logxor hash v) #x100000001B3)))
                   (unless (= (logand v #xFFFFFF00) first) (setq one 0))))))
           (when (and (= one 0) (= (rsx-first-content rsx) 0))

@@ -97,7 +97,7 @@
                                                  `(type ,(second a) ,(first a))
                                                  `(type (unsigned-byte ,w) ,a)))
                                  args)
-                        ,@(sublis (list (cons 'fmt fmt) (cons 'w w) (cons 'sign (ash 1 (- w 1)))
+                        ,@(sublis (list (cons 'fmt fmt) (cons 'w w) (cons 'sign (ash 1 (1- w)))
                                         (cons 'ebits eb) (cons 'fbits-of fb))
                                   body)))))
 
@@ -413,8 +413,8 @@
         (fw (ecase from (:f16 16) (:f32 32) (:f64 64))) (tw (ecase to (:f16 16) (:f32 32) (:f64 64)))
         (v (gensym "X")))
     `(let ((,v ,x))
-       (logior (ash (bit-at ,v ,(- fw 1)) ,(- tw 1))
-               ,(- (ash 1 (- tw 1)) (ash 1 (- tb 1)))   ; the exponent's ones and the quiet bit
+       (logior (ash (bit-at ,v ,(1- fw)) ,(1- tw))
+               ,(- (ash 1 (1- tw)) (ash 1 (1- tb)))   ; the exponent's ones and the quiet bit
                ,(if (> fb tb)
                     `(ash (logand ,v ,(- (ash 1 fb) 1)) ,(- tb fb))
                     `(ash (logand ,v ,(- (ash 1 fb) 1)) ,(- tb fb)))))))
@@ -447,7 +447,7 @@
         (tw (ecase to (:f32 32) (:f64 64))))
     `(let ((,v ,a))
        (cond ((and (ahp-p ,c) (= (bit-field ,v 10 5) 31))
-              (logior (ash (bit-at ,v 15) ,(- tw 1)) (ash ,(+ bias 16) ,tb) (ash (logand ,v #x3FF) ,(- tb 10))))
+              (logior (ash (bit-at ,v 15) ,(1- tw)) (ash ,(+ bias 16) ,tb) (ash (logand ,v #x3FF) ,(- tb 10))))
              ((fnan-p :f16 ,v)
               (when (fsnan-p :f16 ,v) (fp-raise 1))
               (if (dn-p ,c) (fdefault-nan ,to) (fp-convert-nan ,to :f16 ,v)))
@@ -486,11 +486,11 @@
 ;; tables made at transpile time (index a - 256, a - 128)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun recip-estimate (a)
-    (let* ((a2 (+ (* a 2) 1)) (b (floor (ash 1 19) a2))) (floor (+ b 1) 2)))
+    (let* ((a2 (+ (* a 2) 1)) (b (floor (ash 1 19) a2))) (floor (1+ b) 2)))
   (defun rsqrt-estimate (a)
     (let ((a2 (if (< a 256) (+ (* a 2) 1) (* (+ (ash (ash a -1) 1) 1) 2))) (b 512))
-      (loop while (< (* a2 (+ b 1) (+ b 1)) (ash 1 28)) do (setq b (+ b 1)))
-      (floor (+ b 1) 2))))
+      (loop while (< (* a2 (1+ b) (1+ b)) (ash 1 28)) do (setq b (1+ b)))
+      (floor (1+ b) 2))))
 (declaim (type (simple-array (unsigned-byte 16) (256)) *recip-table*)
          (type (simple-array (unsigned-byte 16) (384)) *rsqrt-table*))
 (defvar *recip-table*
@@ -518,10 +518,10 @@
           ;; 2^(bias - 1) and up under FZ / FZ16: the result would be subnormal
           ((and (fp-flush-p fmt c) (>= e (- (ash 1 ebits) 3))) (fp-raise 8) sgn)
           (t
-           (let* ((ex1 (if (/= e 0) (+ e 1) (if (= (bit-at frac (- fbits-of 1)) 0) 0 1)))
+           (let* ((ex1 (if (/= e 0) (1+ e) (if (= (bit-at frac (1- fbits-of)) 0) 0 1)))
                   ;; the fraction, normalized where A is subnormal
                   (f (if (/= e 0) frac
-                         (if (= (bit-at frac (- fbits-of 1)) 0) (wrap fbits-of (ash frac 2)) (wrap fbits-of (ash frac 1)))))
+                         (if (= (bit-at frac (1- fbits-of)) 0) (wrap fbits-of (ash frac 2)) (wrap fbits-of (ash frac 1)))))
                   (est (aref *recip-table* (bit-field f (- fbits-of 8) 8)))
                   (rexp2 (wrap w (- (ash 1 ebits) ex1)))
                   (rf (ash (logand est #xFF) (- fbits-of 8))))
@@ -541,12 +541,12 @@
            (let* ((sh (if (= e 0) (- (clz w frac) ebits) 0))
                   ;; a subnormal (not flushed) normalized: its exponent goes below 0
                   (ex (if (= e 0) (- 1 sh) e))
-                  (f (if (= e 0) (wrap fbits-of (ash frac (logand sh (- w 1)))) frac))
+                  (f (if (= e 0) (wrap fbits-of (ash frac (logand sh (1- w)))) frac))
                   (scaled (if (= (logand ex 1) 0)
                               (logior 256 (bit-field f (- fbits-of 8) 8))
                               (logior 128 (bit-field f (- fbits-of 7) 7))))
                   (est (aref *rsqrt-table* (logand (- scaled 128) 511)))
-                  (rexp (ash (- (- (* 3 (- (ash 1 (- ebits 1)) 1)) 1) ex) -1)))
+                  (rexp (ash (- (- (* 3 (- (ash 1 (1- ebits)) 1)) 1) ex) -1)))
              (logior (ash rexp fbits-of) (ash (logand est #xFF) (- fbits-of 8))))))))
 
 ;; FPRecipStepFused: 2 - A*B with one rounding in C's mode, A negated
@@ -565,7 +565,7 @@
 ;; far below half an ulp of 1.5, which rounds as 1.5 plus the least
 ;; subnormal of the product's sign does
 (deffp fp-rsqrt-step (a b)
-  (let ((x (fp-in fmt c (fneg fmt a))) (y (fp-in fmt c b)) (one5 (logior (fp-pow2 fmt 0) (ash 1 (- fbits-of 1))))
+  (let ((x (fp-in fmt c (fneg fmt a))) (y (fp-in fmt c b)) (one5 (logior (fp-pow2 fmt 0) (ash 1 (1- fbits-of))))
         (rm (fp-rm c)))
     (cond ((or (fnan-p fmt x) (fnan-p fmt y)) (fp-nan2 fmt c x y))
           ((inf-times-zero-p fmt x y) one5)

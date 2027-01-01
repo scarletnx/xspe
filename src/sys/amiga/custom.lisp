@@ -215,7 +215,7 @@
           (setq *bltcdat* (mem-read 16 (logand *bltcpt* #xFFFFE))
                 *bltcpt* (logand (+ *bltcpt* step) #xFFFFE)))
         (let* ((amask (logand (if (= col 0) *bltafwm* #xFFFF)
-                              (if (= col (- w 1)) *bltalwm* #xFFFF)))
+                              (if (= col (1- w)) *bltalwm* #xFFFF)))
                (am (logand *bltadat* amask))
                (as (if (= ash-cnt 0) am
                        (if desc
@@ -294,7 +294,7 @@
           (declare (type u32 pc))
           (when (= (copper-run vpos (logior (ash (mem-read 16 pc) 16) (mem-read 16 (logand (+ pc 2) #xFFFFE)))) 0)
             (return)))
-        (setq steps (+ steps 1)))))
+        (setq steps (1+ steps)))))
   nil)
 
 (defun rgb444-to-rgb888 (c)
@@ -331,7 +331,7 @@
 ;; the picture is ISA.DENISE:PICTURE (src/isa/denise); each line is taken from the registers and Chip RAM as it begins
 (define-layer-rows denise isa.denise:picture
   (chip i (mem-read 8 (+ +chip-ram+ i)) :page 4096 :marks *denise-chip-marks* :seen (p (/= (denise-page-seen-p p) 0)))
-  (r i (if (= i 0) (denise-bpu) (aref *bplpt* (- i 1))))
+  (r i (if (= i 0) (denise-bpu) (aref *bplpt* (1- i))))
   (colours i (rgb444-to-rgb888 (aref *color* i)) :page 32 :marks *denise-colour-marks*))
 
 (defun denise-render-line (vpos)

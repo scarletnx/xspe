@@ -50,7 +50,7 @@
 ;; operand's first byte while X is added [SST65X02]
 (defop (jmp :cmos) "Jump to New Location" :none ((:absxi #x7C))
   (fetch 1) (fetch 2) (fetch 1)
-  (let* ((ptr (wrap 16 (+ addr (reg-x)))) (lo (bus-rd ptr)) (hi (bus-rd (+ ptr 1))))
+  (let* ((ptr (wrap 16 (+ addr (reg-x)))) (lo (bus-rd ptr)) (hi (bus-rd (1+ ptr))))
     (branch-to (logior lo (ash hi 8)))))
 
 ;;; ---- the bit operations of [R65C02] (:bitops) -----------------------------------------

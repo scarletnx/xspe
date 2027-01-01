@@ -28,7 +28,7 @@
 
 (defmacro cc-sign (w v)
   "the condition code of a W-bit value against zero: 0 zero, 1 less, 2 greater"
-  `(let ((s ,v)) (cond ((= s 0) 0) ((= (bit-at s ,(- w 1)) 1) 1) (t 2))))
+  `(let ((s ,v)) (cond ((= s 0) 0) ((= (bit-at s ,(1- w)) 1) 1) (t 2))))
 
 ;;; ---- Loads ------------------------------------------------------------------
 
@@ -380,7 +380,7 @@
     (declare (type (unsigned-byte 64) s m r) (type (signed-byte 16) at))
     (loop for k from 63 downto 0 do
       (when (= (bit-at m k) 1)
-        (setq r (logior r (ash (bit-at s k) at)) at (- at 1))))
+        (setq r (logior r (ash (bit-at s k) at)) at (1- at))))
     (set-g64 r1 r)))
 
 (defmacro def-complement (name name-g doc op-a op-b)
@@ -519,7 +519,7 @@
   (s390-execute-at (rel-target 32 ri)))
 
 (defs390 mvcin (:since :s370xa) (:doc "Move Inverse: the second-operand address is of its rightmost byte ([S370POP] 7-24)")
-  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (+ l 1)))
+  (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (n (1+ l)))
     (with-ar b2 (probe-fetch (s390-mask-addr cpu (wrap 64 (- a2 l))) n))
     (probe-store a1 n)
     (dotimes (k n)
@@ -527,8 +527,8 @@
 
 (defs390 mvcrl (:since :zarch) (:doc "Move Right to Left: the length less one in bits 56-63 of GR0")
   (let ((a1 (ea-bd b1 d1)) (a2 (ea-bd b2 d2)) (l (wrap 8 (g64 0))))
-    (with-ar b2 (probe-fetch a2 (+ l 1)))
-    (probe-store a1 (+ l 1))
+    (with-ar b2 (probe-fetch a2 (1+ l)))
+    (probe-store a1 (1+ l))
     (loop for k from l downto 0 do
       (set-mem 8 (ea+ a1 k) (with-ar b2 (mem 8 (ea+ a2 k)))))))
 

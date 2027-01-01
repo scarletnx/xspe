@@ -84,13 +84,13 @@
   (let* ((top (reg vy (corner-of < vy))) (bottom (reg vy (corner-of > vy))) (level (= top bottom))
          (l (corner-of < vx)) (r (corner-of > vx)))
     (declare (type u32 top bottom) (type u4 l r))
-    (set-reg row0 top) (set-reg row1 (if level (+ top 1) bottom)) (set-reg flat (if level 1 0))
+    (set-reg row0 top) (set-reg row1 (if level (1+ top) bottom)) (set-reg flat (if level 1 0))
     (set-reg above 0 l) (set-reg below 0 l) (set-reg end-x 0 (reg vx l))
     (set-reg above 1 r) (set-reg below 1 r) (set-reg end-x 1 (reg vx r))))
 
 (defprim px-setup (side k 10) 1 "--------------------------------"
   (:doc "the side from a corner to the next: its upper vertex and its lower one")
-  (let* ((j (if (= (reg corners) (+ k 1)) 0 (mod (+ k 1) 10))) (a (reg vy k)) (b (reg vy j)))
+  (let* ((j (if (= (reg corners) (1+ k)) 0 (mod (1+ k) 10))) (a (reg vy k)) (b (reg vy j)))
     (declare (type u4 j) (type u32 a b))
     (set-reg upper k (if (< b a) j k)) (set-reg lower k (cond ((= a b) k) ((< b a) k) (t j)))))
 

@@ -30,7 +30,7 @@
   "big-endian 16-bit read at A"
   (declare (type u16 a))
   (let ((hi (m6800-rd8 a))
-        (lo (m6800-rd8 (wrap 16 (+ a 1)))))
+        (lo (m6800-rd8 (wrap 16 (1+ a)))))
     (declare (type u8 hi lo))
     (logior (ash hi 8) lo)))
 
@@ -38,7 +38,7 @@
   "big-endian 16-bit write at A"
   (declare (type u16 a) (type u16 v))
   (m6800-wr8 a (logand (ash v -8) #xFF))
-  (m6800-wr8 (wrap 16 (+ a 1)) (logand v #xFF))
+  (m6800-wr8 (wrap 16 (1+ a)) (logand v #xFF))
   nil)
 
 (defsemantics m6800 m6800-cpu-rd8 ((a u16))
@@ -57,20 +57,20 @@
 (defsemantics m6800 m6800-cpu-rd16 ((a u16))
   "Big-endian 16-bit CPU read at A (routes #x0000..#x001F in sys-mode = 1)."
   (let ((hi (m6800-cpu-rd8 cpu a))
-        (lo (m6800-cpu-rd8 cpu (wrap 16 (+ a 1)))))
+        (lo (m6800-cpu-rd8 cpu (wrap 16 (1+ a)))))
     (declare (type u8 hi lo))
     (logior (ash hi 8) lo)))
 
 (defsemantics m6800 m6800-cpu-wr16 ((a u16) (v u16))
   "Big-endian 16-bit CPU write at A (routes #x0000..#x001F in sys-mode = 1)."
   (m6800-cpu-wr8 cpu a (logand (ash v -8) #xFF))
-  (m6800-cpu-wr8 cpu (wrap 16 (+ a 1)) (logand v #xFF))
+  (m6800-cpu-wr8 cpu (wrap 16 (1+ a)) (logand v #xFF))
   nil)
 
 (defsemantics m6800 m6800-fetch8 ()
   (let ((pc (m6800-pc cpu)))
     (declare (type u16 pc))
-    (setf (m6800-pc cpu) (wrap 16 (+ pc 1)))
+    (setf (m6800-pc cpu) (wrap 16 (1+ pc)))
     (m6800-cpu-rd8 cpu pc)))
 
 (defsemantics m6800 m6800-fetch16 ()
@@ -90,7 +90,7 @@
   (let ((sp (reg sp)))
     (declare (type u16 sp))
     (m6800-cpu-wr8 cpu sp v)
-    (set-reg sp (wrap 16 (- sp 1))))
+    (set-reg sp (wrap 16 (1- sp))))
   nil)
 
 (defsemantics m6800 m6800-push16 ((v u16))
@@ -229,7 +229,7 @@
     r))
 
 (defsemantics m6800 m6800-dec8 ((v u8))
-  (let* ((r (logand (- v 1) #xFF))
+  (let* ((r (logand (1- v) #xFF))
          (n (if (logbitp 7 r) +cc-n+ 0))
          (z (if (= r 0) +cc-z+ 0))
          (ov (if (= v #x80) +cc-v+ 0)))
@@ -238,7 +238,7 @@
     r))
 
 (defsemantics m6800 m6800-inc8 ((v u8))
-  (let* ((r (logand (+ v 1) #xFF))
+  (let* ((r (logand (1+ v) #xFF))
          (n (if (logbitp 7 r) +cc-n+ 0))
          (z (if (= r 0) +cc-z+ 0))
          (ov (if (= v #x7F) +cc-v+ 0)))

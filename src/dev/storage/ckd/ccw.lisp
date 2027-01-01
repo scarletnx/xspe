@@ -326,7 +326,7 @@
         (cond ((= n 0) (setq rc 0))
               ((> c0 (get8 0)) (setq rc 1))
               ((< c0 (get8 0)) (setq rc 2))
-              (t (setq rc (compare (+ at 1) 1 (- n 1))))))
+              (t (setq rc (compare (1+ at) 1 (1- n))))))
       (if (and (= rc 0) (= n 5) (= equal 1)) (flag-set u +f-ideq+) (flag-clear u +f-ideq+))
       (matched code rc))))
 

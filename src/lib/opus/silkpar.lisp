@@ -65,13 +65,13 @@
     (let ((t1 (inv (aref nlsf 0))) (t2 (inv (- (aref nlsf 1) (aref nlsf 0)))))
       (declare (type (signed-byte 32) t1 t2))
       (setf (aref wq 0) (min (+ t1 t2) 32767))
-      (loop for k from 1 below (- d 1) by 2 do
-        (setq t1 (inv (- (aref nlsf (+ k 1)) (aref nlsf k))))
+      (loop for k from 1 below (1- d) by 2 do
+        (setq t1 (inv (- (aref nlsf (1+ k)) (aref nlsf k))))
         (setf (aref wq k) (min (+ t1 t2) 32767))
-        (setq t2 (inv (- (aref nlsf (+ k 2)) (aref nlsf (+ k 1)))))
-        (setf (aref wq (+ k 1)) (min (+ t1 t2) 32767)))
-      (setq t1 (inv (- 32768 (aref nlsf (- d 1)))))
-      (setf (aref wq (- d 1)) (min (+ t1 t2) 32767)))))
+        (setq t2 (inv (- (aref nlsf (+ k 2)) (aref nlsf (1+ k)))))
+        (setf (aref wq (1+ k)) (min (+ t1 t2) 32767)))
+      (setq t1 (inv (- 32768 (aref nlsf (1- d)))))
+      (setf (aref wq (1- d)) (min (+ t1 t2) 32767)))))
 
 (defun silk-nlsf-stabilize (nlsf dmin l)
   "silk_NLSF_stabilize (4.2.7.5.4): the L coefficients of NLSF moved apart until each distance is at least that of
@@ -81,14 +81,14 @@
     (dotimes (loops 20)
       (let ((min-diff (- (aref nlsf 0) (dm 0))) (at 0))
         (declare (type (signed-byte 32) min-diff) (type (integer 0 16) at))
-        (loop for i from 1 to (- l 1) do
-          (let ((diff (- (aref nlsf i) (+ (aref nlsf (- i 1)) (dm i)))))
+        (loop for i from 1 to (1- l) do
+          (let ((diff (- (aref nlsf i) (+ (aref nlsf (1- i)) (dm i)))))
             (when (< diff min-diff) (setq min-diff diff at i))))
-        (let ((diff (- 32768 (+ (aref nlsf (- l 1)) (dm l)))))
+        (let ((diff (- 32768 (+ (aref nlsf (1- l)) (dm l)))))
           (when (< diff min-diff) (setq min-diff diff at l)))
         (when (>= min-diff 0) (return-from silk-nlsf-stabilize nil))
         (cond ((= at 0) (setf (aref nlsf 0) (dm 0)))
-              ((= at l) (setf (aref nlsf (- l 1)) (- 32768 (dm l))))
+              ((= at l) (setf (aref nlsf (1- l)) (- 32768 (dm l))))
               (t
                ;; move the two apart around their center, which stays inside the room that the others leave
                (let ((min-center (ash (dm at) -1)) (max-center (- 32768 (ash (dm at) -1))))
@@ -96,24 +96,24 @@
                  (dotimes (k at) (setq min-center (+ min-center (dm k))))
                  (loop for k from l above at do (setq max-center (- max-center (dm k))))
                  (let ((center (fit (signed-byte 16)
-                                    (silk-limit (rshift-round (+ (aref nlsf (- at 1)) (aref nlsf at)) 1)
+                                    (silk-limit (rshift-round (+ (aref nlsf (1- at)) (aref nlsf at)) 1)
                                                 min-center max-center))))
-                   (setf (aref nlsf (- at 1)) (fit (signed-byte 16) (- center (ash (dm at) -1))))
-                   (setf (aref nlsf at) (fit (signed-byte 16) (+ (aref nlsf (- at 1)) (dm at))))))))))
+                   (setf (aref nlsf (1- at)) (fit (signed-byte 16) (- center (ash (dm at) -1))))
+                   (setf (aref nlsf at) (fit (signed-byte 16) (+ (aref nlsf (1- at)) (dm at))))))))))
     ;; the fallback: an insertion sort, then the distances from each end (RFC 8251 section 7: saturating)
     (loop for i from 1 below l do
-      (let ((value (aref nlsf i)) (j (- i 1)))
+      (let ((value (aref nlsf i)) (j (1- i)))
         (declare (type (signed-byte 8) j))
         (loop while (and (>= j 0) (< value (aref nlsf j))) do
-          (setf (aref nlsf (+ j 1)) (aref nlsf j))
-          (setq j (- j 1)))
-        (setf (aref nlsf (+ j 1)) value)))
+          (setf (aref nlsf (1+ j)) (aref nlsf j))
+          (setq j (1- j)))
+        (setf (aref nlsf (1+ j)) value)))
     (setf (aref nlsf 0) (max (aref nlsf 0) (dm 0)))
     (loop for i from 1 below l do
-      (setf (aref nlsf i) (max (aref nlsf i) (add-sat16 (aref nlsf (- i 1)) (dm i)))))
-    (setf (aref nlsf (- l 1)) (min (aref nlsf (- l 1)) (- 32768 (dm l))))
+      (setf (aref nlsf i) (max (aref nlsf i) (add-sat16 (aref nlsf (1- i)) (dm i)))))
+    (setf (aref nlsf (1- l)) (min (aref nlsf (1- l)) (- 32768 (dm l))))
     (loop for i from (- l 2) downto 0 do
-      (setf (aref nlsf i) (fit (signed-byte 16) (min (aref nlsf i) (- (aref nlsf (+ i 1)) (dm (+ i 1)))))))))
+      (setf (aref nlsf i) (fit (signed-byte 16) (min (aref nlsf i) (- (aref nlsf (1+ i)) (dm (1+ i)))))))))
 
 (defun silk-nlsf-decode (c w)
   "silk_NLSF_decode: the channel C's NLSF vector, Q15, into the work's NLSF"
@@ -134,13 +134,13 @@
       (let ((entry (aref *silk-u8* (+ sel (ash i -1)))))
         ;; each entry: bit 0 the predictor table of an even coefficient, bit 4 that of the odd one after it
         (setf (aref pred i)
-              (aref *silk-u8* (+ pred-tab i (* (logand (ash entry (if (logbitp 0 i) -4 0)) 1) (- order 1)))))))
+              (aref *silk-u8* (+ pred-tab i (* (logand (ash entry (if (logbitp 0 i) -4 0)) 1) (1- order)))))))
     ;; silk_NLSF_residual_dequant: backward prediction from the last coefficient
     (let ((out 0))
       (declare (type (signed-byte 32) out))
-      (loop for i from (- order 1) downto 0 do
+      (loop for i from (1- order) downto 0 do
         (let ((p (ash (smulbb out (aref pred i)) -8)))
-          (setq out (ash (aref idx (+ i 1)) 10))
+          (setq out (ash (aref idx (1+ i)) 10))
           ;; NLSF_QUANT_LEVEL_ADJ: SILK_FIX_CONST(0.1, 10)
           (cond ((> out 0) (setq out (- out 102))) ((< out 0) (setq out (+ out 102))))
           (setq out (smlawb p out step))
@@ -166,10 +166,10 @@
   (declare (type (simple-array (signed-byte 32) (16)) ar) (type (integer 10 16) d) (type (signed-byte 32) chirp-q16))
   (let ((chirp chirp-q16) (minus-one (- chirp-q16 65536)))
     (declare (type (signed-byte 32) chirp minus-one))
-    (dotimes (i (- d 1))
+    (dotimes (i (1- d))
       (setf (aref ar i) (smulww chirp (aref ar i)))
       (setq chirp (+ chirp (rshift-round (fit (signed-byte 32) (* chirp minus-one)) 16))))
-    (setf (aref ar (- d 1)) (smulww chirp (aref ar (- d 1))))))
+    (setf (aref ar (1- d)) (smulww chirp (aref ar (1- d))))))
 
 (defun silk-nlsf2a-find-poly (out cos at dd)
   "silk_NLSF2A_find_poly: the polynomial (QA 16, DD+1 values) with the roots of the interleaved cosines of COS from
@@ -179,12 +179,12 @@
   (setf (aref out 0) 65536 (aref out 1) (- (aref cos at)))
   (loop for k from 1 below dd do
     (let ((ftmp (aref cos (+ at (* 2 k)))))
-      (setf (aref out (+ k 1))
-            (fit (signed-byte 32) (- (ash (aref out (- k 1)) 1) (rshift-round64 (smull ftmp (aref out k)) 16))))
+      (setf (aref out (1+ k))
+            (fit (signed-byte 32) (- (ash (aref out (1- k)) 1) (rshift-round64 (smull ftmp (aref out k)) 16))))
       (loop for n from k above 1 do
         (setf (aref out n)
               (fit (signed-byte 32) (+ (aref out n)
-                                       (- (aref out (- n 2)) (rshift-round64 (smull ftmp (aref out (- n 1))) 16))))))
+                                       (- (aref out (- n 2)) (rshift-round64 (smull ftmp (aref out (1- n))) 16))))))
       (setf (aref out 1) (fit (signed-byte 32) (- (aref out 1) ftmp))))))
 
 (defun silk-lpc-inverse-pred-gain (a a-at order w)
@@ -200,7 +200,7 @@
       (setf (aref qa k) (ash (aref a (+ a-at k)) 12)))
     (when (>= dc 4096) (return-from silk-lpc-inverse-pred-gain 0))
     ;; A_LIMIT: SILK_FIX_CONST(0.99975, 24)
-    (loop for k from (- order 1) above 0 do
+    (loop for k from (1- order) above 0 do
       (let ((ak (aref qa (+ anew k))))
         (when (or (> ak 16773022) (< ak -16773022)) (return-from silk-lpc-inverse-pred-gain 0))
         (let* ((rc-q31 (fit (signed-byte 32) (- (ash ak 7))))
@@ -238,8 +238,8 @@
     (silk-nlsf2a-find-poly p cos 0 dd)
     (silk-nlsf2a-find-poly q cos 1 dd)
     (dotimes (k dd)
-      (let ((ptmp (fit (signed-byte 32) (+ (aref p (+ k 1)) (aref p k))))
-            (qtmp (fit (signed-byte 32) (- (aref q (+ k 1)) (aref q k)))))
+      (let ((ptmp (fit (signed-byte 32) (+ (aref p (1+ k)) (aref p k))))
+            (qtmp (fit (signed-byte 32) (- (aref q (1+ k)) (aref q k)))))
         (setf (aref a32 k) (fit (signed-byte 32) (- (- qtmp) ptmp))
               (aref a32 (- d k 1)) (fit (signed-byte 32) (- qtmp ptmp)))))
     ;; 4.2.7.5.7: the coefficients held to 16 bits, by bandwidth expansion 10 times at most, then clipped
@@ -255,8 +255,8 @@
           (unless (> maxabs 32767) (return))
           ;; ( silk_int32_MAX >> 14 ) + silk_int16_MAX = 163838; 0.999 in Q16 is 65470
           (setq maxabs (min maxabs 163838))
-          (silk-bwexpander-32 a32 d (- 65470 (truncate (ash (- maxabs 32767) 14) (ash (* maxabs (+ idx 1)) -2)))))
-        (setq i (+ i 1)))
+          (silk-bwexpander-32 a32 d (- 65470 (truncate (ash (- maxabs 32767) 14) (ash (* maxabs (1+ idx)) -2)))))
+        (setq i (1+ i)))
       (if (= i 10)
           (dotimes (k d)
             (setf (aref a (+ a-at k)) (sat16 (rshift-round (aref a32 k) 5))

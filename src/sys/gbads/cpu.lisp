@@ -75,7 +75,7 @@
   (let ((left 16) (end *insns*))
     (declare (type u32 left) (type u64 end))
     (loop while (and (> left 0) (> end 0))
-          do (let* ((e (aref *cpu-trail* (wrap 4 (- end 1)))) (n (min left end (+ (ldb (byte 8 32) e) 1)))
+          do (let* ((e (aref *cpu-trail* (wrap 4 (1- end)))) (n (min left end (+ (ldb (byte 8 32) e) 1)))
                     (bytes (if (logbitp 40 e) 2 4)))
                (declare (type u64 e) (type u32 n bytes))
                (dotimes (i n)
@@ -217,8 +217,8 @@
    (CPU-STEP-ONE) would have taken them"
   (declare (type u32 last n bytes))
   (unless (= n 0)
-    (setf (aref *cpu-trail* (wrap 4 (+ *insns* (- n 1))))
-          (logior last (ash (- n 1) 32) (if (= bytes 2) (ash 1 40) 0)))
+    (setf (aref *cpu-trail* (wrap 4 (+ *insns* (1- n))))
+          (logior last (ash (1- n) 32) (if (= bytes 2) (ash 1 40) 0)))
     (setq *insns* (+ *insns* n)))
   nil)
 

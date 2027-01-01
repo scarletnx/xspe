@@ -212,7 +212,7 @@
     (if (< sp +ge-call-depth+)
         (setf (aref (ge-call-pc g) sp) (wrap 32 (+ (logand (ge-pc g) #xFFFFFFFC) 4))
               (aref (ge-call-offset g) sp) (ge-offset-addr g)
-              (ge-call-sp g) (+ sp 1)
+              (ge-call-sp g) (1+ sp)
               (ge-pc g) (logand (ge-resolve-addr g addr) #xFFFFFFFC)
               (ge-jump-pending g) 1)
         (setf (ge-call-overflows g) (wrap 32 (+ (ge-call-overflows g) 1)))))
@@ -224,7 +224,7 @@
   (declare (type ge g))
   (let ((sp (ge-call-sp g)))
     (if (> sp 0)
-        (let ((prev (- sp 1)))
+        (let ((prev (1- sp)))
           (setf (ge-call-sp g) prev
                 (ge-pc g) (aref (ge-call-pc g) prev)
                 (ge-offset-addr g) (aref (ge-call-offset g) prev)

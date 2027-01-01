@@ -43,10 +43,10 @@
 (defun ram16 (a)
   "the big-endian short at bank 0's address A"
   (declare (type u32 a))
-  (logior (ash (uxn-ram8 (wrap 16 a)) 8) (uxn-ram8 (wrap 16 (+ a 1)))))
+  (logior (ash (uxn-ram8 (wrap 16 a)) 8) (uxn-ram8 (wrap 16 (1+ a)))))
 
 (defun system-expansion ()
-  (let* ((op (uxn-dev16 #x02)) (cmd (uxn-ram8 op)) (len (ram16 (+ op 1)))
+  (let* ((op (uxn-dev16 #x02)) (cmd (uxn-ram8 op)) (len (ram16 (1+ op)))
          (bank (ram16 (+ op 3))) (addr (ram16 (+ op 5))))
     (declare (type u32 op cmd len bank addr))
     (when (> len (- #x10000 addr)) (setq len (- #x10000 addr)))
@@ -62,7 +62,7 @@
                (let ((src (+ (* bank #x10000) addr)) (dst (+ (* dbank #x10000) daddr)))
                  ;; memmove: from the end when the destination is above the source
                  (if (> dst src)
-                     (loop for i from (- len 1) downto 0
+                     (loop for i from (1- len) downto 0
                            do (uxn-set-ram8 (+ dst i) (uxn-ram8 (+ src i))))
                      (dotimes (i len) (uxn-set-ram8 (+ dst i) (uxn-ram8 (+ src i)))))))))
           ((= *said-expansion* 0)
@@ -89,7 +89,7 @@
         (when (= i p) (return))
         (host-write-hex (if (= r 0) (uxn-wst8 i) (uxn-rst8 i)) 2)
         (host-write-char (if (= i #xff) 124 32))
-        (setq i (wrap 8 (+ i 1)))))
+        (setq i (wrap 8 (1+ i)))))
     (host-write-char 60)
     (host-write-hex p 2)
     (host-newline)

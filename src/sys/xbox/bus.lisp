@@ -145,7 +145,7 @@
           (declare (type u32 i))
           (setf (aref *xbox-nv2a-hex-dig* i) digits
                 (aref *xbox-nv2a-hex-val* i) x
-                *xbox-nv2a-hex-n* (+ i 1))
+                *xbox-nv2a-hex-n* (1+ i))
           (xbox-nv2a-log-flush)))
       (progn (host-write-string prefix) (host-write-hex x digits) (host-write-string suffix) (host-newline)))
   nil)
@@ -157,7 +157,7 @@
         (let ((i *xbox-nv2a-kel-n*))
           (declare (type u32 i))
           (setf (aref *xbox-nv2a-kel-meth* i) method
-                *xbox-nv2a-kel-n* (+ i 1))
+                *xbox-nv2a-kel-n* (1+ i))
           (xbox-nv2a-log-flush)))
       (progn (host-write-string "nv2a: ") (host-write-string what) (host-write-string " is refused: counted")
              (host-newline)))

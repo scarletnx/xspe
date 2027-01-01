@@ -183,7 +183,7 @@
 (defun aram-read32 (a)
   (declare (type u32 a))
   (let ((o (logand a #xFFFC)))
-    (logior (aref *aram* o) (ash (aref *aram* (+ o 1)) 8) (ash (aref *aram* (+ o 2)) 16)
+    (logior (aref *aram* o) (ash (aref *aram* (1+ o)) 8) (ash (aref *aram* (+ o 2)) 16)
             (wrap 32 (ash (aref *aram* (+ o 3)) 24)))))
 
 (defun aram-write32 (a v mask)

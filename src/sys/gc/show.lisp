@@ -60,7 +60,7 @@
                         (present:present-picture-put (+ row x 1) (bswap 32 px1))
                         (setq p (+ p 4) x (+ x 2))))
                     (when odd-tail
-                      (present:present-picture-put (+ row (- w 1)) (bswap 32 (xfb-pixel (- w 1) y)))))
+                      (present:present-picture-put (+ row (1- w)) (bswap 32 (xfb-pixel (1- w) y)))))
                   (dotimes (x w)
                     (present:present-picture-put (+ row x) (bswap 32 (xfb-pixel x y))))))
             (setq row (+ row w)))

@@ -46,7 +46,7 @@
     (error "malbolge model ~S: :trits ~S is not 10 to 40 (a word is a u64)" name trits))
   (unless (and (integerp rot-init) (<= 10 rot-init trits))
     (error "malbolge model ~S: :rot-init ~S is not 10 to :trits" name rot-init))
-  (unless (and (integerp max-code) (< 126 max-code (expt 3 (- trits 1))))
+  (unless (and (integerp max-code) (< 126 max-code (expt 3 (1- trits))))
     (error "malbolge model ~S: :max-code ~S" name max-code))
   (unless (every #'integerp whitespace)
     (error "malbolge model ~S: :whitespace ~S is not a list of codes" name whitespace))

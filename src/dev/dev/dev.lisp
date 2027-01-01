@@ -150,7 +150,7 @@
       (setq i (+ i 8)))
     (loop while (< i n) do
       (mem-write 8 (+ ea i) (dev-dma-read8 (+ pa i)))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   nil)
 
 (defun dev-dma-from-flat (pa ea n)
@@ -163,5 +163,5 @@
       (setq i (+ i 8)))
     (loop while (< i n) do
       (dev-dma-write8 (+ pa i) (mem-read 8 (+ ea i)))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   nil)

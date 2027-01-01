@@ -194,7 +194,7 @@
                     (g (ash lane -2))
                     (tt (logand lane 3))
                     (c0 (if (= rc 255) 0 (reg gpr rc)))
-                    (c1 (if (or (= rc 255) (>= (+ rc 1) 255)) 0 (reg gpr (+ rc 1))))
+                    (c1 (if (or (= rc 255) (>= (1+ rc) 255)) 0 (reg gpr (1+ rc))))
                     (c2 (if (or (= rc 255) (>= (+ rc 2) 255)) 0 (reg gpr (+ rc 2))))
                     (c3 (if (or (= rc 255) (>= (+ rc 3) 255)) 0 (reg gpr (+ rc 3))))
                     (e00 (,dot-elem-fn cpu ra rb k16 g tt 0 0 (sass128-hmma-c-in f32 c0 c1 c2 c3 0 0)))
@@ -204,14 +204,14 @@
                (if (= f32 1)
                    (progn
                      (set-reg gpr rd e00)
-                     (when (< rd 254) (set-reg gpr (+ rd 1) e01))
+                     (when (< rd 254) (set-reg gpr (1+ rd) e01))
                      (when (< rd 253) (set-reg gpr (+ rd 2) e10))
                      (when (< rd 252) (set-reg gpr (+ rd 3) e11)))
                    (progn
                      (set-reg gpr rd (logior (ash (sass128-canon ,is-sm89 :f16 (fcvt :f16 :f32 :rne e01)) 16)
                                              (sass128-canon ,is-sm89 :f16 (fcvt :f16 :f32 :rne e00))))
                      (when (< rd 254)
-                       (set-reg gpr (+ rd 1)
+                       (set-reg gpr (1+ rd)
                                 (logior (ash (sass128-canon ,is-sm89 :f16 (fcvt :f16 :f32 :rne e11)) 16)
                                         (sass128-canon ,is-sm89 :f16 (fcvt :f16 :f32 :rne e10))))))))))
 
@@ -264,7 +264,7 @@
                           (g (ash lane -2))
                           (tt (logand lane 3))
                           (c0 (if (= rc 255) 0 (reg gpr rc)))
-                          (c1 (if (or (= rc 255) (>= (+ rc 1) 255)) 0 (reg gpr (+ rc 1))))
+                          (c1 (if (or (= rc 255) (>= (1+ rc) 255)) 0 (reg gpr (1+ rc))))
                           (c2 (if (or (= rc 255) (>= (+ rc 2) 255)) 0 (reg gpr (+ rc 2))))
                           (c3 (if (or (= rc 255) (>= (+ rc 3) 255)) 0 (reg gpr (+ rc 3))))
                           (e00 (,qmma-dot-fn cpu ra rb k32 src-fmt-a src-fmt-b a-neg g tt 0 0 (sass128-hmma-c-in f32 c0 c1 c2 c3 0 0)))
@@ -274,14 +274,14 @@
                      (if (= f32 1)
                          (progn
                            (set-reg gpr rd e00)
-                           (when (< rd 254) (set-reg gpr (+ rd 1) e01))
+                           (when (< rd 254) (set-reg gpr (1+ rd) e01))
                            (when (< rd 253) (set-reg gpr (+ rd 2) e10))
                            (when (< rd 252) (set-reg gpr (+ rd 3) e11)))
                          (progn
                            (set-reg gpr rd (logior (ash (sass128-canon t :f16 (fcvt :f16 :f32 :rne e01)) 16)
                                                    (sass128-canon t :f16 (fcvt :f16 :f32 :rne e00))))
                            (when (< rd 254)
-                             (set-reg gpr (+ rd 1)
+                             (set-reg gpr (1+ rd)
                                       (logior (ash (sass128-canon t :f16 (fcvt :f16 :f32 :rne e11)) 16)
                                               (sass128-canon t :f16 (fcvt :f16 :f32 :rne e10)))))))))))))))
 

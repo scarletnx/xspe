@@ -119,7 +119,7 @@
         (setf (aref *nao-head-played* s) 0
               (aref *nao-nrel* s) (+ (aref *nao-nrel* s) 1)
               (aref *nao-nqueued* s) (- (aref *nao-nqueued* s) 1))
-        (setq released (+ released 1))))
+        (setq released (1+ released))))
     (when (= (aref *nao-nqueued* s) 0)
       (setf (aref *nao-t0* s) now (aref *nao-t0-frames* s) 0))
     (when (and (> released 0) (/= (aref *nao-ev* s) event-max))

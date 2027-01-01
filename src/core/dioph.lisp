@@ -973,7 +973,7 @@
   "rewrite a single float operation node EXPR into its domain-valid integer bit-hack form, or nil.
    Covers:
      :exact  - fneg, fabs, fcopysign, fzero-p, feq-with-0, flt-with-0 (exact even for NaN/-0.0!)
-     :no-nan - tighter flt(x,0) -> (> x sign), fle(0,x) -> (<= x sign), fle(x,0) -> (>= (wrap w (- x 1)) (1- sign))
+     :no-nan - tighter flt(x,0) -> (> x sign), fle(0,x) -> (<= x sign), fle(x,0) -> (>= (wrap w (1- x)) (1- sign))
      :normal - fmul by positive normal power-of-2 -> biased-exponent integer add (ldexp)"
   (when (not (consp expr)) (return-from float-bithack-expand-node nil))
   (let ((op (car expr))

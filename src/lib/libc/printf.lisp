@@ -154,7 +154,7 @@
               (__lc-big-mul (addr b) five)))
           (setf n (__lc-big-digits (addr b) d))
           (setf (deref point) (+ n e))))
-    (while (and (> n 0) (= (aref d (- n 1)) #\0)) (decf n))
+    (while (and (> n 0) (= (aref d (1- n)) #\0)) (decf n))
     (return n)))
 
 ;; the N digits D rounded to KEEP of them, to nearest, ties to even; the point moves when nines carry out;
@@ -165,17 +165,17 @@
   (let ((k :int (cast :int keep)) (up :int 0) (i :int))
     (cond ((> (aref d k) #\5) (setf up 1))
           ((= (aref d k) #\5)
-           (for ((setf i (+ k 1)) (< i n) (post++ i))
+           (for ((setf i (1+ k)) (< i n) (post++ i))
              (when (/= (aref d i) #\0) (setf up 1)))
            (unless up                                 ; a tie: to the even digit
-             (setf up (? (> k 0) (logand (- (aref d (- k 1)) #\0) 1) 0)))))
+             (setf up (? (> k 0) (logand (- (aref d (1- k)) #\0) 1) 0)))))
     (when up
-      (for ((setf i (- k 1)) (and (>= i 0) (= (aref d i) #\9)) (post-- i))
+      (for ((setf i (1- k)) (and (>= i 0) (= (aref d i) #\9)) (post-- i))
         (setf (aref d i) #\0))
       (if (>= i 0)
           (post++ (aref d i))
           (progn                                      ; all nines: 1, and the point one place on
-            (memmove (+ d 1) d (cast "size_t" k))
+            (memmove (1+ d) d (cast "size_t" k))
             (setf (aref d 0) #\1)
             (post++ (deref point)))))
     (return k)))
@@ -204,7 +204,7 @@
       (while (< m (<< (cast "uint64_t" 1) frac-bits))
         (setf m (<< m 1))
         (decf e))
-      (while (>= m (<< (cast "uint64_t" 1) (+ frac-bits 1)))
+      (while (>= m (<< (cast "uint64_t" 1) (1+ frac-bits)))
         (setf m (>> m 1))
         (incf e))
       (setf x (+ e frac-bits))
@@ -217,7 +217,7 @@
       (when (and (>= prec 0) (< prec hexes))
         (let ((drop :int (* 4 (- hexes prec)))
               (rest "uint64_t" (logand f (- (<< (cast "uint64_t" 1) drop) 1)))
-              (half "uint64_t" (<< (cast "uint64_t" 1) (- drop 1))))
+              (half "uint64_t" (<< (cast "uint64_t" 1) (1- drop))))
           (setf f (>> f drop))
           (when (or (> rest half) (and (= rest half) (logand (? (> prec 0) (cast :int (logand f 1)) lead) 1)))
             (post++ f))
@@ -271,7 +271,7 @@
            (cond ((< keep 0) (setf n 0))
                  ((and (= keep 0) (> n 0))            ; below one unit of the last place: 0 or 1 of it
                   (let ((p0 :int point))
-                    (memmove (+ d 1) d (cast "size_t" n))
+                    (memmove (1+ d) d (cast "size_t" n))
                     (setf (aref d 0) #\0)
                     (post++ n)
                     (post++ point)
@@ -283,7 +283,7 @@
         (t                                            ; %g: P significant digits, as %e or %f by the exponent
          (let ((p :int (? (= prec 0) 1 prec)))
            (setf n (__lc-round d n (addr point) p))
-           (let ((g :int (? n (- point 1) 0)))
+           (let ((g :int (? n (1- point) 0)))
              (if (and (< g p) (>= g -4))
                  (setf fp (- (cast :llong p) 1 g))
                  (progn (setf exponential 1) (setf fp (- (cast :llong p) 1))))
@@ -295,7 +295,7 @@
       (let ((dot :int (or (> fp 0) alt)))
         (if exponential
             (let ((tail (array :char 16)) (t-len :int) (all :llong))
-              (setf x (? n (- point 1) 0))
+              (setf x (? n (1- point) 0))
               (setf t-len (snprintf tail (sizeof tail) (str "%c%+.2d")
                                     (? (or (= c #\E) (= c #\G)) #\E #\e) x))
               (setf all (+ 1 dot fp t-len))
@@ -336,7 +336,7 @@
         (setf prec 1)
         (setf fl (logand fl (lognot "__lc_zero"))))   ; a precision takes the place of 0
     (when (and (logand fl "__lc_alt") (= c #\o) (or (= n 0) (<= prec n)))
-      (setf prec (+ n 1)))                            ; a leading 0
+      (setf prec (1+ n)))                            ; a leading 0
     (__lc-field o fl width pre (? (> prec n) (- prec n) 0) (+ s (- end n)) (cast "size_t" n))))
 
 ;;; ---- the format ------------------------------------------------------------------------------------------------
@@ -395,8 +395,8 @@
                 (setf c (__lc-at f wf (pre++ i))))))
         ;; the length: 1 hh, 2 h, 3 l, 4 ll, 5 j, 6 z, 7 t, 8 L, 9 wN and wfN
         (switch c
-          (#\h (if (= (__lc-at f wf (+ i 1)) #\h) (progn (setf len 1) (incf i 2)) (progn (setf len 2) (incf i 1))))
-          (#\l (if (= (__lc-at f wf (+ i 1)) #\l) (progn (setf len 4) (incf i 2)) (progn (setf len 3) (incf i 1))))
+          (#\h (if (= (__lc-at f wf (1+ i)) #\h) (progn (setf len 1) (incf i 2)) (progn (setf len 2) (incf i 1))))
+          (#\l (if (= (__lc-at f wf (1+ i)) #\l) (progn (setf len 4) (incf i 2)) (progn (setf len 3) (incf i 1))))
           (#\j (setf len 5) (incf i))
           (#\z (setf len 6) (incf i))
           (#\t (setf len 7) (incf i))
@@ -512,12 +512,12 @@
           (#\% (__lc-emit o (str "%") 1))
           (t
            ;; not a conversion: written as it is
-           (let ((end "size_t" (? (__lc-at f wf i) (+ i 1) i)))
+           (let ((end "size_t" (? (__lc-at f wf i) (1+ i) i)))
              (while (< start end)
                (let ((ch :char (cast :char (__lc-at f wf start))))
                  (__lc-emit o (addr ch) 1)
                  (post++ start)))
-             (setf i (- end 1)))))
+             (setf i (1- end)))))
         (if (__lc-at f wf i) (post++ i) (break))))
     (when (> (-> o n) "INT_MAX")
       (setf errno "EOVERFLOW")
@@ -532,7 +532,7 @@
 
 (defcfun "vsnprintf" ((d (* :char)) (n "size_t") (f (const (* :char))) (ap "va_list")) :int (:clause "7.23.6.12")
   (let ((o (struct "__lc_out") (list 0 d 0 n 0 0 0)) (r :int (__lc-vformat (addr o) f 0 ap)))
-    (when (> n 0) (setf (aref d (? (< (dot o n) n) (dot o n) (- n 1))) 0))
+    (when (> n 0) (setf (aref d (? (< (dot o n) n) (dot o n) (1- n))) 0))
     (return r)))
 
 (defcfun "vsprintf" ((d (* :char)) (f (const (* :char))) (ap "va_list")) :int (:clause "7.23.6.13")
@@ -579,7 +579,7 @@
 (defcfun "vswprintf" ((d (* "wchar_t")) (n "size_t") (f (const (* "wchar_t"))) (ap "va_list")) :int
     (:clause "7.31.2.7")
   (let ((o (struct "__lc_out") (list 0 0 d n 0 0 1)) (r :int (__lc-vformat (addr o) 0 f ap)))
-    (when (> n 0) (setf (aref d (? (< (dot o n) n) (dot o n) (- n 1))) 0))
+    (when (> n 0) (setf (aref d (? (< (dot o n) n) (dot o n) (1- n))) 0))
     ;; a result that does not fit is a failure
     (return (? (< (dot o n) n) r -1))))
 

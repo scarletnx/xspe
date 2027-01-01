@@ -127,7 +127,7 @@
 (defun ultra-align-up (val align)
   "Round VAL up to the next multiple of power-of-two ALIGN."
   (declare (type u32 val align))
-  (wrap 32 (logand (+ val (- align 1)) (wrap 32 (lognot (- align 1))))))
+  (wrap 32 (logand (+ val (1- align)) (wrap 32 (lognot (1- align))))))
 
 (defultra "osCreateRegion" :ret :addr
   :args ((start :addr) (length :u32) (buf-size :u32) (align-size :u32))
@@ -159,7 +159,7 @@
                     ;; Thread the singly-linked free list through the first u16 of each block
                     (dotimes (i cnt)
                       (ultra-wr16 (+ bpa (* i bs))
-                                  (if (= (+ i 1) cnt) +buf-free-wo-next+ (wrap 16 (+ i 1)))))
+                                  (if (= (1+ i) cnt) +buf-free-wo-next+ (wrap 16 (1+ i)))))
                     (ultra-charge (+ 24 (* cnt 4)))
                     start)))))))
 

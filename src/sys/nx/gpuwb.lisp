@@ -35,9 +35,9 @@
                     (kep (aref epochs key))
                     (j i))
                (declare (type (unsigned-byte 32) key j) (type (unsigned-byte 64) kep))
-               (loop while (and (> j 0) (> (aref epochs (aref arr (- j 1))) kep)) do
-                 (setf (aref arr j) (aref arr (- j 1))
-                       j (- j 1)))
+               (loop while (and (> j 0) (> (aref epochs (aref arr (1- j))) kep)) do
+                 (setf (aref arr j) (aref arr (1- j))
+                       j (1- j)))
                (setf (aref arr j) key))))
          nil)
 
@@ -206,7 +206,7 @@
         (declare (type (unsigned-byte 32) step el))
         (if (>= el step)
             (setq ldec (wrap 32 (+ ldec step))
-                  lvl (- lvl 1))
+                  lvl (1- lvl))
             (return))))
     (setf (aref *mx-gpuown-acool-lvl* idx) lvl
           (aref *mx-gpuown-acool-decay* idx) ldec)
@@ -219,13 +219,13 @@
   (when (or (= pa 0) (= span 0))
     (return-from mx-gpuown-adaptive-cool-record nil))
   (let* ((g0 (ash pa (- 0 +mx-gpuown-granule-shift+)))
-         (g1 (ash (wrap 64 (+ pa (- span 1))) (- 0 +mx-gpuown-granule-shift+)))
+         (g1 (ash (wrap 64 (+ pa (1- span))) (- 0 +mx-gpuown-granule-shift+)))
          (now (core:go-present-seq core:*gpuown*))
          (g g0)
          (steps 0))
     (declare (type (unsigned-byte 64) g0 g1 g) (type (unsigned-byte 32) now steps))
     (loop while (and (<= g g1) (< steps +mx-gpuown-acool-span-cap+)) do
-      (let* ((key (wrap 64 (+ g 1)))
+      (let* ((key (wrap 64 (1+ g)))
              (h (mx-gpuown-acool-hash key))
              (hit +mx-gpuown-acool-cap+)
              (empty +mx-gpuown-acool-cap+)
@@ -255,7 +255,7 @@
                    (thrash-win (ash 1 (+ (* 2 (the (unsigned-byte 32) lvl)) 2))))
               (declare (type (unsigned-byte 8) lvl) (type (unsigned-byte 32) el thrash-win))
               (when (and (> el 0) (< el thrash-win) (< lvl +mx-gpuown-acool-max-lvl+))
-                (setq lvl (+ lvl 1)))
+                (setq lvl (1+ lvl)))
               (setf (aref *mx-gpuown-acool-lvl* hit) lvl
                     (aref *mx-gpuown-acool-fault* hit) now
                     (aref *mx-gpuown-acool-decay* hit) now))
@@ -265,8 +265,8 @@
                     (aref *mx-gpuown-acool-lvl* dst) 0
                     (aref *mx-gpuown-acool-fault* dst) now
                     (aref *mx-gpuown-acool-decay* dst) now))))
-      (setq g (wrap 64 (+ g 1))
-            steps (+ steps 1))))
+      (setq g (wrap 64 (1+ g))
+            steps (1+ steps))))
   nil)
 
 (defun mx-gpuown-adaptive-cooldown-p (pa span)
@@ -275,13 +275,13 @@
   (when (or (= pa 0) (= span 0))
     (return-from mx-gpuown-adaptive-cooldown-p 0))
   (let* ((g0 (ash pa (- 0 +mx-gpuown-granule-shift+)))
-         (g1 (ash (wrap 64 (+ pa (- span 1))) (- 0 +mx-gpuown-granule-shift+)))
+         (g1 (ash (wrap 64 (+ pa (1- span))) (- 0 +mx-gpuown-granule-shift+)))
          (now (core:go-present-seq core:*gpuown*))
          (g g0)
          (steps 0))
     (declare (type (unsigned-byte 64) g0 g1 g) (type (unsigned-byte 32) now steps))
     (loop while (and (<= g g1) (< steps +mx-gpuown-acool-span-cap+)) do
-      (let ((idx (mx-gpuown-acool-find (wrap 64 (+ g 1)))))
+      (let ((idx (mx-gpuown-acool-find (wrap 64 (1+ g)))))
         (declare (type (unsigned-byte 32) idx))
         (when (< idx +mx-gpuown-acool-cap+)
           (let* ((lvl (aref *mx-gpuown-acool-lvl* idx))
@@ -292,8 +292,8 @@
               (return-from mx-gpuown-adaptive-cooldown-p 1))
             (when (> lvl 0)
               (mx-gpuown-acool-decay-slot idx now)))))
-      (setq g (wrap 64 (+ g 1))
-            steps (+ steps 1))))
+      (setq g (wrap 64 (1+ g))
+            steps (1+ steps))))
   0)
 
 (defun mx-gpuown-init-page-size ()
@@ -351,9 +351,9 @@
   (when (= span 0)
     (return-from mx-gpuown-guard-span 0))
   (let* ((ps (mx-gpuown-page-size))
-         (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+         (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
          (pg-start (logand pa pmask))
-         (pg-end (logand (wrap 64 (+ pa span (- ps 1))) pmask)))
+         (pg-end (logand (wrap 64 (+ pa span (1- ps))) pmask)))
     (declare (type (unsigned-byte 64) ps pmask pg-start pg-end))
     (when (<= pg-end pg-start)
       (return-from mx-gpuown-guard-span -1))
@@ -373,15 +373,15 @@
   (when (> span 0)
     (mx-sem-shadow-invalidate-pa-range pa span)
     (let* ((ps (mx-gpuown-page-size))
-           (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+           (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
            (lo (logand pa pmask))
-           (hi (logand (wrap 64 (+ pa span (- ps 1))) pmask))
+           (hi (logand (wrap 64 (+ pa span (1- ps))) pmask))
            (k (logand *mx-gpuown-landed-idx* 127)))
       (declare (type (unsigned-byte 64) ps pmask lo hi) (type (unsigned-byte 32) k))
       (when (> hi lo)
         (setf (aref *mx-gpuown-landed-lo* k) lo
               (aref *mx-gpuown-landed-hi* k) hi
-              *mx-gpuown-landed-idx* (logand (+ k 1) 127)))))
+              *mx-gpuown-landed-idx* (logand (1+ k) 127)))))
   nil)
 
 (defun mx-gpuown-recently-landed-p (ea)
@@ -401,9 +401,9 @@ Coalesces contiguous untrapped page runs into a single host-wmem-guard call."
   (when (= span 0)
     (return-from mx-gpuown-unguard-span nil))
   (let* ((ps (mx-gpuown-page-size))
-         (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+         (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
          (pg-start (logand pa pmask))
-         (pg-end (logand (wrap 64 (+ pa span (- ps 1))) pmask)))
+         (pg-end (logand (wrap 64 (+ pa span (1- ps))) pmask)))
     (declare (type (unsigned-byte 64) ps pmask pg-start pg-end))
     (when (<= pg-end pg-start)
       (return-from mx-gpuown-unguard-span nil))
@@ -453,7 +453,7 @@ Coalesces contiguous untrapped page runs into a single host-wmem-guard call."
                            (< np core:+gpuown-max+))
                   (setf (aref *mx-gpuown-rel-base* np) (aref (core:go-base o) s)
                         (aref *mx-gpuown-rel-size* np) (aref (core:go-size o) s))
-                  (setq np (+ np 1)))))
+                  (setq np (1+ np)))))
             (when (and (> (core:gpuown-release o slot) 0)
                        (/= (core:go-lower-trap o) 0))
               (if (> np 0)
@@ -482,7 +482,7 @@ Coalesces contiguous untrapped page runs into a single host-wmem-guard call."
       (progn
         (setf (aref *mx-gpuown-prep-pa* nq) pa
               (aref *mx-gpuown-prep-span* nq) span)
-        (+ nq 1))
+        (1+ nq))
       nq))
 
 (defun mx-gpuown-prep-push-gva (gva span nq)
@@ -535,7 +535,7 @@ sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> 
       (setq nq (mx-gpuown-prep-push-gva gva-hint span-hint nq)))
     (let* ((o core:*gpuown*)
            (ps (mx-gpuown-page-size))
-           (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+           (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
            (idx 0))
       (declare (type core:gpuown o) (type (unsigned-byte 64) ps pmask) (type (unsigned-byte 32) idx))
       (loop while (< idx nq) do
@@ -544,7 +544,7 @@ sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> 
           (declare (type (unsigned-byte 64) qb qs))
           (when (> qs 0)
             (let* ((pg-start (logand qb pmask))
-                   (pg-end (logand (wrap 64 (+ qb qs (- ps 1))) pmask))
+                   (pg-end (logand (wrap 64 (+ qb qs (1- ps))) pmask))
                    (pg pg-start))
               (declare (type (unsigned-byte 64) pg-start pg-end pg))
               (when (> pg-end pg-start)
@@ -572,7 +572,7 @@ sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> 
                                   (declare (type (unsigned-byte 32) sib cwb-sib))
                                   (when (< nrel core:+gpuown-max+)
                                     (setf (aref *mx-gpuown-prep-slots* nrel) sib)
-                                    (setq nrel (+ nrel 1)))
+                                    (setq nrel (1+ nrel)))
                                   (cond
                                     ((< sib core:+gpuown-max+)
                                      (let ((sgva (aref *mx-gpuown-gva* sib))
@@ -589,7 +589,7 @@ sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> 
                                          (setf (aref *mx-gpuown-prep-sib-slot* nsib) sib
                                                (aref *mx-gpuown-prep-sib-gva* nsib) sgva
                                                (aref *mx-gpuown-prep-sib-span* nsib) sspan)
-                                         (setq nsib (+ nsib 1)))))
+                                         (setq nsib (1+ nsib)))))
                                     ((< cwb-sib +mx-gpuown-cwb-cap+)
                                      (let ((sgva (aref *mx-gpuown-cwb-gva* cwb-sib))
                                            (sspan (aref *mx-gpuown-cwb-span* cwb-sib))
@@ -606,12 +606,12 @@ sibling owners (slot, gva, span) into *MX-GPUOWN-PREP-SIB-* starting at NSIB -> 
                                          (setf (aref *mx-gpuown-prep-sib-slot* nsib) sib
                                                (aref *mx-gpuown-prep-sib-gva* nsib) sgva
                                                (aref *mx-gpuown-prep-sib-span* nsib) sspan)
-                                         (setq nsib (+ nsib 1))))))))))))
+                                         (setq nsib (1+ nsib))))))))))))
                       (dotimes (ri nrel)
                         (core:gpuown-release o (aref *mx-gpuown-prep-slots* ri)))
                       (core:gpuown-invalidate o pg ps)))
                   (setq pg (wrap 64 (+ pg ps))))))))
-        (setq idx (+ idx 1)))
+        (setq idx (1+ idx)))
       (dotimes (i nq)
         (mx-gpuown-unguard-span (aref *mx-gpuown-prep-pa* i)
                                 (aref *mx-gpuown-prep-span* i)))))
@@ -629,7 +629,7 @@ and unguard all overlapping owners across every host page of SLOT's span, then f
       (when (< (+ base pushed) +mx-gpuown-evict-cap+)
         (setf (aref *mx-gpuown-evict-gva* (+ base pushed)) (aref *mx-gpuown-prep-sib-gva* i)
               (aref *mx-gpuown-evict-span* (+ base pushed)) (aref *mx-gpuown-prep-sib-span* i))
-        (setq pushed (+ pushed 1))))
+        (setq pushed (1+ pushed))))
     (setq *mx-gpuown-evict-top* (+ base pushed))
     (dotimes (i pushed)
       (mx-before-read (aref *mx-gpuown-evict-gva* (+ base i))
@@ -683,7 +683,7 @@ triggering core:gpuown-touch cooldowns; respects OWN=1 :only-target CPU matching
                       (declare (type (unsigned-byte 64) eb es ee))
                       (when (and (> es 0) (< eb pa-end) (< pa ee) (< nrel core:+gpuown-max+))
                         (setf (aref *mx-gpuown-prep-slots* nrel) (aref (core:go-resource o) s))
-                        (setq nrel (+ nrel 1)))))))
+                        (setq nrel (1+ nrel)))))))
               (dotimes (i nrel)
                 (mx-gpuown-release-slot (aref *mx-gpuown-prep-slots* i)))))
           (setq cur (wrap 64 (+ cur chunk))
@@ -709,7 +709,7 @@ triggering core:gpuown-touch cooldowns; respects OWN=1 :only-target CPU matching
                        (< eb pa-end) (< pa (wrap 64 (+ eb es)))
                        (< ndisp core:+gpuown-max+))
               (setf (aref *mx-gpuown-disp-slots* ndisp) res)
-              (setq ndisp (+ ndisp 1)))))))))
+              (setq ndisp (1+ ndisp)))))))))
 
 (defun mx-gpuown-clear-overlapping-rts (ndisp)
   "Clear RTC-OWNED on the NDISP RT slots snapshotted in *MX-GPUOWN-DISP-SLOTS* after CORE:GPUOWN-BEGIN succeeds."
@@ -767,7 +767,7 @@ owned, else 0, and none is."
         (when (or (= pa 0) (= n +mx-gpuown-pieces+) (= (mx-gpuown-arm-run slot pa run) 0))
           (mx-gpuown-release-slot slot)
           (return-from mx-gpuown-arm 0))
-        (setq at (wrap 64 (+ at run)) left (- left run) n (+ n 1)))))
+        (setq at (wrap 64 (+ at run)) left (- left run) n (1+ n)))))
   (setf (aref *mx-gpuown-gva* slot) gva
         (aref *mx-gpuown-span* slot) span
         (aref *mx-gpuown-pa* slot) (gmmu-translate gva))
@@ -955,15 +955,15 @@ fully protected, else 0."
   (declare (type (unsigned-byte 64) gva span) (type (unsigned-byte 8) allow-merge))
   (when (or (and (= *mx-gpuown-trap-enabled* 0) (= *mx-gpuown-cwb-enabled* 0))
             (= gva 0) (= span 0)
-            (and (> span 1) (< (wrap 64 (+ gva (- span 1))) gva)))
+            (and (> span 1) (< (wrap 64 (+ gva (1- span))) gva)))
     (setq *mx-gpuown-cwb-fail-disabled* (wrap 64 (+ *mx-gpuown-cwb-fail-disabled* 1)))
     (return-from mx-gpuown-cwb-try-arm 0))
   (when (= *mx-gpuown-page-inited* 0)
     (mx-gpuown-init-page-size))
   (let* ((ps (mx-gpuown-page-size))
-         (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+         (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
          (pg-gva (logand gva pmask))
-         (pg-end (logand (wrap 64 (+ gva span (- ps 1))) pmask))
+         (pg-end (logand (wrap 64 (+ gva span (1- ps))) pmask))
          (pg-span (if (> pg-end pg-gva) (- pg-end pg-gva) ps))
          (arm-gva pg-gva)
          (arm-span pg-span)
@@ -1004,7 +1004,7 @@ fully protected, else 0."
                   (setf (aref *mx-gpuown-cwb-run-gva* nruns) run-gva
                         (aref *mx-gpuown-cwb-run-span* nruns) run-len
                         (aref *mx-gpuown-cwb-run-pa* nruns) run-pa)
-                  (setq nruns (+ nruns 1)))
+                  (setq nruns (1+ nruns)))
                 (setq run-gva cur run-pa pa run-len chunk)))
           (setq cur (wrap 64 (+ cur chunk))
                 rem (- rem chunk))))
@@ -1015,7 +1015,7 @@ fully protected, else 0."
         (setf (aref *mx-gpuown-cwb-run-gva* nruns) run-gva
               (aref *mx-gpuown-cwb-run-span* nruns) run-len
               (aref *mx-gpuown-cwb-run-pa* nruns) run-pa)
-        (setq nruns (+ nruns 1)))
+        (setq nruns (1+ nruns)))
       (when (= nruns 0)
         (setq *mx-gpuown-cwb-fail-runs* (wrap 64 (+ *mx-gpuown-cwb-fail-runs* 1)))
         (return-from mx-gpuown-cwb-try-arm 0))
@@ -1030,14 +1030,14 @@ fully protected, else 0."
         (declare (type core:gpuown o) (type (unsigned-byte 32) free-cnt need-cnt extra-owners k))
         (dotimes (c +mx-gpuown-cwb-cap+)
           (when (= (aref *mx-gpuown-cwb-pa* c) 0)
-            (setq free-cnt (+ free-cnt 1))))
+            (setq free-cnt (1+ free-cnt))))
         (loop while (< k nruns) do
           (let ((rg (aref *mx-gpuown-cwb-run-gva* k))
                 (rs (aref *mx-gpuown-cwb-run-span* k))
                 (rp (aref *mx-gpuown-cwb-run-pa* k))
                 (hit 0))
             (declare (type (unsigned-byte 64) rg rs rp) (type (unsigned-byte 8) hit))
-            (when (and (> rs 1) (< (wrap 64 (+ rp (- rs 1))) rp))
+            (when (and (> rs 1) (< (wrap 64 (+ rp (1- rs))) rp))
               (setq *mx-gpuown-cwb-fail-overlap* (wrap 64 (+ *mx-gpuown-cwb-fail-overlap* 1)))
               (return-from mx-gpuown-cwb-try-arm 0))
             (dotimes (c +mx-gpuown-cwb-cap+)
@@ -1063,7 +1063,7 @@ fully protected, else 0."
                                       (aref *mx-gpuown-cwb-win-gva* c) 0
                                       (aref *mx-gpuown-cwb-win-span* c) 0
                                       (aref *mx-gpuown-cwb-snap* c) 0)
-                                (setq free-cnt (+ free-cnt 1)))
+                                (setq free-cnt (1+ free-cnt)))
                               ;; Partially trimmed/split piece still live: do not reap, reject overlap.
                               (when (and (> cspan 0)
                                          (if (>= rp cpa) (< (- rp cpa) cspan) (< (- cpa rp) rs)))
@@ -1108,7 +1108,7 @@ fully protected, else 0."
                                      (setf (aref *mx-gpuown-cwb-run-gva* nruns) (wrap 64 (+ rg rdelta))
                                            (aref *mx-gpuown-cwb-run-span* nruns) (- rend cend)
                                            (aref *mx-gpuown-cwb-run-pa* nruns) cend)
-                                     (setq nruns (+ nruns 1)
+                                     (setq nruns (1+ nruns)
                                            rs (- cpa rp))
                                      (setf (aref *mx-gpuown-cwb-run-span* k) rs)))))))))))))
             (setf (aref *mx-gpuown-cwb-run-hit* k) hit)
@@ -1140,10 +1140,10 @@ fully protected, else 0."
                              (ee (+ eb es)))
                         (declare (type (unsigned-byte 64) eb es ee))
                         (when (and (> es 0) (< eb rp) (> ee rend))
-                          (setq splits (+ splits 1)))))))
-                (setq need-cnt (+ need-cnt 1)
+                          (setq splits (1+ splits)))))))
+                (setq need-cnt (1+ need-cnt)
                       extra-owners (+ extra-owners 1 splits)))))
-          (setq k (+ k 1)))
+          (setq k (1+ k)))
         (when (or (< free-cnt need-cnt)
                   (> (+ (core:go-owners-active o) extra-owners) core:+gpuown-max+))
           (setq *mx-gpuown-cwb-fail-cap* (wrap 64 (+ *mx-gpuown-cwb-fail-cap* 1)))
@@ -1165,7 +1165,7 @@ fully protected, else 0."
                 (setq *mx-gpuown-cwb-fail-guard* (wrap 64 (+ *mx-gpuown-cwb-fail-guard* 1)))
                 (return-from mx-gpuown-cwb-try-arm 0))
               (setf (aref *mx-gpuown-cwb-run-new* nguarded) k)
-              (setq nguarded (+ nguarded 1)))))
+              (setq nguarded (1+ nguarded)))))
         ;; Phase 2: commit core:gpuown-begin, rtc-owned displacement, and *mx-gpuown-cwb-* slots.
         (let ((o core:*gpuown*)
               (cnext 0))
@@ -1178,7 +1178,7 @@ fully protected, else 0."
               (declare (type (unsigned-byte 32) k) (type (unsigned-byte 64) rg rs rp))
               (loop while (and (< cnext +mx-gpuown-cwb-cap+)
                                (/= (aref *mx-gpuown-cwb-pa* cnext) 0)) do
-                (setq cnext (+ cnext 1)))
+                (setq cnext (1+ cnext)))
               (let ((ndisp (mx-gpuown-snapshot-overlapping-rts rp rs core:+gpuown-max+)))
                 (declare (type (unsigned-byte 32) ndisp))
                 (setq *mx-gpuown-gen* (wrap 64 (+ *mx-gpuown-gen* 1)))
@@ -1189,7 +1189,7 @@ fully protected, else 0."
                     (aref *mx-gpuown-cwb-pa* cnext) rp
                     (aref *mx-gpuown-cwb-win-gva* cnext) gva
                     (aref *mx-gpuown-cwb-win-span* cnext) span)
-              (setq cnext (+ cnext 1)))))))))
+              (setq cnext (1+ cnext)))))))))
 
 (defun mx-gpuown-cwb-release-all ()
   "Release all compute-WB gpuown slots and lower unshared page guards (before full compute-WB flush / wrap)."
@@ -1251,7 +1251,7 @@ fully protected, else 0."
         (loop while (< i top) do
           (mx-before-read (aref *mx-gpuown-cwb-sib-gva* i)
                           (aref *mx-gpuown-cwb-sib-span* i))
-          (setq i (+ i 1))))
+          (setq i (1+ i))))
       (setq *mx-gpuown-cwb-sib-top* base)))
   nil)
 
@@ -1276,7 +1276,7 @@ fully protected, else 0."
     (when (> (core:go-owners-active core:*gpuown*) 0)
       (let* ((o core:*gpuown*)
              (ps (mx-gpuown-page-size))
-             (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+             (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
              (end (if (> bytes (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva bytes)))
              (cur gva))
         (declare (type core:gpuown o) (type (unsigned-byte 64) ps pmask end cur))
@@ -1289,7 +1289,7 @@ fully protected, else 0."
             (declare (type (unsigned-byte 64) rem rpa rlen step) (type (unsigned-byte 128) run))
             (when (> rpa 0)
               (let* ((pg-lo (logand rpa pmask))
-                     (pg-hi (logand (wrap 64 (+ rpa step (- ps 1))) pmask)))
+                     (pg-hi (logand (wrap 64 (+ rpa step (1- ps))) pmask)))
                 (declare (type (unsigned-byte 64) pg-lo pg-hi))
                 (when (and (> pg-hi pg-lo)
                            (/= (core:gpuown-trapped-p o pg-lo (- pg-hi pg-lo)) 0))
@@ -1307,7 +1307,7 @@ fully protected, else 0."
                             (when (< np core:+gpuown-max+)
                               (setf (aref *mx-gpuown-rel-base* np) eb
                                     (aref *mx-gpuown-rel-size* np) es)
-                              (setq np (+ np 1)))
+                              (setq np (1+ np)))
                             (when (= (aref (core:go-kind o) s) core:+gpuown-kind-owner+)
                               (let* ((sib (aref (core:go-resource o) s))
                                      (cwb-sib (if (>= sib +mx-gpuown-cwb-base+)
@@ -1316,7 +1316,7 @@ fully protected, else 0."
                                 (declare (type (unsigned-byte 32) sib cwb-sib))
                                 (when (< nrel core:+gpuown-max+)
                                   (setf (aref *mx-gpuown-prep-slots* nrel) sib)
-                                  (setq nrel (+ nrel 1)))
+                                  (setq nrel (1+ nrel)))
                                 (cond
                                   ((< sib core:+gpuown-max+)
                                    (let ((sgva (aref *mx-gpuown-gva* sib))
@@ -1328,7 +1328,7 @@ fully protected, else 0."
                                                 (< np core:+gpuown-max+))
                                        (setf (aref *mx-gpuown-rel-base* np) spa
                                              (aref *mx-gpuown-rel-size* np) sspan)
-                                       (setq np (+ np 1))))
+                                       (setq np (1+ np))))
                                    (setf (aref *mx-gpuown-gva* sib) 0
                                          (aref *mx-gpuown-span* sib) 0
                                          (aref *mx-gpuown-pa* sib) 0)
@@ -1343,7 +1343,7 @@ fully protected, else 0."
                                                 (< np core:+gpuown-max+))
                                        (setf (aref *mx-gpuown-rel-base* np) spa
                                              (aref *mx-gpuown-rel-size* np) sspan)
-                                       (setq np (+ np 1))))
+                                       (setq np (1+ np))))
                                    (setf (aref *mx-gpuown-cwb-gva* cwb-sib) 0
                                          (aref *mx-gpuown-cwb-span* cwb-sib) 0
                                          (aref *mx-gpuown-cwb-pa* cwb-sib) 0
@@ -1382,7 +1382,7 @@ fully protected, else 0."
              (need-prep (= pa 0)))
         (declare (type (unsigned-byte 64) pa ps))
         (unless need-prep
-          (let* ((mask (- ps 1))
+          (let* ((mask (1- ps))
                  (pg-start (logand pa (lognot mask)))
                  (end (+ pa bytes)))
             (declare (type (unsigned-byte 64) mask pg-start end))
@@ -1403,7 +1403,7 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and (> gva 0) (> bytes 0) (> (core:go-owners-active core:*gpuown*) 0))
     (let* ((ps (mx-gpuown-page-size))
-           (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1))))
+           (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps))))
       (declare (type (unsigned-byte 64) ps pmask))
       (dotimes (c +mx-gpuown-cwb-cap+)
         (when (> (aref *mx-gpuown-cwb-pa* c) 0)
@@ -1413,7 +1413,7 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
             (when (and (> cspan 0)
                        (if (>= gva cgva) (< (- gva cgva) cspan) (< (- cgva gva) bytes)))
               (let ((pg-lo (logand cgva pmask))
-                    (pg-hi (logand (wrap 64 (+ cgva cspan (- ps 1))) pmask)))
+                    (pg-hi (logand (wrap 64 (+ cgva cspan (1- ps))) pmask)))
                 (declare (type (unsigned-byte 64) pg-lo pg-hi))
                 (when (and (> pg-hi pg-lo)
                            (= (present:gfx-win-wb-overlaps-p pg-lo (- pg-hi pg-lo)) 0))
@@ -1516,7 +1516,7 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
   (when (or (= (core:go-owners-active core:*gpuown*) 0) (= gva 0) (= span 0))
     (return-from mx-gpuown-gva-trapped-p 0))
   (let* ((ps (mx-gpuown-page-size))
-         (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+         (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
          (end (if (> span (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva span)))
          (cur gva))
     (declare (type (unsigned-byte 64) ps pmask end cur))
@@ -1529,7 +1529,7 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
         (declare (type (unsigned-byte 64) rem rpa rlen step) (type (unsigned-byte 128) run))
         (when (> rpa 0)
           (let* ((pg-lo (logand rpa pmask))
-                 (pg-hi (logand (wrap 64 (+ rpa step (- ps 1))) pmask)))
+                 (pg-hi (logand (wrap 64 (+ rpa step (1- ps))) pmask)))
             (declare (type (unsigned-byte 64) pg-lo pg-hi))
             (when (and (> pg-hi pg-lo)
                        (/= (core:gpuown-trapped-p core:*gpuown* pg-lo (- pg-hi pg-lo)) 0))
@@ -1550,7 +1550,7 @@ ONLY when no remaining pending gfx-win-wb window overlaps that slot's rounded ho
         (pieces 0))
     (declare (type (unsigned-byte 32) bytes pos pieces))
     (loop while (< pos bytes) do
-      (setq pieces (+ pieces 1))
+      (setq pieces (1+ pieces))
       (when (> pieces 256)
         (return-from mx-cwb-gaps-trapped-p 1))
       (let ((cur (wrap 64 (+ gva (the (unsigned-byte 64) pos))))
@@ -1660,7 +1660,7 @@ core:gpuown-touch cooldowns (used by GPU-triggered flushes and GPU engine writes
               (declare (type (unsigned-byte 64) eb es ee))
               (when (and (> es 0) (< eb pa-end) (< pa ee) (< nrel core:+gpuown-max+))
                 (setf (aref *mx-gpuown-prep-slots* nrel) (aref (core:go-resource o) s))
-                (setq nrel (+ nrel 1)))))))
+                (setq nrel (1+ nrel)))))))
       (dotimes (i nrel)
         (mx-gpuown-release-slot (aref *mx-gpuown-prep-slots* i)))
       (when (> (core:gpuown-invalidate o pa len) 0)
@@ -1947,7 +1947,7 @@ owners are landed and unguarded before mx-before-read."
               (aref *mx-gpuown-snap-size* nsnap) ls
               (aref *mx-gpuown-snap-gva* nsnap) gva
               (aref *mx-gpuown-snap-span* nsnap) span)
-        (setq nsnap (+ nsnap 1)))
+        (setq nsnap (1+ nsnap)))
       (when (and (> saved-pa 0) (> saved-span 0)
                  (or (/= saved-pa lb) (/= saved-span ls))
                  (< nsnap core:+gpuown-max+))
@@ -1955,7 +1955,7 @@ owners are landed and unguarded before mx-before-read."
               (aref *mx-gpuown-snap-size* nsnap) saved-span
               (aref *mx-gpuown-snap-gva* nsnap) 0
               (aref *mx-gpuown-snap-span* nsnap) 0)
-        (setq nsnap (+ nsnap 1))))))
+        (setq nsnap (1+ nsnap))))))
 
 (defun mx-gpuown-land (pa &optional (is-write 0))
   "Handle a CPU wide-memory landing at PA: transitively land all owners overlapping every host page
@@ -1972,7 +1972,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
     (when (= lc 0)
       (return-from mx-gpuown-land 0))
     (let* ((ps (mx-gpuown-page-size))
-           (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+           (pmask (logxor #xFFFFFFFFFFFFFFFF (1- ps)))
            (nsnap (mx-gpuown-collect-landed o lc 0))
            (idx 0)
            (win-idx 0)
@@ -1987,7 +1987,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
           (let ((wgva (aref *mx-gpuown-land-win-gva* win-idx))
                 (wspan (aref *mx-gpuown-land-win-span* win-idx)))
             (declare (type (unsigned-byte 64) wgva wspan))
-            (setq win-idx (+ win-idx 1))
+            (setq win-idx (1+ win-idx))
             (dotimes (c +mx-gpuown-cwb-cap+)
               (let ((cpa (aref *mx-gpuown-cwb-pa* c)))
                 (declare (type (unsigned-byte 64) cpa))
@@ -2005,7 +2005,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
             (declare (type (unsigned-byte 64) lb ls))
             (when (> ls 0)
               (let* ((pg-start (logand lb pmask))
-                     (pg-end (logand (wrap 64 (+ lb ls (- ps 1))) pmask))
+                     (pg-end (logand (wrap 64 (+ lb ls (1- ps))) pmask))
                      (pg pg-start))
                 (declare (type (unsigned-byte 64) pg-start pg-end pg))
                 (when (> pg-end pg-start)
@@ -2016,7 +2016,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                         (when (> lc2 0)
                           (setq nsnap (mx-gpuown-collect-landed o lc2 nsnap)))))
                     (setq pg (wrap 64 (+ pg ps))))))))
-          (setq idx (+ idx 1))))
+          (setq idx (1+ idx))))
       ;; Record adaptive per-granule cooldown on landed spans BEFORE burst-drain (so burst-drain does not poison unrelated CWBs).
       (dotimes (i nsnap)
         (let ((sb (aref *mx-gpuown-snap-base* i))
@@ -2048,7 +2048,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                             (aref *mx-gpuown-snap-size* nsnap) cspan
                             (aref *mx-gpuown-snap-gva* nsnap) 0
                             (aref *mx-gpuown-snap-span* nsnap) 0)
-                      (setq nsnap (+ nsnap 1)))
+                      (setq nsnap (1+ nsnap)))
                     (progn
                       (mx-gpuown-unguard-span cpa cspan)
                       (mx-gpuown-note-landed cpa cspan))))))))
@@ -2281,7 +2281,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                    (unless (= last-pa 0)
                      (wmem-write 32 (+ (ldb (byte 39 0) last-pa) (logand dst #xFFF)) val)))
                  (isel:mxgfx-write32 dst val)))
-           (setq x (+ x 1)))))))
+           (setq x (1+ x)))))))
 
 (defmacro mx-do-copy-u16-tile ((tx ty tw th h gva wb bh bd linear-p wb-base) get-fn &optional wb-to-wmem-fn)
   "Copy a TW x TH 2-bpp identity-transform rectangle at (TX, TY) from writeback offset WB-BASE into guest RAM."
@@ -2328,7 +2328,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                    (unless (= last-pa 0)
                      (wmem-write 16 (+ (ldb (byte 39 0) last-pa) (logand dst #xFFF)) val)))
                  (isel:mxgfx-write16 dst val)))
-           (setq x (+ x 1)))))))
+           (setq x (1+ x)))))))
 
 (defmacro mx-do-copy-u64-tile ((tx ty tw th h gva wb bh bd linear-p wb-base) get-fn &optional wb-to-wmem-fn)
   "Copy a TW x TH 8-bpp identity-transform rectangle at (TX, TY) from writeback offset WB-BASE into guest RAM (e.g. packed Z32F_S8)."
@@ -2384,7 +2384,7 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                  (progn
                    (isel:mxgfx-write32 dst w0)
                    (isel:mxgfx-write32 (wrap 64 (+ dst 4)) w1))))
-           (setq x (+ x 1)))))))
+           (setq x (1+ x)))))))
 
 (defmacro mx-sync-targets-batched (p gva bytes force rc-sym slot-sym gva-sym span-sym batch-bytes-form single-wb-fn get-fn after-wb-form
                                     &optional fmt-sym bpp-sym hbpp-sym xfm-sym dst-sym src-sym unpack-form wb-to-wmem-fn)
@@ -2721,7 +2721,7 @@ Returns the number of targets synchronized."
                                                    `((let* ((soff (logand (+ ,stage-cur 511) (lognot 511)))
                                                             (rb (* w ,bpp-sym))
                                                             (rp (logand (+ rb 255) (lognot 255)))
-                                                            (sb (if (> h 1) (+ (* (the (unsigned-byte 64) (- h 1)) rp) rb) rb)))
+                                                            (sb (if (> h 1) (+ (* (the (unsigned-byte 64) (1- h)) rp) rb) rb)))
                                                        (declare (type (unsigned-byte 32) soff rb rp)
                                                                 (type (unsigned-byte 64) sb))
                                                        (and (>= soff ,stage-cur)
@@ -2885,12 +2885,12 @@ and unrolls 16-byte GOB strips when LEVEL-GVA is 16-byte aligned and the strip s
                          (let ((pbase (wrap 64 (+ (ldb (byte 39 0) pa) (logand va #xFFF) soff))))
                            (declare (type (unsigned-byte 64) pbase))
                            (,put8-fn uo (wmem-read 8 pbase))
-                           (,put8-fn (wrap 32 (+ uo 1)) (wmem-read 8 (wrap 64 (+ pbase 4))))
+                           (,put8-fn (wrap 32 (1+ uo)) (wmem-read 8 (wrap 64 (+ pbase 4))))
                            (,put8-fn (wrap 32 (+ uo 2)) (wmem-read 8 (wrap 64 (+ pbase 8))))
                            (,put8-fn (wrap 32 (+ uo 3)) (wmem-read 8 (wrap 64 (+ pbase 12)))))
                          (progn
                            (,put8-fn uo 0)
-                           (,put8-fn (wrap 32 (+ uo 1)) 0)
+                           (,put8-fn (wrap 32 (1+ uo)) 0)
                            (,put8-fn (wrap 32 (+ uo 2)) 0)
                            (,put8-fn (wrap 32 (+ uo 3)) 0))))
                    (setq xi (+ xi 4)))))
@@ -2914,10 +2914,10 @@ and unrolls 16-byte GOB strips when LEVEL-GVA is 16-byte aligned and the strip s
                          (let ((pbase (wrap 64 (+ (ldb (byte 39 0) pa) (logand va #xFFF) soff))))
                            (declare (type (unsigned-byte 64) pbase))
                            (,put8-fn uo (wmem-read 8 pbase))
-                           (,put8-fn (wrap 32 (+ uo 1)) (wmem-read 8 (wrap 64 (+ pbase 8)))))
+                           (,put8-fn (wrap 32 (1+ uo)) (wmem-read 8 (wrap 64 (+ pbase 8)))))
                          (progn
                            (,put8-fn uo 0)
-                           (,put8-fn (wrap 32 (+ uo 1)) 0))))
+                           (,put8-fn (wrap 32 (1+ uo)) 0))))
                    (setq xi (+ xi 2)))))
              ;; Tail, unaligned base VA, or linear layout: row-hoisted + cached GMMU page per texel
              (loop while (< xi ,lw) do
@@ -2938,7 +2938,7 @@ and unrolls 16-byte GOB strips when LEVEL-GVA is 16-byte aligned and the strip s
                            (if (/= pa 0)
                                (wmem-read 8 (wrap 64 (+ (ldb (byte 39 0) pa) (logand va #xFFF))))
                                0)))
-               (setq xi (+ xi 1)))))))))
+               (setq xi (1+ xi)))))))))
 
 (defmacro mx-put-ds-repack-slice (put32-fn at level-gva x0 y0 z0 batch-d lw lh gbytes lwb lrows lpitch bl lbh lbd comps)
   "Repack and stage 4-byte depth/stencil words for mip slice range [Z0, Z0 + BATCH-D), sub-rect (X0, Y0) size LW x LH.
@@ -3009,7 +3009,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                  (declare (type (unsigned-byte 32) gx raw) (type (unsigned-byte 64) va))
                  (,put32-fn (wrap 32 (+ out-row (* xi 4)))
                             (isel:mxgfx-ds-repack-bits ,comps raw)))
-               (setq xi (+ xi 1)))))))))
+               (setq xi (1+ xi)))))))))
 
 ;;; ---- the staged copies of buffers and the processor ------------------------------------------------------------------
 
@@ -3165,7 +3165,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
     (return-from present::present-wpg-guest-dirty-span (values 0 0 0 1)))
   (let* ((p0 (ash gva -12))
          (end (if (> bytes (- #xFFFFFFFFFFFFFFFF gva)) #xFFFFFFFFFFFFFFFF (+ gva bytes)))
-         (last (if (> end 0) (- end 1) 0))
+         (last (if (> end 0) (1- end) 0))
          (p1 (ash last -12))
          (np (+ (- p1 p0) 1)))
     (declare (type (unsigned-byte 64) p0 end last p1 np))
@@ -3205,7 +3205,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                              (declare (type (unsigned-byte 64) pg-gva clo chi))
                              (when (< clo dlo) (setq dlo clo))
                              (when (> chi dhi) (setq dhi chi))
-                             (setq dcnt (+ dcnt 1))))))))
+                             (setq dcnt (1+ dcnt))))))))
                  (setq va (wrap 64 (+ va rlen))
                        rem (- rem rlen))))
       (values dlo dhi dcnt n32))))
@@ -3284,7 +3284,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                                              (declare (type (unsigned-byte 32) rlen32))
                                              (setf (aref out-offs nruns) rstart
                                                    (aref out-lens nruns) rlen32)
-                                             (setq dbytes (+ dbytes rlen32) nruns (+ nruns 1))))
+                                             (setq dbytes (+ dbytes rlen32) nruns (1+ nruns))))
                                          (setq rstart a rend b in-run 1)))))))))
                        (setq k (+ k run-pages)
                              va (wrap 64 (+ va rlen))
@@ -3297,7 +3297,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
               (declare (type (unsigned-byte 32) rlen32))
               (setf (aref out-offs nruns) rstart
                     (aref out-lens nruns) rlen32)
-              (setq dbytes (+ dbytes rlen32) nruns (+ nruns 1))))
+              (setq dbytes (+ dbytes rlen32) nruns (1+ nruns))))
           (values nruns dbytes))))))
 
 (defun mx-stage-look ()
@@ -3383,7 +3383,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                     (rem (- bytes32 pos))
                     (wb-sp (present:gfx-win-wb-span-from cur)))
                (declare (type (unsigned-byte 64) cur) (type (unsigned-byte 32) rem wb-sp))
-               (setq chunks (+ chunks 1))
+               (setq chunks (1+ chunks))
                (when (> chunks 256)
                  (return-from mx-try-gpu-dma nil))
                (if (> wb-sp 0)
@@ -4205,10 +4205,10 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
         (let ((after (present:gfx-win-wb-count)))
           (declare (type (unsigned-byte 32) after))
           (if (>= after before)
-              (setq i (+ i 1))
+              (setq i (1+ i))
               (let ((dropped (- before after)))
                 (declare (type (unsigned-byte 32) dropped))
-                (setq i (if (> dropped (+ i 1)) 0 (- (+ i 1) dropped)))))))))
+                (setq i (if (> dropped (1+ i)) 0 (- (1+ i) dropped)))))))))
   nil)
 
 (defmacro mx-cpu-mem-wrote-texcache-scan (w-cpu w-cend)
@@ -4374,7 +4374,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                       (setf (aref *mx-wb-run-pa* rn) wp
                             (aref *mx-wb-run-end* rn) we
                             (aref *mx-wb-run-vdelta* rn) (wrap 64 (- wa wp)))
-                      (setq rn (+ rn 1))
+                      (setq rn (1+ rn))
                       (when (< wp pmin) (setq pmin wp))
                       (when (> we pmax) (setq pmax we))))
                 (let ((va wa)
@@ -4403,7 +4403,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                                      (setf (aref *mx-wb-run-pa* rn) rpa
                                            (aref *mx-wb-run-end* rn) re
                                            (aref *mx-wb-run-vdelta* rn) (wrap 64 (- va rpa)))
-                                     (setq rn (+ rn 1))
+                                     (setq rn (1+ rn))
                                      (when (< rpa pmin) (setq pmin rpa))
                                      (when (> re pmax) (setq pmax re)))
                                    (setq va (wrap 64 (+ va rlen))
@@ -4765,14 +4765,14 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
               (sp-cnt (aref *mx-async-cwb-sp-cnt* h))
               (sp-base (ash h 2))
               (sp0 (if (> sp-cnt 0) (aref *mx-async-cwb-sp-id* sp-base) 0))
-              (sp1 (if (> sp-cnt 1) (aref *mx-async-cwb-sp-id* (+ sp-base 1)) 0))
+              (sp1 (if (> sp-cnt 1) (aref *mx-async-cwb-sp-id* (1+ sp-base)) 0))
               (sp2 (if (> sp-cnt 2) (aref *mx-async-cwb-sp-id* (+ sp-base 2)) 0))
               (sp3 (if (> sp-cnt 3) (aref *mx-async-cwb-sp-id* (+ sp-base 3)) 0)))
          (declare (type (unsigned-byte 32) h cnt base sem-lo sem-hi sp-base sp0 sp1 sp2 sp3)
                   (type (unsigned-byte 8) sem-v sem-four sp-cnt)
                   (type (unsigned-byte 64) sem-a sem-ticks))
          (setf (aref *mx-async-cwb-sp-cnt* h) 0)
-         (setq *mx-async-cwb-ring-head* (logand (+ h 1) 15)
+         (setq *mx-async-cwb-ring-head* (logand (1+ h) 15)
                *mx-async-cwb-ring-count* (- *mx-async-cwb-ring-count* 1))
          (when (= *mx-async-cwb-ring-count* 0)
            (setq *mx-async-cwb-wb-write* 0))
@@ -4823,7 +4823,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                            (nb (if (/= (aref *mx-async-cwb-sem-four* idx) 0) 16 4)))
                        (declare (type (unsigned-byte 64) na nb))
                        (when (/= (mx-async-cwb-range-overlaps-p sem-a bytes na nb) 0)
-                         (setq newer-step (+ step 1))
+                         (setq newer-step (1+ step))
                          (return)))))))
              (setq *mx-async-cwb-pub-sem* 1)
              (mx-before-sem-write sem-a bytes)
@@ -4843,7 +4843,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                      (rh *mx-async-cwb-ring-head*))
                  (declare (type (unsigned-byte 32) rem rh))
                  (dotimes (rev rem)
-                   (let ((idx (logand (+ rh (- (- rem 1) rev)) 15)))
+                   (let ((idx (logand (+ rh (- (1- rem) rev)) 15)))
                      (declare (type (unsigned-byte 32) idx))
                      (when (/= (aref *mx-async-cwb-sem-valid* idx) 0)
                        (let ((na (aref *mx-async-cwb-sem-addr* idx))
@@ -4922,11 +4922,11 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                  (target-f 0))
              (declare (type (unsigned-byte 32) h c need) (type (unsigned-byte 64) target-f))
              (dotimes (rev c)
-               (let* ((step (- (- c 1) rev))
+               (let* ((step (- (1- c) rev))
                       (idx (logand (+ h step) 15)))
                  (declare (type (unsigned-byte 32) step idx))
                  (when (/= (mx-async-cwb-ticket-overlaps-p idx gva bytes) 0)
-                   (setq need (+ step 1)
+                   (setq need (1+ step)
                          target-f (aref *mx-async-cwb-fence* idx))
                    (return))))
              (when (> need 0)
@@ -4961,11 +4961,11 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                  (target-f 0))
              (declare (type (unsigned-byte 32) h c need) (type (unsigned-byte 64) target-f))
              (dotimes (rev c)
-               (let* ((step (- (- c 1) rev))
+               (let* ((step (- (1- c) rev))
                       (idx (logand (+ h step) 15)))
                  (declare (type (unsigned-byte 32) step idx))
                  (when (/= (mx-async-cwb-ticket-overlaps-cpu-p idx w-cpu w-cend) 0)
-                   (setq need (+ step 1)
+                   (setq need (1+ step)
                          target-f (aref *mx-async-cwb-fence* idx))
                    (return))))
              (when (> need 0)
@@ -4994,7 +4994,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
          (if (< cnt +mx-async-cwb-sp-cap+)
              (progn
                (setf (aref *mx-async-cwb-sp-id* (+ (ash last 2) cnt)) sid
-                     (aref *mx-async-cwb-sp-cnt* last) (+ cnt 1))
+                     (aref *mx-async-cwb-sp-cnt* last) (1+ cnt))
                (return-from mx-async-cwb-try-defer-syncpt 1))
              (progn
                (loop while (>= *mx-async-cwb-ring-count* +mx-async-cwb-cap+)
@@ -5081,7 +5081,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                (when (and (= (mx-gpu-resident-span-p wa ws) 0)
                           (< (present:gfx-win-wb-flushed-gen i) (present:gfx-win-wb-entry-gen i)))
                  (present:gfx-win-wb-mark-set i)
-                 (setq marked (+ marked 1)))))
+                 (setq marked (1+ marked)))))
            (when (= marked 0)
              (when (= *mx-async-cwb-ring-count* 0)
                (return-from mx-async-cwb-try-defer-sem 0))
@@ -5163,7 +5163,7 @@ Hoists mx-bl-yz per row, caches mapped 4 KiB GMMU translations, and unrolls 16-b
                                (aref *mx-async-cwb-ent-sz* (+ ebase sel)) (present:gfx-win-wb-size i)
                                (aref *mx-async-cwb-ent-pack* (+ ebase sel)) (present:gfx-win-wb-pack-off sel)))
                        (present:gfx-win-wb-set-flushed-gen i (present:gfx-win-wb-entry-gen i))
-                       (setq sel (+ sel 1))))
+                       (setq sel (1+ sel))))
                    (setf (aref *mx-async-cwb-fence* slot) fence
                          (aref *mx-async-cwb-wb-off* slot) wb-off
                          (aref *mx-async-cwb-wb-len* slot) wb-len

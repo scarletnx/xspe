@@ -58,7 +58,7 @@
             (if (= c 0)
                 (setf (aref *psg-cnt* ch) p
                       (aref *psg-out* ch) (logxor (aref *psg-out* ch) 1))
-                (setf (aref *psg-cnt* ch) (- c 1))))
+                (setf (aref *psg-cnt* ch) (1- c))))
           (let ((amp (* (the s32 (logand (aref *psg-vol* ch) #x0F)) 180)))
             (declare (type s32 amp))
             (setq mix (+ mix (if (= (aref *psg-out* ch) 1) amp (- amp)))))))

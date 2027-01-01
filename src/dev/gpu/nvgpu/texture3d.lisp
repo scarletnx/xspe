@@ -244,7 +244,7 @@
                                               (if linear
                                                   (mx-tex-word :tic-bl 4 (texture-type :value two-d-no-mipmap))
                                                   (mx-tex-word :tic-bl 4 (texture-type (mx-named-value texture-kind (mx-texture-colour-kind kind))))))
-                (aref words 5) (mx-tex-word :tic-bl 5 (depth-minus-one (- count 1))
+                (aref words 5) (mx-tex-word :tic-bl 5 (depth-minus-one (1- count))
                                                    (normalized-coords (- 1 (gfx-ref gfx texture u unnormalized))))
                 (aref words 6) 0
                 (aref words 7) (let* ((base-lvl (min (gfx-ref gfx texture u base-level) last))

@@ -254,7 +254,7 @@
           (mem-write 32 (+ info 16) ch :le)
           (mem-write 32 (+ info 24) (if (= ch 2) 1 0) :le)
           (mem-write 32 (+ info 28)
-                     (if (and (= (logand toc 3) 3) (logbitp 7 (wmem-read 8 (+ win 1) :le))) 1 0) :le)
+                     (if (and (= (logand toc 3) 3) (logbitp 7 (wmem-read 8 (1+ win) :le))) 1 0) :le)
           (mem-write 32 (+ info 32) decoded :le)
           (dotimes (i count)
             (mem-write 32 (+ info 44 (* 4 i)) fs :le)
@@ -269,7 +269,7 @@
           (t (when (and (/= input 0) (> (mem-read 32 (+ input 8) :le) 0))
                (setq req (mem-read 32 (+ input 8) :le)))
              (setq h *xp-next*)
-             (setq *xp-next* (+ h 1))
+             (setq *xp-next* (1+ h))
              (setf (aref *xp-used* c) 1 (aref *xp-id* c) h
                    (aref *xp-max* c) (if (> req +xp-ring+) +xp-ring+ req)
                    (aref *xp-head* c) 0 (aref *xp-count* c) 0)

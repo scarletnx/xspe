@@ -380,7 +380,7 @@
   (let* ((x (reg gpr ri))
          (sh (logand (reg gpr rj) #x1F))
          (r (wrap 32 (ash x (- sh))))
-         (c-p (and (> sh 0) (logbitp (- sh 1) x))))
+         (c-p (and (> sh 0) (logbitp (1- sh) x))))
     (set-reg gpr ri r)
     (fr-set-nzc-flags cpu r c-p)))
 
@@ -399,7 +399,7 @@
   (let* ((x (reg gpr ri))
          (sh (+ u4 16))
          (r (wrap 32 (ash x (- sh))))
-         (c-p (logbitp (- sh 1) x)))
+         (c-p (logbitp (1- sh) x)))
     (set-reg gpr ri r)
     (fr-set-nzc-flags cpu r c-p)))
 
@@ -409,7 +409,7 @@
   (let* ((x (reg gpr ri))
          (sh (logand (reg gpr rj) #x1F))
          (r (wrap 32 (ash (sext 32 x) (- sh))))
-         (c-p (and (> sh 0) (logbitp (- sh 1) x))))
+         (c-p (and (> sh 0) (logbitp (1- sh) x))))
     (set-reg gpr ri r)
     (fr-set-nzc-flags cpu r c-p)))
 
@@ -428,7 +428,7 @@
   (let* ((x (reg gpr ri))
          (sh (+ u4 16))
          (r (wrap 32 (ash (sext 32 x) (- sh))))
-         (c-p (logbitp (- sh 1) x)))
+         (c-p (logbitp (1- sh) x)))
     (set-reg gpr ri r)
     (fr-set-nzc-flags cpu r c-p)))
 

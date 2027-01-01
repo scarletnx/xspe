@@ -365,7 +365,7 @@ stream may have, 0"
          (setf (aref ,count l) (wrap 16 (+ (aref ,count l) 1)))))
      (setf (aref *inf-offs* 1) 0)
      (loop for len from 1 below inf-max-bits do
-       (setf (aref *inf-offs* (wrap 32 (+ len 1)))
+       (setf (aref *inf-offs* (wrap 32 (1+ len)))
              (wrap 16 (+ (aref *inf-offs* len) (aref ,count len)))))
      (dotimes (s ,n)
        (let ((l (logand (aref *inf-lengths* (wrap 32 (+ ,from s))) 15)))
@@ -374,7 +374,7 @@ stream may have, 0"
            (let ((off (aref *inf-offs* l)))
              (declare (type u32 off))
              (setf (aref ,sym off) (wrap 16 s)
-                   (aref *inf-offs* l) (wrap 16 (+ off 1)))))))
+                   (aref *inf-offs* l) (wrap 16 (1+ off)))))))
      (loop for len from 1 to inf-max-bits do
        (setq left (- (* 2 left) (aref ,count len))))
      (if (< left 0)
@@ -391,7 +391,7 @@ stream may have, 0"
                  (declare (type u32 means))
                  (setf (aref ,fast (ash (aref *inf-rev11* code) (- (wrap 32 (- 11 len)))))
                        (if (= means 0) 0 (wrap 32 (+ means (* len 257))))))
-               (setq code (wrap 32 (+ code 1)) idx (wrap 32 (+ idx 1))))
+               (setq code (wrap 32 (1+ code)) idx (wrap 32 (1+ idx))))
              (setq code (wrap 32 (ash code 1))))
            (setq ,next (wrap 32 (logior (ash code 16) idx)))
            t))))
@@ -408,7 +408,7 @@ stream may have, 0"
         (setf (aref *inf-lcount* l) (wrap 16 (+ (aref *inf-lcount* l) 1)))))
     (setf (aref *inf-offs* 1) 0)
     (loop for len from 1 below 7 do
-      (setf (aref *inf-offs* (wrap 32 (+ len 1)))
+      (setf (aref *inf-offs* (wrap 32 (1+ len)))
             (wrap 16 (+ (aref *inf-offs* len) (aref *inf-lcount* len)))))
     (dotimes (s n)
       (let ((l (logand (aref *inf-lengths* s) 7)))
@@ -417,7 +417,7 @@ stream may have, 0"
           (let ((off (aref *inf-offs* l)))
             (declare (type u32 off))
             (setf (aref *inf-lsym* off) (wrap 16 s)
-                  (aref *inf-offs* l) (wrap 16 (+ off 1)))))))
+                  (aref *inf-offs* l) (wrap 16 (1+ off)))))))
     (loop for len from 1 to 7 do
       (setq left (- (* 2 left) (aref *inf-lcount* len))))
     (if (< left 0)
@@ -437,7 +437,7 @@ stream may have, 0"
                   (loop while (< j 128) do
                     (setf (aref *inf-lfast* j) (wrap 16 entry))
                     (setq j (wrap 32 (+ j step)))))
-                (setq code (wrap 32 (+ code 1)) idx (wrap 32 (+ idx 1))))
+                (setq code (wrap 32 (1+ code)) idx (wrap 32 (1+ idx))))
               (setq code (ash code 1))))
           t))))
 
@@ -472,7 +472,7 @@ stream may have, 0"
      (loop for len from (+ ,fbits 1) to inf-max-bits do
        (let ((cn (aref ,count len)))
          (declare (type u32 cn))
-         (setq code (wrap 32 (logior (ash code 1) (logand (ash rest (- (wrap 6 (- len 1)))) 1))))
+         (setq code (wrap 32 (logior (ash code 1) (logand (ash rest (- (wrap 6 (1- len)))) 1))))
          (when (< (wrap 32 (- code first)) cn)
            (let ((means (aref ,means (aref ,sym (wrap 32 (+ index (- code first)))))))
              (declare (type u32 means))
@@ -538,7 +538,7 @@ stream may have, 0"
           (put-lit 0)
           (setq e (inf-lit-entry bits))
           (if (not (inf-lit-p e))
-              (setq out (wrap 64 (+ out 1)))
+              (setq out (wrap 64 (1+ out)))
               (progn
                 (put-lit 1)
                 (setq e (inf-lit-entry bits))
@@ -550,7 +550,7 @@ stream may have, 0"
         (when (= e 0) (setq e (inf-longer-lit bits)))
         (cond
           ;; three of 11 bits and one of 15 leave 8
-          ((inf-lit-p e) (put-lit 0) (setq out (wrap 64 (+ out 1))) (fill-bits) (setq e (inf-lit-entry bits)))
+          ((inf-lit-p e) (put-lit 0) (setq out (wrap 64 (1+ out))) (fill-bits) (setq e (inf-lit-entry bits)))
           ((< e (ash 1 16)) (setq status 2) (return))
           ((>= e (ash 1 30)) (drop-bits) (setq status 1) (return))
           (t
@@ -597,7 +597,7 @@ stream may have, 0"
           ((inf-lit-p e)
            (when (= room 0) (return fmt-e-space))
            (mem-write 8 out (wrap 8 (ash e -16)))
-           (setq out (wrap 32 (+ out 1))))
+           (setq out (wrap 32 (1+ out))))
           ((>= e (ash 1 30)) (setq r 1))
           (t
            (inf-take e inf-dist-entry inf-longer-dist)
@@ -690,12 +690,12 @@ stream may have, 0"
               (if (< sym 16)
                   (progn
                     (setf (aref *inf-lengths* i) (wrap 8 sym))
-                    (setq i (wrap 32 (+ i 1))))
+                    (setq i (wrap 32 (1+ i))))
                   (progn
                     (cond
                       ((= sym 16)
                        (when (or (= i 0) (< nbits 2)) (when (< nbits 2) (setq *inf-error* 1)) (setq bad 1) (return))
-                       (setq val (aref *inf-lengths* (wrap 32 (- i 1)))
+                       (setq val (aref *inf-lengths* (wrap 32 (1- i)))
                              rep (wrap 8 (+ 3 (ldb (byte 2 0) bits)))
                              bits (ash bits -2) nbits (wrap 7 (- nbits 2))))
                       ((= sym 17)
@@ -883,7 +883,7 @@ stream may have, 0"
   "the zlib stream of N bytes at SRC into at most MAX bytes at DST -> the
    bytes written, or a negative error (also for a wrong Adler-32)"
   (declare (type u32 src n dst max))
-  (let ((cmf (mem-read 8 src)) (flg (mem-read 8 (+ src 1))))
+  (let ((cmf (mem-read 8 src)) (flg (mem-read 8 (1+ src))))
     (if (or (< n 6) (/= (logand cmf 15) 8) (> (ash cmf -4) 7)
             (/= (mod (+ (* 256 cmf) flg) 31) 0) (logbitp 5 flg))
         fmt-e-inflate

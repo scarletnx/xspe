@@ -358,7 +358,7 @@
           (dotimes (k i)
             (when (= (aref src-pg k) pg) (setq found 1) (return))))
         (when (= found 0)
-          (setq add (+ add 1)))))
+          (setq add (1+ add)))))
     (when (> (+ dst-n add) +rec-lv-callee-max-pages+)
       (return-from rec-dep-pages-merge 255))
     (let ((n dst-n))
@@ -370,7 +370,7 @@
             (when (= (aref dst-pg j) pg) (setq found 1) (return)))
           (when (= found 0)
             (setf (aref dst-pg n) pg)
-            (setq n (+ n 1))))))))
+            (setq n (1+ n))))))))
 
 (defmacro define-rec-liveness (prefix isa abi
                                &key (word-type 'u64) (reg-words 4) exits
@@ -675,7 +675,7 @@
                                (unless ,(if code-ok `(,code-ok pc) t)
                                  (setq tk 0) (return))
                                (let ((pg0 (ash pc -12))
-                                     (pg1 (ash (wrap ,addr-w (+ pc ,(- ib 1))) -12)))
+                                     (pg1 (ash (wrap ,addr-w (+ pc ,(1- ib))) -12)))
                                  (declare (type u64 pg0 pg1))
                                  (when (or (= (,fn-pg pg0) 0)
                                            (and (/= pg1 pg0) (= (,fn-pg pg1) 0)))
@@ -687,7 +687,7 @@
                                       (next-pc (wrap ,addr-w (+ pc ,ib))))
                                  (declare (type ,word-type w) (type u32 k fl ex) (type u64 next-pc))
                                  (setf (aref ,c-wpc ni) pc (aref ,c-wk ni) k (aref ,c-ww ni) w)
-                                 (setq ni (+ ni 1) tot-insns (+ tot-insns 1))
+                                 (setq ni (1+ ni) tot-insns (1+ tot-insns))
                                  ;; Any write to the ABI link register (SPR or GPR) invalidates return-to-caller
                                  ;; assumptions (e.g. bl .+4; mflr; ...; mtlr; blr or mtlr r12; blr).
                                  (when (/= k 0)
@@ -723,7 +723,7 @@
                                                (progn (setq s0 (wrap 8 nblks))
                                                       (setf (aref ,c-pc nblks) t0 (aref ,c-s0 nblks) 255
                                                             (aref ,c-s1 nblks) 255 (aref ,c-tk nblks) 0)
-                                                      (setq nblks (+ nblks 1)))
+                                                      (setq nblks (1+ nblks)))
                                                (setq capped 1))))
                                      (setq tk 0)))
                                (when (and (= capped 0) (= has1 1))
@@ -736,7 +736,7 @@
                                                (progn (setq s1 (wrap 8 nblks))
                                                       (setf (aref ,c-pc nblks) t1 (aref ,c-s0 nblks) 255
                                                             (aref ,c-s1 nblks) 255 (aref ,c-tk nblks) 0)
-                                                      (setq nblks (+ nblks 1)))
+                                                      (setq nblks (1+ nblks)))
                                                (setq capped 1))))
                                      (setq tk 0)))
                                (when (= capped 1) (return))
@@ -750,10 +750,10 @@
                                        (aref ,c-bd (+ base j)) 0
                                        (aref ,c-imr (+ base j)) 0
                                        (aref ,c-imk (+ base j)) 0))
-                               (let ((sum-n (if (and (= tk 0) (> ni 0)) (- ni 1) ni)))
+                               (let ((sum-n (if (and (= tk 0) (> ni 0)) (1- ni) ni)))
                                  (declare (type u32 sum-n))
                                  (dotimes (step sum-n)
-                                   (let* ((idx (- (- sum-n 1) step))
+                                   (let* ((idx (- (1- sum-n) step))
                                           (k (aref ,c-wk idx))
                                           (w (aref ,c-ww idx)))
                                      (declare (type u32 idx k) (type ,word-type w))
@@ -772,7 +772,7 @@
                                            (setf (aref ,c-bu ob) (logior u (logandc2 bu d))
                                                  (aref ,c-bk ob) (logior (logandc2 d u) (logandc2 bk u))
                                                  (aref ,c-bd ob) (logior d bd)))))))))
-                             (setq b (+ b 1)))))
+                             (setq b (1+ b)))))
                        (when (= capped 1)
                          (setq ,c-pgn 0)
                          (return-from ,fn-sum 0))
@@ -782,7 +782,7 @@
                          (loop while (= changed 1) do
                            (setq changed 0)
                            (dotimes (step nblks)
-                             (let* ((b (- (- nblks 1) step))
+                             (let* ((b (- (1- nblks) step))
                                     (tk (aref ,c-tk b))
                                     (s0 (aref ,c-s0 b))
                                     (s1 (aref ,c-s1 b))
@@ -851,14 +851,14 @@
 (defun rec-frame-extra-take (g e ecap)
   "assign guest register G to the first free borrowed scratch alias slot in [E, ECAP) -> 1, or 0 when full"
   (declare (type u32 g e ecap))
-  (loop while (and (< e ecap) (/= (aref *rec-aot-extra-gpr* e) 65535)) do (setq e (+ e 1)))
+  (loop while (and (< e ecap) (/= (aref *rec-aot-extra-gpr* e) 65535)) do (setq e (1+ e)))
   (when (>= e ecap) (return-from rec-frame-extra-take 0))
   (let ((sidx (- (- +rec-nscratch+ 1) e)))
     (declare (type u32 sidx))
     (setf (aref *rec-aot-extra-gpr* e) (wrap 16 g)
           (aref *rec-aot-extra-idx* e) (wrap 8 sidx)
           (aref *rec-aot-extra-reg* e) (aref *rec-scratch* sidx))
-    (when (>= e *rec-aot-extra-n*) (setq *rec-aot-extra-n* (wrap 8 (+ e 1)))))
+    (when (>= e *rec-aot-extra-n*) (setq *rec-aot-extra-n* (wrap 8 (1+ e)))))
   1)
 
 (defun rec-frame-assign-plain (plan ngpr ecap)
@@ -894,7 +894,7 @@
         (declare (type u32 g))
         (when (and (>= g csave-lo) (< g csave-hi))
           (if (< np *rec-nalias*)
-              (setf (aref *rec-aot-plan* np) (wrap 16 g) np (+ np 1))
+              (setf (aref *rec-aot-plan* np) (wrap 16 g) np (1+ np))
               (when (> (aref wts g) (aref callr-wts g))
                 (rec-frame-extra-take g 0 ecap))))))
     (dotimes (k ngpr)
@@ -902,7 +902,7 @@
         (declare (type u32 g))
         (unless (or (= g 65535) (and (>= g csave-lo) (< g csave-hi)))
           (when (and (= (rec-frame-extra-take g 0 ecap) 0) (< np *rec-nalias*))
-            (setf (aref *rec-aot-plan* np) (wrap 16 g) np (+ np 1)))))))
+            (setf (aref *rec-aot-plan* np) (wrap 16 g) np (1+ np)))))))
   nil)
 
 (defun rec-frame-flush-mask (gpr-mask fp-mask)

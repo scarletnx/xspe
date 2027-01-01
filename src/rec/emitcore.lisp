@@ -28,11 +28,11 @@
                             (setf (aref *rec-code* (+ *rec-pos* k)) (ldb (byte 8 (* 8 k)) w)))))
          (store-nop (if be-p
                         '(setf (aref *rec-code* i)       (ldb (byte 8 24) w)
-                               (aref *rec-code* (+ i 1)) (ldb (byte 8 16) w)
+                               (aref *rec-code* (1+ i)) (ldb (byte 8 16) w)
                                (aref *rec-code* (+ i 2)) (ldb (byte 8 8)  w)
                                (aref *rec-code* (+ i 3)) (ldb (byte 8 0)  w))
                         '(setf (aref *rec-code* i)       (ldb (byte 8 0)  w)
-                               (aref *rec-code* (+ i 1)) (ldb (byte 8 8)  w)
+                               (aref *rec-code* (1+ i)) (ldb (byte 8 8)  w)
                                (aref *rec-code* (+ i 2)) (ldb (byte 8 16) w)
                                (aref *rec-code* (+ i 3)) (ldb (byte 8 24) w)))))
     `(progn
@@ -393,7 +393,7 @@
                                   *rec-frame-size* 0))))
                      (t
                       (setq *rec-frame-save-base* ,(if use-rz-p '(the (signed-byte 32) sbase) 'sbase)
-                            *rec-frame-size* (logand (+ raw ,(- align 1)) ,(lognot (- align 1)))))))))
+                            *rec-frame-size* (logand (+ raw ,(1- align)) ,(lognot (1- align)))))))))
            nil)
 
          (defun rec-emit-pops ()
@@ -994,7 +994,7 @@
      (declare (type u64 addr) (type u32 pos) (type u8 scratch))
      ,(or load-addr '(rec-mov-imm scratch addr))
      ,inc-count
-     (,chain-pos-fn ,pos-reg (+ pos 1))
+     (,chain-pos-fn ,pos-reg (1+ pos))
      ,store-pos
      nil))
 

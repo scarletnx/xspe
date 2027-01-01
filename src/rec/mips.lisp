@@ -1431,7 +1431,7 @@
                                   (rec-emit-fallback at i insn (,step-address insn))
                                   (when (= *rec-chain* 1)
                                     (rec-emit-chain-add-native *rec-native-before*))
-                                  (rec-exit-with (+ i 1))
+                                  (rec-exit-with (1+ i))
                                   (setq *rec-dirty* dirty *rec-vdirty* vdirty *rec-br-kept* kept))
                                 (rec-patch-rel32 ok)))
                            `(progn
@@ -1460,7 +1460,7 @@
                    (when (= *rec-chain* 1)
                      ;; a linked block's native instructions, the branch's own too, in the chain record
                      (rec-emit-chain-add-native (+ *rec-native-before* 1)))
-                   (rec-exit-with (+ i 1))
+                   (rec-exit-with (1+ i))
                    (rec-patch-rel32 patch)))
                t))
 
@@ -1498,7 +1498,7 @@
                          (rec-emit-fallback at i insn (,step-address insn))
                          (when (= *rec-chain* 1)
                            (rec-emit-chain-add-native *rec-native-before*))
-                         (rec-exit-with (+ i 1))
+                         (rec-exit-with (1+ i))
                          (setq *rec-br-kept* kept))
                        (rec-emit-fallback at i insn (,step-address insn)))
                    nil)))

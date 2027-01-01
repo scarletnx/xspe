@@ -44,7 +44,7 @@
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (a29k-stop cpu) 0))
                  do (,step cpu)
-                    (setq k (+ k 1)))
+                    (setq k (1+ k)))
            k)))))
 
 (defmacro define-a29k-cpus ()

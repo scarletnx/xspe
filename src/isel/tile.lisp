@@ -4319,13 +4319,13 @@
 ;; sum's differs [HD13, 2-13]
 (defrewrite add-overflow-signs (w a b)
   (add-overflow w a b 0)
-  (bit-at (logand (logxor (wrap w a) (wrap w (+ a b))) (logxor (wrap w b) (wrap w (+ a b)))) (- w 1)))
+  (bit-at (logand (logxor (wrap w a) (wrap w (+ a b))) (logxor (wrap w b) (wrap w (+ a b)))) (1- w)))
 
 ;; the signed overflow of b - a: the operands' signs differ and the
 ;; difference's differs from b's [HD13, 2-13]
 (defrewrite add-overflow-sub (w a b)
   (add-overflow w b (wrap w (lognot a)) 1)
-  (bit-at (logand (logxor (wrap w a) (wrap w b)) (logxor (wrap w b) (wrap w (- b a)))) (- w 1)))
+  (bit-at (logand (logxor (wrap w a) (wrap w b)) (logxor (wrap w b) (wrap w (- b a)))) (1- w)))
 
 ;; the and of two w-bit values is the w-bit and of the values (x86's ANDN of
 ;; 32 bits: the and of the 32-bit complement and the 32-bit operand is one

@@ -70,8 +70,8 @@
           *aes-drk-valid* 0)
     (dotimes (i (* 4 nk)) (setf (aref *aes-rk* i) (aref *aes-key* i)))
     (loop for i from nk below words do
-      (let* ((p (* 4 (- i 1)))
-             (t0 (aref *aes-rk* p)) (t1 (aref *aes-rk* (+ p 1)))
+      (let* ((p (* 4 (1- i)))
+             (t0 (aref *aes-rk* p)) (t1 (aref *aes-rk* (1+ p)))
              (t2 (aref *aes-rk* (+ p 2))) (t3 (aref *aes-rk* (+ p 3))))
         (declare (type (unsigned-byte 8) t0 t1 t2 t3))
         (cond ((= (mod i nk) 0)            ; SubWord(RotWord(w)) + Rcon
@@ -82,14 +82,14 @@
                (setq t0 (sbox t0) t1 (sbox t1) t2 (sbox t2) t3 (sbox t3))))
         (let ((q (* 4 (- i nk))) (d (* 4 i)))
           (setf (aref *aes-rk* d) (logxor (aref *aes-rk* q) t0)
-                (aref *aes-rk* (+ d 1)) (logxor (aref *aes-rk* (+ q 1)) t1)
+                (aref *aes-rk* (1+ d)) (logxor (aref *aes-rk* (1+ q)) t1)
                 (aref *aes-rk* (+ d 2)) (logxor (aref *aes-rk* (+ q 2)) t2)
                 (aref *aes-rk* (+ d 3)) (logxor (aref *aes-rk* (+ q 3)) t3)))))
     (dotimes (i words)
       (let ((d (* 4 i)))
         (setf (aref *aes-rk32* i)
               (logior (the u32 (aref *aes-rk* d))
-                      (ash (the u32 (aref *aes-rk* (+ d 1))) 8)
+                      (ash (the u32 (aref *aes-rk* (1+ d))) 8)
                       (ash (the u32 (aref *aes-rk* (+ d 2))) 16)
                       (ash (the u32 (aref *aes-rk* (+ d 3))) 24)))))))
 
@@ -195,7 +195,7 @@
        (setq ,@(loop for c below 4
                      append `(,(nth c ds)
                               (logxor (aref *aes-te0* (logand ,(nth c ss) #xFF))
-                                      (aref *aes-te1* (logand (ash ,(nth (mod (+ c 1) 4) ss) -8) #xFF))
+                                      (aref *aes-te1* (logand (ash ,(nth (mod (1+ c) 4) ss) -8) #xFF))
                                       (aref *aes-te2* (logand (ash ,(nth (mod (+ c 2) 4) ss) -16) #xFF))
                                       (aref *aes-te3* (ash ,(nth (mod (+ c 3) 4) ss) -24))
                                       (aref ,rk32 ,(if (= c 0) rb `(+ ,rb ,c))))))))))
@@ -206,7 +206,7 @@
        (setq ,@(loop for c below 4
                      append `(,(nth c ds)
                               (logxor (the u32 (sbox (logand ,(nth c ss) #xFF)))
-                                      (ash (the u32 (sbox (logand (ash ,(nth (mod (+ c 1) 4) ss) -8) #xFF))) 8)
+                                      (ash (the u32 (sbox (logand (ash ,(nth (mod (1+ c) 4) ss) -8) #xFF))) 8)
                                       (ash (the u32 (sbox (logand (ash ,(nth (mod (+ c 2) 4) ss) -16) #xFF))) 16)
                                       (ash (the u32 (sbox (ash ,(nth (mod (+ c 3) 4) ss) -24))) 24)
                                       (aref ,rk32 ,(if (= c 0) rb `(+ ,rb ,c))))))))))
@@ -237,11 +237,11 @@
          (t0 0) (t1 0) (t2 0) (t3 0)
          (nr ,rounds-expr) (r 1))
      (declare (type u32 s0 s1 s2 s3 t0 t1 t2 t3) (type (unsigned-byte 8) nr r))
-     (loop while (< (+ r 1) nr) do
+     (loop while (< (1+ r) nr) do
        (aes-t-round s0 s1 s2 s3 t0 t1 t2 t3 (* 4 r) ,rk32)
-       (aes-t-round t0 t1 t2 t3 s0 s1 s2 s3 (* 4 (+ r 1)) ,rk32)
+       (aes-t-round t0 t1 t2 t3 s0 s1 s2 s3 (* 4 (1+ r)) ,rk32)
        (setq r (+ r 2)))
-     (aes-t-round s0 s1 s2 s3 t0 t1 t2 t3 (* 4 (- nr 1)) ,rk32)
+     (aes-t-round s0 s1 s2 s3 t0 t1 t2 t3 (* 4 (1- nr)) ,rk32)
      (aes-t-final t0 t1 t2 t3 ,out0 ,out1 ,out2 ,out3 (* 4 nr) ,rk32)))
 
 (defmacro aes-encrypt-4w (in0 in1 in2 in3 out0 out1 out2 out3)
@@ -331,7 +331,7 @@
       (let ((v (+ (aref *aes-iv* i) 1)))
         (setf (aref *aes-iv* i) (wrap 8 v))
         (setq carry (if (> v 255) 1 0)))
-      (setq i (- i 1)))))
+      (setq i (1- i)))))
 
 (declaim (type u32 *aes-ctr-hw-kind* *aes-ctr-hw-tiers* *aes-ctr-hw-static* *aes-ctr-hw-req*
                *aes-ctr-hw-width* *aes-ctr-hw-pad* *aes-ctr-hw-bpv*
@@ -377,7 +377,7 @@
                 *aes-ctr-hw-pad* (aref *aes-ctr-hw-tier-pad* i)
                 *aes-ctr-hw-bpv* (aref *aes-ctr-hw-tier-bpv* i))
           (return-from aes-ctr-hw-select 1)))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   0)
 
 (defun aes-say-software ()
@@ -425,7 +425,7 @@
                 (dotimes (b 8)
                   (when (< i len)
                     (setf (aref *aes-ctr-hw-scratch* i) (logand (the u32 w) #xFF))
-                    (setq w (ash w -8) i (+ i 1)))))))
+                    (setq w (ash w -8) i (1+ i)))))))
           (setq entry (host-code-commit-kern *aes-ctr-hw-scratch* len))
           (when (= entry #xFFFFFFFF) (return-from aes-mode-hw-entry #xFFFFFFFF))
           (setf (aref *aes-ctr-hw-entry* idx) entry)))

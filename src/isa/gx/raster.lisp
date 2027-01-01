@@ -126,7 +126,7 @@
            (type u32 ras tex) (type (unsigned-byte 8) k))
   (case arg
     ((0 2 4 6) (aref tr (+ (* 2 arg) channel)))
-    ((1 3 5 7) (aref tr (+ (* 2 (- arg 1)) 3)))
+    ((1 3 5 7) (aref tr (+ (* 2 (1- arg)) 3)))
     (8 (ch tex channel)) (9 (ch tex 3)) (10 (ch ras channel)) (11 (ch ras 3))
     (12 255) (13 128) (14 k) (t 0)))
 
@@ -543,7 +543,7 @@
         (dotimes (s stages)
           (tev-stage g s c0 c1 (pixel-texel g s la lb lc wa wb wc ia ib ic)))
         ;; the last stage's destinations hold the result
-        (let* ((cd (gx-get g TEV_COLOR dest (* 2 (- stages 1)))) (ad (gx-get g TEV_ALPHA dest (* 2 (- stages 1))))
+        (let* ((cd (gx-get g TEV_COLOR dest (* 2 (1- stages)))) (ad (gx-get g TEV_ALPHA dest (* 2 (1- stages))))
                (tr (fl-tr g))
                (out (rgba (logand (aref tr (* 4 cd)) 255) (logand (aref tr (+ (* 4 cd) 1)) 255)
                           (logand (aref tr (+ (* 4 cd) 2)) 255) (logand (aref tr (+ (* 4 ad) 3)) 255))))
@@ -590,8 +590,8 @@
                        (or (> eca 0) (and (= eca 0) tca)))
               (gx-pixel g (the u32 (- x ox)) (the u32 (- y oy)) (* (float ebc 1.0) fa) (* (float eca 1.0) fa)
                         (* (float eab 1.0) fa) ia ib ic)))
-          (setq x (+ x 1))))
-      (setq y (+ y 1))))
+          (setq x (1+ x))))
+      (setq y (1+ y))))
   nil)
 
 (defun gx-triangle (g ia ib ic)
@@ -633,7 +633,7 @@
   (declare (type flipper g) (type (unsigned-byte 2) slot) (type (unsigned-byte 3) coord) (type single-float s tt q))
   (let ((o (+ (* 24 slot) (* 3 coord))))
     (declare (type u32 o))
-    (setf (aref (fl-vt g) o) s (aref (fl-vt g) (+ o 1)) tt (aref (fl-vt g) (+ o 2)) q))
+    (setf (aref (fl-vt g) o) s (aref (fl-vt g) (1+ o)) tt (aref (fl-vt g) (+ o 2)) q))
   nil)
 
 (defun emit-unculled-quad (g)
@@ -675,8 +675,8 @@
         (set-slot g 0 (- ax ox) (- ay oy) az aw ac0 ac1) (set-slot g 1 (- bx ox) (- by oy) bz bw bc0 bc1)
         (set-slot g 2 (+ bx ox) (+ by oy) bz bw bc0 bc1) (set-slot g 3 (+ ax ox) (+ ay oy) az aw ac0 ac1)
         (dotimes (n 8)
-          (let* ((k (* 3 n)) (as (aref va k)) (at (aref va (+ k 1))) (aq (aref va (+ k 2)))
-                 (bs (aref vb k)) (bt (aref vb (+ k 1))) (bq (aref vb (+ k 2)))
+          (let* ((k (* 3 n)) (as (aref va k)) (at (aref va (1+ k))) (aq (aref va (+ k 2)))
+                 (bs (aref vb k)) (bt (aref vb (1+ k))) (bq (aref vb (+ k 2)))
                  (en (gx-flag COORD_S line (gx-reg g COORD_S (* 2 n))))
                  (da (if en (if (= aq 0.0) loff (* loff aq)) 0.0))
                  (db (if en (if (= bq 0.0) loff (* loff bq)) 0.0)))
@@ -704,7 +704,7 @@
       (set-slot g 0 (- px r) (- py r) pz pw c0 c1) (set-slot g 1 (+ px r) (- py r) pz pw c0 c1)
       (set-slot g 2 (+ px r) (+ py r) pz pw c0 c1) (set-slot g 3 (- px r) (+ py r) pz pw c0 c1)
       (dotimes (n 8)
-        (let* ((k (* 3 n)) (s (aref va k)) (tt (aref va (+ k 1))) (q (aref va (+ k 2)))
+        (let* ((k (* 3 n)) (s (aref va k)) (tt (aref va (1+ k))) (q (aref va (+ k 2)))
                (en (gx-flag COORD_S point (gx-reg g COORD_S (* 2 n))))
                (d (if en (if (= q 0.0) poff (* poff q)) 0.0)))
           (declare (type u32 k) (type single-float s tt q d))

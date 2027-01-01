@@ -382,7 +382,7 @@
   "the 128-bit instruction in SLOT of PROGRAM (544 x 4 words, D0 first)"
   (declare (type (simple-array (unsigned-byte 32) (2176)) program) (type u32 slot))
   (let ((b (* 4 (min slot 543))))
-    (logior (ash (aref program b) 96) (ash (aref program (+ b 1)) 64)
+    (logior (ash (aref program b) 96) (ash (aref program (1+ b)) 64)
             (ash (aref program (+ b 2)) 32) (aref program (+ b 3)))))
 
 (defun vp-mark-reachable (program start seen work)
@@ -397,7 +397,7 @@
   (let ((n 1) (hi start))
     (declare (type u32 n hi))
     (loop while (> n 0) do
-      (setq n (- n 1))
+      (setq n (1- n))
       (let* ((s (aref work n))
              (insn (vp-word program s))
              (fl (vp-sca-flow (vp-decode-sca insn)))
@@ -411,12 +411,12 @@
               (declare (type u32 tg))
               (when (and (< tg 544) (= (aref seen tg) 0))
                 (setf (aref seen tg) 1 (aref work n) tg)
-                (setq n (+ n 1)))))
+                (setq n (1+ n)))))
           (when (and (not (and (or (= fl 1) (= fl 3) (= fl 4)) (= ccnd 7)))
-                     (< (+ s 1) 544) (= (aref seen (+ s 1)) 0))
-            (setf (aref seen (+ s 1)) 1 (aref work n) (+ s 1))
-            (setq n (+ n 1))))))
-    (+ hi 1)))
+                     (< (1+ s) 544) (= (aref seen (1+ s)) 0))
+            (setf (aref seen (1+ s)) 1 (aref work n) (1+ s))
+            (setq n (1+ n))))))
+    (1+ hi)))
 
 (defun vp-step (sh insn)
   "one instruction: the vector operation, then the scalar one; a condition

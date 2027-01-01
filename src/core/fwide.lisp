@@ -55,11 +55,11 @@
            (e (if (if (>= e0 0) (< n (ash den e0)) (< (ash n (- e0)) den)) (- e0 1) e0))
            (s (- 127 e))
            (q (if (>= s 0)
-                  (floor (+ (ash n (+ s 1)) den) (* 2 den))
+                  (floor (+ (ash n (1+ s)) den) (* 2 den))
                   (floor (+ n (ash den (- -1 s))) (ash den (- s))))))
-      (when (= q (ash 1 128)) (setq q (ash 1 127) e (+ e 1)))
+      (when (= q (ash 1 128)) (setq q (ash 1 127) e (1+ e)))
       (logior (ash (if (< num 0) 1 0) 143) (ash (+ e 16383) 128) q)))
-  (defun wide-factorial (n) (if (< n 2) 1 (* n (wide-factorial (- n 1))))))
+  (defun wide-factorial (n) (if (< n 2) 1 (* n (wide-factorial (1- n))))))
 
 (defmacro wide-const (num &optional (den 1))
   "NUM/DEN as :ext144 bits, rounded to nearest at expansion"

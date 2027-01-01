@@ -117,7 +117,7 @@
                 (declare (type u64 v) (type u8 neg in bad))
                 (host-file-close h)
                 ;; one byte past the end closes the last number
-                (dotimes (k (+ size 1))
+                (dotimes (k (1+ size))
                   (let ((c (if (< k size) (mem-read 8 (+ +text+ k)) 32)))
                     (cond ((and (>= c 48) (<= c 57))
                            (setq v (wrap 64 (+ (* v 10) (- c 48))) in 1))
@@ -141,7 +141,7 @@
       (let ((i *opt-more*))
         (loop
           (when (or (/= r fmt-ok) (<= (host-arg i +stage+ +stage-room+) 0)) (return))
-          (setq r (load-numbers i) i (+ i 1)))))
+          (setq r (load-numbers i) i (1+ i)))))
     (when (and (= r fmt-ok) (/= *opt-input* arg-none))
       (let ((h (open-arg *opt-input*)))
         (if (< h 0)

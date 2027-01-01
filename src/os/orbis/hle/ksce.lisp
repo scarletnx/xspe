@@ -278,7 +278,7 @@
             (declare (type u64 r))
             (loop while (< i size) do
               (mem-write 8 (+ buf i) (logand r #xFF))
-              (setq r (ash r -8) i (+ i 1)))))
+              (setq r (ash r -8) i (1+ i)))))
         0)))
 ;; GPO / GPI bitmask registers ([SHADPS4] kernel.cpp)
 (defhle "libkernel" "sceKernelSetGpo" :ret :i32 :args ((bits :u32))
@@ -308,7 +308,7 @@
         (declare (type u64 ms))
         (mem-write 64 out (random-next) :le) (mem-write 64 (+ out 8) (random-next) :le)
         (mem-write 8 out (logand (ash ms -40) #xFF))
-        (mem-write 8 (+ out 1) (logand (ash ms -32) #xFF))
+        (mem-write 8 (1+ out) (logand (ash ms -32) #xFF))
         (mem-write 8 (+ out 2) (logand (ash ms -24) #xFF))
         (mem-write 8 (+ out 3) (logand (ash ms -16) #xFF))
         (mem-write 8 (+ out 4) (logand (ash ms -8) #xFF))
@@ -337,7 +337,7 @@
   (if (= out 0)
       #x80020016
       (let* ((w (wrap 32 id))
-             (i (if (= w 0) *cur-thread* (- w 1))))
+             (i (if (= w 0) *cur-thread* (1- w))))
         (if (or (>= i *thr-count*) (= (aref *thr-state* i) +thr-free+))
             #x80020003
             (progn (dotimes (k 32) (mem-write 8 (+ out k) (aref *thr-name* (+ (* i 32) k))))
@@ -409,7 +409,7 @@
              (declare (type u64 max-f bp n))
              (loop while (and (< n max-f) (> bp #x1000000) (< bp #x100000000)) do
                (mem-write 64 (+ buf (* 8 n)) (mem-read 64 (+ bp 8) :le) :le)
-               (setq n (+ n 1) bp (mem-read 64 bp :le)))
+               (setq n (1+ n) bp (mem-read 64 bp :le)))
              (mem-write 32 num-frames (wrap 32 n) :le)
              0))))
 (defhle "libkernel" "sceKernelGetExceptionHandler" :ret :i32 :args ((sig :i32) (out :addr))

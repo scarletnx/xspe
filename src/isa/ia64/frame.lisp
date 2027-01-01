@@ -119,12 +119,12 @@
 (defun ia64-fr-reverse (cpu from to)
   "FR FROM .. TO-1 in the reverse order; 0"
   (declare (type ia64 cpu) (type (unsigned-byte 8) from to))
-  (let ((f (ia64-fr cpu)) (a from) (b (- to 1)))
+  (let ((f (ia64-fr cpu)) (a from) (b (1- to)))
     (declare (type (signed-byte 16) a b))
     (loop while (< a b)
           do (let ((x (aref f a)))
                (setf (aref f a) (aref f b) (aref f b) x))
-             (setq a (+ a 1) b (- b 1)))
+             (setq a (1+ a) b (1- b)))
     0))
 
 (defun ia64-rotate-view (cpu dfr dpr)

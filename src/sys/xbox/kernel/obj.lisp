@@ -56,7 +56,7 @@
     (when (= (aref *h-kind* i) +h-free+)
       (setf (aref *h-kind* i) kind (aref *h-obj* i) obj (aref *h-aux* i) aux)
       (setq *handles-live* (+ *handles-live* 1))
-      (return (* 4 (+ i 1))))))
+      (return (* 4 (1+ i))))))
 
 (defun handle-slot (h)
   "the slot of handle H, or -1 when it names nothing"

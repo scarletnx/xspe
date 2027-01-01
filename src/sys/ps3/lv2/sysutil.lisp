@@ -101,9 +101,9 @@
     (loop
       (let ((s (wrap 32 (hle-frame-word cpu 2))))
         (declare (type (unsigned-byte 32) s))
-        (loop while (and (< s 4) (= (aref *sysutil-cb-func* s) 0)) do (setq s (+ s 1)))
+        (loop while (and (< s 4) (= (aref *sysutil-cb-func* s) 0)) do (setq s (1+ s)))
         (when (< s 4)
-          (hle-frame-word-set cpu 2 (+ s 1))
+          (hle-frame-word-set cpu 2 (1+ s))
           (hle-tail-call cpu (aref *sysutil-cb-func* s) thunk
                          (hle-frame-word cpu 0) (hle-frame-word cpu 1) (aref *sysutil-cb-data* s))
           (return)))

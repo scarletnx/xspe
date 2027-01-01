@@ -131,18 +131,18 @@
                (out size) (bad 0))
           (declare (type u32 src stop out) (type u8 bad))
           (loop while (and (> src stop) (= bad 0))
-                do (setq src (- src 1))
+                do (setq src (1- src))
                    (let ((flags (mem-read 8 (+ b src))) (bit 0))
                      (declare (type u32 flags bit))
                      (loop while (and (< bit 8) (> src stop) (= bad 0))
                            do (if (not (logbitp 7 flags))
                                   (if (= out 0)
                                       (setq bad 1)
-                                      (progn (setq out (- out 1) src (- src 1))
+                                      (progn (setq out (1- out) src (1- src))
                                              (mem-write 8 (+ b out) (mem-read 8 (+ b src)))))
                                   (if (< src (+ stop 2))
                                       (setq bad 1)
-                                      (let* ((high (mem-read 8 (+ b (- src 1)))) (low (mem-read 8 (+ b (- src 2))))
+                                      (let* ((high (mem-read 8 (+ b (1- src)))) (low (mem-read 8 (+ b (- src 2))))
                                              (dist (+ (logior (ash (logand high 15) 8) low) 3))
                                              (len (+ (ash high -4) 3)))
                                         (declare (type u32 dist len))
@@ -150,11 +150,11 @@
                                         (if (> len out)
                                             (setq bad 1)
                                             (dotimes (i len)
-                                              (setq out (- out 1))
+                                              (setq out (1- out))
                                               (if (>= (+ out dist) size)
                                                   (setq bad 1)
                                                   (mem-write 8 (+ b out) (mem-read 8 (+ b out dist)))))))))
-                              (setq flags (wrap 8 (ash flags 1)) bit (+ bit 1)))))
+                              (setq flags (wrap 8 (ash flags 1)) bit (1+ bit)))))
           (if (= bad 1) 0 size)))))
 
 ;;; ---- the loader ------------------------------------------------------------------------------------
@@ -285,7 +285,7 @@
                (if (or (>= file *fat-files*) (> (hdr32 (+ fat 4)) *card-size*) (< (hdr32 (+ fat 4)) (hdr32 fat)))
                    (progn (say 0 "card: overlay " (udec id) " names a file the image does not hold (" (udec file) ")")
                           (setq bad 1))
-                   (progn (setq n (+ n 1))
+                   (progn (setq n (1+ n))
                           (when (logbitp 24 flags) (setq *ovl-compressed* (+ *ovl-compressed* 1))))))
              (setq at (+ at 32)))
     (if (= bad 1) -1 n)))
@@ -410,7 +410,7 @@
 
 (defmacro cmd32 (i)
   "the four command bytes from I, big-endian"
-  `(logior (ash (aref *card-cmd* ,i) 24) (ash (aref *card-cmd* ,(+ i 1)) 16) (ash (aref *card-cmd* ,(+ i 2)) 8)
+  `(logior (ash (aref *card-cmd* ,i) 24) (ash (aref *card-cmd* ,(1+ i)) 16) (ash (aref *card-cmd* ,(+ i 2)) 8)
            (aref *card-cmd* ,(+ i 3))))
 
 ;;; the eight command bytes, the first of them says which command: the card's start takes plain ones, then KEY1's (their

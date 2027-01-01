@@ -270,7 +270,7 @@
 (defun th1x-widen (now low bits)
   "the 32-bit value nearest to NOW whose low BITS are LOW"
   (declare (type u32 now low bits))
-  (let* ((half (ash 1 (- bits 1))) (d (ldb (byte bits 0) (wrap 32 (- low now)))))
+  (let* ((half (ash 1 (1- bits))) (d (ldb (byte bits 0) (wrap 32 (- low now)))))
     (declare (type u32 half d))
     (wrap 32 (if (< d half) (+ now d) (- (+ now d) (ash 1 bits))))))
 
@@ -302,7 +302,7 @@
     (dotimes (b 32 0)
       (when (logbitp b mask)
         (when (= left 0) (return b))
-        (setq left (- left 1))))))
+        (setq left (1- left))))))
 
 (defcommands host1x-cdma :width 32 :state (tegra-host1x h) :with ((c u32))
   :word (th1x-ch h c :word) :left (th1x-ch h c :left) :at (th1x-ch h c :at)
@@ -385,7 +385,7 @@
           (let ((n 0))
             (declare (type u32 n))
             (loop while (= (th1x-channel-step h c) 1) do
-              (setq went 1 n (+ n 1))
+              (setq went 1 n (1+ n))
               (when (>= n +th1x-run-words+)
                 (dev-refuse h 7 "tegra host1x: channel " (udec c) " never reaches the end of its commands: it stops")
                 (setf (th1x-ch h c :ctrl) (logior (th1x-ch h c :ctrl) 1))))))))

@@ -80,7 +80,7 @@
   (declare (type u32 buf size))
   (if (and (>= size 52)
            (= (mem-read 8 buf) #x7F)
-           (= (mem-read 8 (+ buf 1)) #x45)
+           (= (mem-read 8 (1+ buf)) #x45)
            (= (mem-read 8 (+ buf 2)) #x4C)
            (= (mem-read 8 (+ buf 3)) #x46))
       (elf-parse-sh buf size)

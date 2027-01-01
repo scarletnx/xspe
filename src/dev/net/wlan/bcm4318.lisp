@@ -139,7 +139,7 @@
   (let ((ctl (wl-reg w 1 #x160)))
     (declare (type u32 ctl))
     (when (logbitp bit ctl)
-      (setf (wl-reg w 1 #x160) (logior (logand ctl #xFFFF0000) (logand (+ ctl 1) #xFFFF)))))
+      (setf (wl-reg w 1 #x160) (logior (logand ctl #xFFFF0000) (logand (1+ ctl) #xFFFF)))))
   nil)
 
 (defun wl-phy-at (w)

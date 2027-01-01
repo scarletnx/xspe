@@ -33,7 +33,7 @@
   (declare (type u32 v align))
   (let ((a (if (= align 0) 4096 align)))
     (declare (type u32 a))
-    (logand (wrap 32 (+ v (- a 1))) (wrap 32 (lognot (- a 1))))))
+    (logand (wrap 32 (+ v (1- a))) (wrap 32 (lognot (1- a))))))
 
 (defun record-alloc (base size kind)
   (declare (type u32 base size) (type u8 kind))

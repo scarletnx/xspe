@@ -178,11 +178,11 @@
   "entry I of EDGE's list taken out, those after it moved up"
   (declare (type (unsigned-byte 32) edge i))
   (let ((b (* edge 16)) (n (aref *vbl-n* edge)))
-    (loop for j from i below (- n 1) do
+    (loop for j from i below (1- n) do
       (setf (aref *vbl-func* (+ b j)) (aref *vbl-func* (+ b j 1))
             (aref *vbl-arg* (+ b j)) (aref *vbl-arg* (+ b j 1))
             (aref *vbl-prio* (+ b j)) (aref *vbl-prio* (+ b j 1))))
-    (setf (aref *vbl-n* edge) (- n 1)))
+    (setf (aref *vbl-n* edge) (1- n)))
   nil)
 
 (defun iop-vblank-register (edge prio func arg)
@@ -206,7 +206,7 @@
                          (aref *vbl-arg* (+ b j)) (aref *vbl-arg* (+ b j -1))
                          (aref *vbl-prio* (+ b j)) (aref *vbl-prio* (+ b j -1)))))
                (setf (aref *vbl-func* (+ b at)) func (aref *vbl-arg* (+ b at)) arg (aref *vbl-prio* (+ b at)) prio
-                     (aref *vbl-n* e) (+ n 1))
+                     (aref *vbl-n* e) (1+ n))
                0)))))
 
 (defun iop-vblank-release (edge func)
@@ -236,7 +236,7 @@
                 (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vblank+)
                            (= (aref *ithr-wid* i) e))
                   (iop-release i 0)))
-              (setq *vbl-level* (+ e 1) *vbl-pos* (+ *vbl-pos* 1)))
+              (setq *vbl-level* (1+ e) *vbl-pos* (+ *vbl-pos* 1)))
             (progn
               (iop-call-guest (aref *vbl-func* k) (aref *vbl-arg* k) 0 0 +iop-cont-vblank+)
               (return))))))
@@ -306,17 +306,17 @@
                                (aref *fpl-blocks* k) n (aref *fpl-size* k) (* bsize n) (aref *fpl-tail* k) 0
                                (aref *fpl-free* k) 0 (aref *fpl-attr* k) attr (aref *fpl-option* k) (iop-mem32 (+ param 4)))
                          (dotimes (b n) (iop-fpl-give k (+ mem (* b bsize))))
-                         (+ k 1)))))))))
+                         (1+ k)))))))))
 
 (defiop "thfpool" ("DeleteFpl")
   (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
-        ((or (= id 0) (> id 32) (= (aref *fpl-used* (- id 1)) 0)) -412)
-        (t (iop-free (aref *fpl-mem* (- id 1))) (setf (aref *fpl-used* (- id 1)) 0) 0)))
+        ((or (= id 0) (> id 32) (= (aref *fpl-used* (1- id)) 0)) -412)
+        (t (iop-free (aref *fpl-mem* (1- id))) (setf (aref *fpl-used* (1- id)) 0) 0)))
 
 (defiop "thfpool" ("pAllocateFpl")
   (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
-        ((or (= id 0) (> id 32) (= (aref *fpl-used* (- id 1)) 0)) -412)
-        (t (let* ((k (- id 1)) (tail (aref *fpl-tail* k)))
+        ((or (= id 0) (> id 32) (= (aref *fpl-used* (1- id)) 0)) -412)
+        (t (let* ((k (1- id)) (tail (aref *fpl-tail* k)))
              (if (= tail 0)
                  +ke-no-memory+
                  (let ((head (iop-mem32 tail)))
@@ -328,8 +328,8 @@
 
 (defiop "thfpool" ("FreeFpl")
   (cond ((= *iop-in-intr* 1) +ke-illegal-context+)
-        ((or (= id 0) (> id 32) (= (aref *fpl-used* (- id 1)) 0)) -412)
-        (t (let ((k (- id 1)))
+        ((or (= id 0) (> id 32) (= (aref *fpl-used* (1- id)) 0)) -412)
+        (t (let ((k (1- id)))
              (if (or (< block (aref *fpl-mem* k)) (>= block (+ (aref *fpl-mem* k) (aref *fpl-size* k))))
                  -426
                  (progn (iop-fpl-give k block) 0))))))
@@ -363,9 +363,9 @@
   (when (and (/= c 0) (>= size #x29))
     (let* ((units (ash (wrap 32 (- size 16)) -3)) (end (wrap 32 (+ c 8 (* 8 units)))))
       (declare (type (unsigned-byte 32) units end))
-      (iop-mem-write32 c (wrap 32 (- c 1))) (iop-mem-write32 (+ c 4) size) (iop-mem-write32 (+ c 8) 0)
+      (iop-mem-write32 c (wrap 32 (1- c))) (iop-mem-write32 (+ c 4) size) (iop-mem-write32 (+ c 8) 0)
       (iop-mem-write32 (+ c 12) (+ c 16))
-      (iop-mem-write32 (+ c 16) end) (iop-mem-write32 (+ c 20) (wrap 32 (- units 1)))
+      (iop-mem-write32 (+ c 16) end) (iop-mem-write32 (+ c 20) (wrap 32 (1- units)))
       (iop-mem-write32 end (+ c 16)) (iop-mem-write32 (wrap 32 (+ end 4)) 0)))
   nil)
 
@@ -383,7 +383,7 @@
 
 (defun heap-chunk-ok (c)
   (declare (type (unsigned-byte 32) c))
-  (and (/= c 0) (= (iop-mem32 c) (wrap 32 (- c 1)))))
+  (and (/= c 0) (= (iop-mem32 c) (wrap 32 (1- c)))))
 
 (defun heap-chunk-alloc (c n)
   "heaplib's chunk allocation of N bytes in chunk C: the first fragment large enough, from the one after the last
@@ -485,7 +485,7 @@
 (defun heap-free-size (heap)
   "heaplib's HeapTotalFreeSize: the bytes all chunks of HEAP have free, past the headers -> that, or -4 with no heap"
   (declare (type (unsigned-byte 32) heap))
-  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (+ heap 1))))
+  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (1+ heap))))
       (wrap 32 -4)
       (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)) (total 0))
         (declare (type (unsigned-byte 32) head item total))
@@ -505,7 +505,7 @@
          (heap (iop-alloc mode n 0)))
     (declare (type (unsigned-byte 32) n mode heap))
     (unless (= heap 0)
-      (iop-mem-write32 heap (wrap 32 (+ heap 1)))
+      (iop-mem-write32 heap (wrap 32 (1+ heap)))
       (iop-mem-write32 (wrap 32 (+ heap 4)) (logior (if (logbitp 0 flag) n 0) mode))
       (iop-mem-write32 (wrap 32 (+ heap 8)) (wrap 32 (+ heap 8)))
       (iop-mem-write32 (wrap 32 (+ heap 12)) (wrap 32 (+ heap 8)))
@@ -515,7 +515,7 @@
 (defun heap-alloc (heap n)
   "heaplib's AllocHeapMemory: try each chunk in HEAP's circular list, growing from sysmem when enabled -> block or 0"
   (declare (type (unsigned-byte 32) heap n))
-  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (+ heap 1))))
+  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (1+ heap))))
       0
       (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)))
         (declare (type (unsigned-byte 32) head item))
@@ -553,7 +553,7 @@
   "heaplib's FreeHeapMemory: free PTR from its chunk, returning an emptied extra chunk to sysmem -> 0, -4 with no
    heap, -1 when PTR is no block of it"
   (declare (type (unsigned-byte 32) heap ptr))
-  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (+ heap 1))))
+  (if (or (= heap 0) (/= (iop-mem32 heap) (wrap 32 (1+ heap))))
       (wrap 32 -4)
       (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)))
         (declare (type (unsigned-byte 32) head item))
@@ -578,7 +578,7 @@
 (defun heap-delete (heap)
   "heaplib's DeleteHeap: invalidate and free every grown chunk and the heap's own sysmem block"
   (declare (type (unsigned-byte 32) heap))
-  (when (and (/= heap 0) (= (iop-mem32 heap) (wrap 32 (+ heap 1))))
+  (when (and (/= heap 0) (= (iop-mem32 heap) (wrap 32 (1+ heap))))
     (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)))
       (declare (type (unsigned-byte 32) head item))
       (iop-mem-write32 heap 0)
@@ -615,12 +615,12 @@
     (declare (type (unsigned-byte 32) n))
     (loop for i from 1 below +iop-thr-max+ do
       (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vpl+) (= (aref *ithr-wid* i) k))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun iop-vpl-valid (id)
   (declare (type (unsigned-byte 32) id))
-  (if (and (>= id 1) (<= id 32) (= (aref *vpl-used* (- id 1)) 1)) id 0))
+  (if (and (>= id 1) (<= id 32) (= (aref *vpl-used* (1- id)) 1)) id 0))
 
 (defiop "thvpool" ("CreateVpl")
   (if (/= *iop-in-intr* 0)
@@ -634,7 +634,7 @@
               (t (let ((h (heap-create size (ash (logand attr #x200) -8))))
                    (setf (aref *vpl-used* j) 1 (aref *vpl-heap* j) h (aref *vpl-attr* j) attr
                          (aref *vpl-option* j) (iop-mem32 (+ param 4)) (aref *vpl-size* j) (heap-free-size h))
-                   (+ j 1)))))))
+                   (1+ j)))))))
 
 (defiop "thvpool" ("DeleteVpl")
   (let ((k (iop-vpl-valid id)))
@@ -646,9 +646,9 @@
                (loop for i from 1 below +iop-thr-max+ do
                  (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-vpl+)
                             (= (aref *ithr-wid* i) k))
-                   (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (+ n 1))))
-               (heap-delete (aref *vpl-heap* (- k 1)))
-               (setf (aref *vpl-used* (- k 1)) 0)
+                   (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (1+ n))))
+               (heap-delete (aref *vpl-heap* (1- k)))
+               (setf (aref *vpl-used* (1- k)) 0)
                (iop-return 0)
                (unless (= n 0) (iop-preempt)))))))
 
@@ -657,9 +657,9 @@
     (declare (type (unsigned-byte 32) k))
     (cond ((/= *iop-in-intr* (if (= fn 8) 1 0)) (iop-return (wrap 32 +ke-illegal-context+)))
           ((= k 0) (iop-return (wrap 32 +ke-unknown-vplid+)))
-          ((and (/= fn 8) (or (= size 0) (< (sext 32 (aref *vpl-size* (- k 1))) (sext 32 size))))
+          ((and (/= fn 8) (or (= size 0) (< (sext 32 (aref *vpl-size* (1- k))) (sext 32 size))))
            (iop-return (wrap 32 +ke-illegal-memsize+)))
-          (t (let ((m (heap-alloc (aref *vpl-heap* (- k 1)) size)))
+          (t (let ((m (heap-alloc (aref *vpl-heap* (1- k)) size)))
                (declare (type (unsigned-byte 32) m))
                (cond ((/= m 0) (iop-return m))
                      ((/= fn 6) (iop-return (wrap 32 +ke-no-memory+)))
@@ -671,12 +671,12 @@
     (declare (type (unsigned-byte 32) k))
     (cond ((/= *iop-in-intr* 0) (iop-return (wrap 32 +ke-illegal-context+)))
           ((= k 0) (iop-return (wrap 32 +ke-unknown-vplid+)))
-          ((/= (heap-free (aref *vpl-heap* (- k 1)) block) 0) (iop-return (wrap 32 -1)))
-          (t (let ((w (iop-first-waiter +tsw-vpl+ k (logand (aref *vpl-attr* (- k 1)) 1))))
+          ((/= (heap-free (aref *vpl-heap* (1- k)) block) 0) (iop-return (wrap 32 -1)))
+          (t (let ((w (iop-first-waiter +tsw-vpl+ k (logand (aref *vpl-attr* (1- k)) 1))))
                (declare (type (unsigned-byte 32) w))
                (iop-return 0)
                (unless (= w 0)
-                 (let ((m (heap-alloc (aref *vpl-heap* (- k 1)) (aref *iop-ctx* (+ (* w 40) 2)))))
+                 (let ((m (heap-alloc (aref *vpl-heap* (1- k)) (aref *iop-ctx* (+ (* w 40) 2)))))
                    (declare (type (unsigned-byte 32) m))
                    (unless (= m 0) (iop-release w m) (iop-preempt)))))))))
 
@@ -685,10 +685,10 @@
     (declare (type (unsigned-byte 32) k))
     (cond ((/= *iop-in-intr* (if (= fn 12) 1 0)) +ke-illegal-context+)
           ((= k 0) +ke-unknown-vplid+)
-          (t (iop-mem-write32 info (aref *vpl-attr* (- k 1)))
-             (iop-mem-write32 (+ info 4) (aref *vpl-option* (- k 1)))
-             (iop-mem-write32 (+ info 8) (aref *vpl-size* (- k 1)))
-             (iop-mem-write32 (+ info 12) (heap-free-size (aref *vpl-heap* (- k 1))))
+          (t (iop-mem-write32 info (aref *vpl-attr* (1- k)))
+             (iop-mem-write32 (+ info 4) (aref *vpl-option* (1- k)))
+             (iop-mem-write32 (+ info 8) (aref *vpl-size* (1- k)))
+             (iop-mem-write32 (+ info 12) (heap-free-size (aref *vpl-heap* (1- k))))
              (iop-mem-write32 (+ info 16) (iop-vpl-waiters k))
              0))))
 
@@ -703,7 +703,7 @@
   (declare (type (unsigned-byte 32) i))
   (let ((v (aref *iop-mod-start* i)))
     (cond ((/= v #xFFFFFFFF) (if (= (logand v 3) 2) #x13 3))
-          ((= *iop-mod-starting* (+ i 1)) 2)
+          ((= *iop-mod-starting* (1+ i)) 2)
           (t 1))))
 
 (defun iop-mod-ids (name buf size countp)
@@ -716,8 +716,8 @@
     (loop for i from (- *iop-mods* 1) downto 0 do
       (when (and (/= (logand (aref *iop-mod-start* i) 3) 1)
                  (or (= name 0) (= (iop-strcmp name (+ +iop-mod-names+ (* 64 i))) 0)))
-        (when (< n size) (iop-mem-write32 (+ buf (* 4 n)) (+ i 1)))
-        (setq n (+ n 1))))
+        (when (< n size) (iop-mem-write32 (+ buf (* 4 n)) (1+ i)))
+        (setq n (1+ n))))
     (unless (= countp 0) (iop-mem-write32 countp n))
     (min n size)))
 
@@ -727,9 +727,9 @@
   (iop-mod-ids 0 buf size countp))
 
 (defiop "modload" ("ReferModuleStatus")
-  (if (or (= id 0) (> id *iop-mods*) (= (logand (aref *iop-mod-start* (- id 1)) 3) 1))
+  (if (or (= id 0) (> id *iop-mods*) (= (logand (aref *iop-mod-start* (1- id)) 3) 1))
       -202
-      (let ((i (- id 1)))
+      (let ((i (1- id)))
         (guest-move (iop-cstr status) (iop-flat (+ +iop-mod-names+ (* 64 i))) 56)
         (iop-mem-write32 (+ status 56) (logior (logand (aref *iop-mod-version* i) #xFFFF)
                                                (ash (iop-mod-flags i) 16)))
@@ -749,7 +749,7 @@
     (dotimes (i *iop-mods*)
       (when (and (/= (logand (aref *iop-mod-start* i) 3) 1)
                  (= (iop-strcmp name (+ +iop-mod-names+ (* 64 i))) 0))
-        (setq r (+ i 1))))
+        (setq r (1+ i))))
     (if (= r 0) -202 r)))
 
 (define-iop-lib-dispatch iop-modload 14 "modload")
@@ -792,7 +792,7 @@
 (defun iop-tim-id (k)
   "a timer id: the counter + 1 in bits 28-31, its COUNT register's address >> 4 below"
   (declare (type (unsigned-byte 32) k))
-  (logior (ash (+ k 1) 28) (ash (icnt-addr k) -4)))
+  (logior (ash (1+ k) 28) (ash (icnt-addr k) -4)))
 
 (defun iop-tim-index (id)
   "timer id ID's counter, or 6"

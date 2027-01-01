@@ -191,7 +191,7 @@
             (aref *cpu-rt-l3* i) l3-kib
             (aref *cpu-rt-cap* i) (if (> capacity 0) capacity 1024)
             (aref *cpu-rt-kind* i) kind-key
-            *cpu-rt-nclusters* (+ i 1)))
+            *cpu-rt-nclusters* (1+ i)))
     i))
 
 (defun cpu-rt-topo-count ()

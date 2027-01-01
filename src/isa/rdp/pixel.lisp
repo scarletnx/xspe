@@ -115,7 +115,7 @@
     (declare (type u8 e))
     (loop for k from 1 below 8 do
       (when (< z (aref *z-base* k))
-        (setq e (- k 1))
+        (setq e (1- k))
         (return)))
     (logior (ash e 13) (ash (logand (ash (- z (aref *z-base* e)) (- (aref *z-shift* e))) #x7FF) 2))))
 
@@ -158,7 +158,7 @@
         (t (let ((r 0))
              (declare (type u32 r))
              (loop for k from 13 downto 0 do
-               (when (logbitp k sum) (setq r (ash 1 (+ k 1))) (return)))
+               (when (logbitp k sum) (setq r (ash 1 (1+ k))) (return)))
              r))))
 
 (defun top-bit16 (v)
@@ -238,7 +238,7 @@
    which only the chroma key sees), alpha as nine bits"
   (declare (type rdp rdp) (type u8 cyc))
   (let* ((px (rdp-px rdp)) (cc (px-cc px)) (mux (px-mux px)) (m (* 8 cyc))
-         (a (* 4 (aref mux m))) (b (* 4 (aref mux (+ m 1)))) (c (* 4 (aref mux (+ m 2)))) (d (* 4 (aref mux (+ m 3))))
+         (a (* 4 (aref mux m))) (b (* 4 (aref mux (1+ m)))) (c (* 4 (aref mux (+ m 2)))) (d (* 4 (aref mux (+ m 3))))
          (o (* 4 +cc-out+)))
     (dotimes (ch 3)
       (setf (aref cc (+ o ch))
@@ -259,14 +259,14 @@
 (defmacro blend-source (bm k sel last)
   "the blender bank's place of the colour P (SEL 0) or M (SEL 2) of cycle LAST selects"
   `(let ((x (aref ,bm (+ ,k ,sel))))
-     (* 4 (if (= x 0) (if (on ,last) +bl-blended+ +bl-pixel+) (+ x 1)))))
+     (* 4 (if (= x 0) (if (on ,last) +bl-blended+ +bl-pixel+) (1+ x)))))
 
 (defun blend-cycle (rdp cyc divide out)
   "(P * a + M * b) / (a + b) with five-bit weights into the blender's bank at OUT; with
    blending forced the sum is taken as 32, otherwise the chip divides (DIVIDE)"
   (declare (type rdp rdp) (type u8 cyc divide out))
   (let* ((px (rdp-px rdp)) (bl (px-bl px)) (bm (px-blm px)) (k (* 4 cyc))
-         (sela (aref bm (+ k 1))) (selb (aref bm (+ k 3)))
+         (sela (aref bm (1+ k))) (selb (aref bm (+ k 3)))
          (p (blend-source bm k 0 cyc))
          (mm (blend-source bm k 2 cyc))
          (fa (case sela
@@ -284,7 +284,7 @@
     (when (= selb 1)
       (setq wa (logand (ash wa (- (px-zsa px))) #x3C)
             wb (logior (ash wb (- (px-zsb px))) 3)))
-    (let ((mulb (+ wb 1)))
+    (let ((mulb (1+ wb)))
       (dotimes (ch 3)
         (let ((v (+ (* (aref bl (+ p ch)) wa) (* (aref bl (+ mm ch)) mulb))))
           (setf (aref bl (+ out ch))
@@ -353,7 +353,7 @@
   (if (<= w 0)
       #x7FFF
       (let* ((up (- 15 (integer-length w))) (n (logand (ash w up) #x3FFF)) (i (ash n -8)) (p (aref *reciprocal* i))
-             (by (+ p (ash (* (- (aref *reciprocal* (+ i 1)) p) (logand n 255)) -8))))
+             (by (+ p (ash (* (- (aref *reciprocal* (1+ i)) p) (logand n 255)) -8))))
         (declare (type s32 up n i p by))
         (max -32768 (min 32767 (ash (* c by) (- up 13)))))))
 
@@ -436,7 +436,7 @@
                 (when (< v keyalpha) (setq keyalpha v))))
             (setq keyalpha (max 0 (min #xFF keyalpha)))
             (set-colour bl 0 (aref *clamp9* (logand (aref cc ka) #x1FF))
-                        (aref *clamp9* (logand (aref cc (+ ka 1)) #x1FF))
+                        (aref *clamp9* (logand (aref cc (1+ ka)) #x1FF))
                         (aref *clamp9* (logand (aref cc (+ ka 2)) #x1FF)) 0))
           (set-colour bl 0 (aref *clamp9* (ash (cc-ref cc +cc-out+ 0) -8)) (aref *clamp9* (ash (cc-ref cc +cc-out+ 1) -8))
                       (aref *clamp9* (ash (cc-ref cc +cc-out+ 2) -8)) 0))
@@ -490,12 +490,12 @@
                 (let ((opaque (and (on (px-partial-reject px)) (>= (aref bl 3) #xFF))))
                   (if (or (not (on (px-zblend px))) opaque)
                       (let ((p (blend-source bm k 0 last)))
-                        (setq r (aref bl p) g (aref bl (+ p 1)) b (aref bl (+ p 2))))
+                        (setq r (aref bl p) g (aref bl (1+ p)) b (aref bl (+ p 2))))
                       (progn
                         (blend-cycle rdp last (bool (not (on (px-force-blend px)))) (* 4 +bl-out+))
                         (setq r (cc-ref bl +bl-out+ 0) g (cc-ref bl +bl-out+ 1) b (cc-ref bl +bl-out+ 2)))))
                 (let ((m (blend-source bm k 2 last)))
-                  (setq r (aref bl m) g (aref bl (+ m 1)) b (aref bl (+ m 2))))))
+                  (setq r (aref bl m) g (aref bl (1+ m)) b (aref bl (+ m 2))))))
           (setq r (logand r #xFF) g (logand g #xFF) b (logand b #xFF))
           (let ((rgbd (px-rgb-dither px)))
             (cond ((= rgbd 2)
@@ -505,7 +505,7 @@
                    (setq r (dither-channel r cdith) g (dither-channel g cdith) b (dither-channel b cdith)))))
           ;; the coverage stored with the pixel
           (let ((final (case (px-cvg-dest px)
-                         (0 (let ((f (if (on (px-zblend px)) (+ cvg memcvg) (- cvg 1))))
+                         (0 (let ((f (if (on (px-zblend px)) (+ cvg memcvg) (1- cvg))))
                               (if (logbitp 3 f) 7 (logand f 7))))
                          (1 (logand (+ cvg memcvg) 7))
                          (2 7)

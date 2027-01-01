@@ -137,7 +137,7 @@
             (declare (type :size i))
             (loop while (< i N) do
               ("ranges::swap" (op "[]" a i) (op "[]" b i))
-              (setq i (+ i 1)))))
+              (setq i (1+ i)))))
         (:call ((a (:ref T)) (b (:ref T))) :void
           (:template ((:type T)) :constexpr t
            :requires (and ("move_constructible" T) ("assignable_from" (:ref T) T)

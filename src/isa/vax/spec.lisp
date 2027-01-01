@@ -57,8 +57,8 @@
        (let ((n (wrap 4 ,loc)))
          ,(case bytes
             ((1 2 4) `(wrap ,(* 8 bytes) (reg r n)))
-            (8 `(logior (reg r n) (ash (reg r (+ n 1)) 32)))
-            (t `(logior (reg r n) (ash (reg r (+ n 1)) 32) (ash (reg r (+ n 2)) 64) (ash (reg r (+ n 3)) 96)))))
+            (8 `(logior (reg r n) (ash (reg r (1+ n)) 32)))
+            (t `(logior (reg r n) (ash (reg r (1+ n)) 32) (ash (reg r (+ n 2)) 64) (ash (reg r (+ n 3)) 96)))))
        (rd ,(* 8 bytes) (loc-val ,loc))))
 
 ;; write the BYTES-byte V at LOC

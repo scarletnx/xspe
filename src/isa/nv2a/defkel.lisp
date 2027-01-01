@@ -68,7 +68,7 @@
       (error "~A: ~S is not a Kelvin method address" name base))
     (unless (and (integerp stride) (>= stride 4) (= (logcount stride) 1))
       (error "~A: the stride ~S is not a power of two" name stride))
-    (unless (<= (+ base (* (- count 1) stride)) #x1FFC)
+    (unless (<= (+ base (* (1- count) stride)) #x1FFC)
       (error "~A: elements beyond the method space" name))
     (dotimes (i count)
       (let ((m (kel-method-at (+ base (* i stride)))))

@@ -145,7 +145,7 @@
   (let ((s (obj-find timer-id obj-timer)) (q (obj-find queue-id obj-equeue)))
     (cond ((or (= s obj-max) (= q obj-max)) cell_esrch)
           ((/= (tm-queue s) 0) cell_eisconn)
-          (t (setf (tm-queue s) (+ q 1) (aref *obj-name* s) name (tm-data1 s) data1 (tm-data2 s) data2)
+          (t (setf (tm-queue s) (1+ q) (aref *obj-name* s) name (tm-data1 s) data1 (tm-data2 s) data2)
              cell_ok))))
 
 (deflv2 76 "sys_timer_disconnect_event_queue" ((timer-id u32))
@@ -176,7 +176,7 @@
   (let ((stopped 0))
     (declare (type (unsigned-byte 8) stopped))
     (dotimes (i obj-max)
-      (when (and (= (aref *obj-kind* i) obj-timer) (= (tm-queue i) (+ q 1)))
+      (when (and (= (aref *obj-kind* i) obj-timer) (= (tm-queue i) (1+ q)))
         (setf (tm-queue i) 0 (tm-state i) sys_timer_state_stop)
         (setq stopped 1)))
     (when (/= stopped 0) (timer-recompute))

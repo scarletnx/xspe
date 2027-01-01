@@ -33,7 +33,7 @@
   "the slot the guest path S names (\"bu00:\" 0, \"bu10:\" 1), 2 for a multitap's card (\"bu01:\" ..., none
    here), or 3 when S is no card's"
   (declare (type u32 s))
-  (if (and (= (logior (rd8 s) 32) 98) (= (logior (rd8 (+ s 1)) 32) 117)
+  (if (and (= (logior (rd8 s) 32) 98) (= (logior (rd8 (1+ s)) 32) 117)
            (or (= (rd8 (+ s 2)) 48) (= (rd8 (+ s 2)) 49)) (>= (rd8 (+ s 3)) 48) (<= (rd8 (+ s 3)) 51)
            (= (rd8 (+ s 4)) 58))
       (if (= (rd8 (+ s 3)) 48) (- (rd8 (+ s 2)) 48) 2)
@@ -42,13 +42,13 @@
 (defun bu-dir (p i)
   "the offset in *CARD-DATA* of slot P's directory frame for block I+1"
   (declare (type u32 p i))
-  (+ (* p card-bytes) (* (+ i 1) 128)))
+  (+ (* p card-bytes) (* (1+ i) 128)))
 
 (defun bu-state (p i) (declare (type u32 p i)) (aref *card-data* (bu-dir p i)))
 
 (defun bu-u32 (o)
   (declare (type u32 o))
-  (logior (aref *card-data* o) (ash (aref *card-data* (+ o 1)) 8) (ash (aref *card-data* (+ o 2)) 16)
+  (logior (aref *card-data* o) (ash (aref *card-data* (1+ o)) 8) (ash (aref *card-data* (+ o 2)) 16)
           (ash (aref *card-data* (+ o 3)) 24)))
 
 (defun bu-set-u32 (o v)
@@ -63,8 +63,8 @@
 (defun bu-save-dir (p i)
   "slot P's directory frame for block I+1: its checksum, then the card's file"
   (declare (type u32 p i))
-  (card-frame-checksum p (+ i 1))
-  (card-save-frame p (+ i 1))
+  (card-frame-checksum p (1+ i))
+  (card-save-frame p (1+ i))
   nil)
 
 (defun bu-ready-p (p)
@@ -81,9 +81,9 @@
     (declare (type u32 n))
     (loop while (and (< n 20) (/= (rd8 (+ name n)) 0) (not (and (= star 1) (= (rd8 (+ name n)) 42)))) do
       (setf (aref *bu-pattern* n) (rd8 (+ name n)))
-      (setq n (+ n 1)))
+      (setq n (1+ n)))
     (when (and (= star 1) (< n 20) (= (rd8 (+ name n)) 42))
-      (loop while (< n 20) do (setf (aref *bu-pattern* n) 63) (setq n (+ n 1))))
+      (loop while (< n 20) do (setf (aref *bu-pattern* n) 63) (setq n (1+ n))))
     (setf (aref *bu-pattern* n) 0))
   nil)
 
@@ -95,7 +95,7 @@
     (loop while (and (= ok 1) (< k 21) (/= (aref *card-data* (+ o k)) 0)) do
       (unless (or (= (aref *bu-pattern* (min k 20)) 63) (= (aref *bu-pattern* (min k 20)) (aref *card-data* (+ o k))))
         (setq ok 0))
-      (setq k (+ k 1)))
+      (setq k (1+ k)))
     (and (= ok 1) (> k 0) (or (>= k 20) (= (aref *bu-pattern* k) 0) (= (aref *bu-pattern* k) 63)))))
 
 (defun bu-find (p from)
@@ -114,7 +114,7 @@
   (declare (type u32 p blocks))
   (let ((free 0) (want (max blocks 1)) (first #xFFFFFFFF) (prev 0) (n 0))
     (declare (type u32 free want first prev n))
-    (dotimes (i 15) (when (= (logand (bu-state p i) bu-free-mask) #xA0) (setq free (+ free 1))))
+    (dotimes (i 15) (when (= (logand (bu-state p i) bu-free-mask) #xA0) (setq free (1+ free))))
     (if (> want free)
         #xFFFFFFFF
         (progn
@@ -122,7 +122,7 @@
             (when (and (< n want) (= (logand (bu-state p i) bu-free-mask) #xA0))
               (let ((o (bu-dir p i)))
                 (dotimes (k 127) (setf (aref *card-data* (+ o k)) 0))
-                (setf (aref *card-data* o) (cond ((= n 0) #x51) ((= (+ n 1) want) #x53) (t #x52))
+                (setf (aref *card-data* o) (cond ((= n 0) #x51) ((= (1+ n) want) #x53) (t #x52))
                       (aref *card-data* (+ o 8)) #xFF (aref *card-data* (+ o 9)) #xFF)
                 (if (= n 0)
                     (progn
@@ -136,7 +136,7 @@
                     (let ((po (bu-dir p prev)))
                       (setf (aref *card-data* (+ po 8)) i (aref *card-data* (+ po 9)) 0)
                       (bu-save-dir p prev)))
-                (setq prev i n (+ n 1)))))
+                (setq prev i n (1+ n)))))
           (bu-save-dir p prev)
           first))))
 
@@ -159,7 +159,7 @@
                    (if (= e #xFFFFFFFF)
                        (file-fail ferr-nospace)
                        (progn
-                         (setf (aref *fd-used* fd) 1 (aref *fd-dev* fd) (+ p 1) (aref *fd-mode* fd) mode
+                         (setf (aref *fd-used* fd) 1 (aref *fd-dev* fd) (1+ p) (aref *fd-mode* fd) mode
                                (aref *fd-lba* fd) e (aref *fd-size* fd) (bu-u32 (+ (bu-dir p e) 4))
                                (aref *fd-pos* fd) 0 (aref *fd-err* fd) 0)
                          fd)))))))))
@@ -169,7 +169,7 @@
    were the other card's), and a search on it is over"
   (declare (type u32 p))
   (dotimes (fd max-fds)
-    (when (and (/= (aref *fd-used* fd) 0) (= (aref *fd-dev* fd) (+ p 1))) (setf (aref *fd-size* fd) 0)))
+    (when (and (/= (aref *fd-used* fd) 0) (= (aref *fd-dev* fd) (1+ p))) (setf (aref *fd-size* fd) 0)))
   (when (= *bu-find-slot* p) (setq *bu-find-slot* 2))
   nil)
 
@@ -179,7 +179,7 @@
   (let ((b e))
     (declare (type u32 b))
     (dotimes (k (floor sector 64)) (setq b (logand (bu-next p b) #xFF)))
-    (+ (* (+ b 1) 64) (mod sector 64))))
+    (+ (* (1+ b) 64) (mod sector 64))))
 
 (defun bu-transfer (fd buf len write)
   "read (WRITE 0) or write (1) of LEN bytes at BUF, whole sectors from the descriptor's position -> the bytes
@@ -232,7 +232,7 @@
           (wr32 (+ dirent #x14) (logand (bu-state p e) bu-free-mask))
           (wr32 (+ dirent #x18) (bu-u32 (+ o 4)))
           (wr32 (+ dirent #x1C) 0)
-          (wr32 (+ dirent #x20) (* (+ e 1) 64))
+          (wr32 (+ dirent #x20) (* (1+ e) 64))
           (wr32 (+ dirent #x24) 0)
           ;; the name last, up to its 00h, as [OPENBIOS] strcpy's it: a name of 20 characters ends in the
           ;; attribute's low byte, so a guest's strcmp sees it end there
@@ -267,7 +267,7 @@
                     (let ((next (bu-next p e)))
                       (setf (aref *card-data* (bu-dir p e)) (+ (bu-state p e) #x50))
                       (bu-save-dir p e)
-                      (setq e (if (= next #xFFFF) 15 next) n (+ n 1))))
+                      (setq e (if (= next #xFFFF) 15 next) n (1+ n))))
                   1)))))))
 
 (defun bu-rename (old new)

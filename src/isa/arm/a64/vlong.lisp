@@ -103,7 +103,7 @@
 (defmacro addhn (sub round)
   `(vsized (0 1 2)
      (vnarrow esize ((x rn) (y rm))
-       (ash (+ (,(if sub '- '+) x y) ,(if round '(ash 1 (- esize 1)) 0)) (- esize)))))
+       (ash (+ (,(if sub '- '+) x y) ,(if round '(ash 1 (1- esize)) 0)) (- esize)))))
 (defa64 addhn-advsimd (:doc "addhn") (addhn nil nil))
 (defa64 raddhn-advsimd (:doc "raddhn") (addhn nil t))
 (defa64 subhn-advsimd (:doc "subhn") (addhn t nil))

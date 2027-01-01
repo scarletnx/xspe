@@ -78,7 +78,7 @@
 (defun mb-peek16 (a)
   (declare (type u32 a))
   (logior (ash (m68kb-map-peek8 a) 8)
-          (m68kb-map-peek8 (wrap 32 (+ a 1)))))
+          (m68kb-map-peek8 (wrap 32 (1+ a)))))
 
 (defun mb-peek32 (a)
   (declare (type u32 a))

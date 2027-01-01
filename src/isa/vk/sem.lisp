@@ -208,7 +208,7 @@
         (setf (gs vertex-binding b stride) (vk-in bindings i :stride)
               (gs vertex-binding b input-rate) (vk->gfx input-rate (vk-in bindings i :input-rate))
               (gs vertex-binding b divisor) (vk-in bindings i :divisor))
-        (setq n (max n (+ b 1)))))
+        (setq n (max n (1+ b)))))
     (setf (gs vertex-binding count) n))
   (dotimes (l 16)
     (setf (gs vertex-attribute l enable) 0))
@@ -297,7 +297,7 @@
     (let ((s (vkm-set-count vk)))
       (when (< s (vk-set-capacity))
         (dotimes (b 21) (setf (aref (vkm-set-type vk) (+ (* s 21) b)) 0))
-        (setf (vkm-set-count vk) (+ s 1))
+        (setf (vkm-set-count vk) (1+ s))
         (vk-out sets i (vk-set-handle s)))))
   (vk-value VK_SUCCESS))
 

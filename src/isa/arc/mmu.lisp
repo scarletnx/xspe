@@ -92,7 +92,7 @@
              (setf (arc-tlbindex cpu) (wrap 32 found))
              (let* ((way (logand (arc-tlb-rr cpu) 3))
                     (slot (+ base way)))
-               (setf (arc-tlb-rr cpu) (logand (+ way 1) 3)
+               (setf (arc-tlb-rr cpu) (logand (1+ way) 3)
                      (arc-tlbindex cpu) slot)))))
       ;; TLBProbe (4): search set for VPN + ASID/G match
       ((= op +tlb-cmd-probe+)
@@ -107,7 +107,7 @@
          (dotimes (w 4)
            (let ((slot (+ base w)))
              (when (= (arc-tlb-entry-match-p (aref pd0-arr slot) qpd0 asid shift) 1)
-               (setq hits (+ hits 1)
+               (setq hits (1+ hits)
                      last-hit slot))))
          (cond
            ((= hits 1) (setf (arc-tlbindex cpu) last-hit))
@@ -178,7 +178,7 @@
                                (when (and (/= (logand epd0 +tlbpd0-sz+) 0)
                                           (= (arc-tlb-entry-match-p epd0 va asid shift) 1))
                                  (setq found i hit-pd0 epd0 hit-pd1 (aref pd1-arr i))))
-                             (setq i (+ i 1)))))
+                             (setq i (1+ i)))))
                 (cond
                   ((< found 0)
                    (setf (arc-efa cpu) va

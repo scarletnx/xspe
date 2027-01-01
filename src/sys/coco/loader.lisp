@@ -27,7 +27,7 @@
                (dotimes (i clen)
                  (when (< pos len)
                    (mem-write 8 (+ +ram+ (wrap 16 (+ addr i))) (mem-read 8 (+ buf pos)))
-                   (setq pos (+ pos 1)))))
+                   (setq pos (1+ pos)))))
               (t (return))))))
       ;; Flat Program Pak ROM at C000h
       (let ((n (min len #x3F00)))

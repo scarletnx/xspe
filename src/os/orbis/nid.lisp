@@ -113,7 +113,7 @@
     (dotimes (b blocks)
       (dotimes (i 16)
         (let ((o (+ (* b 64) (* 4 i))))
-          (setf (aref *nid-w* i) (logior (ash (aref *nid-msg* o) 24) (ash (aref *nid-msg* (+ o 1)) 16)
+          (setf (aref *nid-w* i) (logior (ash (aref *nid-msg* o) 24) (ash (aref *nid-msg* (1+ o)) 16)
                                          (ash (aref *nid-msg* (+ o 2)) 8) (aref *nid-msg* (+ o 3))))))
       (loop for i from 16 below 80
             do (let ((x (logxor (aref *nid-w* (- i 3)) (aref *nid-w* (- i 8)) (aref *nid-w* (- i 14)) (aref *nid-w* (- i 16)))))

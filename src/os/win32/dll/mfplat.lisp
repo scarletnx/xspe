@@ -122,7 +122,7 @@
         (declare (type u32 n))
         (when (>= n +mfp-kv-per-attr+) (return-from mfp-kv-put +mfp-e-outofmemory+))
         (setq idx n)
-        (setf (aref *mfp-a-cnt* slot) (+ n 1)
+        (setf (aref *mfp-a-cnt* slot) (1+ n)
               (aref *mfp-kv-k0* (+ base idx)) (mem-read 64 key-ptr :le)
               (aref *mfp-kv-k1* (+ base idx)) (mem-read 64 (+ key-ptr 8) :le))))
     (setf (aref *mfp-kv-ty* (+ base idx)) ty
@@ -385,12 +385,12 @@
             (let ((room (- #xFFFFFFFFFFFFFFFF p-lo)))
               (declare (type u64 room))
               (if (> ud room)
-                  (setq p-lo (- (- ud 1) room) p-hi (+ p-hi 1))
+                  (setq p-lo (- (1- ud) room) p-hi (1+ p-hi))
                   (setq p-lo (+ p-lo ud))))
             (cond ((> p-hi 0)
                    (if (>= p-lo ud)
                        (setq p-lo (- p-lo ud))
-                       (setq p-lo (+ p-lo (- #xFFFFFFFFFFFFFFFF ud) 1) p-hi (- p-hi 1))))
+                       (setq p-lo (+ p-lo (- #xFFFFFFFFFFFFFFFF ud) 1) p-hi (1- p-hi))))
                   ((>= p-lo ud)
                    (setq p-lo (- p-lo ud)))
                   (t
@@ -452,7 +452,7 @@
 
 (defwin32-stdcall "$mfp$Release" :ret :u64 :args ((this :addr))
   (if (= this 0) 0
-      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (- c 1) 0)))
+      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (1- c) 0)))
         (mem-write 64 (+ this 16) n :le) n)))
 
 (defwin32-stdcall "$mfp$NoopOk" :ret :u64 :args ((this :addr)) +mfp-s-ok+)
@@ -684,7 +684,7 @@
       (let ((s (wrap 32 (mem-read 64 (+ this 8) :le))))
         (cond ((or (>= s +mfp-smp-max+) (>= (aref *mfp-s-nbuf* s) 8)) +mfp-e-invalidarg+)
               (t (let ((n (aref *mfp-s-nbuf* s)))
-                   (setf (aref *mfp-s-bufs* (+ (* s 8) n)) buf (aref *mfp-s-nbuf* s) (+ n 1)))
+                   (setf (aref *mfp-s-bufs* (+ (* s 8) n)) buf (aref *mfp-s-nbuf* s) (1+ n)))
                  (mfp-com-addref buf)
                  +mfp-s-ok+)))))
 

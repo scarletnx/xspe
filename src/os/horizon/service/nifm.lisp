@@ -131,7 +131,7 @@
     (dotimes (j (min 4 (aref *net-iface* 13)))
       (when (and (< k 2) (/= (aref *net-iface* (+ 16 (* 4 j))) 127))
         (dotimes (i 4) (setf (aref *nifm-buf* (+ p #xE (* 4 k) i)) (aref *net-iface* (+ 16 (* 4 j) i))))
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     (when (< k 1)
       (dotimes (i 4) (setf (aref *nifm-buf* (+ p #xE i)) 1)))                ; 1.1.1.1
     (when (< k 2)
@@ -198,7 +198,7 @@
                                        (aref *nifm-req-sustain* s) 0 (aref *nifm-req-rev* s) 0
                                        (aref *nifm-req-socks* s) 0
                                        (aref *nifm-ev* (* 2 s)) e0 (aref *nifm-ev* (+ (* 2 s) 1)) e1)
-                                 (+ o 1)))))))))))
+                                 (1+ o)))))))))))
 
 (defmacro nifm-give (var iface)
   "an object of IFACE out into VAR -> the result"
@@ -482,7 +482,7 @@
           (when (or (= filter 0) (= filter ptype))
             (dotimes (i #x50)
               (ww8 (+ dst i) (aref *nifm-prof-data* (+ base i))))
-            (setq written (+ written 1))))))
+            (setq written (1+ written))))))
     (out-put out-raw 4 written))
   rc-ok)
 
@@ -558,7 +558,7 @@
                 (nifm-prof-store p buf0 buf0-size lo hi t)
                 (setf (aref *obj-data* o) p)
                 (nifm-prof-write-uuid out-raw lo hi)
-                (setq out-obj0 (+ o 1))
+                (setq out-obj0 (1+ o))
                 rc-ok))))))
 
 (defipc-command "nn::nifm::detail::IGeneralService" 23 "PutToSleep"
@@ -783,7 +783,7 @@
   (let ((s (aref *obj-data* self)))
     (declare (type (unsigned-byte 32) s))
     (when (< s nifm-max)
-      (setf (aref *nifm-req-sustain* s) (logior (wr8 in-raw) (ash (wr8 (+ in-raw 1)) 8)))))
+      (setf (aref *nifm-req-sustain* s) (logior (wr8 in-raw) (ash (wr8 (1+ in-raw)) 8)))))
   rc-ok)
 
 (defipc-command "nn::nifm::detail::IRequest" 15 "SetRawPriority"

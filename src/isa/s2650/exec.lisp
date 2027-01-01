@@ -53,7 +53,7 @@
          (sp (logand psu +psu-sp-mask+)))
     (declare (type u8 psu sp))
     (setf (aref (s2650-ras cpu) sp) (logand (s2650-pc cpu) #x7FFF))
-    (set-reg psu (logior (logand psu #xF8) (logand (+ sp 1) 7))))
+    (set-reg psu (logior (logand psu #xF8) (logand (1+ sp) 7))))
   nil)
 
 (defsemantics s2650 s2650-pop-pc ()
@@ -139,8 +139,8 @@
       (let ((rv (s2650-reg-read cpu r)))
         (declare (type u32 rv))
         (cond
-          ((= idx 1) (setq rv (logand (+ rv 1) #xFF)) (s2650-reg-write cpu r rv))
-          ((= idx 2) (setq rv (logand (- rv 1) #xFF)) (s2650-reg-write cpu r rv)))
+          ((= idx 1) (setq rv (logand (1+ rv) #xFF)) (s2650-reg-write cpu r rv))
+          ((= idx 2) (setq rv (logand (1- rv) #xFF)) (s2650-reg-write cpu r rv)))
         (setq base (s2650-page-add base rv))))
     (logior (logand base #x7FFF) (ash dest 16))))
 

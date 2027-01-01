@@ -620,7 +620,7 @@
                  (regs (append regs (loop for n in fixed-gprs
                                           unless (or (assoc n regs) (and (null zero) (zerop n)))
                                             collect (cons n (ldb (byte gw 0)
-                                                                 (* (+ s 1) (+ n 1) #x9E3779B97F4A7C15))))))
+                                                                 (* (1+ s) (1+ n) #x9E3779B97F4A7C15))))))
                  (addr-regs (remove 0 (mapcar field-reg address-fields)))
                  (regs (if (< (mod s 8) 6)
                            (mapcar (lambda (r)

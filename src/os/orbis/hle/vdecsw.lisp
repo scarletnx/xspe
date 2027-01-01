@@ -194,7 +194,7 @@
                     (say 1 "vdecsw: more than " (udec +vdsw-ring+) " input results waiting: INPUT_QUEUE_FULL")
                     +vdsw-input-queue-full+)
                    (t (mem-write 64 (+ d #x40 (* 8 (mod (+ h n) +vdsw-ring+))) (mem-read 64 (+ in 8) :le) :le)
-                      (mem-write 32 (+ d #x3C) (+ n 1) :le)
+                      (mem-write 32 (+ d #x3C) (1+ n) :le)
                       0))))))
 
 (defun vdsw-try-input (d out)
@@ -207,7 +207,7 @@
         (t (let ((h (mem-read 32 (+ d #x38) :le)))
              (mem-write 64 (+ out 8) (mem-read 64 (+ d #x40 (* 8 h)) :le) :le)
              (mem-write 64 (+ out #x10) 0 :le)
-             (mem-write 32 (+ d #x38) (mod (+ h 1) +vdsw-ring+) :le)
+             (mem-write 32 (+ d #x38) (mod (1+ h) +vdsw-ring+) :le)
              (mem-write 32 (+ d #x3C) (- (mem-read 32 (+ d #x3C) :le) 1) :le)
              0))))
 (defhle "libSceVdecsw" "sceVdecswTrySyncDecodeInput" :ret :i32 :args ((d :addr) (out :addr)) (vdsw-try-input d out))

@@ -108,7 +108,7 @@
            (v (wmem-read 32 a :le)))
       (declare (type u64 a) (type u32 v))
       (when (logbitp 31 v)
-        (wmem-write 32 a (logand (+ v 1) #xFFFFFF) :le))))
+        (wmem-write 32 a (logand (1+ v) #xFFFFFF) :le))))
   nil)
 
 (defun ram-touched (pa bytes)

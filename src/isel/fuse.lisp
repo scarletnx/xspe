@@ -295,8 +295,8 @@
               (:neg
                (when (and (>= a 0) (< a i))
                  (let* ((min-ai (logand k0a fm)) (max-ai (logand (lognot k1a) fm))
-                        (smin (logand (+ min-ai 1) fm))
-                        (smax (logand (+ max-ai 1) fm))
+                        (smin (logand (1+ min-ai) fm))
+                        (smax (logand (1+ max-ai) fm))
                         (cmin (logand (logxor smin min-ai) fm))
                         (cmax (logand (logxor smax max-ai) fm))
                         (kn (logand (logior k0a k1a) (lognot (logxor cmin cmax)) fm)))

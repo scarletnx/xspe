@@ -13,7 +13,7 @@
 
 ;; a decrement is the add of 2^w - 1 (the 6502's DEX, DEY, DEC)
 (defrewrite wrap-dec-is-add (w x)
-  (wrap w (- x 1))
+  (wrap w (1- x))
   (wrap w (+ x (- (ash 1 w) 1))))
 
 ;; a subtraction with a borrow in is the add of the complement and the

@@ -186,10 +186,10 @@ src/isa/vbvip."
                 (declare (type u32 lon ron bgm))
                 (when (or (= lon 1) (= ron 1))
                   (if (= bgm 3)
-                      (let ((end (if (> obj-grp 0) (logand (aref *vip-spt* (- obj-grp 1)) 1023) 1023)))
+                      (let ((end (if (> obj-grp 0) (logand (aref *vip-spt* (1- obj-grp)) 1023) 1023)))
                         (declare (type u32 end))
                         (vip-draw-objects vip draw-fb lon ron (logand (aref *vip-spt* obj-grp) 1023) end)
-                        (when (> obj-grp 0) (setq obj-grp (- obj-grp 1))))
+                        (when (> obj-grp 0) (setq obj-grp (1- obj-grp))))
                       (progn
                         (dotimes (k 11)
                           (setf (aref att k) (vip-dram16 (+ waddr (* k 2)))))

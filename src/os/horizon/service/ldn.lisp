@@ -173,7 +173,7 @@
         (let ((n 1))
           (declare (type (unsigned-byte 32) n))
           (loop (setq r (ldn-lan-open s (+ #x7F000000 n) #xFF000000 1))
-                (if (and (= r ldn-eaddrinuse) (< n 254)) (setq n (+ n 1)) (return)))))
+                (if (and (= r ldn-eaddrinuse) (< n 254)) (setq n (1+ n)) (return)))))
     r))
 
 (defun ldn-init (s)
@@ -203,7 +203,7 @@
                   (when (and (/= k s) (= (aref *ldn-used* k) 1) (/= (aref *ldn-state* k) ldn-none)
                              (= (aref *ldn-a4* k) (+ #x7F000000 n)))
                     (setq taken t)))
-                (if taken (setq n (+ n 1)) (return))))
+                (if taken (setq n (1+ n)) (return))))
         (setf (aref *ldn-a4* s) (+ #x7F000000 n) (aref *ldn-mask* s) #xFF000000 (aref *ldn-state* s) ldn-initialized
               (aref *ldn-reason* s) 0))
       rc-ok)))
@@ -238,7 +238,7 @@
     (ldn-net-put s ldn-i-link-level 1 3)                ; Excellent
     (ldn-net-put s ldn-i-network-type 1 2)              ; Ldn
     (ldn-net-put s ldn-i-security-mode 1 (wr8 config))
-    (ldn-net-put s (+ ldn-i-security-mode 1) 1 (wr8 (+ config 1)))
+    (ldn-net-put s (1+ ldn-i-security-mode) 1 (wr8 (1+ config)))
     (ldn-net-put s ldn-i-node-count-max 1 (wr8 (+ n #x12)))
     (ldn-net-put s ldn-i-node-count 1 1)
     (dotimes (i ldn-nodes) (ldn-net-put s (+ ldn-i-nodes (* i ldn-node) ldn-n-id) 1 i))
@@ -246,7 +246,7 @@
     (dotimes (i 4) (ldn-net-put s (+ ldn-i-nodes i) 1 (ldn-ip-octet s (- 3 i))))
     (dotimes (i 6) (ldn-net-put s (+ ldn-i-nodes 4 i) 1 (aref *ldn-net* (+ base ldn-i-bssid i))))
     (ldn-net-put s (+ ldn-i-nodes ldn-n-connected) 1 1)
-    (dotimes (i (- ldn-user-name 1)) (ldn-net-put s (+ ldn-i-nodes ldn-n-name i) 1 (wr8 (+ config user i))))
+    (dotimes (i (1- ldn-user-name)) (ldn-net-put s (+ ldn-i-nodes ldn-n-name i) 1 (wr8 (+ config user i))))
     (ldn-net-put s (+ ldn-i-nodes ldn-n-version) 1 (wr8 (+ n #x14)))
     (ldn-net-put s (+ ldn-i-nodes ldn-n-version 1) 1 (wr8 (+ n #x15)))
     ;; the advertise data set before, and node 0's connection to read
@@ -333,7 +333,7 @@
                          (/= (aref *ldn-scan* (+ (* (+ (* s ldn-scan-most) i) ldn-info) ldn-i-nodes ldn-n-name)) 0))
                 (dotimes (b ldn-info)
                   (ww8 (+ networks (* n ldn-info) b) (aref *ldn-scan* (+ (* (+ (* s ldn-scan-most) i) ldn-info) b))))
-                (setq n (+ n 1))))
+                (setq n (1+ n))))
             (setq *ldn-found* n)
             (ipc-say 2 "ldn: the scan found " (udec n) " network" (if (= n 1) "" "s"))
             rc-ok))))
@@ -419,14 +419,14 @@
                                  (aref *ldn-accept-policy* s) 0 (aref *ldn-filter-count* s) 0
                                  (aref *ldn-ctrl-restrict* s) 0 (aref *ldn-protocol* s) 0)
                            (dotimes (i ldn-advertise-max) (setf (aref *ldn-adv* (+ (* s ldn-advertise-max) i)) 0))
-                           (setq service (+ o 1))
+                           (setq service (1+ o))
                            rc-ok))))))))
 
 (defipc-command "nn::ldn::detail::IUserServiceCreator" 1 "CreateClientProcessMonitor"
   :out-objects ((monitor "nn::ldn::detail::IClientProcessMonitor"))
   (let ((o (obj-new (iface-of "nn::ldn::detail::IClientProcessMonitor") (aref *obj-name* self))))
     (declare (type (unsigned-byte 32) o))
-    (if (= o obj-max) rc-out-of-handles (progn (setq monitor (+ o 1)) rc-ok))))
+    (if (= o obj-max) rc-out-of-handles (progn (setq monitor (1+ o)) rc-ok))))
 
 ;; UNVERIFIED: Atmosphere ldn_mitm extension probe; refuse cleanly when ldn_mitm is absent
 (defipc-command "nn::ldn::detail::IUserServiceCreator" 65000 "AtmosphereCreateUserLocalCommunicationService"
@@ -477,7 +477,7 @@
         rc-ldn-invalid-state
         (progn (dotimes (i 16) (out-put (+ config i) 1 (ldn-net-get s i)))
                (out-put (+ config #x10) 1 (ldn-net-get s ldn-i-channel))
-               (out-put (+ config #x11) 1 (ldn-net-get s (+ ldn-i-channel 1)))
+               (out-put (+ config #x11) 1 (ldn-net-get s (1+ ldn-i-channel)))
                (out-put (+ config #x12) 1 (ldn-net-get s ldn-i-node-count-max))
                (out-put (+ config #x14) 1 (ldn-net-get s (+ ldn-i-nodes #x2E)))
                (out-put (+ config #x15) 1 (ldn-net-get s (+ ldn-i-nodes #x2F)))

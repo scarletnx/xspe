@@ -193,7 +193,7 @@
                 (n (length s)))
            (and (>= n 3)
                 (char= (char s 0) #\+)
-                (char= (char s (- n 1)) #\+)))))
+                (char= (char s (1- n)) #\+)))))
 
   (defun dod-binder-var-p (sym)
     "True when SYM is a valid lexical pattern variable (non-NIL, non-T, non-keyword, non-constant, non-+CONST+)."
@@ -378,7 +378,7 @@
   (unless cap (error "define-cons-pool ~S: :cap capacity is required" name))
   (let* ((pkg *package*)
          (n (dod-resolve-cap cap (format nil "define-cons-pool ~S" name)))
-         (arr-len (+ n 1))
+         (arr-len (1+ n))
          (idx-bits (dod-idx-bits n))
          (idx-type (list 'unsigned-byte idx-bits))
          (pfx (if conc-name (string-upcase (string conc-name)) (format nil "~A-" (symbol-name name))))
@@ -929,7 +929,7 @@
               (error "with-soa-slots: macroexpansion depth limit exceeded for ~S" op))
             (multiple-value-bind (exp expanded-p) (macroexpand-1 form env)
               (if expanded-p
-                  (dod-subst-form exp subst env local-macros (+ depth 1))
+                  (dod-subst-form exp subst env local-macros (1+ depth))
                   (cons op (mapcar (lambda (x) (dod-subst-form x subst env local-macros depth)) args)))))
            ((and (symbolp op) (special-operator-p op))
             (let ((hit (dod-mentions-subst-p args subst)))
@@ -963,8 +963,8 @@
          (conc-opt (getf opts :conc-name))
          (zero-inv (getf opts :zero-invalid t))
          (n (dod-resolve-cap cap (format nil "define-soa ~S" name)))
-         (arr-len (if zero-inv (+ n 1) n))
-         (idx-bits (dod-idx-bits (if zero-inv n (max 1 (- n 1)))))
+         (arr-len (if zero-inv (1+ n) n))
+         (idx-bits (dod-idx-bits (if zero-inv n (max 1 (1- n)))))
          (idx-type (list 'unsigned-byte idx-bits))
          (cnt-bits (dod-idx-bits n))
          (cnt-type (list 'unsigned-byte cnt-bits))

@@ -86,41 +86,41 @@
     (loop while (let ((c (mem-read 8 (+ src i))))
                   (if (= i 0) (or (uri-alpha-p c) (= c 43) (= c 45) (= c 46))
                       (or (uri-alnum-p c) (= c 43) (= c 45) (= c 46))))
-          do (setq i (+ i 1)))
+          do (setq i (1+ i)))
     (if (or (= i 0) (/= (mem-read 8 (+ src i)) 58))
         (setq bad 1)
-        (progn (uri-part +uri-scheme+ src i) (setq i (+ i 1))))
+        (progn (uri-part +uri-scheme+ src i) (setq i (1+ i))))
     (when (= bad 0)
       (if (and (= (mem-read 8 (+ src i)) 47) (= (mem-read 8 (+ src i 1)) 47))
           ;; the authority: [userinfo@]host[:port]
           (let ((a (+ src i 2)) (j 0) (colon 0))
             (declare (type u64 a j colon))
             (loop while (uri-userinfo-p (mem-read 8 (+ a j))) do
-              (when (and (= colon 0) (= (mem-read 8 (+ a j)) 58)) (setq colon (+ j 1)))
-              (setq j (+ j 1)))
+              (when (and (= colon 0) (= (mem-read 8 (+ a j)) 58)) (setq colon (1+ j)))
+              (setq j (1+ j)))
             (if (= (mem-read 8 (+ a j)) 64)                                         ; @
                 (progn (if (= colon 0)
                            (uri-part +uri-user+ a j)
-                           (progn (uri-part +uri-user+ a (- colon 1)) (uri-part +uri-password+ (+ a colon) (- j colon))))
+                           (progn (uri-part +uri-user+ a (1- colon)) (uri-part +uri-password+ (+ a colon) (- j colon))))
                        (setq a (+ a j 1)))
                 (setq j 0))
             ;; the host: [...] or a name of letters, digits, '-', '.', '_', not starting with '.'
             (setq j 0)
             (if (= (mem-read 8 a) 91)
-                (progn (loop while (and (/= (mem-read 8 (+ a j)) 93) (/= (mem-read 8 (+ a j)) 0)) do (setq j (+ j 1)))
-                       (if (= (mem-read 8 (+ a j)) 93) (setq j (+ j 1)) (setq bad 1)))
+                (progn (loop while (and (/= (mem-read 8 (+ a j)) 93) (/= (mem-read 8 (+ a j)) 0)) do (setq j (1+ j)))
+                       (if (= (mem-read 8 (+ a j)) 93) (setq j (1+ j)) (setq bad 1)))
                 (progn (when (= (mem-read 8 a) 46) (setq bad 1))
                        (loop while (let ((c (mem-read 8 (+ a j)))) (or (uri-alnum-p c) (= c 45) (= c 46) (= c 95)))
-                             do (setq j (+ j 1)))))
+                             do (setq j (1+ j)))))
             (uri-part +uri-host+ a j)
             (setq i (+ a j))
             ;; the port: at most 5 digits, not above 65535
             (when (and (= bad 0) (= (mem-read 8 i) 58))
               (let ((p 0) (n 0))
                 (declare (type u64 p n))
-                (setq i (+ i 1))
+                (setq i (1+ i))
                 (loop while (and (>= (mem-read 8 i) 48) (<= (mem-read 8 i) 57)) do
-                  (setq p (+ (* p 10) (- (mem-read 8 i) 48)) n (+ n 1) i (+ i 1)))
+                  (setq p (+ (* p 10) (- (mem-read 8 i) 48)) n (1+ n) i (1+ i)))
                 (if (or (= n 0) (> n 5) (> p 65535)) (setq bad 1) (setq *uri-port* p))))
             (setq i (- i src))
             (unless (or (uri-end-p (mem-read 8 (+ src i))) (= (mem-read 8 (+ src i)) 47)) (setq bad 1)))
@@ -128,12 +128,12 @@
     (when (= bad 0)
       (let ((j 0))
         (declare (type u64 j))
-        (loop while (not (uri-end-p (mem-read 8 (+ src i j)))) do (setq j (+ j 1)))
+        (loop while (not (uri-end-p (mem-read 8 (+ src i j)))) do (setq j (1+ j)))
         (uri-part +uri-path+ (+ src i) j)
         (setq i (+ i j))
         (when (= (mem-read 8 (+ src i)) 63)
           (setq j 0)
-          (loop while (and (/= (mem-read 8 (+ src i j)) 0) (/= (mem-read 8 (+ src i j)) 35)) do (setq j (+ j 1)))
+          (loop while (and (/= (mem-read 8 (+ src i j)) 0) (/= (mem-read 8 (+ src i j)) 35)) do (setq j (1+ j)))
           (uri-part +uri-query+ (+ src i) j)
           (setq i (+ i j)))
         (when (= (mem-read 8 (+ src i)) 35)
@@ -145,8 +145,8 @@
   (declare (type u64 buf o))
   (let ((k o))
     (declare (type u64 k))
-    (loop while (and (> k 0) (/= (mem-read 8 (+ buf k -1)) 47)) do (setq k (- k 1)))
-    (if (> k 0) (- k 1) 0)))
+    (loop while (and (> k 0) (/= (mem-read 8 (+ buf k -1)) 47)) do (setq k (1- k)))
+    (if (> k 0) (1- k) 0)))
 
 (defun uri-at (buf n i k)
   "the byte I + K of the N bytes at BUF, or 0 past them"
@@ -166,19 +166,19 @@
           ((and (= (uri-at buf n i 0) 46) (= (uri-at buf n i 1) 47)) (setq i (+ i 2)))
           ;; B: "/./" or "/." at the end -> "/"
           ((and (= (uri-at buf n i 0) 47) (= (uri-at buf n i 1) 46) (= (uri-at buf n i 2) 47)) (setq i (+ i 2)))
-          ((and (= (uri-at buf n i 0) 47) (= (uri-at buf n i 1) 46) (= (+ i 2) n)) (mem-write 8 (+ buf i 1) 47) (setq i (+ i 1)))
+          ((and (= (uri-at buf n i 0) 47) (= (uri-at buf n i 1) 46) (= (+ i 2) n)) (mem-write 8 (+ buf i 1) 47) (setq i (1+ i)))
           ;; C: "/../" or "/.." at the end -> "/", the last segment dropped
           ((and (= (uri-at buf n i 0) 47) (= (uri-at buf n i 1) 46) (= (uri-at buf n i 2) 46) (= (uri-at buf n i 3) 47)) (setq i (+ i 3) o (uri-drop-segment buf o)))
           ((and (= (uri-at buf n i 0) 47) (= (uri-at buf n i 1) 46) (= (uri-at buf n i 2) 46) (= (+ i 3) n))
            (mem-write 8 (+ buf i 2) 47) (setq i (+ i 2) o (uri-drop-segment buf o)))
           ;; D: "." or ".." alone
-          ((or (and (= (uri-at buf n i 0) 46) (= (+ i 1) n)) (and (= (uri-at buf n i 0) 46) (= (uri-at buf n i 1) 46) (= (+ i 2) n))) (setq i n))
+          ((or (and (= (uri-at buf n i 0) 46) (= (1+ i) n)) (and (= (uri-at buf n i 0) 46) (= (uri-at buf n i 1) 46) (= (+ i 2) n))) (setq i n))
           ;; E: the first segment, with its '/', to the output
           (t (mem-write 8 (+ buf o) (mem-read 8 (+ buf i)))
-             (setq o (+ o 1) i (+ i 1))
+             (setq o (1+ o) i (1+ i))
              (loop while (and (< i n) (/= (mem-read 8 (+ buf i)) 47)) do
                (mem-write 8 (+ buf o) (mem-read 8 (+ buf i)))
-               (setq o (+ o 1) i (+ i 1)))))))
+               (setq o (1+ o) i (1+ i)))))))
     o))
 
 ;; (*out src pool *require prepare)
@@ -238,9 +238,9 @@
                      (let ((c (mem-read 8 (+ in i))))
                        (declare (type u64 c))
                        (if (uri-unreserved-p c)
-                           (progn (mem-write 8 o c) (setq o (+ o 1)))
+                           (progn (mem-write 8 o c) (setq o (1+ o)))
                            (progn (mem-write 8 o 37)
-                                  (mem-write 8 (+ o 1) (uri-hex (ash c -4)))
+                                  (mem-write 8 (1+ o) (uri-hex (ash c -4)))
                                   (mem-write 8 (+ o 2) (uri-hex (logand c 15)))
                                   (setq o (+ o 3))))))
                    (mem-write 8 o 0))
@@ -274,9 +274,9 @@
   "the slot of handle ID when it is of KIND (0: a template or a request), else +h2-handles+"
   (declare (type u64 id kind))
   (if (and (>= id 1) (<= id +h2-handles+)
-           (let ((k (aref *h2-kind* (- id 1))))
+           (let ((k (aref *h2-kind* (1- id))))
              (if (= kind 0) (or (= k +h2-template+) (= k +h2-request+)) (= k kind))))
-      (- id 1)
+      (1- id)
       +h2-handles+))
 
 (defun h2-new (kind parent)
@@ -289,7 +289,7 @@
         +http2-error-out-of-memory+
         (progn (setf (aref *h2-kind* free) kind (aref *h2-parent* free) parent
                      (aref *h2-result* free) +http2-error-before-send+)
-               (+ free 1)))))
+               (1+ free)))))
 
 (defun h2-free (slot)
   "handle SLOT let go, and what was made of it"
@@ -387,7 +387,7 @@
 (defun ssl-of (ctx)
   "context CTX's slot, or +ssl-contexts+"
   (declare (type u64 ctx))
-  (if (and (>= ctx 1) (<= ctx +ssl-contexts+) (/= (aref *ssl-pool* (- ctx 1)) 0)) (- ctx 1) +ssl-contexts+))
+  (if (and (>= ctx 1) (<= ctx +ssl-contexts+) (/= (aref *ssl-pool* (1- ctx)) 0)) (1- ctx) +ssl-contexts+))
 
 ;; sceSslInit, sceSslTerm and the connections: ssl.lisp
 ;; (ctx *stats): a context not known gets zeros

@@ -81,7 +81,7 @@
   (let* ((a (tile-r-read32 cpu ra)) (b (tile-r-read32 cpu rb))
          (s (logand mmstart 31)) (e (logand mmend 31)) (m 0) (k s))
     (declare (type (unsigned-byte 32) m))
-    (loop (setq m (logior m (ash 1 k))) (when (= k e) (return)) (setq k (logand (+ k 1) 31)))
+    (loop (setq m (logior m (ash 1 k))) (when (= k e) (return)) (setq k (logand (1+ k) 31)))
     (tile-r-write32 cpu rd (logior (logand a m) (logand b (logxor #xFFFFFFFF m))))))
 
 (deftilepro pro-dword-align (:doc "32-bit doubleword align")

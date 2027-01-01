@@ -36,8 +36,8 @@
   (kick-w  #xF80000 #x080000 :write :ignored)
   (ciaa    #xBFE000 #x001000 :read (cia-read8 0 (logand (ash a -8) #xF))
                              :write (cia-write8 0 (logand (ash a -8) #xF) (ldb (byte 8 0) v)))
-  (ciab    #xBFD000 #x001000 :read (ash (cia-read8 1 (logand (ash a -8) #xF)) (* 8 (- bytes 1)))
-                             :write (cia-write8 1 (logand (ash a -8) #xF) (ldb (byte 8 (* 8 (- bytes 1))) v)))
+  (ciab    #xBFD000 #x001000 :read (ash (cia-read8 1 (logand (ash a -8) #xF)) (* 8 (1- bytes)))
+                             :write (cia-write8 1 (logand (ash a -8) #xF) (ldb (byte 8 (* 8 (1- bytes))) v)))
   (custom  #xDFF000 #x001000 :read (ash (custom-read16 (logand off #x1FE)) (- (* 8 (- 2 bytes (logand off 1)))))
                              :write ami-custom-write))
 

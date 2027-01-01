@@ -100,7 +100,7 @@
   (declare (type mpic m) (type u32 cpu))
   (let ((d (aref (mpic-depth m) cpu)))
     (declare (type u32 d))
-    (if (= d 0) 0 (aref (mpic-stack-pri m) (+ (ash cpu 4) (- d 1))))))
+    (if (= d 0) 0 (aref (mpic-stack-pri m) (+ (ash cpu 4) (1- d))))))
 
 (defun mpic-cpu-best (m cpu)
   "Best deliverable internal ID for CPU (0..63 src, 64..67 timer, 68..71 IPI), or +MPIC-NONE+."
@@ -197,7 +197,7 @@
             (when (< d +mpic-depth+)
               (setf (aref (mpic-stack-id m) (+ (ash cpu 4) d)) id
                     (aref (mpic-stack-pri m) (+ (ash cpu 4) d)) pri
-                    (aref (mpic-depth m) cpu) (+ d 1))))
+                    (aref (mpic-depth m) cpu) (1+ d))))
           (mpic-update m)
           vec))))
 
@@ -207,7 +207,7 @@
   (let ((d (aref (mpic-depth m) cpu)))
     (declare (type u32 d))
     (when (> d 0)
-      (let* ((nd (- d 1))
+      (let* ((nd (1- d))
              (id (aref (mpic-stack-id m) (+ (ash cpu 4) nd))))
         (declare (type u32 nd id))
         (setf (aref (mpic-depth m) cpu) nd)
@@ -390,7 +390,7 @@
               (if (> cur ticks)
                   (setf (aref (mpic-tmr-ccr m) k) (logior tog (- cur ticks)))
                   (let* ((rem (- ticks cur))
-                         (period (+ base 1))
+                         (period (1+ base))
                          (wraps (+ 1 (floor rem period)))
                          (new-cur (- base (mod rem period)))
                          (new-tog (if (logbitp 0 wraps) (logxor tog #x80000000) tog)))

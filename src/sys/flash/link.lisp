@@ -180,7 +180,7 @@
            (when (or (= ns 0) (= nbody 0))
              (return-from rt-start (stop +rt-no-code+ 0)))
            ;; last script in ABC holds the main entry script [AVM2]
-           (let* ((scr (+ (mem-read 32 (+ +rt-abcix+ abc-ix-scripts)) (* (- ns 1) abc-scr-size)))
+           (let* ((scr (+ (mem-read 32 (+ +rt-abcix+ abc-ix-scripts)) (* (1- ns) abc-scr-size)))
                   (midx (mem-read 32 (+ scr abc-sc-init)))
                   (mt (mem-read 32 (+ +rt-abcix+ abc-ix-methods)))
                   (bidx (mem-read 32 (+ mt (* midx abc-m-size) abc-m-body))))

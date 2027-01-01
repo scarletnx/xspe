@@ -26,8 +26,8 @@
   "Reserve sparse wide address space for RAM, code-page versions, and disk overlays."
   (let ((top 0))
     (declare (type u32 top))
-    (dotimes (k 4) (unless (= (aref *opt-hd* k) +no-arg+) (setq top (+ k 1))))
-    (host-wmem-reserve (max +wide-bits-min+ (+ +overlay-span-bits+ (integer-length (+ top 1))))))
+    (dotimes (k 4) (unless (= (aref *opt-hd* k) +no-arg+) (setq top (1+ k))))
+    (host-wmem-reserve (max +wide-bits-min+ (+ +overlay-span-bits+ (integer-length (1+ top))))))
   nil)
 
 (defun ide-open-disk (k)
@@ -42,7 +42,7 @@
     (if (or (<= n 0) (= (dev.storage.ata:ata-set-disk c u p (wrap 32 n)) 0))
         (say 0 "pc: --hd" (text letter 1) "'s image " (text p (max n 0)) " cannot be opened: no disk there")
         (progn
-          (dev.storage.ata:ata-set-overlay c u (ash (+ k 1) +overlay-span-bits+))
+          (dev.storage.ata:ata-set-overlay c u (ash (1+ k) +overlay-span-bits+))
           (dev.storage.ata:ata-store c u k p (wrap 32 n) (aref *opt-hd-rw* k))
           (say 1 "pc: --hd" (text letter 1) " on IDE channel " (udec (ash k -1)) " unit " (udec u)))))
   nil)

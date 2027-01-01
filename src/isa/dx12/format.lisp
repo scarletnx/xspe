@@ -387,7 +387,7 @@
                                      (= (fourth gf) (* idx gbits))
                                      (= (fourth hf) (* idx 32)))
                           (setq ok nil)))
-                      (setq idx (+ idx 1)))
+                      (setq idx (1+ idx)))
                     (when ok
                       (return-from dx12-plan-gpu-vrepack-kind
                         (cond ((and (= gbits 8) (string= gkind "USCALED")) 1)

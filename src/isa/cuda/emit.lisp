@@ -25,7 +25,7 @@
     (if (< i +cuda-buf-cap+)
         (progn
           (setf (aref (cudm-buf m) i) b)
-          (setf (cudm-len m) (wrap 32 (+ i 1))))
+          (setf (cudm-len m) (wrap 32 (1+ i))))
         (setf (cudm-overflow m) 1)))
   0)
 
@@ -52,9 +52,9 @@
         (loop while (> cur 0) do
           (setf (aref digits n) (wrap 8 (+ 48 (mod cur 10))))
           (setq cur (floor cur 10))
-          (setq n (wrap 32 (+ n 1))))
+          (setq n (wrap 32 (1+ n))))
         (loop while (> n 0) do
-          (setq n (wrap 32 (- n 1)))
+          (setq n (wrap 32 (1- n)))
           (cuda-put-byte m (aref digits n)))))
   0)
 
@@ -62,14 +62,14 @@
   "Allocate a fresh virtual register index."
   (declare (type cuda-module m))
   (let ((id (cudm-next-reg m)))
-    (setf (cudm-next-reg m) (wrap 32 (+ id 1)))
+    (setf (cudm-next-reg m) (wrap 32 (1+ id)))
     id))
 
 (defun cuda-alloc-pred (m)
   "Allocate a fresh predicate register index."
   (declare (type cuda-module m))
   (let ((id (cudm-next-pred m)))
-    (setf (cudm-next-pred m) (wrap 32 (+ id 1)))
+    (setf (cudm-next-pred m) (wrap 32 (1+ id)))
     id))
 
 (defun cuda-emit-header (m major minor sm)

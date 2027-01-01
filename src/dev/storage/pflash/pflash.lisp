@@ -133,7 +133,7 @@
          (blocks (max 1 (floor sz ss)))
          (sec-per-dev (max 1 (floor ss ndev)))
          (dev-len (* sec-per-dev blocks))
-         (bminus1 (- blocks 1)))
+         (bminus1 (1- blocks)))
     (declare (type u8 dw bw) (type u32 ndev ss sz blocks sec-per-dev dev-len bminus1))
     (case boff
       (#x10 #x51) (#x11 #x52) (#x12 #x59)        ; "QRY"
@@ -144,7 +144,7 @@
       (#x1D #x00) (#x1E #x00)                    ; Vpp none
       (#x1F #x07) (#x20 #x07) (#x21 #x0A) (#x22 #x00)
       (#x23 #x04) (#x24 #x04) (#x25 #x04) (#x26 #x00)
-      (#x27 (if (<= dev-len 1) 0 (- 32 (clz 32 (- dev-len 1))))) ; device size = 2^N bytes
+      (#x27 (if (<= dev-len 1) 0 (- 32 (clz 32 (1- dev-len))))) ; device size = 2^N bytes
       (#x28 #x02) (#x29 #x00)                    ; x8/x16 interface
       (#x2A (let ((wlog (writeblock-log2 f))
                   (dlog (ctz32-pos ndev)))
@@ -181,7 +181,7 @@
               (let* ((b (cfi-byte f boff))
                      (resp (if (/= dw mdw) (replicate-width b 1 mdw) b))
                      (bank-val (if (< dw bw) (replicate-width resp dw bw) resp))
-                     (lane (* 8 (logand off (- bw 1))))
+                     (lane (* 8 (logand off (1- bw))))
                      (mask (if (>= size 4) #xFFFFFFFF (- (ash 1 (* 8 size)) 1))))
                 (declare (type u32 b resp bank-val lane mask))
                 (logand (ash bank-val (- lane)) mask)))))))
@@ -229,7 +229,7 @@
   (if (= (pflash-ro f) 1)
       (setf (pflash-status f) (logior (pflash-status f) #x20))
       (let* ((ss (pflash-sector-size f))
-             (b (logand off (wrap 32 (lognot (- ss 1))))))
+             (b (logand off (wrap 32 (lognot (1- ss))))))
         (declare (type u32 ss b))
         (when (< b (pflash-size f))
           (dotimes (k ss)
@@ -277,7 +277,7 @@
         (setf (pflash-status f) (logior (pflash-status f) #x10))
         (progn
           (when (= (pflash-buf-active f) 0)
-            (let ((base (logand off (wrap 32 (lognot (- wb 1))))))
+            (let ((base (logand off (wrap 32 (lognot (1- wb))))))
               (declare (type u32 base))
               (setf (pflash-buf-base f) base
                     (pflash-buf-active f) 1)

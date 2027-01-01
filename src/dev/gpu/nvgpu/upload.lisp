@@ -71,7 +71,7 @@
     (declare (type (unsigned-byte 64) refused))
     (pt-write gmmu 8 gva v)
     (when (= refused *mx-unmapped*)
-      (let ((hi (if (< gva #xFFFFFFFFFFFFFFFF) (+ gva 1) gva)))
+      (let ((hi (if (< gva #xFFFFFFFFFFFFFFFF) (1+ gva) gva)))
         (declare (type (unsigned-byte 64) hi))
         (if (= (aref *mx-i2m-wact* ch) 0)
             (progn

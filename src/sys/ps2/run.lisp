@@ -150,7 +150,7 @@
       (loop
         (when (or (= (mips-pc cpu) stop) (/= (mips-exc cpu) 0) (>= n max)) (return n))
         (guest-prof-step ee (mips-pc cpu) (isa.mips::r5900-step cpu))
-        (setq n (+ n 1))))))
+        (setq n (1+ n))))))
 
 (declaim (notinline cpu-steps ps2-ee-run-bucket))
 (defun cpu-steps (cpu max)

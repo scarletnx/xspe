@@ -79,7 +79,7 @@
   (declare (type u32 ea at more))
   (let ((n 0))
     (declare (type u32 n))
-    (loop (when (or (= (mem-read 8 (+ ea at n)) 0) (>= n 255)) (return)) (setq n (+ n 1)))
+    (loop (when (or (= (mem-read 8 (+ ea at n)) 0) (>= n 255)) (return)) (setq n (1+ n)))
     (+ (logand (+ n more 1) #xFFFFFFF0) 16)))
 
 (defun rom-load-intel (s size invert)
@@ -108,7 +108,7 @@
           (when (= more 1)
             (let ((n 0))
               (declare (type u32 n))
-              (loop (when (or (= (mem-read 8 (+ ea at n)) 0) (>= n 255)) (return)) (setq n (+ n 1)))
+              (loop (when (or (= (mem-read 8 (+ ea at n)) 0) (>= n 255)) (return)) (setq n (1+ n)))
               (setq last (mem-read 8 (+ ea at (max n 1) -1)))))
           (setq at (+ at (text-units ea at 0)))
           (setq at (+ at (text-units ea at 0)))
@@ -122,7 +122,7 @@
 (defun rom-load-form (e)
   "load entry E of *PC-ROM*; 1, or 0 when a file is not there"
   (declare (type u32 e))
-  (let* ((b (* 9 e)) (mode (aref *pc-rom* b)) (addr (aref *pc-rom* (+ b 1))) (want (aref *pc-rom* (+ b 2)))
+  (let* ((b (* 9 e)) (mode (aref *pc-rom* b)) (addr (aref *pc-rom* (1+ b))) (want (aref *pc-rom* (+ b 2)))
          (at (aref *pc-rom* (+ b 3))) (files (aref *pc-rom* (+ b 4))) (size (min want (- +rom-image+ addr))) (ok 1))
     (declare (type u32 b mode addr want at files size ok))
     (when (or (= mode 8) (= mode 9))

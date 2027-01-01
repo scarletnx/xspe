@@ -20,7 +20,7 @@
          (macrolet ((halves (array place)
                       `(let ((p ,place))
                          (declare (type u32 p))
-                         (setf (aref ,array p) (ldb (byte 16 0) w) (aref ,array (+ p 1)) (ldb (byte 16 16) w)
+                         (setf (aref ,array p) (ldb (byte 16 0) w) (aref ,array (1+ p)) (ldb (byte 16 16) w)
                                (aref ,array (+ p 2)) (ldb (byte 16 32) w) (aref ,array (+ p 3)) (ldb (byte 16 48) w)))))
            (halves ,vram to)
            (when (>= ,u 16)

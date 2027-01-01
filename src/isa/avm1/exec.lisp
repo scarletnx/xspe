@@ -23,7 +23,7 @@
       (declare (type (unsigned-byte 32) pc) (type (unsigned-byte 8) op))
       (if (< op #x80)
           1
-          (wrap 32 (+ 3 (mem 16 (+ pc 1))))))))
+          (wrap 32 (+ 3 (mem 16 (1+ pc))))))))
 
 (defun avm1-step (cpu)
   (declare (type avm1 cpu))
@@ -34,7 +34,7 @@
       (if (>= pc cend)
           (let ((d (avm1-depth cpu)))
             (if (> d 0)
-                (let ((nd (- d 1)))
+                (let ((nd (1- d)))
                   (setf (avm1-depth cpu) nd
                         (avm1-cend cpu) (aref (avm1-fcend cpu) nd)
                         (avm1-cp cpu) (aref (avm1-fcp cpu) nd)

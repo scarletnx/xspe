@@ -71,7 +71,7 @@
           (declare (type (unsigned-byte 32) k r))
           (loop (when (>= k n) (return))
                 (when (= (mem 32 (+ p (* 4 k))) tc) (setq r 1) (return))
-                (setq k (+ k 1)))
+                (setq k (1+ k)))
           r))))
 
 ;;; element access
@@ -154,10 +154,10 @@
       (declare (type (unsigned-byte 64) total count) (type (unsigned-byte 32) c k))
       (loop (when (or (>= k dims) (= count 0)) (return))
             (let ((n (reg slot (wrap 16 (+ base k)))))
-              (setq total (+ total (* count (if (< (+ k 1) dims) (array-bytes n 2) (array-bytes n (elem-shift c)))))
+              (setq total (+ total (* count (if (< (1+ k) dims) (array-bytes n 2) (array-bytes n (elem-shift c)))))
                     count (* count n)
                     c (mem 32 (+ c +class-elem+))
-                    k (+ k 1))
+                    k (1+ k))
               (when (> total #xFFFFFFFF) (return))))
       (min total #x100000000))))
 
@@ -166,10 +166,10 @@
   (declare (type jvm cpu) (type (unsigned-byte 32) cls k dims base))
   (with-isa (jvm)
     (let* ((n (reg slot (wrap 16 (+ base k))))
-           (a (heap-new (if (< (+ k 1) dims) (array-bytes n 2) (array-bytes n (elem-shift cls))) cls n)))
-      (when (< (+ k 1) dims)
+           (a (heap-new (if (< (1+ k) dims) (array-bytes n 2) (array-bytes n (elem-shift cls))) cls n)))
+      (when (< (1+ k) dims)
         (dotimes (i n)
-          (set-mem 32 (elem-addr a i 2) (jvm-multi-new cpu (mem 32 (+ cls +class-elem+)) (+ k 1) dims base))))
+          (set-mem 32 (elem-addr a i 2) (jvm-multi-new cpu (mem 32 (+ cls +class-elem+)) (1+ k) dims base))))
       a)))
 
 (defmacro some-negative (dims)

@@ -73,7 +73,7 @@
   (when (or (= len 0) (= (mem-read 8 ea) 47)) (return-from apk-name-ok-p 0))
   (let ((start 0))
     (declare (type u32 start))
-    (dotimes (i (+ len 1) 1)
+    (dotimes (i (1+ len) 1)
       (let ((c (if (= i len) 47 (mem-read 8 (wrap 32 (+ ea i))))))
         (declare (type u8 c))
         (when (or (= c 58) (= c 92) (= c 0))
@@ -83,7 +83,7 @@
                      (= (mem-read 8 (wrap 32 (+ ea start))) 46)
                      (= (mem-read 8 (wrap 32 (+ ea start 1))) 46))
             (return-from apk-name-ok-p 0))
-          (setq start (+ i 1)))))))
+          (setq start (1+ i)))))))
 
 (defun apk-find-eocd (base size)
   "Locate the ZIP End of Central Directory record at BASE (SIZE bytes) -> offset or -1."
@@ -129,7 +129,7 @@
   (let ((off 0))
     (declare (type u32 off))
     (loop while (and (< off len) (= (mem-read 8 (wrap 32 (+ ea off))) 47))
-          do (setq off (+ off 1)))
+          do (setq off (1+ off)))
     (let ((n (- len off))
           (p (wrap 32 (+ ea off))))
       (declare (type u32 n p))
@@ -154,7 +154,7 @@
         (declare (type u8 b))
         (when (= b 0) (return))
         (mem-write 8 (wrap 32 (+ +vfs-path-stage+ len)) b)
-        (setq len (+ len 1))))
+        (setq len (1+ len))))
     (apk-find-entry-stage +vfs-path-stage+ len)))
 
 (defmacro apk-stage-prefix-and-find (prefix-str soname-va)
@@ -300,7 +300,7 @@
               (apk-reset)
               (return-from apk-mount-bytes fmt-e-format))
             ;; Skip directory entries (trailing '/'); unpack regular file entries
-            (unless (= (apk-r8 (wrap 32 (+ name-ea (- nlen 1)))) 47)
+            (unless (= (apk-r8 (wrap 32 (+ name-ea (1- nlen)))) 47)
               (when (or (>= *apk-entry-count* +apk-max-entries+)
                         (> (+ *apk-name-used* nlen) +apk-name-pool-cap+)
                         (> (+ loc-off 30) size))
@@ -349,7 +349,7 @@
                             (aref *apk-method* idx) (wrap 16 method)
                             (aref *apk-crc* idx) want-crc)
                       (setq *apk-name-used* (+ noff nlen)
-                            *apk-entry-count* (+ idx 1)))))))
+                            *apk-entry-count* (1+ idx)))))))
             (setq e next-e)))
         (setq *apk-mounted* 1)
         fmt-ok))))

@@ -166,7 +166,7 @@
       (1 (aref *nvram* idx))
       (2 (aref *nvram* idx))
       (t (logior (ash (aref *nvram* idx) 16)
-                 (aref *nvram* (logand (+ idx 1) #x1FFF)))))))
+                 (aref *nvram* (logand (1+ idx) #x1FFF)))))))
 
 (defun nvram-write (off bytes v)
   (declare (type u32 off bytes v))
@@ -176,7 +176,7 @@
       (1 (setf (aref *nvram* idx) (wrap 8 v)))
       (2 (setf (aref *nvram* idx) (wrap 8 v)))
       (t (setf (aref *nvram* idx) (ldb (byte 8 16) v)
-               (aref *nvram* (logand (+ idx 1) #x1FFF)) (ldb (byte 8 0) v)))))
+               (aref *nvram* (logand (1+ idx) #x1FFF)) (ldb (byte 8 0) v)))))
   nil)
 
 ;;; ---- Optional Digital Video Cartridge (DVC / MPEG-1) Hooks (00E00000h) -----

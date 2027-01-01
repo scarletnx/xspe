@@ -13,13 +13,13 @@
   (declare (type (unsigned-byte 32) byte-addr))
   (let ((sz (with-machine-model (arduino) (model-value :flash-bytes))))
     (declare (type u32 sz))
-    (mem-read 8 (logand byte-addr (- sz 1)))))
+    (mem-read 8 (logand byte-addr (1- sz)))))
 
 (defun isa.avr:avr-flash-write8-hook (byte-addr val)
   (declare (type (unsigned-byte 32) byte-addr) (type (unsigned-byte 8) val))
   (let ((sz (with-machine-model (arduino) (model-value :flash-bytes))))
     (declare (type u32 sz))
-    (mem-write 8 (logand byte-addr (- sz 1)) val))
+    (mem-write 8 (logand byte-addr (1- sz)) val))
   0)
 
 (defun isa.avr:avr-sram-read-hook (cpu addr)
@@ -44,13 +44,13 @@
   (declare (type avr cpu) (type (unsigned-byte 16) addr))
   (let ((sz (with-machine-model (arduino) (model-value :eeprom-bytes))))
     (declare (type u16 sz))
-    (aref (avr-eeprom cpu) (logand addr (- sz 1)))))
+    (aref (avr-eeprom cpu) (logand addr (1- sz)))))
 
 (defun isa.avr:avr-eeprom-write-hook (cpu addr val)
   (declare (type avr cpu) (type (unsigned-byte 16) addr) (type (unsigned-byte 8) val))
   (let ((sz (with-machine-model (arduino) (model-value :eeprom-bytes))))
     (declare (type u16 sz))
-    (setf (aref (avr-eeprom cpu) (logand addr (- sz 1))) val))
+    (setf (aref (avr-eeprom cpu) (logand addr (1- sz))) val))
   0)
 
 ;;; ---- Standard I/O (#x00..#x3F, data #x20..#x5F) ----------------------------

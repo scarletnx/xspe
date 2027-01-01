@@ -48,14 +48,14 @@
     (declare (type (unsigned-byte 32) base k off))
     (loop while (<= k 15) do
       (set-reg r k (mcall rd32 (wrap 32 (+ base off))))
-      (setq k (+ k 1) off (+ off 4)))))
+      (setq k (1+ k) off (+ off 4)))))
 
 (defcsky v1.stm (:doc "stm rx-r15, (sp)")
   (let ((base (reg r 0)) (k o0) (off 0))
     (declare (type (unsigned-byte 32) base k off))
     (loop while (<= k 15) do
       (mcall wr32 (wrap 32 (+ base off)) (reg r k))
-      (setq k (+ k 1) off (+ off 4)))))
+      (setq k (1+ k) off (+ off 4)))))
 
 ;;; ====================================================================
 ;;; ABIv2 (CK801..CK860) moves, immediates, loads, stores, PUSH/POP
@@ -192,14 +192,14 @@
     (declare (type (unsigned-byte 32) base first cnt i))
     (loop while (< i cnt) do
       (set-reg r (logand (+ first i) 31) (mcall rd32 (wrap 32 (+ base (ash i 2)))))
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 (defcsky stm.32 (:doc "stm rz-ry, (rx)")
   (let ((base (reg r o1)) (first o0a) (cnt (+ o0b 1)) (i 0))
     (declare (type (unsigned-byte 32) base first cnt i))
     (loop while (< i cnt) do
       (mcall wr32 (wrap 32 (+ base (ash i 2))) (reg r (logand (+ first i) 31)))
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 (defcsky ldq.32 (:doc "ldq r4-r7, (rx)")
   (let ((base (reg r o0)))
@@ -221,7 +221,7 @@
       (declare (type (unsigned-byte 32) i))
       (loop while (< i list1) do
         (mcall wr32 (wrap 32 (+ sp off)) (reg r (+ 4 i)))
-        (setq i (+ i 1) off (+ off 4))))
+        (setq i (1+ i) off (+ off 4))))
     (when (/= has-r15 0)
       (mcall wr32 (wrap 32 (+ sp off)) (reg r 15))
       (setq off (+ off 4)))
@@ -229,7 +229,7 @@
       (declare (type (unsigned-byte 32) i))
       (loop while (< i list2) do
         (mcall wr32 (wrap 32 (+ sp off)) (reg r (+ 16 i)))
-        (setq i (+ i 1) off (+ off 4))))
+        (setq i (1+ i) off (+ off 4))))
     (when (/= has-r28 0)
       (mcall wr32 (wrap 32 (+ sp off)) (reg r 28)))
     (set-reg r 14 sp)
@@ -244,7 +244,7 @@
       (declare (type (unsigned-byte 32) i))
       (loop while (< i list1) do
         (set-reg r (+ 4 i) (mcall rd32 (wrap 32 (+ sp off))))
-        (setq i (+ i 1) off (+ off 4))))
+        (setq i (1+ i) off (+ off 4))))
     (when (/= has-r15 0)
       (set-reg r 15 (mcall rd32 (wrap 32 (+ sp off))))
       (setq off (+ off 4)))
@@ -252,7 +252,7 @@
       (declare (type (unsigned-byte 32) i))
       (loop while (< i list2) do
         (set-reg r (+ 16 i) (mcall rd32 (wrap 32 (+ sp off))))
-        (setq i (+ i 1) off (+ off 4))))
+        (setq i (1+ i) off (+ off 4))))
     (when (/= has-r28 0)
       (set-reg r 28 (mcall rd32 (wrap 32 (+ sp off)))))
     (set-reg r 14 (wrap 32 (+ sp (ash total 2))))

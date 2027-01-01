@@ -96,12 +96,12 @@
     (when (and (> i 0) (= (mem-read 8 (+ path i)) 47))
       ;; skip leading "." in "./..." and drive prefix "C:/..."
       (unless (or (and (= i 1) (= (mem-read 8 path) 46))
-                  (and (= i 2) (= (mem-read 8 (+ path 1)) 58)))
+                  (and (= i 2) (= (mem-read 8 (1+ path)) 58)))
         (when (< (host-file-mkdir path i) 0)
           (return-from pup-mkdirs ldr-e-io)))))
   (if (or (and (= len 1) (= (mem-read 8 path) 47))
           (and (= len 1) (= (mem-read 8 path) 46))
-          (= (mem-read 8 (+ path (- len 1))) 47))
+          (= (mem-read 8 (+ path (1- len))) 47))
       0
       (if (< (host-file-mkdir path len) 0) ldr-e-io 0)))
 
@@ -180,11 +180,11 @@
   (let ((i 0) (v 0) (digits 0))
     (declare (type u32 i digits) (type u64 v))
     (loop while (and (< i n) (or (= (mem-read 8 (+ ea i)) 32) (= (mem-read 8 (+ ea i)) 0))) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (loop while (< i n) do
       (let ((c (mem-read 8 (+ ea i))))
         (cond ((and (>= c 48) (<= c 55))
-               (setq v (+ (* v 8) (- c 48)) digits (+ digits 1) i (+ i 1)))
+               (setq v (+ (* v 8) (- c 48)) digits (1+ digits) i (1+ i)))
               ((or (= c 32) (= c 0)) (return))
               (t (return-from tar-parse-octal #xFFFFFFFFFFFFFFFF)))))
     (if (= digits 0) 0 v)))
@@ -214,9 +214,9 @@
       (let ((k (min plen max)))
         (guest-move out (+ hdr 345) k)
         (setq pos k))
-      (when (and (< pos max) (/= (mem-read 8 (+ out (- pos 1))) 47))
+      (when (and (< pos max) (/= (mem-read 8 (+ out (1- pos))) 47))
         (mem-write 8 (+ out pos) 47)
-        (setq pos (+ pos 1))))
+        (setq pos (1+ pos))))
     (let ((k (min nlen (- max pos))))
       (guest-move (+ out pos) hdr k)
       (+ pos k))))
@@ -311,14 +311,14 @@
     (declare (type u32 p end))
     ;; strip leading "./" and "/"
     (loop
-      (cond ((and (< (+ p 1) end) (= (mem-read 8 (+ src p)) 46) (= (mem-read 8 (+ src p 1)) 47))
+      (cond ((and (< (1+ p) end) (= (mem-read 8 (+ src p)) 46) (= (mem-read 8 (+ src p 1)) 47))
              (setq p (+ p 2)))
             ((and (< p end) (= (mem-read 8 (+ src p)) 47))
-             (setq p (+ p 1)))
+             (setq p (1+ p)))
             (t (return))))
     ;; strip trailing "/"
-    (loop while (and (> end p) (= (mem-read 8 (+ src (- end 1))) 47)) do
-      (setq end (- end 1)))
+    (loop while (and (> end p) (= (mem-read 8 (+ src (1- end))) 47)) do
+      (setq end (1- end)))
     (let ((n (- end p)))
       (declare (type u32 n))
       (when (or (= n 0) (and (= n 1) (= (mem-read 8 (+ src p)) 46)))
@@ -329,7 +329,7 @@
       (when (and (>= n 10) (bytes= (+ src p) "dev_flash/"))
         (setq p (+ p 10) n (- n 10))
         (loop while (and (< p end) (= (mem-read 8 (+ src p)) 47)) do
-          (setq p (+ p 1) n (- n 1))))
+          (setq p (1+ p) n (1- n))))
       (when (= n 0) (return-from pup-normalize-rel-path 0))
       (when (> n max) (return-from pup-normalize-rel-path -1))
       ;; reject NUL bytes and ".." path components
@@ -345,7 +345,7 @@
                            (= (mem-read 8 (+ src cstart)) 46)
                            (= (mem-read 8 (+ src cstart 1)) 46))
                   (return-from pup-normalize-rel-path -1)))
-              (setq cstart (+ i 1))))))
+              (setq cstart (1+ i))))))
       (guest-move out (+ src p) n)
       n)))
 
@@ -405,8 +405,8 @@
               ((= etype 76) ; 'L': GNU long filename for next entry
                (let ((n (min esize 1023)))
                  (declare (type u32 n))
-                 (loop while (and (> n 0) (= (mem-read 8 (+ tar-ea data-pos (- n 1))) 0)) do
-                   (setq n (- n 1)))
+                 (loop while (and (> n 0) (= (mem-read 8 (+ tar-ea data-pos (1- n))) 0)) do
+                   (setq n (1- n)))
                  (guest-move long-name (+ tar-ea data-pos) n)
                  (setq long-len n)))
               ((or (= etype 0) (= etype 48) (= etype 53)) ; regular file or directory
@@ -421,13 +421,13 @@
                    (setq *stage-top* top)
                    (return-from pup-extract-inner-tar ldr-e-format))
                  (when (> rlen 0)
-                   (let ((p (pup-append-bytes full-path 0 (- pup-path-max 1) dest-ea dest-len)))
+                   (let ((p (pup-append-bytes full-path 0 (1- pup-path-max) dest-ea dest-len)))
                      (declare (type u32 p))
-                     (when (and (/= p #xFFFFFFFF) (> p 0) (/= (mem-read 8 (+ full-path (- p 1))) 47))
+                     (when (and (/= p #xFFFFFFFF) (> p 0) (/= (mem-read 8 (+ full-path (1- p))) 47))
                        (mem-write 8 (+ full-path p) 47)
-                       (setq p (+ p 1)))
+                       (setq p (1+ p)))
                      (when (/= p #xFFFFFFFF)
-                       (setq p (pup-append-bytes full-path p (- pup-path-max 1) rel-name rlen)))
+                       (setq p (pup-append-bytes full-path p (1- pup-path-max) rel-name rlen)))
                      (when (= p #xFFFFFFFF)
                        (setq *stage-top* top)
                        (return-from pup-extract-inner-tar ldr-e-format))
@@ -567,8 +567,8 @@
                (when (< (host-file-read h (+ *pup-uf-off* data-pos) long-name n) n)
                  (setq *stage-top* top)
                  (return-from pup-stream-update-files ldr-e-io))
-               (loop while (and (> n 0) (= (mem-read 8 (+ long-name (- n 1))) 0)) do
-                 (setq n (- n 1)))
+               (loop while (and (> n 0) (= (mem-read 8 (+ long-name (1- n))) 0)) do
+                 (setq n (1- n)))
                (setq long-len n)))
             ((or (= etype 0) (= etype 48))
              (let ((nlen (if (> long-len 0)
@@ -698,27 +698,27 @@
         ;; build <root>/.pup-cache/<sha256>
         (let ((rlen root-len))
           (declare (type u32 rlen))
-          (loop while (and (> rlen 1) (= (mem-read 8 (+ root-ea (- rlen 1))) 47)) do
-            (setq rlen (- rlen 1)))
-          (let ((bpos (pup-append-bytes base-ea 0 (- pup-path-max 1) root-ea rlen)))
+          (loop while (and (> rlen 1) (= (mem-read 8 (+ root-ea (1- rlen))) 47)) do
+            (setq rlen (1- rlen)))
+          (let ((bpos (pup-append-bytes base-ea 0 (1- pup-path-max) root-ea rlen)))
             (declare (type u32 bpos))
-            (when (and (/= bpos #xFFFFFFFF) (> bpos 0) (/= (mem-read 8 (+ base-ea (- bpos 1))) 47))
+            (when (and (/= bpos #xFFFFFFFF) (> bpos 0) (/= (mem-read 8 (+ base-ea (1- bpos))) 47))
               (mem-write 8 (+ base-ea bpos) 47)
-              (setq bpos (+ bpos 1)))
+              (setq bpos (1+ bpos)))
             (when (/= bpos #xFFFFFFFF)
-              (setq bpos (pup-append-bytes base-ea bpos (- pup-path-max 1) lit-ea (put-literal lit-ea ".pup-cache/"))))
+              (setq bpos (pup-append-bytes base-ea bpos (1- pup-path-max) lit-ea (put-literal lit-ea ".pup-cache/"))))
             (when (/= bpos #xFFFFFFFF)
-              (setq bpos (pup-append-hex base-ea bpos (- pup-path-max 1) digest-ea 32)))
+              (setq bpos (pup-append-hex base-ea bpos (1- pup-path-max) digest-ea 32)))
             (when (= bpos #xFFFFFFFF)
               (host-file-close h)
               (setq *stage-top* top)
               (return-from pup-extract-to-cache ldr-e-format))
-            (let* ((rpos0 (pup-append-bytes ready-ea 0 (- pup-path-max 1) base-ea bpos))
+            (let* ((rpos0 (pup-append-bytes ready-ea 0 (1- pup-path-max) base-ea bpos))
                    (rpos (if (= rpos0 #xFFFFFFFF) #xFFFFFFFF
-                             (pup-append-bytes ready-ea rpos0 (- pup-path-max 1) lit-ea (put-literal lit-ea "/.ready"))))
-                   (fpos0 (pup-append-bytes flash-ea 0 (- pup-path-max 1) base-ea bpos))
+                             (pup-append-bytes ready-ea rpos0 (1- pup-path-max) lit-ea (put-literal lit-ea "/.ready"))))
+                   (fpos0 (pup-append-bytes flash-ea 0 (1- pup-path-max) base-ea bpos))
                    (fpos (if (= fpos0 #xFFFFFFFF) #xFFFFFFFF
-                             (pup-append-bytes flash-ea fpos0 (- pup-path-max 1) lit-ea (put-literal lit-ea "/dev_flash")))))
+                             (pup-append-bytes flash-ea fpos0 (1- pup-path-max) lit-ea (put-literal lit-ea "/dev_flash")))))
               (declare (type u32 rpos0 rpos fpos0 fpos))
               (when (or (= rpos #xFFFFFFFF) (= fpos #xFFFFFFFF) (> fpos out-max))
                 (host-file-close h)
@@ -751,9 +751,9 @@
                     (when (> got 0)
                       (setq vlen got)
                       (loop while (and (> vlen 0)
-                                       (let ((c (mem-read 8 (+ ver-ea (- vlen 1)))))
+                                       (let ((c (mem-read 8 (+ ver-ea (1- vlen)))))
                                          (or (= c 10) (= c 13) (= c 32) (= c 0)))) do
-                        (setq vlen (- vlen 1))))))
+                        (setq vlen (1- vlen))))))
                 (if (> vlen 0)
                     (say 1 "pup: unpacking firmware " (text ver-ea vlen) " from " (text pup-ea pup-len))
                     (say 1 "pup: unpacking firmware from " (text pup-ea pup-len))))

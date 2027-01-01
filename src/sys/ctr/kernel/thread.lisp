@@ -161,7 +161,7 @@
   (declare (type u32 o i))
   (case (okind o)
     (2 (let ((t2 (oa o))) (= (aref *t-state* t2) +t-dead+)))                     ; thread: it ended
-    (3 (or (= (oa o) 0) (= (oa o) (+ i 1))))                                     ; mutex: free or its own
+    (3 (or (= (oa o) 0) (= (oa o) (1+ i))))                                     ; mutex: free or its own
     (4 (> (oa o) 0))                                                             ; semaphore
     ((5 6) (= (oa o) 1))                                                         ; event, timer
     (t nil)))
@@ -170,7 +170,7 @@
   "thread I goes through object O"
   (declare (type u32 o i))
   (case (okind o)
-    (3 (setf (oa o) (+ i 1) (ob o) (+ (ob o) 1)))
+    (3 (setf (oa o) (1+ i) (ob o) (+ (ob o) 1)))
     (4 (setf (oa o) (- (oa o) 1)))
     ((5 6) (when (= (ob o) 0) (setf (oa o) 0))))
   nil)
@@ -277,7 +277,7 @@
 (defun live-threads ()
   (let ((n 0))
     (declare (type u32 n))
-    (dotimes (i 32) (when (or (= (aref *t-state* i) +t-ready+) (= (aref *t-state* i) +t-waiting+)) (setq n (+ n 1))))
+    (dotimes (i 32) (when (or (= (aref *t-state* i) +t-ready+) (= (aref *t-state* i) +t-waiting+)) (setq n (1+ n))))
     n))
 
 (defun thread-exit (i)
@@ -287,7 +287,7 @@
     (setf (aref *t-state* i) +t-dead+)
     (when (and (= i *cur*) (= *cur-live* 1)) (setq *cur-live* 0))
     (dotimes (m +objects+)
-      (when (and (= (okind m) +o-mutex+) (= (oa m) (+ i 1)))
+      (when (and (= (okind m) +o-mutex+) (= (oa m) (1+ i)))
         (setf (oa m) 0 (ob m) 0)
         (wake-waiters m)))
     (wake-waiters o)
@@ -317,7 +317,7 @@
       (when (and (= (okind o) +o-timer+) (/= (aref *obj-at* o) 0) (<= (aref *obj-at* o) now))
         (setf (oa o) 1
               (aref *obj-at* o) (if (= (aref *obj-every* o) 0) 0 (+ (aref *obj-at* o) (aref *obj-every* o))))
-        (when (and (/= (aref *obj-at* o) 0) (<= (aref *obj-at* o) now)) (setf (aref *obj-at* o) (+ now 1)))
+        (when (and (/= (aref *obj-at* o) 0) (<= (aref *obj-at* o) now)) (setf (aref *obj-at* o) (1+ now)))
         (wake-waiters o)))
     (dotimes (i 32)
       (when (and (= (aref *t-state* i) +t-waiting+) (/= (aref *t-wake-at* i) 0) (<= (aref *t-wake-at* i) now))

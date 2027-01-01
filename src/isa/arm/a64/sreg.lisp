@@ -278,7 +278,7 @@
     (let ((i -1))
       `(progn
          ,@(mapcar (lambda (e) `(defconstant ,(sr-const-name e) ,(incf i))) (a57-stored-sysregs))
-         (defconstant +a57-nsr+ ,(+ i 1))))))
+         (defconstant +a57-nsr+ ,(1+ i))))))
 (define-sr-indices)
 
 (when-a64-has (:el3)

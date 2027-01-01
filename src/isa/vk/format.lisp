@@ -413,9 +413,9 @@
          (b (fdiv :f32 :rne (fround-int :f32 :rne (fmul :f32 :rne (fsub :f32 :rne y (int-to-f :f32 :rne j)) steps)) steps))
          (na (fsub :f32 :rne (fconst :f32 1.0) a)) (nb (fsub :f32 :rne (fconst :f32 1.0) b))
          (t00 (texel-at format address pitch width height i j))
-         (t10 (texel-at format address pitch width height (+ i 1) j))
-         (t01 (texel-at format address pitch width height i (+ j 1)))
-         (t11 (texel-at format address pitch width height (+ i 1) (+ j 1))))
+         (t10 (texel-at format address pitch width height (1+ i) j))
+         (t01 (texel-at format address pitch width height i (1+ j)))
+         (t11 (texel-at format address pitch width height (1+ i) (1+ j))))
     (fmap (p q r s)
           (fadd :f32 :rne
                 (fadd :f32 :rne (fmul :f32 :rne (fmul :f32 :rne na nb) p) (fmul :f32 :rne (fmul :f32 :rne a nb) q))

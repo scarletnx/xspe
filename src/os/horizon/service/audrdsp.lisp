@@ -348,7 +348,7 @@
   (declare (type u32 k n dests))
   (let* ((cap (if (= dests 1) ard-dest-max ard-split-max)) (at cap))
     (declare (type u32 cap at))
-    (dotimes (j (+ ard-slots 1))                    ; the candidates: 0, and the end of each slot's range
+    (dotimes (j (1+ ard-slots))                    ; the candidates: 0, and the end of each slot's range
       (let ((c (if (= j ard-slots) 0
                    (if (and (/= j k) (/= (aref *ard-on* j) 0))
                        (if (= dests 1) (+ (aref *ard-dbase* j) (aref *ard-ndest* j))
@@ -375,7 +375,7 @@
       (when (and (= k ard-slots) (= (aref *ard-on* i) 0)) (setq k i)))
     (when (< k ard-slots)
       (setf (aref *ard-rate* k) rate (aref *ard-frame* k) frame (aref *ard-buffers* k) buffers
-            (aref *ard-nvoices* k) voices (aref *ard-nmix* k) (+ submixes 1) (aref *ard-nsinks* k) sinks
+            (aref *ard-nvoices* k) voices (aref *ard-nmix* k) (1+ submixes) (aref *ard-nsinks* k) sinks
             (aref *ard-neffects* k) (min effects ard-effects)
             (aref *ard-rev* k) 0 (aref *ard-device* k) 0 (aref *ard-nsplit* k) 0 (aref *ard-ndest* k) 0)
       ;; without both, no splitter is used
@@ -716,7 +716,7 @@
   (declare (type u32 k i) (type u64 si so))
   (let ((x (+ (* k ard-sinks) i)))
     (declare (type u32 x))
-    (setf (aref *ak-type* x) (wr8 si) (aref *ak-in-use* x) (wr8 (+ si 1)))
+    (setf (aref *ak-type* x) (wr8 si) (aref *ak-in-use* x) (wr8 (1+ si)))
     (dotimes (j #x120) (setf (aref *ak-p* (+ (* x #x120) j)) (wr8 (+ si #x20 j))))
     (ww32 so (aref *ak-last2* x)))
   nil)
@@ -752,7 +752,7 @@
         (dotimes (j ard-fx-p) (setf (ard-fx e j) (wr8 (+ in j))))
         (unless count-ok (setf (ard-fx e #xE) (wr8 (+ in #xC)) (ard-fx e #xF) (wr8 (+ in #xD))))
         (when (or (not count-ok) (/= old ard-param-updated)) (setf (ard-fx e at) old))
-        (when (/= (wr8 (+ ei 1)) 0) (setf (ard-fx e at) ard-param-initialized)))))
+        (when (/= (wr8 (1+ ei)) 0) (setf (ard-fx e at) ard-param-initialized)))))
   nil)
 
 (defun ard-effect-update (k i ei revn)
@@ -768,7 +768,7 @@
         (setf (aref *ae-on* e) 0 (aref *ae-mix* e) ard-unused-mix (aref *ae-line-n* e) 0 (aref *ae-each* e) 0
               (aref *ae-made* e) 0)
         (ard-fx-bq-zero e))
-      (when (or (/= (wr8 (+ ei 1)) 0) (/= (aref *ae-type* e) type)) (setf (aref *ae-fresh* e) 1))
+      (when (or (/= (wr8 (1+ ei)) 0) (/= (aref *ae-type* e) type)) (setf (aref *ae-fresh* e) 1))
       (setf (aref *ae-type* e) type)
       (cond ((/= at 0) (ard-effect-stateful e ei at))
             ((and (= type ard-fx-compressor) (< revn 9)) nil)
@@ -815,7 +815,7 @@
                 (declare (type u32 c))
                 (when (= (aref *ac-index* c) w) (ard-next c))
                 (setf (aref *ac-valid* (+ (* c ard-waves) w)) 0)))
-            (setq w (mod (+ w 1) ard-waves))))
+            (setq w (mod (1+ w) ard-waves))))
         (setf (aref *av-flush* v) 0))
       (case (aref *av-play* v)
         (0                                              ; started: its new buffers to its channels
@@ -950,7 +950,7 @@
                            (sext 16 (if (/= psp 0)
                                         (span-read 16 (+ psp (ash (the u64 i) 1)))
                                         (ard-r16 (wrap 64 (+ src (ash i 1)))))))
-                     (setq i (+ i 1))))
+                     (setq i (1+ i))))
                   ((and (not f32) (= chans 2))
                    (let ((sh (if (= ch 0) 0 16)))
                      (declare (type u32 sh))
@@ -967,7 +967,7 @@
                                (sext 16 (if (/= psp 0)
                                             (span-read 16 (+ psp off))
                                             (ard-r16 (wrap 64 (+ src off)))))))
-                       (setq i (+ i 1)))))
+                       (setq i (1+ i)))))
                   ((and f32 (= chans 1))
                    (loop while (<= (+ i 2) n) do
                      (let ((w (pcm-r64 (ash (the u64 i) 2))))
@@ -981,7 +981,7 @@
                                     (wr32 (wrap 64 (+ src (ash i 2)))))))
                        (declare (type u32 w32))
                        (setf (aref tmp (+ at i)) (ard-sat16-m (* (bits-f32 w32) 32767.0))))
-                     (setq i (+ i 1))))
+                     (setq i (1+ i))))
                   (t
                    (dotimes (j n)
                      (let ((off (* (+ (* j chans) ch) bytes)))
@@ -1029,7 +1029,7 @@
                       (base (ash q 2)))
                   (declare (type u64 cw) (type u32 base))
                   (setf (aref coef base) (sext 16 (ldb (byte 16 0) cw))
-                        (aref coef (+ base 1)) (sext 16 (ldb (byte 16 16) cw))
+                        (aref coef (1+ base)) (sext 16 (ldb (byte 16 16) cw))
                         (aref coef (+ base 2)) (sext 16 (ldb (byte 16 32) cw))
                         (aref coef (+ base 3)) (sext 16 (ldb (byte 16 48) cw)))))
               ;; Per-4KiB-page cached span reads hit 100% on :pt-sparse even for multi-MiB wave buffers.
@@ -1069,13 +1069,13 @@
                                (ci (ash (logand (ash h -4) 7) 1)))
                           (declare (type u64 fw) (type u32 h ci))
                           (setq header h)
-                          (with-adpcm (dsp h ((aref coef ci) (aref coef (+ ci 1)))) (yn0 yn1)
+                          (with-adpcm (dsp h ((aref coef ci) (aref coef (1+ ci)))) (yn0 yn1)
                             (dotimes (k 7)
-                              (let ((b (logand (ash fw (- (ash (+ k 1) 3))) #xFF))
+                              (let ((b (logand (ash fw (- (ash (1+ k) 3))) #xFF))
                                     (dst (+ at wi (ash k 1))))
                                 (declare (type u32 b dst))
                                 (setf (aref tmp dst) (adpcm-next (ash b -4))
-                                      (aref tmp (+ dst 1)) (adpcm-next b)))))
+                                      (aref tmp (1+ dst)) (adpcm-next b)))))
                           (setq pos (+ pos 16) wi (+ wi 14) left (- left 14)))
                         ;; Partial / unaligned leading or trailing frame.
                         (progn
@@ -1084,7 +1084,7 @@
                           (let ((n (min left (- 16 (logand pos 15)) (- (* 2 (min 8 (- size (ash pos -1)))) (logand pos 1))))
                                 (ci (ash (logand (ash header -4) 7) 1)))
                             (declare (type u32 n ci))
-                            (with-adpcm (dsp header ((aref coef ci) (aref coef (+ ci 1)))) (yn0 yn1)
+                            (with-adpcm (dsp header ((aref coef ci) (aref coef (1+ ci)))) (yn0 yn1)
                               (let ((j 0))
                                 (declare (type u32 j))
                                 (when (and (< j n) (logbitp 0 pos))
@@ -1123,11 +1123,11 @@
       (loop for p below 128
             append (loop for k below taps
                          collect (let* ((n (+ (* 128 k) (- 127 p)))
-                                        (tt (/ (- n (/ (- n-all 1) 2d0)) 128d0))
+                                        (tt (/ (- n (/ (1- n-all) 2d0)) 128d0))
                                         (x (* (* pi-d cutoff) tt))
-                                        (u (- (/ (* 2d0 n) (- n-all 1)) 1d0))
+                                        (u (- (/ (* 2d0 n) (1- n-all)) 1d0))
                                         (w (if (> hamming 0)
-                                               (- hamming (* (- 1 hamming) (cos (/ (* (* 2 pi-d) n) (- n-all 1)))))
+                                               (- hamming (* (- 1 hamming) (cos (/ (* (* 2 pi-d) n) (1- n-all)))))
                                                (/ (ard-bessel-i0 (* beta (sqrt (max 0d0 (- 1 (* u u))))))
                                                   (ard-bessel-i0 beta)))))
                                    (* (float (round (* (* (* gain cutoff) (if (= x 0) 1d0 (/ (sin x) x))) w)) 1.0)
@@ -1186,7 +1186,7 @@
              (declare (type u32 kk))
              (setf (aref buf (+ out i))
                    (float (floor (+ (+ (+ (* (float (aref tmp ri) 1.0) (ard-tap lut kk))
-                                          (* (float (aref tmp (+ ri 1)) 1.0) (ard-tap lut (+ kk 1))))
+                                          (* (float (aref tmp (1+ ri)) 1.0) (ard-tap lut (1+ kk))))
                                        (* (float (aref tmp (+ ri 2)) 1.0) (ard-tap lut (+ kk 2))))
                                     (* (float (aref tmp (+ ri 3)) 1.0) (ard-tap lut (+ kk 3)))))
                           1.0)))
@@ -1511,17 +1511,17 @@
                     (if (= write 1)
                         (dotimes (i run)
                           (span-write 32 (+ sp (ash (the u64 i) 2)) (wrap 32 (ard-sat32-m (aref abuf (+ buf k)))))
-                          (setq k (+ k 1)))
+                          (setq k (1+ k)))
                         (dotimes (i run)
                           (setf (aref abuf (+ buf k)) (float (sext 32 (span-read 32 (+ sp (ash (the u64 i) 2)))) 1.0))
-                          (setq k (+ k 1))))
+                          (setq k (1+ k))))
                     (if (= write 1)
                         (dotimes (i run)
                           (ww32 (+ base (* (the u64 i) 4)) (wrap 32 (ard-sat32-m (aref abuf (+ buf k)))))
-                          (setq k (+ k 1)))
+                          (setq k (1+ k)))
                         (dotimes (i run)
                           (setf (aref abuf (+ buf k)) (float (sext 32 (wr32 (+ base (* (the u64 i) 4)))) 1.0))
-                          (setq k (+ k 1)))))
+                          (setq k (1+ k)))))
                 (setq at (mod (+ at run) count-max) left (- left run))))
           (when (/= advance 0) (ww32 off (mod (wrap 32 (+ (wr32 off) advance)) count-max)))
           (setq r n)))))
@@ -1547,7 +1547,7 @@
                   (dotimes (i n) (setf (aref *ard-buf* (+ (* out n) i)) (aref *ard-buf* (+ (* in n) i))))))))
           (dotimes (ch count)
             (let ((in (ard-mixbuf m (ard-fx e ch))) (out (ard-mixbuf m (ard-fx e (+ #x18 ch))))
-                  (advance (if (= (+ ch 1) count) (* count n) 0)))
+                  (advance (if (= (1+ ch) count) (* count n) 0)))
               (declare (type s32 in out) (type u32 advance))
               (when (>= in 0) (ard-aux-ring send count-max (* in n) n (* ch n) advance 1))
               (when (and (>= out 0) (/= (ard-aux-ring ret count-max (* out n) n (* ch n) advance 0) n))
@@ -1592,7 +1592,7 @@
           (progn (ww32 (+ info #x40) 0) (ww32 (+ info #x44) 0) (ww32 (+ info #x4C) 0))
           (dotimes (ch count)
             (ard-capture-write info count-max (ard-mixbuf m (ard-fx e ch)) n (* ch n)
-                               (if (= (+ ch 1) count) (* count n) 0))))))
+                               (if (= (1+ ch) count) (* count n) 0))))))
   nil)
 
 (defun ard-fx-mixer (k m e)
@@ -1669,7 +1669,7 @@
     (declare (type u32 cap at all))
     (macrolet ((held (x) `(and (/= (aref *ae-line-n* ,x) 0) (/= (aref *ard-on* (floor ,x ard-effects)) 0)
                                (= (ard-line-pool (aref *ae-type* ,x)) pool))))
-      (dotimes (j (+ all 1))                       ; the candidates: 0, and the end of each line held
+      (dotimes (j (1+ all))                       ; the candidates: 0, and the end of each line held
         (when (or (= j all) (held j))
           (let ((c (if (= j all) 0 (+ (aref *ae-line* j) (aref *ae-line-n* j)))) (free t))
             (declare (type u32 c))
@@ -1760,7 +1760,7 @@
                          (declare (type single-float delayed))
                          (setf (aref alook (+ look lp)) 0.0
                                (aref abuf (+ out-base i)) (* delayed out-scale))
-                         (setq lp (+ lp 1))
+                         (setq lp (1+ lp))
                          (when (>= lp la-min) (setq lp 0)))))
                     (mode1
                      (dotimes (i n)
@@ -1778,7 +1778,7 @@
                                (setq gain (+ gain (* (- att gain) (if (< att gain) attack release))))
                                (setf (aref alook (+ look lp)) s
                                      (aref abuf (+ out-base i)) (* (* delayed gain) out-scale))))
-                         (setq lp (+ lp 1))
+                         (setq lp (1+ lp))
                          (when (>= lp la-min) (setq lp 0)))))
                     (t
                      (dotimes (i n)
@@ -1796,7 +1796,7 @@
                                (setq gain (+ gain (* (- att gain) (if (< att gain) attack release))))
                                (setf (aref alook (+ look lp)) s
                                      (aref abuf (+ out-base i)) (* (* delayed gain) out-scale))))
-                         (setq lp (+ lp 1))
+                         (setq lp (1+ lp))
                          (when (>= lp la-min) (setq lp 0))))))
                   (setf (aref *ae-avg* x) avg
                         (aref *ae-gain* x) gain
@@ -2022,7 +2022,7 @@
           (let* ((g (+ (ard-qm64 (aref *ard-xs* c) in-gain) fed))
                  (nz (+ (ard-qm64 g lp) (ard-qm64 (aref *afd-z* z) lpfb)))
                  (p (aref *afd-pos* z))
-                 (np (+ p 1)))
+                 (np (1+ p)))
             (declare (type s64 g nz) (type u32 p np))
             (when (/= nz 0) (setq any-energy 1))
             (setf (aref *afd-z* z) nz
@@ -2245,7 +2245,7 @@
             (return))))
       (when (/= any-in 0) (return)))
     (when (and (= any-in 0) (= (aref *arv-tail* e) 0)
-               (= (aref *arv-fb* y) 0) (= (aref *arv-fb* (+ y 1)) 0)
+               (= (aref *arv-fb* y) 0) (= (aref *arv-fb* (1+ y)) 0)
                (= (aref *arv-fb* (+ y 2)) 0) (= (aref *arv-fb* (+ y 3)) 0))
       (when (> n 0)
         (macrolet ((adv-in (ll)
@@ -2301,7 +2301,7 @@
             (when (/= nv 0) (setq any-energy 1))
             (setf (aref *arv-fb* (+ y j)) nv)))
         (let ((p (ard-qm64 (ard-line-tap pre (aref *arv-pre-time* e) (aref *al-count* pre)) late))
-              (f0 (aref *arv-fb* y)) (f1 (aref *arv-fb* (+ y 1))) (f2 (aref *arv-fb* (+ y 2)))
+              (f0 (aref *arv-fb* y)) (f1 (aref *arv-fb* (1+ y))) (f2 (aref *arv-fb* (+ y 2)))
               (f3 (aref *arv-fb* (+ y 3))))
           (declare (type s64 p f0 f1 f2 f3))
           (when (/= p 0) (setq any-energy 1))
@@ -2520,14 +2520,14 @@
          (dry (aref *ai3-dry* e))
          (lp0 (aref *ai3-lp0* e))
          (sh0 (aref *ai3-shelf* (+ y 0)))
-         (sh1 (aref *ai3-shelf* (+ y 1)))
+         (sh1 (aref *ai3-shelf* (1+ y)))
          (sh2 (aref *ai3-shelf* (+ y 2)))
          (sh3 (aref *ai3-shelf* (+ y 3)))
          (cbase (* count 20)) (ebase (* e 20))
          (ebase-line (aref *al-base* early))
          (emax1 (max 1 (+ (aref *al-max* early) 1)))
          (any-in 0) (any-energy 0)
-         (c0 (ard-fq-m (aref *ai3-coef* (+ x 0)))) (c1 (ard-fq-m (aref *ai3-coef* (+ x 1)))) (c2 (ard-fq-m (aref *ai3-coef* (+ x 2))))
+         (c0 (ard-fq-m (aref *ai3-coef* (+ x 0)))) (c1 (ard-fq-m (aref *ai3-coef* (1+ x)))) (c2 (ard-fq-m (aref *ai3-coef* (+ x 2))))
          (c3 (ard-fq-m (aref *ai3-coef* (+ x 3)))) (c4 (ard-fq-m (aref *ai3-coef* (+ x 4)))) (c5 (ard-fq-m (aref *ai3-coef* (+ x 5))))
          (c6 (ard-fq-m (aref *ai3-coef* (+ x 6)))) (c7 (ard-fq-m (aref *ai3-coef* (+ x 7)))) (c8 (ard-fq-m (aref *ai3-coef* (+ x 8))))
          (c9 (ard-fq-m (aref *ai3-coef* (+ x 9)))) (c10 (ard-fq-m (aref *ai3-coef* (+ x 10)))) (c11 (ard-fq-m (aref *ai3-coef* (+ x 11))))
@@ -2581,7 +2581,7 @@
     ;; Precompute normalized early-tap offsets in [0, emax1) and hoisted channel buffer base offsets.
     (let ((e2l-off (rem (- (- e2l) 1) emax1))
           (b0 (aref *al-base* (+ l 0))) (m0l (aref *al-max* (+ l 0))) (i0 (aref *al-in* (+ l 0))) (o0 (aref *al-out* (+ l 0)))
-          (b1 (aref *al-base* (+ l 1))) (m1l (aref *al-max* (+ l 1))) (i1 (aref *al-in* (+ l 1))) (o1 (aref *al-out* (+ l 1)))
+          (b1 (aref *al-base* (1+ l))) (m1l (aref *al-max* (1+ l))) (i1 (aref *al-in* (1+ l))) (o1 (aref *al-out* (1+ l)))
           (b2 (aref *al-base* (+ l 2))) (m2l (aref *al-max* (+ l 2))) (i2 (aref *al-in* (+ l 2))) (o2 (aref *al-out* (+ l 2)))
           (b3 (aref *al-base* (+ l 3))) (m3l (aref *al-max* (+ l 3))) (i3 (aref *al-in* (+ l 3))) (o3 (aref *al-out* (+ l 3)))
           (b4 (aref *al-base* (+ l 4))) (m4l (aref *al-max* (+ l 4))) (i4 (aref *al-in* (+ l 4))) (o4 (aref *al-out* (+ l 4)))
@@ -2799,7 +2799,7 @@
                                                   (ard-fq-m (* dry (float (aref a-xs c) 1.0)))))))))))
           (setq any-energy (if (/= any-e 0) 1 0))))
       (setf (aref *al-in* (+ l 0)) i0 (aref *al-out* (+ l 0)) o0
-            (aref *al-in* (+ l 1)) i1 (aref *al-out* (+ l 1)) o1
+            (aref *al-in* (1+ l)) i1 (aref *al-out* (1+ l)) o1
             (aref *al-in* (+ l 2)) i2 (aref *al-out* (+ l 2)) o2
             (aref *al-in* (+ l 3)) i3 (aref *al-out* (+ l 3)) o3
             (aref *al-in* (+ l 4)) i4 (aref *al-out* (+ l 4)) o4
@@ -2821,7 +2821,7 @@
           (setf (aref *ai3-tail* e) (if (> rem-tail n) (- rem-tail n) 0))))
     (setf (aref *ai3-lp0* e) lp0
           (aref *ai3-shelf* (+ y 0)) sh0
-          (aref *ai3-shelf* (+ y 1)) sh1
+          (aref *ai3-shelf* (1+ y)) sh1
           (aref *ai3-shelf* (+ y 2)) sh2
           (aref *ai3-shelf* (+ y 3)) sh3))
   nil)
@@ -2974,14 +2974,14 @@
     (dotimes (i nmix) (setf (aref *ard-seen* i) 0))
     (dotimes (node nmix)
       (when ok
-        (when (= (aref *ard-seen* node) 0) (setf (aref *ard-stack* sp) node) (setq sp (+ sp 1)))
+        (when (= (aref *ard-seen* node) 0) (setf (aref *ard-stack* sp) node) (setq sp (1+ sp)))
         (loop while (and ok (> sp 0)) do
-          (let ((cur (aref *ard-stack* (- sp 1))))
+          (let ((cur (aref *ard-stack* (1- sp))))
             (declare (type u32 cur))
-            (cond ((= (aref *ard-seen* cur) 2) (setq sp (- sp 1)))
+            (cond ((= (aref *ard-seen* cur) 2) (setq sp (1- sp)))
                   ((= (aref *ard-seen* cur) 1)           ; its edges done: it comes after all it feeds
                    (setf (aref *ard-seen* cur) 2 (aref *ard-order* done) cur)
-                   (setq done (+ done 1) sp (- sp 1)))
+                   (setq done (1+ done) sp (1- sp)))
                   (t
                    (setf (aref *ard-seen* cur) 1)
                    (let ((m (ard-mix k cur)))
@@ -2997,19 +2997,19 @@
                      (dotimes (e nmix)
                        (when (and ok (/= (aref *ard-seen* (+ nmix e)) 0) (/= (aref *ard-seen* e) 2))
                          (cond ((= (aref *ard-seen* e) 1) (setq ok nil))
-                               ((>= sp (* nmix (+ nmix 1))) (setq ok nil))
-                               (t (setf (aref *ard-stack* sp) e) (setq sp (+ sp 1)))))))))))))
+                               ((>= sp (* nmix (1+ nmix))) (setq ok nil))
+                               (t (setf (aref *ard-stack* sp) e) (setq sp (1+ sp)))))))))))))
     (if (not ok)
         -1
         (progn
           ;; the search finishes the final mix first
-          (let ((a 0) (b (if (> done 0) (- done 1) 0)))
+          (let ((a 0) (b (if (> done 0) (1- done) 0)))
             (declare (type u32 a b))
             (loop while (< a b) do
               (let ((tv (aref *ard-order* a)))
                 (declare (type u32 tv))
                 (setf (aref *ard-order* a) (aref *ard-order* b) (aref *ard-order* b) tv))
-              (setq a (+ a 1) b (- b 1))))
+              (setq a (1+ a) b (1- b))))
           done))))
 
 (defun ard-sort (k)
@@ -3045,18 +3045,18 @@
               (loop while (and (>= d 0) (/= id 0)) do
                 (if (or (>= d nmix) (>= id nmix) (= (aref *am-in-use* (ard-mix k id)) 0))
                     (setq d -1)
-                    (setq id (aref *am-dest* (ard-mix k id)) d (+ d 1))))
+                    (setq id (aref *am-dest* (ard-mix k id)) d (1+ d))))
               (when (>= d 0)
                 (setf (aref *am-distance* m) d (aref *ard-order* n) i)
-                (setq n (+ n 1)))))))
+                (setq n (1+ n)))))))
       ;; farthest first; a stable insertion sort keeps equal ones in mix order
       (loop for a from 1 below n do
         (loop for b from a above 0
-              while (< (aref *am-distance* (ard-mix k (aref *ard-order* (- b 1))))
+              while (< (aref *am-distance* (ard-mix k (aref *ard-order* (1- b))))
                        (aref *am-distance* (ard-mix k (aref *ard-order* b))))
               do (let ((tv (aref *ard-order* b)))
                    (declare (type u32 tv))
-                   (setf (aref *ard-order* b) (aref *ard-order* (- b 1)) (aref *ard-order* (- b 1)) tv))))
+                   (setf (aref *ard-order* b) (aref *ard-order* (1- b)) (aref *ard-order* (1- b)) tv))))
       (let ((offset 0))
         (declare (type u32 offset))
         (dotimes (i n)
@@ -3295,8 +3295,8 @@
               (loop for i from *ard-host-n* below (* out-n 2) do (setf (aref *ard-host* i) 0.0))
               (dotimes (i out-n)
                 (let* ((pos (* (float i 1.0) step))
-                       (i0 (min (- n 1) (floor pos)))
-                       (i1 (min (- n 1) (+ i0 1)))
+                       (i0 (min (1- n) (floor pos)))
+                       (i1 (min (1- n) (+ i0 1)))
                        (frac (- pos (float i0 1.0))))
                   (declare (type single-float pos frac) (type u32 i0 i1))
                   (dotimes (c 2)

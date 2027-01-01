@@ -84,7 +84,7 @@
 (defgsprim gs-setup dot 5 PRIM "a point: the pixel whose corner is nearest"
   (let ((x (ash (+ (gs-signed vx 0) 8) -4)) (y (ash (+ (gs-signed vy 0) 8) -4)))
     (declare (type (signed-byte 32) x y))
-    (set-registers (x0 (wrap 32 x)) (x1 (wrap 32 (+ x 1))) (y0 (wrap 32 y)) (y1 (wrap 32 (+ y 1))) (whole 1))))
+    (set-registers (x0 (wrap 32 x)) (x1 (wrap 32 (1+ x))) (y0 (wrap 32 y)) (y1 (wrap 32 (1+ y))) (whole 1))))
 
 (defgsprim gs-setup ends 6 PRIM "a line: its steps, as the pixels of one row; the end that kicked is vertex 1 and 2"
   (let* ((dx (abs (- (gs-signed vx 1) (gs-signed vx 0)))) (dy (abs (- (gs-signed vy 1) (gs-signed vy 0)))) (n (max 1 (ash (max dx dy) -4))))
@@ -99,7 +99,7 @@
 
 (defmacro gs-vertex-value (n i)
   "value N (0 the depth, 1 to 4 the colour's R G B A, 5 and 6 U and V) of vertex I"
-  (case n (0 `(reg vz ,i)) (5 `(reg vu ,i)) (6 `(reg vv ,i)) (t `(ldb (byte 8 ,(* 8 (- n 1))) (reg vc ,i)))))
+  (case n (0 `(reg vz ,i)) (5 `(reg vu ,i)) (6 `(reg vv ,i)) (t `(ldb (byte 8 ,(* 8 (1- n))) (reg vc ,i)))))
 
 (defmacro gs-set-plane (n v0 sx sy x y)
   "value N is V0 at the place (X, Y) in sixteenths, and SX and SY more over WHOLE for each to the right and down"
@@ -181,7 +181,7 @@
   (let ((b (gs-quotient (gs-down eq eqy k) (gs-down ef efy k) (gs-down er ery k) (reg em k))))
     (declare (type (unsigned-byte 32) b))
     (set-registers (first (if (and (= (reg side k) 1) (> (sext 32 b) (gs-signed first))) b (reg first)))
-                   (past (if (and (= (reg side k) 2) (< (sext 32 b) (gs-signed past))) (wrap 32 (+ b 1)) (reg past))))))
+                   (past (if (and (= (reg side k) 2) (< (sext 32 b) (gs-signed past))) (wrap 32 (1+ b)) (reg past))))))
 
 (defgsprim gs-row (value n 7) 4 PRIM "value N in the row"
   (set-registers ((aq n) (wrap 32 (gs-down pq pqy n))) ((ar n) (wrap 32 (gs-down pr pry n))) ((af n) (wrap 32 (gs-down pf pfy n)))))
@@ -239,7 +239,7 @@
                             (match (insn-match (find-insn ',isa full))))
                        `(setf (aref ,',(intern (format nil "*~A*" name) :isa.gs) n)
                               (logior ,match (the (unsigned-byte 64) ,word))
-                              n (+ n 1))))
+                              n (1+ n))))
              body)
            n))
        ,@(when run

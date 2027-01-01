@@ -94,7 +94,7 @@
     (declare (type u32 x))
     (loop
       (when (= x 0) (return))
-      (setq x (- x 1))
+      (setq x (1- x))
       (when (= (aref *grv-kind* x) (grv-kind "out"))
         (let ((g (grv-arg-of x 0)))
           (declare (type u32 g))
@@ -164,7 +164,7 @@
           ((and (= *gr-mem-ok* 1)
                 (or (= k (grv-kind "atomic-add")) (= k (grv-kind "atomic-and")) (= k (grv-kind "atomic-or"))))
            (let ((op (cond ((= k (grv-kind "atomic-add")) 0) ((= k (grv-kind "atomic-and")) 1) (t 2)))
-                 (aa (grv-arg-of x (- n 2))) (av (grv-arg-of x (- n 1)))
+                 (aa (grv-arg-of x (- n 2))) (av (grv-arg-of x (1- n)))
                  (o (aref *gr-next-out* x)) (out0 +grv-none+))
              (declare (type u32 op aa av o out0))
              (loop
@@ -202,7 +202,7 @@
     (loop
       (when (>= x end) (return))
       (when (and (= (aref *grv-region* x) r) (grv-live-p x)) (gr-node x mask frame banks))
-      (setq x (+ x 1))))
+      (setq x (1+ x))))
   nil)
 
 (defun gr-gamma (g mask frame banks)
@@ -241,7 +241,7 @@
             (dotimes (l 8) (when (logbitp l mask) (setf (gr-v a l) (gr-v init l))))))))
     (loop
       (when (or (= act 0) (>= turns 1000000)) (return))
-      (setq turns (+ turns 1))
+      (setq turns (1+ turns))
       (gr-region r act frame banks)
       (let ((p (grv-result r n)) (next 0))
         (declare (type u32 p next))

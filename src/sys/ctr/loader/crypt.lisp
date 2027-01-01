@@ -331,7 +331,7 @@
       (let ((r (+ (* +ranges+ v) k)))
         (setf (aref *r-off* r) off (aref *r-size* r) size (aref *r-origin* r) origin (aref *r-key* r) key)
         (dotimes (i 16) (setf (aref *r-ctr* (+ (* 16 r) i)) (aref *v-exefs-ctr* (+ (* 16 v) i))))
-        (setf (aref *v-ranges* v) (+ k 1)))))
+        (setf (aref *v-ranges* v) (1+ k)))))
   nil)
 
 (defun view-ncch (v h)

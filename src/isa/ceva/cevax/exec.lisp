@@ -43,7 +43,7 @@
   (let ((k 0))
     (declare (type (unsigned-byte 32) k))
     (loop while (and (< k n) (= (cevax-stop cpu) 0))
-          do (cevax-step cpu) (setq k (+ k 1)))
+          do (cevax-step cpu) (setq k (1+ k)))
     k))
 
 (defun cevax-reset (cpu &optional (pc 0))

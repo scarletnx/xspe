@@ -107,9 +107,9 @@
        (dotimes (i 16)
          (let ((p (+ boff (* 4 i))))
            (setf (aref *adv-md5-m* i)
-                 (logior (aref *bcr-hash-buf* p) (ash (aref *bcr-hash-buf* (+ p 1)) 8)
+                 (logior (aref *bcr-hash-buf* p) (ash (aref *bcr-hash-buf* (1+ p)) 8)
                          (ash (aref *bcr-hash-buf* (+ p 2)) 16) (ash (aref *bcr-hash-buf* (+ p 3)) 24)))))
-       (let ((a (aref *bcr-hash-st* soff)) (b (aref *bcr-hash-st* (+ soff 1)))
+       (let ((a (aref *bcr-hash-st* soff)) (b (aref *bcr-hash-st* (1+ soff)))
              (c (aref *bcr-hash-st* (+ soff 2))) (d (aref *bcr-hash-st* (+ soff 3))))
          (declare (type u32 a b c d))
          (dotimes (i 64)
@@ -126,7 +126,7 @@
                                                  (aref *adv-md5-s* i))))
                      a tmp))))
          (setf (aref *bcr-hash-st* soff) (wrap 32 (+ (aref *bcr-hash-st* soff) a))
-               (aref *bcr-hash-st* (+ soff 1)) (wrap 32 (+ (aref *bcr-hash-st* (+ soff 1)) b))
+               (aref *bcr-hash-st* (1+ soff)) (wrap 32 (+ (aref *bcr-hash-st* (1+ soff)) b))
                (aref *bcr-hash-st* (+ soff 2)) (wrap 32 (+ (aref *bcr-hash-st* (+ soff 2)) c))
                (aref *bcr-hash-st* (+ soff 3)) (wrap 32 (+ (aref *bcr-hash-st* (+ soff 3)) d)))))
       ((= aid 3) ; SHA-1 via lib:sha1
@@ -134,7 +134,7 @@
          (declare (type u32 top st))
          (when (/= st 0)
            (lib:sha1-start)
-           (lib:sha1-set-state (aref *bcr-hash-st* soff) (aref *bcr-hash-st* (+ soff 1))
+           (lib:sha1-set-state (aref *bcr-hash-st* soff) (aref *bcr-hash-st* (1+ soff))
                                (aref *bcr-hash-st* (+ soff 2)) (aref *bcr-hash-st* (+ soff 3))
                                (aref *bcr-hash-st* (+ soff 4)) 0)
            (dotimes (i 64) (lib:sha1-byte (aref *bcr-hash-buf* (+ boff i))))
@@ -158,10 +158,10 @@
     (declare (type u32 soff))
     (setf (aref *bcr-hash-fill* slot) 0 (aref *bcr-hash-total* slot) 0)
     (cond ((= aid 2)
-           (setf (aref *bcr-hash-st* soff) #x67452301 (aref *bcr-hash-st* (+ soff 1)) #xEFCDAB89
+           (setf (aref *bcr-hash-st* soff) #x67452301 (aref *bcr-hash-st* (1+ soff)) #xEFCDAB89
                  (aref *bcr-hash-st* (+ soff 2)) #x98BADCFE (aref *bcr-hash-st* (+ soff 3)) #x10325476))
           ((= aid 3)
-           (setf (aref *bcr-hash-st* soff) #x67452301 (aref *bcr-hash-st* (+ soff 1)) #xEFCDAB89
+           (setf (aref *bcr-hash-st* soff) #x67452301 (aref *bcr-hash-st* (1+ soff)) #xEFCDAB89
                  (aref *bcr-hash-st* (+ soff 2)) #x98BADCFE (aref *bcr-hash-st* (+ soff 3)) #x10325476
                  (aref *bcr-hash-st* (+ soff 4)) #xC3D2E1F0))
           ((= aid 4)
@@ -174,7 +174,7 @@
   (let ((fill (aref *bcr-hash-fill* slot)))
     (declare (type u32 fill))
     (setf (aref *bcr-hash-buf* (+ (* slot 64) fill)) b)
-    (setq fill (+ fill 1))
+    (setq fill (1+ fill))
     (setf (aref *bcr-hash-fill* slot) fill
           (aref *bcr-hash-total* slot) (+ (aref *bcr-hash-total* slot) 1))
     (when (= fill 64)
@@ -381,7 +381,7 @@
                       (let ((out-n need) (bad 0))
                         (declare (type u32 out-n bad))
                         (when (and (= encrypt-p 0) (= pad-flag 1) (>= need 16))
-                          (let ((pv (mem-read 8 (+ s-buf (- need 1)))))
+                          (let ((pv (mem-read 8 (+ s-buf (1- need)))))
                             (declare (type u32 pv))
                             (if (and (>= pv 1) (<= pv 16))
                                 (setq out-n (- need pv))
@@ -651,11 +651,11 @@
                                    (bcr-hash-finish-arr slot *bcr-pbkdf-u*)
                                    (dotimes (i hlen)
                                      (setf (aref *bcr-pbkdf-t* i) (logxor (aref *bcr-pbkdf-t* i) (aref *bcr-pbkdf-u* i))))
-                                   (setq it (+ it 1))))
+                                   (setq it (1+ it))))
                                (let ((take (min hlen (- dlen pos))))
                                  (declare (type u32 take))
                                  (dotimes (i take) (mem-write 8 (+ dk pos i) (aref *bcr-pbkdf-t* i)))
-                                 (setq pos (+ pos take) blk-idx (+ blk-idx 1)))))
+                                 (setq pos (+ pos take) blk-idx (1+ blk-idx)))))
                            (setf (aref *bcr-hash-used* slot) 0)
                            +bcr-status-ok+)))))))))
 

@@ -70,7 +70,7 @@
 (defun gxm-log2 (v)
   "the log2 of V, rounded up"
   (declare (type u32 v))
-  (let ((k 0)) (declare (type u32 k)) (loop while (< (ash 1 k) v) do (setq k (+ k 1))) k))
+  (let ((k 0)) (declare (type u32 k)) (loop while (< (ash 1 k) v) do (setq k (1+ k))) k))
 
 (defun gxm-swizzle-index (x y w h)
   "the element index of (X, Y) in a swizzled level of W x H elements (padded to powers of two)"
@@ -95,7 +95,7 @@
       1
       (let ((fit 0) (s (min width height)))
         (declare (type u32 fit s))
-        (loop while (/= (ash s (- fit)) 0) do (setq fit (+ fit 1)))
+        (loop while (/= (ash s (- fit)) 0) do (setq fit (1+ fit)))
         (max 1 (min levels fit 13)))))
 
 (defun gxm-align-w (type block)
@@ -162,7 +162,7 @@
   (declare (type u32 type w h bytes))
   (cond ((/= bytes 4) 0)
         ((= type #x04000000) 1)
-        ((and (= type #x08000000) (= (logand w (- w 1)) 0) (= (logand h (- h 1)) 0)) 2)
+        ((and (= type #x08000000) (= (logand w (1- w)) 0) (= (logand h (1- h)) 0)) 2)
         (t 0)))
 
 (defun gxm-surface-pixel-address (layout address stride x y w h bytes)

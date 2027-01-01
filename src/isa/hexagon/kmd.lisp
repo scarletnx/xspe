@@ -463,14 +463,14 @@
   (declare (type hex-elf e) (type (unsigned-byte 32) at v))
   (let ((b (hex-elf-bytes e)))
     (setf (aref b at) (ldb (byte 8 0) v)
-          (aref b (+ at 1)) (ldb (byte 8 8) v)))
+          (aref b (1+ at)) (ldb (byte 8 8) v)))
   (+ at 2))
 
 (defun hex-elf-le32 (e at v)
   (declare (type hex-elf e) (type (unsigned-byte 32) at v))
   (let ((b (hex-elf-bytes e)))
     (setf (aref b at) (ldb (byte 8 0) v)
-          (aref b (+ at 1)) (ldb (byte 8 8) v)
+          (aref b (1+ at)) (ldb (byte 8 8) v)
           (aref b (+ at 2)) (ldb (byte 8 16) v)
           (aref b (+ at 3)) (ldb (byte 8 24) v)))
   (+ at 4))
@@ -540,7 +540,7 @@
         (hex-elf-le32 e (+ text-off (* i 4)) (aref words i)))
       ;; .shstrtab: 0, ".text", 0, ".shstrtab", 0
       (setf (aref b (+ shstr-off 0)) 0
-            (aref b (+ shstr-off 1)) #x2E (aref b (+ shstr-off 2)) #x74 (aref b (+ shstr-off 3)) #x65
+            (aref b (1+ shstr-off)) #x2E (aref b (+ shstr-off 2)) #x74 (aref b (+ shstr-off 3)) #x65
             (aref b (+ shstr-off 4)) #x78 (aref b (+ shstr-off 5)) #x74 (aref b (+ shstr-off 6)) 0
             (aref b (+ shstr-off 7)) #x2E (aref b (+ shstr-off 8)) #x73 (aref b (+ shstr-off 9)) #x68
             (aref b (+ shstr-off 10)) #x73 (aref b (+ shstr-off 11)) #x74 (aref b (+ shstr-off 12)) #x72
@@ -751,7 +751,7 @@
                          (aref (fastrpc-buf-size d) slot) size
                          (aref (fastrpc-buf-dsp-va d) slot) 0)
                    (when (>= slot (fastrpc-nbufs d))
-                     (setf (fastrpc-nbufs d) (ldb (byte 8 0) (+ slot 1))))
+                     (setf (fastrpc-nbufs d) (ldb (byte 8 0) (1+ slot))))
                    slot))))))))
 
 (defun fastrpc-register-dmabuf (d dmabuf-fd size)
@@ -776,7 +776,7 @@
                       (aref (fastrpc-buf-size d) slot) size
                       (aref (fastrpc-buf-dsp-va d) slot) 0)
                 (when (>= slot (fastrpc-nbufs d))
-                  (setf (fastrpc-nbufs d) (ldb (byte 8 0) (+ slot 1))))
+                  (setf (fastrpc-nbufs d) (ldb (byte 8 0) (1+ slot))))
                 slot))))))
 
 (defun fastrpc-mem-map (d slot flags)
@@ -940,7 +940,7 @@
                 (aref (fastrpc-arg-len d) i) len
                 (aref (fastrpc-arg-fd d) i) fd
                 (aref (fastrpc-arg-attr d) i) attr
-                (fastrpc-nargs d) (+ i 1))
+                (fastrpc-nargs d) (1+ i))
           i))))
 
 (defun fastrpc-invoke-add-buf (d slot off len attr)

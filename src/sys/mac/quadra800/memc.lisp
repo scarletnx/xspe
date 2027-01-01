@@ -169,7 +169,7 @@
                  (b (aref *iop-ram* (logand a 63))))
             (declare (type u16 a) (type u8 b))
             (when (/= (logand (aref *iop-ctrl* idx) #x40) 0)
-              (setf (aref *iop-addr* idx) (wrap 16 (+ a 1))))
+              (setf (aref *iop-addr* idx) (wrap 16 (1+ a))))
             b))
     (t 0)))
 
@@ -183,7 +183,7 @@
             (declare (type u16 a))
             (setf (aref *iop-ram* (logand a 63)) v)
             (when (/= (logand (aref *iop-ctrl* idx) #x40) 0)
-              (setf (aref *iop-addr* idx) (wrap 16 (+ a 1))))))
+              (setf (aref *iop-addr* idx) (wrap 16 (1+ a))))))
     (t nil))
   nil)
 

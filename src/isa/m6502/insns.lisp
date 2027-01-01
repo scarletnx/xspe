@@ -182,11 +182,11 @@
   (fetch 1) (fetch 2)
   (feature-case
     (:nmos (let* ((lo (bus-rd addr))
-                  (hi (bus-rd (logior (logand addr #xFF00) (wrap 8 (+ addr 1))))))
+                  (hi (bus-rd (logior (logand addr #xFF00) (wrap 8 (1+ addr))))))
              (branch-to (logior lo (ash hi 8)))))
     (t (let ((lo (bus-rd addr)))
-         (bus-rd (logior (logand addr #xFF00) (wrap 8 (+ addr 1))))
-         (let ((hi (bus-rd (+ addr 1))))
+         (bus-rd (logior (logand addr #xFF00) (wrap 8 (1+ addr))))
+         (let ((hi (bus-rd (1+ addr))))
            (branch-to (logior lo (ash hi 8))))))))
 
 ;; JSR: the return address pushed is the JSR's last byte, the high byte
@@ -205,7 +205,7 @@
   (stack-rd)
   (let* ((lo (pull-byte)) (hi (pull-byte)) (ret (logior lo (ash hi 8))))
     (bus-rd ret)
-    (branch-to (+ ret 1))))
+    (branch-to (1+ ret))))
 
 (defop rti "Return from Interrupt" :none ((:imp #x40))
   (fetch 1)
@@ -261,7 +261,7 @@
        (set-reg-field p i 1)
        (feature-case (:cmos (set-reg-field p d 0)))
        (feature-case (:huc6280 (set-reg-field p tf 0)))
-       (let* ((lo (bus-rd vec)) (hi (bus-rd (+ vec 1))))
+       (let* ((lo (bus-rd vec)) (hi (bus-rd (1+ vec))))
          (branch-to (logior lo (ash hi 8))))
        ;; no poll at the sequence's end
        (set-reg ipoll 0))))

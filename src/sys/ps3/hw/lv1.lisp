@@ -370,7 +370,7 @@
     (let ((w (aref *vuart-rx-w* p)))
       (declare (type u32 w))
       (setf (aref *vuart-rx* (+ (* p +vuart-ring+) w)) (logand b #xFF)
-            (aref *vuart-rx-w* p) (logand (+ w 1) (- +vuart-ring+ 1))
+            (aref *vuart-rx-w* p) (logand (1+ w) (- +vuart-ring+ 1))
             (aref *vuart-rx-n* p) (+ (aref *vuart-rx-n* p) 1))))
   nil)
 
@@ -381,7 +381,7 @@
       (let* ((r (aref *vuart-rx-r* p))
              (b (aref *vuart-rx* (+ (* p +vuart-ring+) r))))
         (declare (type u32 r b))
-        (setf (aref *vuart-rx-r* p) (logand (+ r 1) (- +vuart-ring+ 1))
+        (setf (aref *vuart-rx-r* p) (logand (1+ r) (- +vuart-ring+ 1))
               (aref *vuart-rx-n* p) (- (aref *vuart-rx-n* p) 1))
         b)))
 
@@ -454,7 +454,7 @@
   "handle a sysmgr packet written to VUART port 2 ([LINUX37] drivers/ps3/ps3-sys-manager.c)"
   (declare (type u64 buf len))
   (when (>= len 16)
-    (let ((ver (phys-read buf 1)) (size (phys-read (+ buf 1) 1)) (sid (phys-read (+ buf 2) 2)))
+    (let ((ver (phys-read buf 1)) (size (phys-read (1+ buf) 1)) (sid (phys-read (+ buf 2) 2)))
       (declare (type u64 ver size sid))
       (say 2 "ps3: lv1: sysmgr packet ver " (udec ver) " size " (udec size) " sid " (hex sid 4))))
   nil)
@@ -658,7 +658,7 @@
                  (v (phys-read (+ +lv1-htab-pa+ (* (+ g1 i) 16)) 8)))
             (when (= (logand v evict-mask) 0)
               (setq idx (+ g1 i) ev v er (phys-read (+ +lv1-htab-pa+ (* (+ g1 i) 16) 8) 8)
-                    use-v (logandc2 hv 2) *lv1-evict-rr* (logand (+ i 1) 7)))))))
+                    use-v (logandc2 hv 2) *lv1-evict-rr* (logand (1+ i) 7)))))))
     ;; evict from secondary where (v & evict-mask) == 0
     (when (= idx #xFFFFFFFFFFFFFFFF)
       (dotimes (j 8)
@@ -667,7 +667,7 @@
                  (v (phys-read (+ +lv1-htab-pa+ (* (+ g2 i) 16)) 8)))
             (when (= (logand v evict-mask) 0)
               (setq idx (+ g2 i) ev v er (phys-read (+ +lv1-htab-pa+ (* (+ g2 i) 16) 8) 8)
-                    use-v (logior hv 2) *lv1-evict-rr* (logand (+ i 1) 7)))))))
+                    use-v (logior hv 2) *lv1-evict-rr* (logand (1+ i) 7)))))))
     (if (= idx #xFFFFFFFFFFFFFFFF)
         +lv1-resource-shortage+
         (progn
@@ -682,7 +682,7 @@
 (defun lv1-blocks-p (m bs start count)
   "are the COUNT blocks of BS bytes from START on the medium M? (BLK-READ gives zeros past its end)"
   (declare (type dev.storage.blk:blk m) (type u32 bs) (type u64 start count))
-  (let ((n (floor (+ (dev.storage.blk:blk-bytes m) (- bs 1)) bs)))
+  (let ((n (floor (+ (dev.storage.blk:blk-bytes m) (1- bs)) bs)))
     (declare (type u64 n))
     (and (<= count n) (<= start (- n count)))))
 
@@ -747,7 +747,7 @@
 (definsn lv1-atapi inquiry "00010010" (:doc "INQUIRY")
   (when (>= dlen 36)
     (phys-write dst 1 #x05)             ; CD/DVD-ROM
-    (phys-write (+ dst 1) 1 #x80)       ; removable
+    (phys-write (1+ dst) 1 #x80)       ; removable
     (phys-write (+ dst 2) 1 #x05)       ; SPC-3
     (phys-write (+ dst 3) 1 #x02)       ; response data format 2
     (phys-write (+ dst 4) 1 31)         ; additional length
@@ -757,7 +757,7 @@
   0)
 (definsn lv1-atapi read-capacity "00100101" (:doc "READ CAPACITY (10)")
   (when (>= dlen 8)
-    (phys-write dst 4 (if (> blks 0) (- blks 1) 0))
+    (phys-write dst 4 (if (> blks 0) (1- blks) 0))
     (phys-write (+ dst 4) 4 2048))
   0)
 (definsn lv1-atapi read-10 "00101000 -------- lba:32 -------- length:16" (:doc "READ (10)")
@@ -897,7 +897,7 @@
       ;; 0: lv1_allocate_memory(size, page_size_exp, flags, alloc_flags) -> base, muid
       (0
        (let* ((align (if (and (>= a1 12) (<= a1 24)) (ash 1 a1) #x1000000))
-              (base (logand (+ *lv1-mem-next* (- align 1)) (lognot (- align 1)))))
+              (base (logand (+ *lv1-mem-next* (1- align)) (lognot (1- align)))))
          (declare (type u64 align base))
          (if (or (= a0 0) (> (+ base a0) +lv1-ram-total+))
              (setq res +lv1-resource-shortage+)
@@ -911,7 +911,7 @@
                            (aref *lv1-reg-base* slot) base
                            (aref *lv1-reg-size* slot) a0)
                      (setq *lv1-mem-next* (+ base a0))
-                     (setf (aref (ppu-gpr cpu) 4) base (aref (ppu-gpr cpu) 5) (+ slot 1))
+                     (setf (aref (ppu-gpr cpu) 4) base (aref (ppu-gpr cpu) 5) (1+ slot))
                      (say 2 "ps3: lv1: allocate_memory " (hex a0 8) " -> " (hex base 8))))))))
       ;; 1: lv1_write_htab_entry(vas_id, slot, hpte_v, hpte_r)
       (1
@@ -930,7 +930,7 @@
          (htab-clear)
          (let ((vid *lv1-vas-next*))
            (declare (type u32 vid))
-           (setq *lv1-vas-next* (+ vid 1))
+           (setq *lv1-vas-next* (1+ vid))
            (setf (aref (ppu-gpr cpu) 4) vid (aref (ppu-gpr cpu) 5) (ash 1 ord))
            (say 2 "ps3: lv1: construct_vas id " (udec vid) " htab_size " (hex (ash 1 ord) 6)))))
       ;; 4: lv1_get_virtual_address_space_id_of_ppe() -> vas_id
@@ -1258,7 +1258,7 @@
       (245
        (let ((tag *lv1-stor-tag*))
          (declare (type u64 tag))
-         (setq *lv1-stor-tag* (+ tag 1))
+         (setq *lv1-stor-tag* (1+ tag))
          (cond ((= a0 #xFFFFFFFFFFFFFFFF)
                 ;; PS3_NOTIFICATION_DEV_ID ([LINUX37] ps3/device-init.c): deliver attached storage devices
                 (setf (aref (ppu-gpr cpu) 4) tag)
@@ -1294,7 +1294,7 @@
       (246
        (let ((tag *lv1-stor-tag*))
          (declare (type u64 tag))
-         (setq *lv1-stor-tag* (+ tag 1))
+         (setq *lv1-stor-tag* (1+ tag))
          (cond ((= a0 #xFFFFFFFFFFFFFFFF)
                 (setq *lv1-notify-idx* 0 *lv1-notify-last-tag* tag *lv1-notify-last-st* 0)
                 (setf (aref (ppu-gpr cpu) 4) tag)
@@ -1312,7 +1312,7 @@
       (248
        (let ((tag *lv1-stor-tag*))
          (declare (type u64 tag))
-         (setq *lv1-stor-tag* (+ tag 1))
+         (setq *lv1-stor-tag* (1+ tag))
          (if (and (= a0 1) (= a1 1) (= *lv1-bd-open* 1))
              (let ((st (lv1-atapi-exec a2 a4 a5)))
                (declare (type u64 st))

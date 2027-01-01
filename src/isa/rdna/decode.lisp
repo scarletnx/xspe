@@ -218,7 +218,7 @@
 (defun rdna-tsharp-size (sgpr r i)
   "the T# in SGPRs R..R+7's level 0 size I (0 width, 1 height, 2 depth or slices, 3 levels)"
   (declare (type (simple-array (unsigned-byte 32) (128)) sgpr) (type u32 r i))
-  (let ((t1 (aref sgpr (+ r 1))) (t2 (aref sgpr (+ r 2))) (t3 (aref sgpr (+ r 3))) (t4 (aref sgpr (+ r 4))))
+  (let ((t1 (aref sgpr (1+ r))) (t2 (aref sgpr (+ r 2))) (t3 (aref sgpr (+ r 3))) (t4 (aref sgpr (+ r 4))))
     (declare (type u32 t1 t2 t3 t4))
     (let ((ty (ldb (byte 4 28) t3)))
       (case i

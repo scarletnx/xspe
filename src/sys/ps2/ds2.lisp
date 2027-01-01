@@ -61,7 +61,7 @@
   nil)
 
 (defcommands ds2
-  :width 8 :order :le :with ((port u32) (st u64)) :items ((k) (aref *sio2-cmd* (+ 1 k))) :answers u32 :unknown (#xF3)
+  :width 8 :order :le :with ((port u32) (st u64)) :items ((k) (aref *sio2-cmd* (1+ k))) :answers u32 :unknown (#xF3)
   :doc "a DualShock 2's commands: the byte after the controller's address (01h) and the bytes after it, the first of them
 00h; what a command gives is the answer's mode byte, F3h in config mode")
 

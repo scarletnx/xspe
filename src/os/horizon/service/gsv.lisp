@@ -417,7 +417,7 @@
 (defun gsv-align (v a)
   "V up to a multiple of A, a power of two"
   (declare (type (unsigned-byte 64) v a))
-  (wrap 64 (logand (+ v (- a 1)) (lognot (- a 1)))))
+  (wrap 64 (logand (+ v (1- a)) (lognot (1- a)))))
 
 ;;; ---- the native memories and images ------------------------------------------------------------------------
 
@@ -1158,7 +1158,7 @@
                 ((>= (+ *gsv-gpu-memories* 1) gsv-handles) rc-invalid-current-memory)
                 (t (setq *gsv-gpu-memories* (+ *gsv-gpu-memories* 1) memory-handle *gsv-gpu-memories*)
                    (setf (aref *gsv-gpu-start* memory-handle) start
-                         (aref *gsv-gpu-end* memory-handle) (+ end 1))
+                         (aref *gsv-gpu-end* memory-handle) (1+ end))
                    rc-ok))))))
 
 (defipc-command "nn::gsv::KUserWorkerSession" 102 "DestroyGpuMemory"
@@ -1285,7 +1285,7 @@
         (mx-show-buffer cpu w h (aref *vi2-p-pitch* k) 3 (aref *vi2-p-bhl* k) 1 0 0 w h 0 (wrap 32 cbytes))
         (gsv-count-shown)
         (when (and (> cl 0) (<= cl vi2-clients))
-          (let* ((ci (- cl 1))
+          (let* ((ci (1- cl))
                  (bit (aref *vi2-cl-notif* ci))
                  (wi (ash bit -5)))
             (declare (type (unsigned-byte 32) ci bit wi))
@@ -1555,7 +1555,7 @@
                          (aref *vi2-p-h* pk) h
                          (aref *vi2-p-pitch* pk) (aref *gsv-img-pitch* image)
                          (aref *vi2-p-bhl* pk) (aref *gsv-img-bhl* image)
-                         (aref *vi2-p-client* pk) (+ ci 1)
+                         (aref *vi2-p-client* pk) (1+ ci)
                          (aref *vi2-p-slot* pk) slot
                          (aref *vi2-p-fid* pk) fid
                          (aref *vi2-p-fval* pk) fval)
@@ -1800,7 +1800,7 @@
     (declare (type (unsigned-byte 32) slot pbase) (type (unsigned-byte 64) ns))
     (dotimes (k nvideo-props) (setf (aref *nv-out-props* (+ pbase k)) 0))
     (setf (aref *nv-out-props* pbase) img-id
-          (aref *nv-out-props* (+ pbase 1)) (aref *nv-c-w* s)
+          (aref *nv-out-props* (1+ pbase)) (aref *nv-c-w* s)
           (aref *nv-out-props* (+ pbase 2)) (aref *nv-c-h* s)
           (aref *nv-out-props* (+ pbase 3)) (aref *nv-c-w* s)
           (aref *nv-out-props* (+ pbase 4)) (aref *nv-c-h* s)
@@ -1836,7 +1836,7 @@
                (img-id (aref *nv-img-id* (+ (* s nvideo-images) img))))
           (declare (type (unsigned-byte 32) head iidx eos img-id) (type (unsigned-byte 64) ts))
           (setf (aref *nv-in-ts* iidx) 0 (aref *nv-in-size* iidx) 0 (aref *nv-in-eos* iidx) 0
-                (aref *nv-c-in-head* s) (mod (+ head 1) nvideo-inputs)
+                (aref *nv-c-in-head* s) (mod (1+ head) nvideo-inputs)
                 (aref *nv-c-in-cnt* s) (- (aref *nv-c-in-cnt* s) 1)
                 (aref *nv-c-frames* s) (+ (aref *nv-c-frames* s) 1))
           (gsv-nv-write-props s img img-id ts eos)
@@ -1967,7 +1967,7 @@
                        (setf (aref *nv-in-ts* idx) timestamp
                              (aref *nv-in-size* idx) (wrap 32 input-size)
                              (aref *nv-in-eos* idx) 0
-                             (aref *nv-c-in-cnt* s) (+ cnt 1))))
+                             (aref *nv-c-in-cnt* s) (1+ cnt))))
                    (when (/= eos 0)
                      (let* ((cnt (aref *nv-c-in-cnt* s))
                             (slot (mod (+ (aref *nv-c-in-head* s) cnt) nvideo-inputs))
@@ -1976,7 +1976,7 @@
                        (setf (aref *nv-in-ts* idx) timestamp
                              (aref *nv-in-size* idx) 0
                              (aref *nv-in-eos* idx) 1
-                             (aref *nv-c-in-cnt* s) (+ cnt 1))))
+                             (aref *nv-c-in-cnt* s) (1+ cnt))))
                    (gsv-codec-kick s)
                    (gsv-codec-submission-ev s)
                    (setq consumed input-size)
@@ -2056,7 +2056,7 @@
           (declare (type (unsigned-byte 32) head pbase))
           (dotimes (k nvideo-props)
             (out-put (+ properties (* 4 k)) 4 (aref *nv-out-props* (+ pbase k))))
-          (setf (aref *nv-c-out-head* s) (mod (+ head 1) nvideo-outputs)
+          (setf (aref *nv-c-out-head* s) (mod (1+ head) nvideo-outputs)
                 (aref *nv-c-out-cnt* s) (- (aref *nv-c-out-cnt* s) 1))
           (gsv-codec-kick s)
           rc-ok))))

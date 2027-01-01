@@ -374,7 +374,7 @@
 (defun frame-number-step (o)
   "FrameNumber incremented; a change of its bit 15 is kept for the next HccaFrameNumber ([OHCI] 6.5.6)"
   (declare (type ohci o))
-  (let* ((was (ohci-r o +r-fmn+)) (now (logand (+ was 1) #xFFFF)))
+  (let* ((was (ohci-r o +r-fmn+)) (now (logand (1+ was) #xFFFF)))
     (declare (type u32 was now))
     (setf (ohci-r o +r-fmn+) now)
     (unless (= (logand (logxor was now) #x8000) 0) (setf (ohci-fno o) 1)))
@@ -479,7 +479,7 @@
 (defun rd32-any (o a)
   "the little-endian word at the bus address A, which need not be a multiple of 4"
   (declare (type ohci o) (type u32 a))
-  (logior (rd8 o a) (ash (rd8 o (+ a 1)) 8) (ash (rd8 o (+ a 2)) 16) (ash (rd8 o (+ a 3)) 24)))
+  (logior (rd8 o a) (ash (rd8 o (1+ a)) 8) (ash (rd8 o (+ a 2)) 16) (ash (rd8 o (+ a 3)) 24)))
 (defun packets (n mps)
   "how many packets of MPS bytes N bytes take, its lowest bit: what they do to the toggle"
   (declare (type u32 n mps))
@@ -569,7 +569,7 @@
                (tog (if (>= tg 2) (logand tg 1) (ldb (byte 1 1) head))))
           (declare (type u32 td w cbp be en edir dp len mps tg tog))
           (cond
-            ((and (/= len 0) (/= (wrap 32 (+ cbp (- len 1))) be))
+            ((and (/= len 0) (/= (wrap 32 (+ cbp (1- len))) be))
              (dev-refuse o 3 "ohci: a buffer in two pages that are not neighbours is not described for the machine's own device: its TD waits")
              0)
             ((= en 0)
@@ -608,7 +608,7 @@
         (let* ((td (logand head #xFFFFFFF0)) (w (rd32 o td)) (ec (ldb (byte 2 26) w)))
           (declare (type u32 td w ec))
           (if (< ec 2)
-              (wr32 o td (dpb +cc-not-responding+ (byte 4 28) (dpb (+ ec 1) (byte 2 26) w)))
+              (wr32 o td (dpb +cc-not-responding+ (byte 4 28) (dpb (1+ ec) (byte 2 26) w)))
               (progn
                 (wr32 o td (dpb +cc-not-responding+ (byte 4 28) (dpb 3 (byte 2 26) w)))
                 ;; halted, the carry the TD's own toggle or as it was
@@ -700,7 +700,7 @@
                 (let ((r (service-ed o ed filled)))
                   (declare (type u32 r))
                   (setf (ohci-r o cur) (logand (rd32 o (+ ed 12)) #xFFFFFFF0))
-                  (+ r 1))))))))
+                  (1+ r))))))))
 
 (defun service-nonperiodic (o)
   "the control and bulk lists until neither has work: CBSR + 1 control EDs with a transaction, then a bulk ED
@@ -748,7 +748,7 @@
                          (if (= (logand (ohci-r o +r-istat+) (ohci-r o +r-ienable+) +i-events+) 0) 0 1)))
            (setf (ohci-r o +r-done+) 0 (ohci-done-count o) 7)
            (set-istat o +i-wdh+))
-          ((and (/= c 0) (/= c 7)) (setf (ohci-done-count o) (- c 1)))))
+          ((and (/= c 0) (/= c 7)) (setf (ohci-done-count o) (1- c)))))
   (setf (ohci-r o +r-fmr+) (logand (ohci-r o +r-fmi+) #x80000000))
   (frame-number-step o)
   (wr32 o (+ (ohci-r o +r-hcca+) #x80) (ohci-r o +r-fmn+))

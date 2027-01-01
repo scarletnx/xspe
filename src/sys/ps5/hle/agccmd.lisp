@@ -313,7 +313,7 @@
   (declare (type u64 buf str len pop))
   (if (or (>= len #x10000) (and (= str 0) (/= len 0)))
       0
-      (let* ((payload (floor (+ len 4) 4)) (push (+ payload 1)) (p (agc-alloc buf (+ push (* 2 pop)))))
+      (let* ((payload (floor (+ len 4) 4)) (push (1+ payload)) (p (agc-alloc buf (+ push (* 2 pop)))))
         (unless (= p 0)
           (agc-w p 0 (agc-pm4 push #x10 +agc-r-push-marker+))
           (dotimes (i payload) (mem-write 32 (+ p 4 (* 4 i)) 0 :le))

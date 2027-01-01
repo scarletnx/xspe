@@ -112,7 +112,7 @@
                                 (sext 32 (nr32 (+ prog +prg-vs-cb-off+))))
                                ((= stage +nvn-stage-compute+)
                                 (sext 32 (nr32 (+ prog +prg-comp-cb-off+))))
-                               (t (nvn-prg-read-u24 (+ prog +prg-gfx-cb-off+ (* 3 (- stage 1))))))))
+                               (t (nvn-prg-read-u24 (+ prog +prg-gfx-cb-off+ (* 3 (1- stage))))))))
               (declare (type (signed-byte 64) delta))
               (wrap 64 (+ (the (signed-byte 64) addr) delta)))))))
 
@@ -264,7 +264,7 @@
                       (declare (type (unsigned-byte 32) attr wi sh))
                       (setf (aref *nvn-xfb-sel* wi)
                             (logior (aref *nvn-xfb-sel* wi) (ash attr sh)))
-                      (setq n (+ n 1))))))))))))
+                      (setq n (1+ n))))))))))))
   nil)
 
 (defun nvn-emit-xfb-bind (cb prog)
@@ -359,14 +359,14 @@
   "write a 24-bit unsigned integer V to guest address A (little-endian)"
   (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) v))
   (nw8 a (ldb (byte 8 0) v))
-  (nw8 (+ a 1) (ldb (byte 8 8) v))
+  (nw8 (1+ a) (ldb (byte 8 8) v))
   (nw8 (+ a 2) (ldb (byte 8 16) v))
   nil)
 
 (defun nvn-prg-read-u24 (a)
   "read a 24-bit unsigned integer from guest address A (little-endian)"
   (declare (type (unsigned-byte 64) a))
-  (logior (nr8 a) (ash (nr8 (+ a 1)) 8) (ash (nr8 (+ a 2)) 16)))
+  (logior (nr8 a) (ash (nr8 (1+ a)) 8) (ash (nr8 (+ a 2)) 16)))
 
 (defun nvn-prg-set-cb (prog stage delta cb-bytes)
   "store constant bank 1 metadata for STAGE (0..5) on PROG; returns 1 when active"
@@ -379,7 +379,7 @@
          (nw32 (+ prog +prg-comp-cb-size+) cb-bytes)
          (if (> cb-bytes 0) 1 0))
         ((< stage 5)
-         (nvn-prg-write-u24 (+ prog +prg-gfx-cb-off+ (* 3 (- stage 1))) (wrap 24 delta))
+         (nvn-prg-write-u24 (+ prog +prg-gfx-cb-off+ (* 3 (1- stage))) (wrap 24 delta))
          1)
         (t 0)))
 
@@ -563,7 +563,7 @@
           (if (and (/= addr 0) (logbitp st cb-on))
               (let* ((delta (if (= st +nvn-stage-vertex+)
                                 (sext 32 (nr32 (+ prog +prg-vs-cb-off+)))
-                                (nvn-prg-read-u24 (+ prog +prg-gfx-cb-off+ (* 3 (- st 1))))))
+                                (nvn-prg-read-u24 (+ prog +prg-gfx-cb-off+ (* 3 (1- st))))))
                      (cb1 (wrap 64 (+ (the (signed-byte 64) addr) delta))))
                 (declare (type (signed-byte 64) delta) (type (unsigned-byte 64) cb1))
                 (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-a) 3)

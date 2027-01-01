@@ -348,9 +348,9 @@
   (declare (type spv-shader sh) (type u32 a b) (type (unsigned-byte 3) n))
   (let* ((m (sps-m sh)) (f (sps-t-f32 sh))
          (s (spv-op m OpFMul f :new (sps-component sh a 0) (sps-component sh b 0))))
-    (dotimes (k (- n 1) s)
-      (setq s (spv-op m OpFAdd f :new s (spv-op m OpFMul f :new (sps-component sh a (+ k 1))
-                                                (sps-component sh b (+ k 1))))))))
+    (dotimes (k (1- n) s)
+      (setq s (spv-op m OpFAdd f :new s (spv-op m OpFMul f :new (sps-component sh a (1+ k))
+                                                (sps-component sh b (1+ k))))))))
 
 (defun sps-cond-lanes (sh cc lt eq gt)
   "the v4bool of the lanes where CC (a swizzled vec4 id) compares with 0 as
@@ -809,18 +809,18 @@
                     (hpos (aref (sps-txq-h-pos sh) i))
                     (dpos (aref (sps-txq-d-pos sh) i)))
                 (declare (type u32 lpos ipos qpos hpos dpos))
-                (when (< (+ lpos 1) cn) (setf (aref code (+ lpos 1)) si))
-                (when (< (+ ipos 1) cn) (setf (aref code (+ ipos 1)) image))
-                (when (< (+ qpos 1) cn) (setf (aref code (+ qpos 1)) sz-ty))
+                (when (< (1+ lpos) cn) (setf (aref code (1+ lpos)) si))
+                (when (< (1+ ipos) cn) (setf (aref code (1+ ipos)) image))
+                (when (< (1+ qpos) cn) (setf (aref code (1+ qpos)) sz-ty))
                 (when (and is-1d (<= (+ hpos 5) cn))
                   (setf (aref code hpos) (logior (ash 5 16) (spv-opcode OpIAdd))
-                        (aref code (+ hpos 1)) (sps-t-u32 sh)
+                        (aref code (1+ hpos)) (sps-t-u32 sh)
                         (aref code (+ hpos 2)) (aref (sps-txq-h-id sh) i)
                         (aref code (+ hpos 3)) c1
                         (aref code (+ hpos 4)) c0))
                 (when (and has-third (<= (+ dpos 5) cn))
                   (setf (aref code dpos) (logior (ash 5 16) (spv-opcode OpCompositeExtract))
-                        (aref code (+ dpos 1)) (sps-t-u32 sh)
+                        (aref code (1+ dpos)) (sps-t-u32 sh)
                         (aref code (+ dpos 2)) (aref (sps-txq-d-id sh) i)
                         (aref code (+ dpos 3)) (aref (sps-txq-sz-id sh) i)
                         (aref code (+ dpos 4)) 2))))))))
@@ -985,7 +985,7 @@
                   (aref (sps-txq-sz-id sh) idx) sz
                   (aref (sps-txq-h-id sh) idx) h
                   (aref (sps-txq-d-id sh) idx) d
-                  (sps-txq-n sh) (+ idx 1))))
+                  (sps-txq-n sh) (1+ idx))))
         (spv-op m OpCapability 'ImageQuery)
         (spv-op m OpCompositeConstruct (sps-v4u32 sh) :new w h d lvls)))))
 
@@ -1784,7 +1784,7 @@
         (when (= has-ps 1)
           (spv-emit-tess-psize-cap m)
           (spv-op m OpMemberDecorate st mi 'BuiltIn 'PointSize)
-          (setq mi (+ mi 1)))
+          (setq mi (1+ mi)))
         (when (> clip-n 0)
           (unless (logbitp 1 (spvm-pv-caps m))
             (setf (spvm-pv-caps m) (logior (spvm-pv-caps m) 2))

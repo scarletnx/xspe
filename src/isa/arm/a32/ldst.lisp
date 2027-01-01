@@ -65,7 +65,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun single-aligned-forms (env size addr body)
     (if (and (v6-align-p env) (> size 1))
-        `((if (and (= (sctlr-a) 1) (/= (logand ,addr ,(- size 1)) 0)) (raise :alignment) (progn ,@body)))
+        `((if (and (= (sctlr-a) 1) (/= (logand ,addr ,(1- size)) 0)) (raise :alignment) (progn ,@body)))
         body)))
 (defmacro single-aligned ((size addr) &body body &environment env)
   (let ((forms (single-aligned-forms env size addr body)))
@@ -228,18 +228,18 @@
 ;;; ---- A32: LDRD, STRD (immediate, literal, register) -------------------------------------
 ;; Rt odd, Rt2 (Rt + 1) the pc, P 0 with W 1, and a write-back to Rt or Rt2 are UNPREDICTABLE
 (defa32 ldrd-i-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14)
-                                        (and (pw-wback) (or (= rn rt) (= rn (+ rt 1)))))
-                    (loadd-op rt (+ rt 1) rn (imm8hl) (u-add) (p-index) (pw-wback))))
-(defa32 ldrd-l-a1 (unpredictable-if (or (= (logand rt 1) 1) (= rt 14)) (loadd-literal-op rt (+ rt 1) (u-add) (imm8hl))))
+                                        (and (pw-wback) (or (= rn rt) (= rn (1+ rt)))))
+                    (loadd-op rt (1+ rt) rn (imm8hl) (u-add) (p-index) (pw-wback))))
+(defa32 ldrd-l-a1 (unpredictable-if (or (= (logand rt 1) 1) (= rt 14)) (loadd-literal-op rt (1+ rt) (u-add) (imm8hl))))
 (defa32 ldrd-r-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14) (= rm 15) (= rm rt)
-                                        (= rm (+ rt 1)) (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (+ rt 1)))))
-                    (loadd-op rt (+ rt 1) rn (r rm) (u-add) (p-index) (pw-wback))))
+                                        (= rm (1+ rt)) (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (1+ rt)))))
+                    (loadd-op rt (1+ rt) rn (r rm) (u-add) (p-index) (pw-wback))))
 (defa32 strd-i-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14)
-                                        (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (+ rt 1)))))
-                    (stored-op rt (+ rt 1) rn (imm8hl) (u-add) (p-index) (pw-wback))))
+                                        (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (1+ rt)))))
+                    (stored-op rt (1+ rt) rn (imm8hl) (u-add) (p-index) (pw-wback))))
 (defa32 strd-r-a1 (unpredictable-if (or (= (logand rt 1) 1) (and (= p 0) (= w 1)) (= rt 14) (= rm 15)
-                                        (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (+ rt 1)))))
-                    (stored-op rt (+ rt 1) rn (r rm) (u-add) (p-index) (pw-wback))))
+                                        (and (pw-wback) (or (= rn 15) (= rn rt) (= rn (1+ rt)))))
+                    (stored-op rt (1+ rt) rn (r rm) (u-add) (p-index) (pw-wback))))
 
 ;;; ---- A32: the unprivileged forms (LDRT ... STRHT), post-indexed ------------------------
 ;; Rn 15 and Rn = Rt are UNPREDICTABLE, and Rt 15 but for STRT's; A2's Rm 15 too

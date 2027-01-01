@@ -81,8 +81,8 @@
   (declare (type present-kept k) (type u32 class))
   (let ((h (aref (pkp-head k) class)))
     (declare (type u32 h))
-    (cond ((or (= h 0) (not (present-kept-ripe-p k (aref (pkp-gone k) (- h 1))))) 0)
-          (t (setf (aref (pkp-head k) class) (aref (pkp-follow k) (- h 1)))
+    (cond ((or (= h 0) (not (present-kept-ripe-p k (aref (pkp-gone k) (1- h))))) 0)
+          (t (setf (aref (pkp-head k) class) (aref (pkp-follow k) (1- h)))
              (when (= (aref (pkp-head k) class) 0) (setf (aref (pkp-tail k) class) 0))
              h))))
 
@@ -92,7 +92,7 @@
 
 (defun present-pbuf-alloc (bytes)
   (declare (type u32 bytes))
-  (let* ((k *present-kept*) (class (if (<= bytes 64) 0 (- (integer-length (- bytes 1)) 6)))
+  (let* ((k *present-kept*) (class (if (<= bytes 64) 0 (- (integer-length (1- bytes)) 6)))
          (size (ash (the u64 64) class)))
     (declare (type u32 class) (type u64 size))
     (when (= (pkp-draining k) 1)
@@ -106,9 +106,9 @@
       (let ((n (pkp-places k)))
         (declare (type u32 n))
         (setf (aref (pkp-at k) n) (pkp-next k) (aref (pkp-class k) n) (wrap 8 class)
-              (pkp-next k) (wrap 32 (+ (pkp-next k) size)) (pkp-places k) (+ n 1))
-        (return-from present-pbuf-alloc (+ n 1))))
-    (loop for c of-type u32 from (+ class 1) below 32
+              (pkp-next k) (wrap 32 (+ (pkp-next k) size)) (pkp-places k) (1+ n))
+        (return-from present-pbuf-alloc (1+ n))))
+    (loop for c of-type u32 from (1+ class) below 32
           do (let ((h (present-kept-take k c)))
                (declare (type u32 h))
                (when (/= h 0) (return-from present-pbuf-alloc h))))
@@ -123,12 +123,12 @@
   (let* ((k *present-kept*) (h (wrap 32 handle)))
     (declare (type u32 h))
     (when (and (/= h 0) (<= h (pkp-places k)))
-      (let* ((n (- h 1)) (c (aref (pkp-class k) n)) (last (aref (pkp-tail k) c)))
+      (let* ((n (1- h)) (c (aref (pkp-class k) n)) (last (aref (pkp-tail k) c)))
         (declare (type u32 n c last))
         (setf (aref (pkp-gone k) n) (pkp-turn k) (aref (pkp-follow k) n) 0 (aref (pkp-tail k) c) h)
         (if (= last 0)
             (setf (aref (pkp-head k) c) h)
-            (setf (aref (pkp-follow k) (- last 1)) h)))))
+            (setf (aref (pkp-follow k) (1- last)) h)))))
   nil)
 
 (defun present-pbuf-patch (handle dst-off upload-off bytes)
@@ -148,14 +148,14 @@
       (declare (type u32 h))
       (when (/= h 0)
         (setf (pkp-hits k) (+ (pkp-hits k) 1) (pkp-hit-bytes k) (+ (pkp-hit-bytes k) (the u64 room)))
-        (return-from present-kept-find (values 1 (aref (pkp-at k) (- h 1)) (- h 1))))
+        (return-from present-kept-find (values 1 (aref (pkp-at k) (1- h)) (1- h))))
       (setq h (wrap 32 (the u64 (present-pbufcache-promote p address bytes +present-kept-in-place+
                                                            (present-wpg-arm-and-now address bytes) how room))))
       (when (= h 0)
         (setf (pkp-refused k) (+ (pkp-refused k) 1))
         (return-from present-kept-find (values 0 0 0)))
       (setf (pkp-made k) (+ (pkp-made k) 1) (pkp-made-bytes k) (+ (pkp-made-bytes k) (the u64 room)))
-      (values 2 (aref (pkp-at k) (- h 1)) (- h 1)))))
+      (values 2 (aref (pkp-at k) (1- h)) (1- h)))))
 
 (defun present-kept-kib (kept)
   "since the presenter opened: the KiB that were converted into the part, KEPT 1: those that a draw found there"

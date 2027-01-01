@@ -43,12 +43,12 @@
           (loop while (< i n) do
             (when (op "<" (deref (p+ a i)) (deref (p+ b i))) (ret -1))
             (when (op "<" (deref (p+ b i)) (deref (p+ a i))) (ret 1))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret 0)))
       (:method "length" ((s (:ptr (:const CharT)))) :size (:static t :constexpr t)
         (let ((i 0))
           (declare (type :size i))
-          (loop while (op "!=" (deref (p+ s i)) (make CharT)) do (setq i (+ i 1)))
+          (loop while (op "!=" (deref (p+ s i)) (make CharT)) do (setq i (1+ i)))
           (ret i)))
       (:method "find" ((s (:ptr (:const CharT))) (n :size) (a (:ref (:const CharT)))) (:ptr (:const CharT))
         (:static t :constexpr t)
@@ -56,14 +56,14 @@
           (declare (type :size i))
           (loop while (< i n) do
             (when (op "==" (deref (p+ s i)) a) (ret (p+ s i)))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret (null-ptr))))
       (:method "copy" ((d (:ptr CharT)) (s (:ptr (:const CharT))) (n :size)) (:ptr CharT) (:static t :constexpr t)
         (let ((i 0))
           (declare (type :size i))
           (loop while (< i n) do
             (op "=" (deref (p+ d i)) (deref (p+ s i)))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret d)))
       (:method "move" ((d (:ptr CharT)) (s (:ptr (:const CharT))) (n :size)) (:ptr CharT) (:static t :constexpr t)
         (let ((back nil))
@@ -73,13 +73,13 @@
                 (declare (type :size i))
                 (loop while (< i n) do
                   (when (p= (p+ s i) d) (setq back t))
-                  (setq i (+ i 1))))
+                  (setq i (1+ i))))
               (setq back (and (> (cast (:ptr (:const CharT)) d) s) (< (cast (:ptr (:const CharT)) d) (p+ s n)))))
           (if back
               (let ((i n))
                 (declare (type :size i))
                 (loop while (> i 0) do
-                  (setq i (- i 1))
+                  (setq i (1- i))
                   (op "=" (deref (p+ d i)) (deref (p+ s i)))))
               ("copy" d s n))
           (ret d)))
@@ -88,7 +88,7 @@
           (declare (type :size i))
           (loop while (< i n) do
             (op "=" (deref (p+ d i)) a)
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret d)))
       (:method "to_char_type" ((c IntT)) CharT (:static t :constexpr t :noexcept t) (ret (cast CharT c)))
       (:method "to_int_type" ((c CharT)) IntT (:static t :constexpr t :noexcept t) (ret (cast IntT c)))
@@ -109,14 +109,14 @@
               (loop while (< i n) do
                 (when (< (cast :uchar (deref (p+ a i))) (cast :uchar (deref (p+ b i)))) (ret -1))
                 (when (> (cast :uchar (deref (p+ a i))) (cast :uchar (deref (p+ b i)))) (ret 1))
-                (setq i (+ i 1)))
+                (setq i (1+ i)))
               (ret 0))
             (ret (lc-memcmp a b n))))
       (:method "length" ((s (:ptr (:const :char)))) :size (:static t :constexpr t)
         (if (constant-evaluated-p)
             (let ((i 0))
               (declare (type :size i))
-              (loop while (/= (deref (p+ s i)) 0) do (setq i (+ i 1)))
+              (loop while (/= (deref (p+ s i)) 0) do (setq i (1+ i)))
               (ret i))
             (ret (lc-strlen s)))))
 
@@ -280,7 +280,7 @@
            (declare (type :size i))
            (loop while (and (<= (mcall v "size") (@ "size_")) (<= i (- (@ "size_") (mcall v "size")))) do
              (when (= (scall Traits "compare" (p+ (@ "data_") i) (mcall v "data") (mcall v "size")) 0) (ret i))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (ret "npos")))
        (:method "rfind" ((v "view") (pos "size_type" :default "npos")) "size_type" (:constexpr t :const t :noexcept t)
          (when (> (mcall v "size") (@ "size_")) (ret "npos"))
@@ -290,7 +290,7 @@
            (loop while t do
              (when (= (scall Traits "compare" (p+ (@ "data_") i) (mcall v "data") (mcall v "size")) 0) (ret i))
              (when (= i 0) (ret "npos"))
-             (setq i (- i 1)))
+             (setq i (1- i)))
            (ret "npos")))
        (:method "find_first_of" ((v "view") (pos "size_type" :default 0)) "size_type"
         (:constexpr t :const t :noexcept t)
@@ -299,15 +299,15 @@
            (loop while (< i (@ "size_")) do
              (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))))
               (ret i))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (ret "npos")))
        (:method "find_last_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
         (:constexpr t :const t :noexcept t)
          (let ((i (@ "size_")))
            (declare (type :size i))
-           (when (< pos i) (setq i (+ pos 1)))
+           (when (< pos i) (setq i (1+ pos)))
            (loop while (> i 0) do
-             (setq i (- i 1))
+             (setq i (1- i))
              (when (not (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))))
               (ret i)))
            (ret "npos")))
@@ -317,15 +317,15 @@
            (declare (type :size i))
            (loop while (< i (@ "size_")) do
              (when (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))) (ret i))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (ret "npos")))
        (:method "find_last_not_of" ((v "view") (pos "size_type" :default "npos")) "size_type"
         (:constexpr t :const t :noexcept t)
          (let ((i (@ "size_")))
            (declare (type :size i))
-           (when (< pos i) (setq i (+ pos 1)))
+           (when (< pos i) (setq i (1+ pos)))
            (loop while (> i 0) do
-             (setq i (- i 1))
+             (setq i (1- i))
              (when (nullp (scall Traits "find" (mcall v "data") (mcall v "size") (deref (p+ (@ "data_") i)))) (ret i)))
            (ret "npos")))
        (:method "find" ((c "value_type") (pos "size_type" :default 0)) "size_type" (:constexpr t :const t :noexcept t)
@@ -426,7 +426,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[string.view.hash]" :specializes ("u8string_view") :key :struct)
       (:method "operator()" ((s (:ref (:const "u8string_view")))) :size (:const t :noexcept t)
@@ -435,7 +435,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[string.view.hash]" :specializes ("u16string_view") :key :struct)
       (:method "operator()" ((s (:ref (:const "u16string_view")))) :size (:const t :noexcept t)
@@ -444,7 +444,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[string.view.hash]" :specializes ("u32string_view") :key :struct)
       (:method "operator()" ((s (:ref (:const "u32string_view")))) :size (:const t :noexcept t)
@@ -453,7 +453,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[string.view.hash]" :specializes ("wstring_view") :key :struct)
       (:method "operator()" ((s (:ref (:const "wstring_view")))) :size (:const t :noexcept t)
@@ -462,7 +462,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:namespace "literals"
       (:namespace "string_view_literals"

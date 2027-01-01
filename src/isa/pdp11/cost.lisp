@@ -310,7 +310,7 @@
                   :doc ,(format nil "~A derived from GCC gcc/config/pdp11/pdp11.cc [GCC16] *(unverified)*" doc)
                   :props (:source :gcc :priority :gcc :gcc-backend "pdp11"
                           :gcc-cpu ,cpu :gcc-tune ,cpu :arch ,arch
-                          :issue-width 1 :in-order t :load-use-latency ,ld :mispredict ,(+ br 1)
+                          :issue-width 1 :in-order t :load-use-latency ,ld :mispredict ,(1+ br)
                           :gpr-regs 8 :cpu-features ,feat :features ,feat)
                   ,@(when soft-div `(:soft-div ,soft-div))
                   ,@(when soft-float `(:soft-float ,soft-float))

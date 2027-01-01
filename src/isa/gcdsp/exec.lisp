@@ -90,7 +90,7 @@
                          (gcdsp-ints cpu) (logand (gcdsp-ints cpu) (lognot (ash 1 n))))
                    (if (= n 7) (set-reg-field sr eie 0) (set-reg-field sr ie 0))
                    (return-from gcdsp-sem 0))
-                 (setq n (- n 1))))
+                 (setq n (1- n))))
       0)))
 
 ;; the loop hardware after an opcode (header)

@@ -116,7 +116,7 @@
                            (setf (ia64-lslot cpu) (ia64-slot-word lo hi 1)))
                          (ia64-execute cpu (logior (ash u 41) (ia64-slot-word lo hi k))))
                        (when (= (ia64-exc cpu) 0)
-                         (setq k (+ k 1))))))
+                         (setq k (1+ k))))))
         (let ((code (ia64-exc cpu)))
           (cond
             ((= code 0) (setf (ia64-ri cpu) 0) (step-end))

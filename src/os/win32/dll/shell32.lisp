@@ -70,7 +70,7 @@
             (setq done 1)
             (progn
               (mem-write 16 (+ dst-w (* 2 i)) (if (= c 47) 92 c) :le)
-              (setq i (wrap 32 (+ i 1)))))))
+              (setq i (wrap 32 (1+ i)))))))
     (mem-write 16 (+ dst-w (* 2 i)) 0 :le)
     i))
 
@@ -82,8 +82,8 @@
       (let* ((wbuf (+ (adv-scratch) #x5000))
              (wlen (sh32-copy-norm-w path wide wbuf 1020)))
         (declare (type u64 wbuf) (type u32 wlen))
-        (loop while (and (> wlen 3) (= (mem-read 16 (+ wbuf (* 2 (- wlen 1))) :le) 92)) do
-          (setq wlen (- wlen 1))
+        (loop while (and (> wlen 3) (= (mem-read 16 (+ wbuf (* 2 (1- wlen))) :le) 92)) do
+          (setq wlen (1- wlen))
           (mem-write 16 (+ wbuf (* 2 wlen)) 0 :le))
         (if (= wlen 0)
             161
@@ -106,7 +106,7 @@
                                  ((= *nt-found* 0)
                                   (when (< (host-file-mkdir fs-out (wrap 32 hr)) 0)
                                     (setq err 5)))))))
-                     (setq i (wrap 32 (+ i 1))))
+                     (setq i (wrap 32 (1+ i))))
                    err))))))))
 
 (defun sh32-cmdline-parse (cmdline write-p argv-base str-base)
@@ -129,27 +129,27 @@
                             (and (/= c 0) (/= c 34))) do
                 (when (= write-p 1)
                   (mem-write 16 (+ str-base (* 2 wpos)) (mem-read 16 (+ cmdline (* 2 i)) :le) :le))
-                (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))
+                (setq wpos (wrap 32 (1+ wpos)) i (wrap 32 (1+ i))))
               (when (= (mem-read 16 (+ cmdline (* 2 i)) :le) 34)
-                (setq i (wrap 32 (+ i 1)))))
+                (setq i (wrap 32 (1+ i)))))
             (loop while (let ((c (mem-read 16 (+ cmdline (* 2 i)) :le)))
                           (and (/= c 0) (/= c 32) (/= c 9))) do
               (when (= write-p 1)
                 (mem-write 16 (+ str-base (* 2 wpos)) (mem-read 16 (+ cmdline (* 2 i)) :le) :le))
-              (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))))
+              (setq wpos (wrap 32 (1+ wpos)) i (wrap 32 (1+ i))))))
       (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 0 :le))
-      (setq wpos (wrap 32 (+ wpos 1))))
+      (setq wpos (wrap 32 (1+ wpos))))
     ;; Remaining arguments
     (loop while (= done 0) do
       (loop while (let ((c (mem-read 16 (+ cmdline (* 2 i)) :le)))
                     (or (= c 32) (= c 9))) do
-        (setq i (wrap 32 (+ i 1))))
+        (setq i (wrap 32 (1+ i))))
       (if (= (mem-read 16 (+ cmdline (* 2 i)) :le) 0)
           (setq done 1)
           (progn
             (when (= write-p 1)
               (put-u64 (+ argv-base (* 8 argc)) (+ str-base (* 2 wpos))))
-            (setq argc (wrap 32 (+ argc 1)) in-q 0)
+            (setq argc (wrap 32 (1+ argc)) in-q 0)
             (let ((arg-done 0))
               (declare (type u32 arg-done))
               (loop while (= arg-done 0) do
@@ -162,33 +162,33 @@
                      (let ((bs 0))
                        (declare (type u32 bs))
                        (loop while (= (mem-read 16 (+ cmdline (* 2 i)) :le) 92) do
-                         (setq bs (wrap 32 (+ bs 1)) i (wrap 32 (+ i 1))))
+                         (setq bs (wrap 32 (1+ bs)) i (wrap 32 (1+ i))))
                        (if (= (mem-read 16 (+ cmdline (* 2 i)) :le) 34)
                            (progn
                              (dotimes (k (ash bs -1))
                                (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 92 :le))
-                               (setq wpos (wrap 32 (+ wpos 1))))
+                               (setq wpos (wrap 32 (1+ wpos))))
                              (if (/= (logand bs 1) 0)
                                  (progn
                                    (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 34 :le))
-                                   (setq wpos (wrap 32 (+ wpos 1))))
+                                   (setq wpos (wrap 32 (1+ wpos))))
                                  (setq in-q (if (= in-q 0) 1 0)))
-                             (setq i (wrap 32 (+ i 1))))
+                             (setq i (wrap 32 (1+ i))))
                            (dotimes (k bs)
                              (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 92 :le))
-                             (setq wpos (wrap 32 (+ wpos 1)))))))
+                             (setq wpos (wrap 32 (1+ wpos)))))))
                     ((= c 34)
-                     (setq i (wrap 32 (+ i 1)))
+                     (setq i (wrap 32 (1+ i)))
                      (if (and (= in-q 1) (= (mem-read 16 (+ cmdline (* 2 i)) :le) 34))
                          (progn
                            (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 34 :le))
-                           (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))
+                           (setq wpos (wrap 32 (1+ wpos)) i (wrap 32 (1+ i))))
                          (setq in-q (if (= in-q 0) 1 0))))
                     (t
                      (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) c :le))
-                     (setq wpos (wrap 32 (+ wpos 1)) i (wrap 32 (+ i 1))))))))
+                     (setq wpos (wrap 32 (1+ wpos)) i (wrap 32 (1+ i))))))))
             (when (= write-p 1) (mem-write 16 (+ str-base (* 2 wpos)) 0 :le))
-            (setq wpos (wrap 32 (+ wpos 1))))))
+            (setq wpos (wrap 32 (1+ wpos))))))
     (when (= write-p 1) (put-u64 (+ argv-base (* 8 argc)) 0))
     (logior (ash (wrap 64 argc) 32) (wrap 64 wpos))))
 
@@ -210,7 +210,7 @@
                      (declare (type u32 wlen) (type s32 r))
                      (when (and (>= r 0) (= *nt-found* 1) (= *nt-dir* 0) (= *nt-ro* 0))
                        (host-file-remove fs-out (wrap 32 r)))
-                     (setq pos (+ pos (* step (+ wlen 1))))))))
+                     (setq pos (+ pos (* step (1+ wlen))))))))
               ((/= wfunc 3)
                (when (= (logand *sh32-stub-said* 1) 0)
                  (setq *sh32-stub-said* (logior *sh32-stub-said* 1))
@@ -299,12 +299,12 @@
                        ((= (sh32-guid-eq ptr1 #x18989B1D #x99B5 #x455B #xFCDDE4747CAB1C84) 1)
                         (sh32-put-lit tmp 1 "C:\\Users\\user\\Videos"))
                        (t (sh32-put-lit tmp 1 "C:\\Users\\user"))))
-                  (buf (com-alloc (* 2 (+ n 1)))))
+                  (buf (com-alloc (* 2 (1+ n)))))
              (declare (type u64 tmp buf) (type u32 n))
              (if (= buf 0)
                  +com-e-outofmemory+
                  (progn
-                   (guest-move buf tmp (* 2 (+ n 1)))
+                   (guest-move buf tmp (* 2 (1+ n)))
                    (when (/= (logand long2 #x8000) 0) ; KF_FLAG_CREATE
                      (sh32-mkdir-recursive buf 1 +fs-out+))
                    (put-u64 ptr4 buf)
@@ -326,8 +326,8 @@
         (t (let* ((packed (sh32-cmdline-parse cmdline 0 0 0))
                   (argc (wrap 32 (ash packed -32)))
                   (wchars (wrap 32 packed))
-                  (ptr-bytes (* 8 (+ argc 1)))
-                  (blk (w32-heap-alloc (w32-process-heap) 8 (+ ptr-bytes (* 2 (+ wchars 1))))))
+                  (ptr-bytes (* 8 (1+ argc)))
+                  (blk (w32-heap-alloc (w32-process-heap) 8 (+ ptr-bytes (* 2 (1+ wchars))))))
              (declare (type u64 packed blk) (type u32 argc wchars ptr-bytes))
              (if (= blk 0)
                  (progn (adv-set-last-error 8) 0)

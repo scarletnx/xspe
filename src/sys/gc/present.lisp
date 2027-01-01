@@ -112,7 +112,7 @@
                       (setq hash (wrap 64 (* (logxor hash px1) #x100000001B3)))
                       (setq p (+ p 4))))
                   (when odd-tail
-                    (setq hash (wrap 64 (* (logxor hash (xfb-pixel (- w 1) y)) #x100000001B3)))))
+                    (setq hash (wrap 64 (* (logxor hash (xfb-pixel (1- w) y)) #x100000001B3)))))
                 (dotimes (x w)
                   (setq hash (wrap 64 (* (logxor hash (xfb-pixel x y)) #x100000001B3)))))))))
     hash))

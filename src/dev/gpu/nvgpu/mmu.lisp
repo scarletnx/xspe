@@ -301,7 +301,7 @@
               (return)))
           (when (= slot +gmmu-run-size+)
             (setq slot *gmmu-run-next*
-                  *gmmu-run-next* (logand (+ slot 1) 7)))
+                  *gmmu-run-next* (logand (1+ slot) 7)))
           (when (or (/= (aref *gmmu-run-gen* slot) cur)
                     (/= (aref *gmmu-run-gva* slot) gva0)
                     (> rlen (aref *gmmu-run-len* slot))

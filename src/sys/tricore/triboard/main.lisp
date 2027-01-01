@@ -97,7 +97,7 @@
     (declare (type u32 k))
     (loop while (and (< k +tc-slice+) (= *tc-stop* 0)) do
       (tri-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (cond
     ((= *tc-stop* 0) +run-go+)
     ((= *tc-stop* 1) +run-exit+)

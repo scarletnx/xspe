@@ -168,7 +168,7 @@
   (declare (type nv2a nv2a) (type u32 a))
   (if (= a (roff pcrtc-raster))
       (let ((r (nv2a-raster nv2a)))                  ; [XEMU] counts a line a read
-        (setf (nv2a-raster nv2a) (wrap 32 (+ r 1)))
+        (setf (nv2a-raster nv2a) (wrap 32 (1+ r)))
         r)
       (reg-at pcrtc a)))
 

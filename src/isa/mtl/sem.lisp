@@ -192,7 +192,7 @@
   (let ((s (mtlm-arg-count mtl)))
     (when (< s (mtl-arg-capacity))
       (dotimes (b 21) (setf (aref (mtlm-arg-type mtl) (+ (* s 21) b)) 0))
-      (setf (mtlm-arg-count mtl) (+ s 1)
+      (setf (mtlm-arg-count mtl) (1+ s)
             (mtlm-active-arg-table mtl) s)
       (mtl-arg-handle s))))
 
@@ -273,7 +273,7 @@
   (let ((n (mtlm-residency-count mtl)))
     (when (< n (mtl-residency-capacity))
       (setf (aref (mtlm-residency-sets mtl) n) alloc
-            (mtlm-residency-count mtl) (+ n 1))))
+            (mtlm-residency-count mtl) (1+ n))))
   nil)
 
 (defmtl ("MTLResidencySet" "commit") ()
@@ -287,7 +287,7 @@
   (let ((n (mtlm-residency-count mtl)))
     (when (< n (mtl-residency-capacity))
       (setf (aref (mtlm-residency-sets mtl) n) rset
-            (mtlm-residency-count mtl) (+ n 1))))
+            (mtlm-residency-count mtl) (1+ n))))
   nil)
 
 (defmtl ("MTL4CommandQueue" "addResidencySet:") (rset)
@@ -297,7 +297,7 @@
   (let ((n (mtlm-residency-count mtl)))
     (when (< n (mtl-residency-capacity))
       (setf (aref (mtlm-residency-sets mtl) n) rset
-            (mtlm-residency-count mtl) (+ n 1))))
+            (mtlm-residency-count mtl) (1+ n))))
   nil)
 
 ;;; ---- draws & compute dispatches --------------------------------------------------------------------

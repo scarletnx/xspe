@@ -41,7 +41,7 @@
       (setq d (+ d (cond ((= i 1) (+ 28 leap))
                          ((or (= i 3) (= i 5) (= i 8) (= i 10)) 30)
                          (t 31))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     d))
 
 ;; the broken-down time of T in UTC into TM; a year that no int holds is EOVERFLOW ([POSIX])
@@ -59,7 +59,7 @@
       (ret (null-ptr)))
     (setq yday (conv :int (- days (lc-__lc_year_start y))))
     (setq leap (lc-__lc_leap y))
-    (loop while (>= yday (lc-__lc_month_start (+ m 1) leap)) do (setq m (+ m 1)))
+    (loop while (>= yday (lc-__lc_month_start (1+ m) leap)) do (setq m (1+ m)))
     (set-ref :int tm 0 (rem s 60))
     (set-ref :int tm 1 (rem (truncate s 60) 60))
     (set-ref :int tm 2 (truncate s 3600))
@@ -72,7 +72,7 @@
     (set-ref :int tm 8 0)
     (set-ref :long tm gmtoff 0)
     (set-ref :str tm
-             (truncate (+ (* (+ gmtoff 1) (size-of :long)) (- (size-of :str) 1)) (size-of :str))
+             (truncate (+ (* (1+ gmtoff) (size-of :long)) (- (size-of :str) 1)) (size-of :str))
              (lit "GMT"))
     tm))
 
@@ -120,7 +120,7 @@
 ;; C at D[POS] where it is inside the N characters; the next position either way
 (deflibc "__lc_put" ((d :str) (n :size) (pos :size) (c :int)) :size (:clause "7.29.3.5")
   (when (< pos n) (set-uc d pos c))
-  (+ pos 1))
+  (1+ pos))
 
 ;; V in decimal, at least WIDTH characters, filled with FILL (0: nothing) after a minus sign where FILL is "0"
 (deflibc "__lc_number" ((d :str) (n :size) (pos :size) (v :llong) (width :int) (fill :int)) :size
@@ -131,15 +131,15 @@
       (setq r (conv :int (rem v (conv :llong 10))))
       (setq v (truncate v (conv :llong 10)))
       (set-uc digits k (+ (cc #\0) (if (< r 0) (- 0 r) r)))
-      (setq k (+ k 1)))
+      (setq k (1+ k)))
     (when (and (/= neg 0) (= fill (cc #\0))) (setq pos (lc-__lc_put d n pos (cc #\-))))
     (when (/= fill 0)
       (loop while (< (+ k neg) width) do
         (setq pos (lc-__lc_put d n pos fill))
-        (setq width (- width 1))))
+        (setq width (1- width))))
     (when (and (/= neg 0) (/= fill (cc #\0))) (setq pos (lc-__lc_put d n pos (cc #\-))))
     (loop while (> k 0) do
-      (setq k (- k 1))
+      (setq k (1- k))
       (setq pos (lc-__lc_put d n pos (uc digits k))))
     pos))
 
@@ -150,12 +150,12 @@
     (declare (type libc-size i))
     (when (or (< k 0) (>= k count)) (ret (lc-__lc_put d n pos (cc #\?))))
     (loop while (> k 0) do
-      (when (= (uc names i) (cc #\:)) (setq k (- k 1)))
-      (setq i (+ i 1)))
+      (when (= (uc names i) (cc #\:)) (setq k (1- k)))
+      (setq i (1+ i)))
     (loop while (and (> limit 0) (/= (uc names i) (cc #\:))) do
       (setq pos (lc-__lc_put d n pos (uc names i)))
-      (setq i (+ i 1))
-      (setq limit (- limit 1)))
+      (setq i (1+ i))
+      (setq limit (1- limit)))
     pos))
 
 ;; ISO 8601's week number of TM, or with YEAR 1 the year that week belongs to
@@ -183,16 +183,16 @@
     (setq hour (ref :int tm 2))
     (loop while (/= (uc format i) 0) do
       (setq c (uc format i))
-      (setq i (+ i 1))
+      (setq i (1+ i))
       (if (/= c (cc #\%))
           (setq pos (lc-__lc_put d n pos c))
           (progn
             (setq c (uc format i))
             ;; the "C" locale has no alternative forms: %E and %O are the plain conversions
             (when (or (= c (cc #\E)) (= c (cc #\O)))
-              (setq i (+ i 1))
+              (setq i (1+ i))
               (setq c (uc format i)))
-            (when (/= c 0) (setq i (+ i 1)))
+            (when (/= c 0) (setq i (1+ i)))
             (cond
               ((or (= c (cc #\a)) (= c (cc #\A)))
                (setq pos (lc-__lc_name d n pos (lit "Sunday:Monday:Tuesday:Wednesday:Thursday:Friday:Saturday:")
@@ -267,7 +267,7 @@
     ;; a year past 9999 does not fit the 26 characters: undefined there
     (when (> len 24) (ret (null-ptr)))
     (set-uc d len (cc #\Newline))
-    (set-uc d (+ len 1) 0)
+    (set-uc d (1+ len) 0)
     d))
 
 (deflibc "asctime" ((tm :obj)) :str (:clause "7.29.3.1")

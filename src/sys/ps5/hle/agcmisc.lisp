@@ -279,7 +279,7 @@
                       (loop while (< o l) do
                         (let* ((a (agc-cx-default (+ 14 v) o)) (b (if (> a #xFFFFFFFF) (agc-cx-default v o) a)))
                           (mem-write 32 p (if (> b #xFFFFFFFF) 0 b) :le)
-                          (setq o (if (> o m) l (+ o 1)) p (+ p 4))))
+                          (setq o (if (> o m) l (1+ o)) p (+ p 4))))
                       0))))))))
 
 ;;; ---- semaphore memory ------------------------------------------------------------------------------

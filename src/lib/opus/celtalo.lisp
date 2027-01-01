@@ -35,12 +35,12 @@
 (defun celt-cache (band lm)
   "the offset in *CELT-U8* of the pulse cache of BAND at LM (-1 to 3): cache_bits50 + cache_index50[(LM+1)*21+BAND]"
   (declare (type (integer 0 20) band) (type (integer -1 3) lm))
-  (+ celt-cache-bits50 (aref *celt-s16* (+ celt-cache-index50 (* (+ lm 1) celt-nb-ebands) band))))
+  (+ celt-cache-bits50 (aref *celt-s16* (+ celt-cache-index50 (* (1+ lm) celt-nb-ebands) band))))
 
 (defun celt-bits2pulses (band lm bits)
   "bits2pulses: the pseudo-pulses of BAND at LM whose cost is nearest to BITS"
   (declare (type (integer 0 20) band) (type (integer -1 3) lm) (type (signed-byte 32) bits))
-  (let* ((cache (celt-cache band lm)) (lo 0) (hi (aref *celt-u8* cache)) (b (- bits 1)))
+  (let* ((cache (celt-cache band lm)) (lo 0) (hi (aref *celt-u8* cache)) (b (1- bits)))
     (declare (type (signed-byte 32) lo hi b))
     (dotimes (i log-max-pseudo)
       (let ((mid (ash (+ lo hi 1) -1)))
@@ -75,14 +75,14 @@
     (dotimes (s alloc-steps)
       (let ((mid (ash (+ lo hi) -1)))
         (setq psum 0 done 0)
-        (loop for j from (- end 1) downto start do
+        (loop for j from (1- end) downto start do
           (let ((tmp (+ (aref bits1 j) (ash (* mid (aref bits2 j)) (- alloc-steps)))))
             (cond ((or (>= tmp (aref thresh j)) (= done 1))
                    (setq done 1 psum (+ psum (min tmp (aref cap j)))))
                   ((>= tmp alloc-floor) (setq psum (+ psum alloc-floor))))))
         (if (> psum total) (setq hi mid) (setq lo mid))))
     (setq psum 0 done 0)
-    (loop for j from (- end 1) downto start do
+    (loop for j from (1- end) downto start do
       (let ((tmp (+ (aref bits1 j) (ash (* lo (aref bits2 j)) (- alloc-steps)))))
         (if (and (< tmp (aref thresh j)) (= done 0))
             (setq tmp (if (>= tmp alloc-floor) alloc-floor 0))
@@ -92,7 +92,7 @@
         (setq psum (+ psum tmp))))
     ;; the skips, from the top band down
     (loop
-      (let ((j (- coded 1)))
+      (let ((j (1- coded)))
         (when (<= j skip-start)
           (setq total (+ total skip-rsv))
           (return))
@@ -115,9 +115,9 @@
           (if (>= band-bits alloc-floor)
               (setf psum (+ psum alloc-floor) (aref bits j) alloc-floor)
               (setf (aref bits j) 0))
-          (setq coded (- coded 1)))))
+          (setq coded (1- coded)))))
     ;; the intensity band and the dual stereo flag
-    (setq intensity (if (> intensity-rsv 0) (+ start (ec-dec-uint ec (- (+ coded 1) start))) 0))
+    (setq intensity (if (> intensity-rsv 0) (+ start (ec-dec-uint ec (- (1+ coded) start))) 0))
     (when (<= intensity start)
       (setq total (+ total dual-stereo-rsv) dual-stereo-rsv 0))
     (setq dual (if (> dual-stereo-rsv 0) (ec-dec-bit-logp ec 1) 0))
@@ -161,7 +161,7 @@
                        (setq offset (+ offset (ash nclogn -3)))))
                 (let ((bo (+ bj offset)))
                   (declare (type (signed-byte 32) bo))
-                  (setq ebj (max 0 (truncate (+ bo (ash den (- bitres 1))) den-b)))
+                  (setq ebj (max 0 (truncate (+ bo (ash den (1- bitres))) den-b)))
                   (when (> (* c ebj) (ash bj (- bitres)))
                     (setq ebj (ash bj (- (+ stereo bitres)))))
                   (setq ebj (min ebj max-fine-bits)
@@ -197,7 +197,7 @@
   (let* ((offsets (cl-offsets cl)) (cap (cl-cap cl)) (thresh (cl-thresh cl)) (trim (cl-trim-offset cl))
          (bits1 (cl-bits1 cl)) (bits2 (cl-bits2 cl)) (alloc-trim (cl-alloc-trim cl))
          (skip-start start) (skip-rsv 0) (intensity-rsv 0) (dual-stereo-rsv 0)
-         (lo 1) (hi (- celt-nb-alloc-vectors 1)))
+         (lo 1) (hi (1- celt-nb-alloc-vectors)))
     (declare (type (integer 0 21) skip-start) (type (signed-byte 32) skip-rsv intensity-rsv dual-stereo-rsv lo hi))
     (setq total (max total 0))
     ;; a bit to end the skips, and the bits of the intensity and dual stereo symbols
@@ -220,7 +220,7 @@
     (loop
       (let ((done 0) (psum 0) (mid (ash (+ lo hi) -1)))
         (declare (type bit done) (type (signed-byte 32) psum))
-        (loop for j from (- end 1) downto start do
+        (loop for j from (1- end) downto start do
           (let ((bitsj (celt-alloc-row mid j c lm)))
             (declare (type (signed-byte 32) bitsj))
             (when (> bitsj 0) (setq bitsj (max 0 (+ bitsj (aref trim j)))))
@@ -228,9 +228,9 @@
             (cond ((or (>= bitsj (aref thresh j)) (= done 1))
                    (setq done 1 psum (+ psum (min bitsj (aref cap j)))))
                   ((>= bitsj (ash c bitres)) (setq psum (+ psum (ash c bitres)))))))
-        (if (> psum total) (setq hi (- mid 1)) (setq lo (+ mid 1))))
+        (if (> psum total) (setq hi (1- mid)) (setq lo (1+ mid))))
       (unless (<= lo hi) (return)))
-    (setq hi lo lo (- lo 1))
+    (setq hi lo lo (1- lo))
     (loop for j from start below end do
       (let ((b1 (celt-alloc-row lo j c lm))
             (b2 (if (>= hi celt-nb-alloc-vectors) (aref cap j) (celt-alloc-row hi j c lm)))

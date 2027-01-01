@@ -143,7 +143,7 @@
   (setf (aref (sgx-attr-stream g) index) stream (aref (sgx-attr-offset g) index) offset
         (aref (sgx-attr-format g) index) format (aref (sgx-attr-components g) index) components
         (aref (sgx-attr-register g) index) register
-        (sgx-attr-count g) (max (sgx-attr-count g) (+ index 1))))
+        (sgx-attr-count g) (max (sgx-attr-count g) (1+ index))))
 
 (defgxm set-vertex-program "sceGxmSetVertexProgram" ((gxp u32) (attributes (field 0 5)) (stride u32))
   "the vertex program of the GXP at GXP with its first ATTRIBUTES attributes and one stream of STRIDE"

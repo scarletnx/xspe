@@ -11,7 +11,7 @@
            (type (unsigned-byte 32) pos word)
            (type (unsigned-byte 8) nbytes))
   (when (>= nbytes 1) (setf (aref code pos) (ldb (byte 8 24) word)))
-  (when (>= nbytes 2) (setf (aref code (+ pos 1)) (ldb (byte 8 16) word)))
+  (when (>= nbytes 2) (setf (aref code (1+ pos)) (ldb (byte 8 16) word)))
   (when (>= nbytes 3) (setf (aref code (+ pos 2)) (ldb (byte 8 8) word)))
   (when (>= nbytes 4) (setf (aref code (+ pos 3)) (ldb (byte 8 0) word)))
   (+ pos nbytes))

@@ -29,7 +29,7 @@
                (list (str "alnum") (str "alpha") (str "blank") (str "cntrl") (str "digit") (str "graph")
                      (str "lower") (str "print") (str "punct") (str "space") (str "upper") (str "xdigit"))))
     (for ((i :int 0) (< i 12) (post++ i))
-      (when (= (strcmp p (aref names i)) 0) (return (+ i 1))))
+      (when (= (strcmp p (aref names i)) 0) (return (1+ i))))
     (return 0)))
 
 (defcfun "iswctype" ((c "wint_t") (kind "wctype_t")) :int (:clause "7.32.2.13.1")

@@ -204,7 +204,7 @@
                   :dst-binding b :descriptor-count 1
                   :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
                   :p-image-info info)
-          (setq k (+ k 1)))))
+          (setq k (1+ k)))))
     writes))
 
 (defun vk-frag-sto-writes (a sto-mask sto-views &optional (color-view 0))
@@ -227,7 +227,7 @@
         (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
                 :dst-binding 32 :descriptor-count 1
                 :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) :p-image-info info)
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     (dotimes (s 8)
       (when (logbitp s sm)
         (let ((info (vk-elt VkDescriptorImageInfo infos k)))
@@ -236,7 +236,7 @@
           (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
                   :dst-binding (+ 33 s) :descriptor-count 1
                   :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) :p-image-info info)
-          (setq k (+ k 1)))))
+          (setq k (1+ k)))))
     writes))
 
 (defun vk-emit-push-descriptors (a cb layout n writes)

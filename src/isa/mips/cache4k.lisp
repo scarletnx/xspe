@@ -79,7 +79,7 @@
           (8 (ldb (byte 8 (* 8 (- 3 (wrap 2 pa)))) w))
           (16 (ldb (byte 16 (* 16 (- 1 (bit-at pa 1)))) w))
           (32 w)
-          (t (logior (ash w 32) (aref (mips-dcdata cpu) (+ k 1))))))))
+          (t (logior (ash w 32) (aref (mips-dcdata cpu) (1+ k))))))))
 
 (defun vr4300-dwrite (cpu n pa v)
   "an N-bit store of V at PA, through the data cache when cached; for N 8
@@ -97,7 +97,7 @@
           (8 (let ((s (* 8 (- 3 (wrap 2 pa))))) (setf (aref d k) (dpb (ldb (byte 8 s) v) (byte 8 s) (aref d k)))))
           (16 (let ((s (* 16 (- 1 (bit-at pa 1))))) (setf (aref d k) (dpb (ldb (byte 16 s) v) (byte 16 s) (aref d k)))))
           (32 (setf (aref d k) (wrap 32 v)))
-          (t (setf (aref d k) (wrap 32 (ash v -32)) (aref d (+ k 1)) (wrap 32 v))))))
+          (t (setf (aref d k) (wrap 32 (ash v -32)) (aref d (1+ k)) (wrap 32 v))))))
   nil)
 
 ;; what core's MEM and SET-MEM of an LLE build's VR4300 call (state.lisp

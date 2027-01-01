@@ -249,21 +249,21 @@
                 (= (aref words (+ i 3)) #x6474732E)
                 (= (aref words (+ i 4)) #x3035342E)
                 (= (aref words (+ i 5)) 0))
-           (setf (spo-glsl-id opt) (aref words (+ i 1))))
+           (setf (spo-glsl-id opt) (aref words (1+ i))))
           ;; OpTypeInt :res 32 signedness
           ((and (= op (spv-opcode OpTypeInt)) (= w 4) (= (aref words (+ i 2)) 32)
-                (< (aref words (+ i 1)) bound))
-           (let ((res (aref words (+ i 1))))
+                (< (aref words (1+ i)) bound))
+           (let ((res (aref words (1+ i))))
              (setf (aref (spo-flags opt) res) (logior (aref (spo-flags opt) res) +spv-opt-int+))))
           ;; OpTypeBool :res
-          ((and (= op (spv-opcode OpTypeBool)) (= w 2) (< (aref words (+ i 1)) bound))
-           (let ((res (aref words (+ i 1))))
+          ((and (= op (spv-opcode OpTypeBool)) (= w 2) (< (aref words (1+ i)) bound))
+           (let ((res (aref words (1+ i))))
              (setf (aref (spo-flags opt) res) (logior (aref (spo-flags opt) res) +spv-opt-bool+))))
           ;; OpConstant ty :res value (32-bit int)
           ((and (= op (spv-opcode OpConstant)) (= w 4)
-                (< (aref words (+ i 1)) bound) (< (aref words (+ i 2)) bound)
-                (logbitp 0 (aref (spo-flags opt) (aref words (+ i 1)))))
-           (let ((ty (aref words (+ i 1))) (res (aref words (+ i 2))) (v (aref words (+ i 3))))
+                (< (aref words (1+ i)) bound) (< (aref words (+ i 2)) bound)
+                (logbitp 0 (aref (spo-flags opt) (aref words (1+ i)))))
+           (let ((ty (aref words (1+ i))) (res (aref words (+ i 2))) (v (aref words (+ i 3))))
              (setf (aref (spo-type-of opt) res) ty
                    (aref (spo-val opt) res) v
                    (aref (spo-zeros opt) res) (wrap 32 (lognot v))
@@ -272,23 +272,23 @@
              (spv-opt-const-add opt ty v res)))
           ;; OpConstantTrue / OpConstantFalse / OpConstantNull
           ((and (= op (spv-opcode OpConstantTrue)) (= w 3)
-                (< (aref words (+ i 1)) bound) (< (aref words (+ i 2)) bound)
-                (logbitp 1 (aref (spo-flags opt) (aref words (+ i 1)))))
-           (let ((ty (aref words (+ i 1))) (res (aref words (+ i 2))))
+                (< (aref words (1+ i)) bound) (< (aref words (+ i 2)) bound)
+                (logbitp 1 (aref (spo-flags opt) (aref words (1+ i)))))
+           (let ((ty (aref words (1+ i))) (res (aref words (+ i 2))))
              (setf (aref (spo-type-of opt) res) ty
                    (aref (spo-val opt) res) 1
                    (aref (spo-flags opt) res) (logior (aref (spo-flags opt) res) +spv-opt-const+))))
           ((and (= op (spv-opcode OpConstantFalse)) (= w 3)
-                (< (aref words (+ i 1)) bound) (< (aref words (+ i 2)) bound)
-                (logbitp 1 (aref (spo-flags opt) (aref words (+ i 1)))))
-           (let ((ty (aref words (+ i 1))) (res (aref words (+ i 2))))
+                (< (aref words (1+ i)) bound) (< (aref words (+ i 2)) bound)
+                (logbitp 1 (aref (spo-flags opt) (aref words (1+ i)))))
+           (let ((ty (aref words (1+ i))) (res (aref words (+ i 2))))
              (setf (aref (spo-type-of opt) res) ty
                    (aref (spo-val opt) res) 0
                    (aref (spo-flags opt) res) (logior (aref (spo-flags opt) res) +spv-opt-const+))))
           ((and (= op (spv-opcode OpConstantNull)) (= w 3)
-                (< (aref words (+ i 1)) bound) (< (aref words (+ i 2)) bound)
-                (/= (logand (aref (spo-flags opt) (aref words (+ i 1))) (logior +spv-opt-int+ +spv-opt-bool+)) 0))
-           (let ((ty (aref words (+ i 1))) (res (aref words (+ i 2))))
+                (< (aref words (1+ i)) bound) (< (aref words (+ i 2)) bound)
+                (/= (logand (aref (spo-flags opt) (aref words (1+ i))) (logior +spv-opt-int+ +spv-opt-bool+)) 0))
+           (let ((ty (aref words (1+ i))) (res (aref words (+ i 2))))
              (setf (aref (spo-type-of opt) res) ty
                    (aref (spo-val opt) res) 0
                    (aref (spo-zeros opt) res) #xFFFFFFFF
@@ -298,9 +298,9 @@
                (spv-opt-const-add opt ty 0 res))))
           ;; Private OpVariable in preamble (without Initializer -> safe local scalar/composite)
           ((and (= op (spv-opcode OpVariable)) (>= w 4)
-                (< (aref words (+ i 1)) bound) (< (aref words (+ i 2)) bound)
+                (< (aref words (1+ i)) bound) (< (aref words (+ i 2)) bound)
                 (= (aref words (+ i 3)) (spv-enum StorageClass Private)))
-           (let ((ty (aref words (+ i 1))) (res (aref words (+ i 2))))
+           (let ((ty (aref words (1+ i))) (res (aref words (+ i 2))))
              (setf (aref (spo-type-of opt) res) ty
                    (aref (spo-flags opt) res) (logior (aref (spo-flags opt) res) +spv-opt-local-var+))))
           ;; Any id named in debug / annotation / execution mode is pinned
@@ -323,7 +323,7 @@
            ;; record result type for any other preamble definition (e.g., OpUndef, OpSpecConstant)
            (let ((meta (spv-opt-meta-of op)))
              (when (and (logbitp 16 meta) (logbitp 17 meta) (>= w 3) (< (aref words (+ i 2)) bound))
-               (setf (aref (spo-type-of opt) (aref words (+ i 2))) (aref words (+ i 1)))))))
+               (setf (aref (spo-type-of opt) (aref words (+ i 2))) (aref words (1+ i)))))))
         (setq i (+ i w))))
     (setf (spo-first-fn opt) count)
     count))
@@ -345,7 +345,7 @@
         (unless (or (= op (spv-opcode OpNop)) (<= w 0))
           (let ((meta (spv-opt-meta-of op)))
             (when (and (logbitp 17 meta) (>= w 2))
-              (let* ((rtype (if (logbitp 16 meta) (aref words (+ i 1)) 0))
+              (let* ((rtype (if (logbitp 16 meta) (aref words (1+ i)) 0))
                      (res (aref words (+ i (if (logbitp 16 meta) 2 1)))))
                 (declare (type u32 rtype res))
                 (when (< res bound)
@@ -383,7 +383,7 @@
 (defun-spv-opt spv-opt-propagate-bits (opt words at w op res)
   "propagate 32-bit known-zeros / known-ones for pure integer instruction at AT -> constant id or resolved id or 0"
   (declare (type spv-opt opt) (type (simple-array (unsigned-byte 32) (*)) words) (type u32 at w op res))
-  (let ((bound (spo-bound opt)) (rtype (aref words (+ at 1))))
+  (let ((bound (spo-bound opt)) (rtype (aref words (1+ at))))
     (declare (type u32 bound rtype))
     (when (or (>= rtype bound) (= (logand (aref (spo-flags opt) rtype) +spv-opt-int+) 0))
       (return-from spv-opt-propagate-bits 0))
@@ -502,7 +502,7 @@
 (defun-spv-opt spv-opt-try-bitfield-insert (opt words prev at)
   "Rule 2: (base & ((1 << k) - 1)) | (t << k) -> OpBitFieldInsert in place across [PREV..AT+5), else 0"
   (declare (type spv-opt opt) (type (simple-array (unsigned-byte 32) (*)) words) (type u32 prev at))
-  (let ((bound (spo-bound opt)) (rtype (aref words (+ at 1))) (res (aref words (+ at 2)))
+  (let ((bound (spo-bound opt)) (rtype (aref words (1+ at))) (res (aref words (+ at 2)))
         (op1 (aref words (+ at 3))) (op2 (aref words (+ at 4)))
         (phdr (aref words prev)))
     (declare (type u32 bound rtype res op1 op2 phdr))
@@ -510,7 +510,7 @@
               (/= phdr (logior (ash 5 16) (spv-opcode OpShiftLeftLogical)))
               (>= rtype bound) (= (logand (aref (spo-flags opt) rtype) +spv-opt-int+) 0)
               (>= res bound) (/= (logand (aref (spo-flags opt) res) +spv-opt-pinned+) 0)
-              (/= (aref words (+ prev 1)) rtype))
+              (/= (aref words (1+ prev)) rtype))
       (return-from spv-opt-try-bitfield-insert 0))
     (let* ((shift-res (aref words (+ prev 2)))
            (other (if (= op1 shift-res) op2 op1))
@@ -529,7 +529,7 @@
         (let* ((ai (aref (spo-def opt) other)) (ahdr (aref words ai)))
           (declare (type u32 ai ahdr))
           (when (or (/= ahdr (logior (ash 5 16) (spv-opcode OpBitwiseAnd)))
-                    (/= (aref words (+ ai 1)) rtype))
+                    (/= (aref words (1+ ai)) rtype))
             (return-from spv-opt-try-bitfield-insert 0))
           (let ((low (1- (ash 1 k))) (high (ash #xFFFFFFFF (- k)))
                 (a3 (aref words (+ ai 3))) (a4 (aref words (+ ai 4))) (base 0)
@@ -548,7 +548,7 @@
               (let* ((ti (aref (spo-def opt) ins)) (thdr (aref words ti)))
                 (declare (type u32 ti thdr))
                 (when (and (= thdr (logior (ash 5 16) (spv-opcode OpBitwiseAnd)))
-                           (= (aref words (+ ti 1)) rtype))
+                           (= (aref words (1+ ti)) rtype))
                   (let ((t3 (aref words (+ ti 3))) (t4 (aref words (+ ti 4))))
                     (cond ((and (< t4 bound) (/= (logand (aref (spo-flags opt) t4) +spv-opt-const+) 0)
                                 (= (logand (aref (spo-val opt) t4) high) high))
@@ -565,7 +565,7 @@
               (spv-opt-set-nops words prev 3)
               (let ((nat (+ prev 3)))
                 (setf (aref words nat)       (logior (ash 7 16) (spv-opcode OpBitFieldInsert))
-                      (aref words (+ nat 1)) rtype
+                      (aref words (1+ nat)) rtype
                       (aref words (+ nat 2)) res
                       (aref words (+ nat 3)) base
                       (aref words (+ nat 4)) ins
@@ -579,7 +579,7 @@
 (defun-spv-opt spv-opt-try-minmax (opt words prev at)
   "Rule 3: cmp(x, y) ? x : y -> GLSL.std.450 UMin/SMin/UMax/SMax across [PREV..AT+6), else 0"
   (declare (type spv-opt opt) (type (simple-array (unsigned-byte 32) (*)) words) (type u32 prev at))
-  (let ((bound (spo-bound opt)) (glsl (spo-glsl-id opt)) (rtype (aref words (+ at 1)))
+  (let ((bound (spo-bound opt)) (glsl (spo-glsl-id opt)) (rtype (aref words (1+ at)))
         (res (aref words (+ at 2))) (cond-id (aref words (+ at 3)))
         (sel-t (aref words (+ at 4))) (sel-f (aref words (+ at 5)))
         (phdr (aref words prev)))
@@ -610,7 +610,7 @@
         (spv-opt-set-nops words prev 4)
         (let ((nat (+ prev 4)))
           (setf (aref words nat)       (logior (ash 7 16) (spv-opcode OpExtInst))
-                (aref words (+ nat 1)) rtype
+                (aref words (1+ nat)) rtype
                 (aref words (+ nat 2)) res
                 (aref words (+ nat 3)) glsl
                 (aref words (+ nat 4)) eop
@@ -643,8 +643,8 @@
                 ((= op (spv-opcode OpVariable))
                  (setq prev 0 i (+ i w)))
                 ((= op (spv-opcode OpStore))
-                 (if (and (>= w 3) (< (aref words (+ i 1)) bound) (< (aref words (+ i 2)) bound))
-                     (let* ((ptr (aref words (+ i 1))) (v (aref words (+ i 2)))
+                 (if (and (>= w 3) (< (aref words (1+ i)) bound) (< (aref words (+ i 2)) bound))
+                     (let* ((ptr (aref words (1+ i))) (v (aref words (+ i 2)))
                             (base (spv-opt-trace-local-base opt words ptr)))
                        (declare (type u32 ptr v base))
                        (cond ((and (= base ptr) (/= (logand (aref (spo-flags opt) base) +spv-opt-local-var+) 0))
@@ -675,7 +675,7 @@
                                   (/= (logand (aref (spo-flags opt) ptr) +spv-opt-local-var+) 0)
                                   (= (aref (spo-stored-at opt) ptr) era)
                                   (/= (aref (spo-stored opt) ptr) 0)
-                                  (= (aref (spo-type-of opt) (aref (spo-stored opt) ptr)) (aref words (+ i 1))))
+                                  (= (aref (spo-type-of opt) (aref (spo-stored opt) ptr)) (aref words (1+ i))))
                          (setq folded (aref (spo-stored opt) ptr)))))
                    ;; Known-bits propagation + identity folding on 32-bit pure integer ops
                    (when (and (= folded 0) pure-p (/= res 0) (< res bound) (logbitp 16 meta)

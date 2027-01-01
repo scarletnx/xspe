@@ -80,7 +80,7 @@
 ;; the 24-bit word at ADDR: three bytes, the first the low byte
 ;; (little-endian) or the high byte (big-endian) (defxt.lisp)
 (defxtfn (xtensa-fetch (unsigned-byte 24)) ((addr (unsigned-byte 32)))
-  (let ((b0 (mem 8 addr)) (b1 (mem 8 (wrap 32 (+ addr 1)))) (b2 (mem 8 (wrap 32 (+ addr 2)))))
+  (let ((b0 (mem 8 addr)) (b1 (mem 8 (wrap 32 (1+ addr)))) (b2 (mem 8 (wrap 32 (+ addr 2)))))
     (if (eq (mem-order) :be)
         (logior (ash b0 16) (ash b1 8) b2)
         (logior (ash b2 16) (ash b1 8) b0))))
@@ -129,7 +129,7 @@
      (cond
        ((= code +exc-window-overflow+)
         (let* ((wb (reg windowbase))
-               (ws (rotr (nquad) (reg windowstart) (+ wb 1)))
+               (ws (rotr (nquad) (reg windowstart) (1+ wb)))
                (n (+ (ctz (nquad) ws) 1))
                (k (ctz (nquad) (ash ws (- n)))))
           (xtensa-rotate cpu (wb-wrap (+ wb n)))
@@ -227,7 +227,7 @@
   (let ((k 0))
     (declare (type (unsigned-byte 32) k))
     (loop while (and (< k n) (< (xtensa-stop cpu) 2))
-          do (xtensa-step cpu) (setq k (+ k 1)))
+          do (xtensa-step cpu) (setq k (1+ k)))
     k))
 
 ;;; ---- start and reset ---------------------------------------------------------------------

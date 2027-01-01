@@ -29,7 +29,7 @@
         (declare (type T m) (type :int n))
         (loop while (/= m 0) do
           (setq m (truncate m 2))
-          (setq n (+ n 1)))
+          (setq n (1+ n)))
         (ret n)))
 
     (:function "countl_zero" ((x T)) :int
@@ -38,7 +38,7 @@
         (declare (type T v) (type :int n))
         (loop while (/= v 0) do
           (setq v (truncate v 2))
-          (setq n (- n 1)))
+          (setq n (1- n)))
         (ret n)))
     (:function "countl_one" ((x T)) :int
       (:clause "[bit.count]" :template ((:type T :is "__unsigned_integer")) :constexpr t :noexcept t)
@@ -50,7 +50,7 @@
         (declare (type T v) (type :int n))
         (loop while (= (rem v 2) 0) do
           (setq v (truncate v 2))
-          (setq n (+ n 1)))
+          (setq n (1+ n)))
         (ret n)))
     (:function "countr_one" ((x T)) :int
       (:clause "[bit.count]" :template ((:type T :is "__unsigned_integer")) :constexpr t :noexcept t)
@@ -81,8 +81,8 @@
       (if-constexpr (< (sizeof T) (sizeof :uint))
         (let ((extra (- (tcall "__digits" (:uint)) (tcall "__digits" (T)))))
           (declare (type :int extra))
-          (ret (cast T (op ">>" (op "<<" (cast :uint 1) (+ ("bit_width" (cast T (- x 1))) extra)) extra))))
-        (ret (cast T (op "<<" (cast T 1) ("bit_width" (cast T (- x 1))))))))
+          (ret (cast T (op ">>" (op "<<" (cast :uint 1) (+ ("bit_width" (cast T (1- x))) extra)) extra))))
+        (ret (cast T (op "<<" (cast T 1) ("bit_width" (cast T (1- x))))))))
 
     (:function "rotl" ((x T) (s :int)) T
       (:clause "[bit.rotate]" :template ((:type T :is "__unsigned_integer")) :constexpr t :noexcept t)
@@ -114,5 +114,5 @@
             (setq r (cast ("make_unsigned_t" T)
                           (op "|" (op "<<" r (tcall "__digits" (:uchar))) (op "&" v (max-of :uchar)))))
             (setq v (cast ("make_unsigned_t" T) (op ">>" v (tcall "__digits" (:uchar)))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret (cast T r)))))))

@@ -203,7 +203,7 @@
             (mcall second_lock "release"))
           (let ((failed ("std::try_lock" l2 (expand l3))))
             (declare (type :int failed))
-            (when (/= failed -1) (ret (+ failed 1)))))
+            (when (/= failed -1) (ret (1+ failed)))))
         (mcall first_lock "release")
         (ret -1)))
     (:function "lock" ((l1 (:ref L1)) (l2 (:ref L2)) (l3 (:pack (:ref L3)))) :void

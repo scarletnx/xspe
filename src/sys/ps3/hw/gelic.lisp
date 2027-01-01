@@ -87,7 +87,7 @@
           (phys-write (+ ra 12) 4 (logand st #x0FFFFFFF))
           (unless (logbitp 23 st)
             (setf (aref *gelic* 0) (logior (aref *gelic* 0) (ash 1 18))))
-          (setq at (phys-read (+ ra 8) 4) n (+ n 1))))))
+          (setq at (phys-read (+ ra 8) 4) n (1+ n))))))
   (setf (aref *gelic* 0) (logior (aref *gelic* 0) (ash 1 24)))
   (setf (aref *gelic* (ash #xE04 -2)) (logand (aref *gelic* (ash #xE04 -2)) #x7FFFFFFF))
   nil)

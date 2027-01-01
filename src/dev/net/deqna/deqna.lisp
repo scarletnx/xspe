@@ -80,12 +80,12 @@
 
 (defun xq-rd16 (d pa)
   (declare (type deqna d) (type u64 pa))
-  (logior (deqna-dma-read8 d pa) (ash (deqna-dma-read8 d (+ pa 1)) 8)))
+  (logior (deqna-dma-read8 d pa) (ash (deqna-dma-read8 d (1+ pa)) 8)))
 
 (defun xq-wr16 (d pa v)
   (declare (type deqna d) (type u64 pa) (type u32 v))
   (deqna-dma-write8 d pa (logand v #xFF))
-  (deqna-dma-write8 d (+ pa 1) (ldb (byte 8 8) v))
+  (deqna-dma-write8 d (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 ;;; ---- Configuration & Interrupts -------------------------------------------------------------
@@ -135,8 +135,8 @@
             (let ((off (* cnt 6)))
               (declare (type u32 off))
               (dotimes (row 6)
-                (setf (aref flt (+ off row)) (aref buf (+ base (* row 8) (+ col 1)))))
-              (setq cnt (+ cnt 1)))))))
+                (setf (aref flt (+ off row)) (aref buf (+ base (* row 8) (1+ col)))))
+              (setq cnt (1+ cnt)))))))
     (setf (deqna-filter-cnt d) cnt
           (deqna-promisc d) (if (and (> len 128) (logbitp 0 len)) 1 0)
           (deqna-allmulti d) (if (and (> len 128) (logbitp 1 len)) 1 0)
@@ -164,7 +164,7 @@
       (dotimes (k cnt)
         (let ((o (* k 6)))
           (declare (type u32 o))
-          (when (and (= (aref buf 0) (aref flt o)) (= (aref buf 1) (aref flt (+ o 1)))
+          (when (and (= (aref buf 0) (aref flt o)) (= (aref buf 1) (aref flt (1+ o)))
                      (= (aref buf 2) (aref flt (+ o 2))) (= (aref buf 3) (aref flt (+ o 3)))
                      (= (aref buf 4) (aref flt (+ o 4))) (= (aref buf 5) (aref flt (+ o 5))))
             (return-from xq-addr-match-p 1))))))
@@ -193,7 +193,7 @@
         (let ((pa (logior (ash (logand w1 #x3F) 16) w2)))
           (declare (type u64 pa))
           (if (logbitp 14 w1)            ; CHAIN
-              (setq bdl (logand pa #x3FFFFE) steps (+ steps 1))
+              (setq bdl (logand pa #x3FFFFE) steps (1+ steps))
               (let* ((blen (* (logand (- #x10000 w3) #xFFFF) 2))
                      (pkt-len (max len 60))
                      (copy (min pkt-len blen)))
@@ -236,22 +236,22 @@
         (let ((pa (logior (ash (logand w1 #x3F) 16) w2)))
           (declare (type u64 pa))
           (if (logbitp 14 w1)            ; CHAIN
-              (setq bdl (logand pa #x3FFFFE) steps (+ steps 1))
+              (setq bdl (logand pa #x3FFFFE) steps (1+ steps))
               (let* ((raw-words (logand (- #x10000 w3) #xFFFF))
                      (nbytes (* raw-words 2)))
                 (declare (type u32 raw-words nbytes))
-                (when (logbitp 7 w1) (setq pa (+ pa 1) nbytes (if (> nbytes 0) (- nbytes 1) 0)))
-                (when (logbitp 6 w1) (setq nbytes (if (> nbytes 0) (- nbytes 1) 0)))
+                (when (logbitp 7 w1) (setq pa (1+ pa) nbytes (if (> nbytes 0) (1- nbytes) 0)))
+                (when (logbitp 6 w1) (setq nbytes (if (> nbytes 0) (1- nbytes) 0)))
                 (when (logbitp 12 w1) (setq is-setup 1))
                 (dotimes (i nbytes)
                   (when (< tlen +xq-max-pkt+)
                     (setf (aref tbuf tlen) (deqna-dma-read8 d (+ pa i))
-                          tlen (+ tlen 1))))
+                          tlen (1+ tlen))))
                 ;; Mark descriptor transmitted
                 (xq-wr16 d bdl #x0000)
                 (xq-wr16 d (+ bdl 8) #x0000)
                 (xq-wr16 d (+ bdl 10) #x0000)
-                (setq bdl (+ bdl 12) steps (+ steps 1))
+                (setq bdl (+ bdl 12) steps (1+ steps))
                 (when (logbitp 13 w1)    ; EOM
                   (if (/= is-setup 0)
                       (progn

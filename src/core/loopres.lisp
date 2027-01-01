@@ -78,7 +78,7 @@
     (dotimes (k max-gpr) (setf (aref gpr-out k) 65535))
     ;; Pass 1: select pure-FP registers (fp-wt >= min-weight and int-wt == 0)
     (dotimes (k max-fp)
-      (let ((best 65535) (most (if (> min-weight 0) (- min-weight 1) 0)))
+      (let ((best 65535) (most (if (> min-weight 0) (1- min-weight) 0)))
         (declare (type u32 best most))
         (dotimes (r nregs)
           (let ((fw (aref fp-wts r)) (iw (aref int-wts r)))
@@ -89,10 +89,10 @@
           (setf (aref fp-out k) best
                 (aref fp-wts best) 0
                 (aref int-wts best) 0)
-          (setq nfp (+ nfp 1)))))
+          (setq nfp (1+ nfp)))))
     ;; Pass 2: select remaining hot registers into GPR aliases (pure-FP chosen regs now have 0/0)
     (dotimes (k max-gpr)
-      (let ((best 65535) (most (if (> min-weight 0) (- min-weight 1) 0)))
+      (let ((best 65535) (most (if (> min-weight 0) (1- min-weight) 0)))
         (declare (type u32 best most))
         (dotimes (r nregs)
           (let ((tot (loopres-add-sat (aref fp-wts r) (aref int-wts r))))
@@ -103,7 +103,7 @@
           (setf (aref gpr-out k) best
                 (aref fp-wts best) 0
                 (aref int-wts best) 0)
-          (setq ngpr (+ ngpr 1)))))
+          (setq ngpr (1+ ngpr)))))
     (logior (logand nfp #xFFFF) (ash (logand ngpr #xFFFF) 16))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

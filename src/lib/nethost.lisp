@@ -155,7 +155,7 @@
              (got (logior (if (logbitp 0 p) +net-pollin+ 0) (if (logbitp 1 p) +net-pollout+ 0)
                           (if (logbitp 2 p) +net-pollhup+ 0))))
         (mem-write 32 (+ e 8) (logand got (logior (mem-read 32 (+ e 4) :le) +net-pollhup+)) :le)
-        (unless (= got 0) (setq n (+ n 1)))))
+        (unless (= got 0) (setq n (1+ n)))))
     n))
 
 (defhost host-net-iface ((ea u32)) s32
@@ -449,7 +449,7 @@
               (when (and (= (aref *net-used* i) 1) (net-host-p i) (not (net-host-dead-p i)))
                 (mem-write 32 (+ set (* 12 k)) (aref *net-handle* i) :le)
                 (mem-write 32 (+ set (* 12 k) 4) (logior +net-pollin+ +net-pollout+) :le)
-                (setq k (+ k 1))))
+                (setq k (1+ k))))
             (unless (= k 0)
               (net-host-call (host-net-poll set k))
               (setq k 0)
@@ -460,7 +460,7 @@
                     (unless (= got (aref *net-seen* i))
                       (setf (aref *net-seen* i) got)
                       (setq changed 1)))
-                  (setq k (+ k 1))))
+                  (setq k (1+ k))))
               (unless (= changed 0) (net-changed)))
             (= changed 1))))
     (t nil)))

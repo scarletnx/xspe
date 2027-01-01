@@ -48,7 +48,7 @@
                             (/= (cdc48-stop cpu) +stop-run+) (>= n max))
                     (return n))
                   (,(cdc48-sym isa "STEP") cpu)
-                  (setq n (+ n 1)))))
+                  (setq n (1+ n)))))
             (defun ,(cdc48-sym isa "STEP-SYS") (cpu)
               "System-mode 24-bit step: DMA channels, interrupt/trap vectors, PIF fetch."
               (declare (type cdc48 cpu))
@@ -78,7 +78,7 @@
                             (/= (cdc48-stop cpu) +stop-run+) (>= n max))
                     (return n))
                   (,(cdc48-sym isa "STEP-SYS") cpu)
-                  (setq n (+ n 1))))))
+                  (setq n (1+ n))))))
           `((define-executor ,(cdc48-sym isa "EXECUTE") ,isa :illegal cdc48-illegal)
             (define-decoder ,(cdc48-sym isa "DECODE") ,isa)
             (defun ,(cdc48-sym isa "EXECUTE-SYS") (cpu insn)
@@ -133,7 +133,7 @@
                             (/= (cdc48-stop cpu) +stop-run+) (>= n max))
                     (return n))
                   (,(cdc48-sym isa "STEP") cpu)
-                  (setq n (+ n 1)))))
+                  (setq n (1+ n)))))
             (defun ,(cdc48-sym isa "STEP-SYS") (cpu)
               "System-mode 48-bit step: DMA channels, interrupt/trap vectors, relocation fetch."
               (declare (type cdc48 cpu))
@@ -166,7 +166,7 @@
                             (/= (cdc48-stop cpu) +stop-run+) (>= n max))
                     (return n))
                   (,(cdc48-sym isa "STEP-SYS") cpu)
-                  (setq n (+ n 1))))))))))
+                  (setq n (1+ n))))))))))
 
 (defmacro define-cdc48-cpus ()
   `(progn ,@(loop for m in (cdc48-models) append (cdc48-cpu-forms m))))

@@ -70,7 +70,7 @@
         (unless (= n 0)
           (vb-residue-decode br rs (aref (mp-residue mp) (+ (* map 16) s)) bk x n half))))
     ;; 4.3.5
-    (do ((j (- (aref (mp-steps mp) map) 1) (- j 1))) ((< j 0))
+    (do ((j (- (aref (mp-steps mp) map) 1) (1- j))) ((< j 0))
       (declare (type s32 j))
       (let ((mag (* (aref (mp-magnitude mp) (+ (* map 256) j)) +vb-half+))
             (ang (* (aref (mp-angle mp) (+ (* map 256) j)) +vb-half+)))
@@ -111,7 +111,7 @@
                (let* ((low (floor s))
                       (rest (- s (float low 1.0))))
                  (declare (type s32 low) (type single-float rest))
-                 (setq i (if (or (> rest 0.5) (and (= rest 0.5) (logbitp 0 low))) (+ low 1) low)))))
+                 (setq i (if (or (> rest 0.5) (and (= rest 0.5) (logbitp 0 low))) (1+ low) low)))))
         (wmem-write 16 (+ out (* 2 at)) (wrap 16 i) :le)))
   nil)
 
@@ -131,7 +131,7 @@ to PAST go to OUT"
          (ps (- (ash p -2) (ash s -1)))
          (cs (- (ash n -2) (ash s -1))))
     (declare (type u32 n p channels s small w saved ps cs))
-    (do ((i first (+ i 1))) ((>= i past))
+    (do ((i first (1+ i))) ((>= i past))
       (declare (type u32 i))
       (let ((v (cond ((< i ps) (aref (vd-saved vd) (+ saved i)))
                      ((< i (+ ps s))

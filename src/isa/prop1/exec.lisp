@@ -49,7 +49,7 @@
     (dotimes (i 496)
       (let ((a (logand (+ addr (* 4 i)) #xFFFF)))
         (setf (aref (prop1-ram cpu) i)
-              (logior (aref mem a) (ash (aref mem (logand (+ a 1) #xFFFF)) 8)
+              (logior (aref mem a) (ash (aref mem (logand (1+ a) #xFFFF)) 8)
                       (ash (aref mem (logand (+ a 2) #xFFFF)) 16) (ash (aref mem (logand (+ a 3) #xFFFF)) 24)))))
     (dotimes (i 16) (setf (aref (prop1-ram cpu) (+ 496 i)) 0)))
   (setf (prop1-par cpu) par (prop1-pc cpu) 0 (prop1-ir cpu) (aref (prop1-ram cpu) 0)

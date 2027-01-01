@@ -114,8 +114,8 @@
           (setq res h)
           (if (and (= (cvrs m-node h) node) (= (cvrs m-kind h) kind))
               (setq res h)
-              (setq h (logand (+ h 1) +cvr-memo-mask+)
-                    probes (+ probes 1)))))
+              (setq h (logand (1+ h) +cvr-memo-mask+)
+                    probes (1+ probes)))))
     res))
 
 (defun cvr-pnode-hash (op kind okinds arity c0 c1 c2 c3)
@@ -173,7 +173,7 @@
                 (cvrs e-c1 e) c1
                 (cvrs e-c2 e) c2
                 (cvrs e-c3 e) c3
-                (cvrs nedges) (+ e 1))
+                (cvrs nedges) (1+ e))
           e))))
 
 (cvr-entry cvrc-dp-solve "dp_solve" (max-rounds)
@@ -188,7 +188,7 @@
               (cvrs s-edge i) (if (< lc +cvr-inf+) +cvr-leaf+ +cvr-none+))))
     (loop while (and (= changed 1) (< rounds max-rounds)) do
       (setq changed 0
-            rounds (+ rounds 1))
+            rounds (1+ rounds))
       (dotimes (e ne)
         (let ((slot (cvrs e-slot e))
               (total (cvrs e-cost e))
@@ -347,8 +347,8 @@
                    (= (cvrs p-c2 h) c2)
                    (= (cvrs p-c3 h) c3))
               (setq res (cvrs p-id h))
-              (setq h (logand (+ h 1) +cvr-pn-mask+)
-                    probes (+ probes 1)))))
+              (setq h (logand (1+ h) +cvr-pn-mask+)
+                    probes (1+ probes)))))
     res))
 
 (cvr-entry cvrc-pnode-count "pnode_count" ()

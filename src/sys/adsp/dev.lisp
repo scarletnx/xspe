@@ -184,7 +184,7 @@
 (defun isa.hexagon:hex-dev-sreg-write (n v)
   (declare (type (unsigned-byte 8) n) (type u32 v))
   (let ((g (if (= n 21) 0 2)))
-    (setf (aref *l2-vidg* g) (ldb (byte 16 0) v) (aref *l2-vidg* (+ g 1)) (ldb (byte 16 16) v)))
+    (setf (aref *l2-vidg* g) (ldb (byte 16 0) v) (aref *l2-vidg* (1+ g)) (ldb (byte 16 16) v)))
   (l2-update-all)
   nil)
 

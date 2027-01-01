@@ -20,7 +20,7 @@
    and its digits are good, 0 when it is not or a digit is bad"
   (declare (type u32 em emn out))
   (if (and (> emn 1) (= (mem-read 8 em) 64))
-      (let ((base (if (and (> emn 3) (= (mem-read 8 (+ em 1)) 48) (= (logior (mem-read 8 (+ em 2)) 32) 120)) 16 10))
+      (let ((base (if (and (> emn 3) (= (mem-read 8 (1+ em)) 48) (= (logior (mem-read 8 (+ em 2)) 32) 120)) 16 10))
             (v 0) (ok 1))
         (declare (type u64 v) (type u32 ok base))
         (loop for i from (if (= base 16) 3 1) below emn do
@@ -222,6 +222,6 @@
           (if (and (= tsec 1) (> root 0))
               (progn (setf (ttsec-answer *tsec*) 1)
                      (say 0 "nx: keys: the TSEC answers its keygen firmware (HLE, an open issue), root key "
-                          (udec (- root 1)))
+                          (udec (1- root)))
                      1)
               (progn (say 0 "nx: keys: no tsec_key and tsec_root_key_0N in the file: the TSEC stays refused") 0))))))

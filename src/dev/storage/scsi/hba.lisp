@@ -272,7 +272,7 @@
                (declare (type u32 pc insn addr op2))
                (setf (lsi53c895a-dsp h) (wrap 32 (+ pc 8))
                      (lsi53c895a-dsps h) addr)
-               (setq steps (+ steps 1))
+               (setq steps (1+ steps))
                (cond ((= op2 0)                             ; Block Move
                       (when (= (lsi-do-move h insn addr) 0) (setq run 0)))
                      ((= op2 1)                             ; I/O or Register RMW Instruction
@@ -588,7 +588,7 @@
                 (esp-fifo-pop e))                           ; discard IDENTIFY message byte
               (dotimes (i 16) (setf (aref (esp53c9x-cdb e) i) 0))
               (loop while (and (> (esp53c9x-fifo-cnt e) 0) (< n 16))
-                    do (setf (aref (esp53c9x-cdb e) n) (esp-fifo-pop e) n (+ n 1)))
+                    do (setf (aref (esp53c9x-cdb e) n) (esp-fifo-pop e) n (1+ n)))
               (scsi-exec-cdb tgt (esp53c9x-cdb e) n)
               (let ((ph (cond ((= (scsi-target-dir tgt) +scsi-dir-in+) +scsi-phase-din+)
                               ((= (scsi-target-dir tgt) +scsi-dir-out+) +scsi-phase-dout+)
@@ -615,12 +615,12 @@
                      (esp-fifo-pop e)
                      (when (> cnt 0) (setq start 1))))
                (loop while (and (> (esp53c9x-fifo-cnt e) 0) (< n 16))
-                     do (setf (aref (esp53c9x-cdb e) n) (esp-fifo-pop e) n (+ n 1)))
+                     do (setf (aref (esp53c9x-cdb e) n) (esp-fifo-pop e) n (1+ n)))
                (let ((i start))
                  (declare (type u32 i))
                  (loop while (and (< i cnt) (< n 16))
                        do (setf (aref (esp53c9x-cdb e) n) (dev-dma-read8 (+ dma-pa i))
-                                n (+ n 1) i (+ i 1))))
+                                n (1+ n) i (1+ i))))
                (setf (esp53c9x-tc-cur e) 0
                      (esp53c9x-rstat e) (logior (esp53c9x-rstat e) +esp-stat-tc+))
                (if (and (= mode 3) (= n 0))

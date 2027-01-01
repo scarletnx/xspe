@@ -67,7 +67,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (< (sh-stop cpu) 2))
-                 do (,(sh-sym m 'step) cpu) (setq k (+ k 1)))
+                 do (,(sh-sym m 'step) cpu) (setq k (1+ k)))
            k)))))
 
 ;; DEFSHFN for model M alone

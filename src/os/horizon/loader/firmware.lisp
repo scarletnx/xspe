@@ -120,8 +120,8 @@
   (fw-reset)
   (let ((n (min len +fw-path-max+)))
     (declare (type u32 n))
-    (loop while (and (> n 0) (path-sep-p (mem-read 8 (+ path (- n 1)))))
-          do (setq n (- n 1)))
+    (loop while (and (> n 0) (path-sep-p (mem-read 8 (+ path (1- n)))))
+          do (setq n (1- n)))
     (dotimes (i n) (setf (aref *fw-dir* i) (mem-read 8 (+ path i))))
     (setq *fw-dir-len* n))
   nil)
@@ -187,7 +187,7 @@
         (declare (type u32 off))
         (dotimes (i len) (setf (aref *fw-path-pool* (+ off i)) (mem-read 8 (+ src i))))
         (setq *fw-path-used* (+ off len))
-        (+ off 1))))
+        (1+ off))))
 
 (defun fw-copy-to-wide (src dst n)
   "copy N bytes from flat SRC to wide DST"
@@ -241,7 +241,7 @@
               (setf (aref *fw-title* idx) tid
                     (aref *fw-kind* idx) +fw-kind-romfs+
                     (aref *fw-ctype* idx) 3
-                    (aref *fw-path* idx) (- sp 1)
+                    (aref *fw-path* idx) (1- sp)
                     (aref *fw-path-len* idx) plen
                     (aref *fw-fsize* idx) (wrap 64 sz)
                     (aref *fw-romfs-off* idx) 0
@@ -289,7 +289,7 @@
                             (setf (aref *fw-title* idx) tid
                                   (aref *fw-kind* idx) +fw-kind-nca+
                                   (aref *fw-ctype* idx) ctype
-                                  (aref *fw-path* idx) (- sp 1)
+                                  (aref *fw-path* idx) (1- sp)
                                   (aref *fw-path-len* idx) plen
                                   (aref *fw-fsize* idx) (wrap 64 sz)
                                   (aref *fw-sec* idx) (wrap 8 rsec)
@@ -359,7 +359,7 @@
                    (dotimes (k flen) (mem-write 8 (+ sub k) (mem-read 8 (+ full k))))
                    (fw-put-lit (+ sub flen) "/archives")
                    (fw-scan-dir sub (+ flen 9) 0))))))
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
     (setq *stage-top* top))
   nil)
 
@@ -601,7 +601,7 @@
 (defun fw-be32 (ea)
   (declare (type u32 ea))
   (logior (ash (mem-read 8 ea) 24)
-          (ash (mem-read 8 (+ ea 1)) 16)
+          (ash (mem-read 8 (1+ ea)) 16)
           (ash (mem-read 8 (+ ea 2)) 8)
           (mem-read 8 (+ ea 3))))
 
@@ -621,7 +621,7 @@
     (loop while (< i n) do
       (ww8 (+ dst i) (logxor (mem-read 8 (+ src i))
                              (ldb (byte 8 (- 24 (* 8 (logand i 3)))) +fw-bfttf-key+)))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   nil)
 
 (defun fw-load-bfttf-from-archive (idx off fsize dst max-size)

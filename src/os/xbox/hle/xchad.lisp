@@ -134,7 +134,7 @@
   (declare (type u64 dst src n))
   (if (<= dst src)
       (dotimes (k n) (mem-write 8 (+ dst k) (mem-read 8 (+ src k))))
-      (loop for k from (- n 1) downto 0 do (mem-write 8 (+ dst k) (mem-read 8 (+ src k)))))
+      (loop for k from (1- n) downto 0 do (mem-write 8 (+ dst k) (mem-read 8 (+ src k)))))
   nil)
 
 (defun xchad-convolve (s input output frames)
@@ -156,7 +156,7 @@
     (cond ((= out-dsp 0) +e-invalidarg+)
           ((< i 0) (setq *xc-refused* (+ *xc-refused* 1)) +e-outofmemory+)
           (t (setq h *xc-next*)
-             (setq *xc-next* (+ h 1))
+             (setq *xc-next* (1+ h))
              (setf (aref *xc-i-used* i) 1 (aref *xc-i-id* i) h (aref *xc-i-base* i) base
                    (aref *xc-i-blen* i) base-length (aref *xc-i-secs* i) ir-seconds
                    (aref *xc-i-maxs* i) (if (= max-streams 0) 32 max-streams)
@@ -192,7 +192,7 @@
              (setq st (heap-alloc 16))
              (cond ((= st 0) (setq *xc-refused* (+ *xc-refused* 1)) +e-outofmemory+)
                    (t (setq id *xc-next*)
-                      (setq *xc-next* (+ id 1))
+                      (setq *xc-next* (1+ id))
                       (mem-write 32 (+ st 4) 1 :le)
                       (setf (aref *xc-s-used* s) 1 (aref *xc-s-id* s) id (aref *xc-s-owner* s) dsp
                             (aref *xc-s-status* s) st (aref *xc-s-chn* s) chn (aref *xc-s-rate* s) rate
@@ -225,7 +225,7 @@
                    (t nil))
              (when (= st 0)
                (setq tk (aref *xc-s-next* s))
-               (setf (aref *xc-s-next* s) (+ tk 1))
+               (setf (aref *xc-s-next* s) (1+ tk))
                (mem-write 32 (aref *xc-s-status* s) tk :le)
                (mem-write 32 (+ (aref *xc-s-status* s) 8)
                           (+ (mem-read 32 (+ (aref *xc-s-status* s) 8) :le) 1) :le)

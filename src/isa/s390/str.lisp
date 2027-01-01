@@ -221,7 +221,7 @@
 
 (defs390 trtr (:since :zarch) (:doc "Translate and Test Reverse")
   (a64 ((a (ea-bd b1 d1)) (table (ea-bd b2 d2)) (cc 0))
-    (dotimes (k (+ l 1))
+    (dotimes (k (1+ l))
       (when (= cc 0)
         (let* ((p (ea+ a (- k))) (idx (mem 8 p)) (f (with-ar b2 (mem 8 (ea+ table idx)))))
           (when (/= f 0)
@@ -318,7 +318,7 @@
                                        (t (logior #xF0 (bit-field c 18 3)))))
                    (when (= m 4) (set-mem 8 (ea+ a1 1) (logior #x80 (bit-field c 12 6))))
                    (when (>= m 3) (set-mem 8 (ea+ a1 (- m 2)) (logior #x80 (bit-field c 6 6))))
-                   (set-mem 8 (ea+ a1 (- m 1)) (logior #x80 (bit-field c 0 6))))))
+                   (set-mem 8 (ea+ a1 (1- m)) (logior #x80 (bit-field c 0 6))))))
       (16 `(if (= m 2)
                (set-mem 16 a1 (wrap 16 c))
                (progn (set-mem 16 a1 (logior #xD800 (wrap 10 (ash (- c #x10000) -10))))
@@ -386,7 +386,7 @@
 ;; UPDATE TREE: from the node in R5 to the root, whose parent has the index zero; R0 and R1 keep the higher codeword
 (defs390 upt (:since :s370xa) (:doc "Update Tree")
   (a64 ((wide (if (= (s390-amode cpu) 64) 1 0)) (node (if (= wide 1) 16 8)) (cc 4))
-    (when (/= (logand (logior (g64 4) (g64 5)) (- node 1)) 0) (raise :specification))
+    (when (/= (logand (logior (g64 4) (g64 5)) (1- node)) 0) (raise :specification))
     (loop while (= cc 4) do
       (a64 ((next (logand (ash (len-of 5) -1) (wrap 64 (- node)))))
         (cond ((= next 0) (set-len 5 0) (setq cc 1))

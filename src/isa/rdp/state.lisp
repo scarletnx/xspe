@@ -574,7 +574,7 @@
 (defmacro set-colour (arr off r g b a)
   "colour (R G B A) into ARR's four channels from OFF"
   `(let ((o ,off))
-     (setf (aref ,arr o) ,r (aref ,arr (+ o 1)) ,g (aref ,arr (+ o 2)) ,b (aref ,arr (+ o 3)) ,a)))
+     (setf (aref ,arr o) ,r (aref ,arr (1+ o)) ,g (aref ,arr (+ o 2)) ,b (aref ,arr (+ o 3)) ,a)))
 
 (defmacro set-colour-u32 (arr off v)
   "#xRRGGBBAA V into ARR's channels from OFF"

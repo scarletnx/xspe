@@ -99,7 +99,7 @@
     `((grv-op-ones () (ones 32) #xFFFFFFFF)
       (grv-op-wrap31 (a) (wrap 31 a) (logand a #x7FFFFFFF))
       (grv-op-clz (a) (clz 32 a) (- 32 (integer-length a)))
-      (grv-op-ctz (a) (ctz 32 a) (logcount (logand (wrap 32 (lognot a)) (wrap 32 (- a 1)))))
+      (grv-op-ctz (a) (ctz 32 a) (logcount (logand (wrap 32 (lognot a)) (wrap 32 (1- a)))))
       (grv-op-sign (a) (b2i (logbitp 31 a)) (b2i (< (sext 32 a) 0)))
       (grv-op-ge (a b) (b2i (>= a b)) (b2i (<= b a)))
       (grv-op-gt (a b) (b2i (> a b)) (b2i (< b a)))

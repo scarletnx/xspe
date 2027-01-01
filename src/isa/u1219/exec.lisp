@@ -156,7 +156,7 @@
             (when (and (= (u1219-stop cpu) +stop-run+) (= (u1219-exc cpu) 0))
               (let* ((p (u1219-pc cpu)) (e (u1219-int-take cpu))
                      ;; the instruction's address and the P after it: an entrance register's with P kept
-                     (at (if (/= e +io-none+) e p)) (np (if (/= e +io-none+) p (wrap 16 (+ p 1)))))
+                     (at (if (/= e +io-none+) e p)) (np (if (/= e +io-none+) p (wrap 16 (1+ p)))))
                 (declare (type (unsigned-byte 32) p e at np))
                 (if (and (= e +io-none+) (= (u1219-wait cpu) 1))
                     (setf (u1219-us cpu) (+ (u1219-us cpu) 2))
@@ -192,7 +192,7 @@
               (when (or (/= (u1219-stop cpu) +stop-run+) (/= (u1219-exc cpu) 0) (>= n max))
                 (return n))
               (,(u1219-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))
+              (setq n (1+ n)))))
         (defun ,(u1219-sym isa "START") (cpu p)
           (declare (type u1219 cpu) (type (unsigned-byte 32) p))
           (setf (u1219-pc cpu) (wrap 16 p) (u1219-npc cpu) (wrap 16 p)

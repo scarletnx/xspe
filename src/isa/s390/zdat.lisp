@@ -149,7 +149,7 @@
                 (values 0 (if (= stop 1) ea (logior (logand e (wrap 64 (lognot mask))) (logand va mask)))
                         (logior flags +wk-absolute+ +wk-large+ (ash level 4))))))
           (when (= level 0) (setq pto (logand e #xFFFFFFFFFFFFF800)) (return))
-          (setq origin (logand e #xFFFFFFFFFFFFF000) tf (bit-field e 6 2) tl (logand e 3) level (- level 1)))))
+          (setq origin (logand e #xFFFFFFFFFFFFF000) tf (bit-field e 6 2) tl (logand e 3) level (1- level)))))
     (let ((ea (wrap 64 (+ pto (* 8 (logand (ash va -12) 255))))))
       (declare (type (unsigned-byte 64) ea))
       (when (= stop 1) (return-from z-walk64 (values 0 ea flags)))
@@ -334,7 +334,7 @@
              (unless (= bb +z-no+)
                (dotimes (i len)
                  (z-abs-write cpu (if (< i first) (+ aa i) (+ bb (- i first))) 8
-                              (logand (ash v (- (* 8 (- (- len 1) i)))) 255)))))))
+                              (logand (ash v (- (* 8 (- (1- len) i)))) 255)))))))
   nil)
 
 (defmacro z-psw-key () '(s370-psw-key cpu))

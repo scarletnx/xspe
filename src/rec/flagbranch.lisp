@@ -754,7 +754,7 @@
            (imm-b-p (and (consp (second okinds)) (eq (car (second okinds)) :imm)))
            (ta (plan-temps (getf prod :plan-a) :i64))
            (tb (if imm-b-p 0 (plan-temps (getf prod :plan-b) :i64)))
-           (op-temps (+ (max ta (+ 1 tb)) (if (getf prod :writes-dest) 1 0)))
+           (op-temps (+ (max ta (1+ tb)) (if (getf prod :writes-dest) 1 0)))
            (fw (getf prod :flag-write))
            (gw (getf prod :gpr-write))
            (live-temps (if (getf prod :pack4-p)

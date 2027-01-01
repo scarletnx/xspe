@@ -61,7 +61,7 @@
                    (or (= (bit-at pm 0) 1) (= (wrap 8 hi) asid)))
           ;; the bit just above the page offset picks the even or odd page
           (let* ((offset (logior (ash (logand pm #x1FFE000) -1) #xFFF))
-                 (lo (aref tlb (+ k (if (= (logand va (+ offset 1)) 0) 1 2)))))
+                 (lo (aref tlb (+ k (if (= (logand va (1+ offset)) 0) 1 2)))))
             (return-from vr4300-tlb-lookup
               (cond ((= (bit-at lo 1) 0) (ash 3 32))                       ; V clear
                     ((and (= store 1) (= (bit-at lo 2) 0)) (ash 4 32))     ; D clear
@@ -190,7 +190,7 @@
      ;; described: other modes and 64-bit addressing's other segments are
      ;; refused
      (vr4300-refuse cpu +vr-gap-hle-mode+) 0)
-    ((/= (logand va (- bytes 1)) 0)
+    ((/= (logand va (1- bytes)) 0)
      (vr4300-address-error cpu fault access) 0)
     (t
       (let* ((r (vr4300-lookup cpu va access)) (outcome (ldb (byte 3 32) r)))

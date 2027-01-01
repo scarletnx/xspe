@@ -7,7 +7,7 @@
   (declare (type u32 src n))
   (if (and (>= n (+ 256 #x10000))
            (= (mem-read 8 (+ src 0)) #x4D)  ; M
-           (= (mem-read 8 (+ src 1)) #x56)  ; V
+           (= (mem-read 8 (1+ src)) #x56)  ; V
            (= (mem-read 8 (+ src 2)) #x20)  ; ' '
            (= (mem-read 8 (+ src 3)) #x2D)  ; -
            (= (mem-read 8 (+ src 4)) #x20)  ; ' '

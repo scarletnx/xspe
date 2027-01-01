@@ -204,7 +204,7 @@
       (13 (= v 0))                   ; vc
       (14 (let ((cnt (aref (score-sr cpu) 0)))
             (if (/= cnt 0)
-                (progn (setf (aref (score-sr cpu) 0) (wrap 32 (- cnt 1))) t)
+                (progn (setf (aref (score-sr cpu) 0) (wrap 32 (1- cnt))) t)
                 nil)))               ; cnz
       (t t))))                       ; always
 
@@ -243,7 +243,7 @@
   (let ((cnt 0))
     (declare (type (unsigned-byte 8) cnt))
     (loop while (and (< cnt 32) (not (logbitp (- 31 cnt) v)))
-          do (setq cnt (+ cnt 1)))
+          do (setq cnt (1+ cnt)))
     cnt))
 
 (defsemantics score32 score-raise ((code (unsigned-byte 32)))

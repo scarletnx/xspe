@@ -626,7 +626,7 @@
          (let ((n 0) (p (mcall this "lower" k)) (e (mcall this "upper" k)))
            (declare (type :size n) (type (:ptr "__tree_links") p e))
            (loop while (not (p= p e)) do
-             (setq n (+ n 1))
+             (setq n (1+ n))
              (setq p ("__tree_next" p)))
            (ret n)))
        (:method "count" ((k (:ref (:const K)))) "size_type" (:template ((:type K)) :requires
@@ -635,7 +635,7 @@
          (let ((n 0) (p (mcall this "lower" k)) (e (mcall this "upper" k)))
            (declare (type :size n) (type (:ptr "__tree_links") p e))
            (loop while (not (p= p e)) do
-             (setq n (+ n 1))
+             (setq n (1+ n))
              (setq p ("__tree_next" p)))
            (ret n)))
 )

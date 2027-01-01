@@ -79,7 +79,7 @@
     (when (= (aref arr i) app-id) (return-from pctl-list-add count-val)))
   (when (< count-val pctl-free-comm-max)
     (setf (aref arr count-val) app-id)
-    (setq count-val (+ count-val 1)))
+    (setq count-val (1+ count-val)))
   count-val)
 
 (defun pctl-list-del (arr count-val app-id)
@@ -87,9 +87,9 @@
   (declare (type (simple-array (unsigned-byte 64) (16)) arr) (type (unsigned-byte 32) count-val) (type (unsigned-byte 64) app-id))
   (dotimes (i count-val count-val)
     (when (= (aref arr i) app-id)
-      (loop for j from i below (- count-val 1) do
-        (setf (aref arr j) (aref arr (+ j 1))))
-      (setq count-val (- count-val 1))
+      (loop for j from i below (1- count-val) do
+        (setf (aref arr j) (aref arr (1+ j))))
+      (setq count-val (1- count-val))
       (setf (aref arr count-val) 0)
       (return count-val))))
 
@@ -374,7 +374,7 @@
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1603 "IsAllFeaturesDisabled"
   :outs ((out-raw (bytes #x2 2)))
   (out-put out-raw 1 *pctl-features-disabled*)
-  (out-put (+ out-raw 1) 1 (if (= *pctl-features-disabled* 0) 1 0))
+  (out-put (1+ out-raw) 1 (if (= *pctl-features-disabled* 0) 1 0))
   rc-ok)
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1901 "DeleteFromFreeCommunicationApplicationListForDebug"

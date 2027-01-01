@@ -127,13 +127,13 @@
              (if (s370-wait-p cpu)
                  (progn
                    (when (s390-wait until) (setq *stop-why* +stop-wait+))
-                   (setq k (+ k 1)))
+                   (setq k (1+ k)))
                  (progn
                    (setf (aref *ring-pc* *ring-at*) (wrap 32 (s390-pc cpu))
                          (aref *ring-psw* *ring-at*) (ash (s390-psw-hi cpu) -32))
                    (setq *ring-at* (logand (+ *ring-at* 1) (- +ring+ 1)))
                    (s370-step cpu)
-                   (setq k (+ k 1) *insns* (+ *insns* 1))
+                   (setq k (1+ k) *insns* (+ *insns* 1))
                    (s390-advance *tod-per-insn*)
                    (cond ((/= (s390-stop cpu) 0) (setq *stop-why* +stop-refused+))
                          ((/= (s390-exc cpu) 0) (s370-program-interrupt cpu)))

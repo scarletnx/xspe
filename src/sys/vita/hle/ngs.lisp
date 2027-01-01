@@ -262,11 +262,11 @@
           (loop while (<= (+ at 16) size) do
             (let ((m (mem-read 32 (+ block at) :le)) (bytes (mem-read 32 (+ block at 12) :le)))
               (if (or (< bytes 8) (> bytes (- size at 8)))
-                  (progn (setq errors (+ errors 1) at size))
+                  (progn (setq errors (1+ errors) at size))
                   (progn
                     (if (and (< m (modules-of (voice-kind v))) (<= bytes +module-params+))
                         (guest-move (module-params h m) (+ block at 8) bytes)
-                        (setq errors (+ errors 1)))
+                        (setq errors (1+ errors)))
                     (setq at (+ at 8 bytes))))))
           (unless (= errs 0) (mem-write 32 errs errors :le))
           (if (= errors 0) 0 +ngs-err+)))))
@@ -420,10 +420,10 @@
    (one past the 128 means none), and a flag of 7 or more is a frame of silence"
   (declare (type u32 v frames channels))
   (dotimes (c channels)
-    (let* ((f (+ frames (* c 16))) (b0 (mem-read 8 f)) (b1 (mem-read 8 (+ f 1)))
+    (let* ((f (+ frames (* c 16))) (b0 (mem-read 8 f)) (b1 (mem-read 8 (1+ f)))
            (filter (logior (ash b0 -4) (logand b1 #xF0))) (sound (< (logand b1 15) 7)) (h (+ (* v 8) (* c 4))))
       (with-adpcm (he b0 (if (> filter 127) 0 filter))
-          ((aref *vo-hist* h) (aref *vo-hist* (+ h 1)) (aref *vo-hist* (+ h 2)) (aref *vo-hist* (+ h 3)))
+          ((aref *vo-hist* h) (aref *vo-hist* (1+ h)) (aref *vo-hist* (+ h 2)) (aref *vo-hist* (+ h 3)))
         (dotimes (j 28)
           (let* ((b (mem-read 8 (+ f 2 (ash j -1))))
                  (s (if sound (adpcm-next (if (logbitp 0 j) (ash b -4) b)) 0)))
@@ -452,13 +452,13 @@
         ((and (= adpcm 1) (< (aref *vo-dec-at* v) (aref *vo-dec-n* v)))
          (let ((at (+ (* v 56) (aref *vo-dec-at* v))))
            (setf (aref *vo-last* (+ (* v 4) 2)) (/ (float (aref *vo-dec* at) 1.0) 32768.0)
-                 (aref *vo-last* (+ (* v 4) 3)) (/ (float (aref *vo-dec* (if (> channels 1) (+ at 1) at)) 1.0) 32768.0)
+                 (aref *vo-last* (+ (* v 4) 3)) (/ (float (aref *vo-dec* (if (> channels 1) (1+ at) at)) 1.0) 32768.0)
                  (aref *vo-dec-at* v) (+ (aref *vo-dec-at* v) channels))
            (setq r 1)))
         ((>= hops 16) (setq r 0))
         (t
-         (setq hops (+ hops 1))
-         (let ((cur (aref *vo-player* (+ pl 1))))
+         (setq hops (1+ hops))
+         (let ((cur (aref *vo-player* (1+ pl))))
            (if (> cur 3)
                (setq r 0)
                (let* ((b (+ params 8 (* cur 12))) (data (mem-read 32 b :le)) (bytes (mem-read 32 (+ b 4) :le))
@@ -466,12 +466,12 @@
                       (at (aref *vo-player* pl)) (unit (if (= adpcm 1) (* 16 channels) (* 2 channels))))
                  (cond
                    ((or (= data 0) (= bytes 0) (logbitp 31 bytes))
-                    (setf (aref *vo-player* (+ pl 1)) (wrap 32 next) (aref *vo-player* pl) 0))
+                    (setf (aref *vo-player* (1+ pl)) (wrap 32 next) (aref *vo-player* pl) 0))
                    ((or (>= at bytes) (< (- bytes at) unit))
                     (setf (aref *vo-player* pl) 0)
                     (if (and (/= loops -1) (> (+ (aref *vo-loops* v) 1) loops))
                         (progn
-                          (setf (aref *vo-loops* v) 0 (aref *vo-player* (+ pl 1)) (wrap 32 next))
+                          (setf (aref *vo-loops* v) 0 (aref *vo-player* (1+ pl)) (wrap 32 next))
                           (when (/= (aref *vo-cb* (* v 10)) 0)
                             (if (or (< next 0) (> next 3)
                                     (= (mem-read 32 (+ params 8 (* next 12)) :le) 0)
@@ -517,7 +517,7 @@
       (t
        (loop while (and (= r +run-done+) (< *up-frame* *ngs-gran*)) do
          (loop while (and (= r +run-done+) (>= (aref *vo-phase* v) 1.0)) do
-           (setf (aref *vo-last* o) (aref *vo-last* (+ o 2)) (aref *vo-last* (+ o 1)) (aref *vo-last* (+ o 3)))
+           (setf (aref *vo-last* o) (aref *vo-last* (+ o 2)) (aref *vo-last* (1+ o)) (aref *vo-last* (+ o 3)))
            (setq *ev-pending* 0)
            (if (= (player-frame v params channels type) 1)
                (setf (aref *vo-phase* v) (- (aref *vo-phase* v) 1.0))
@@ -548,7 +548,7 @@
                 (dotimes (k *ngs-gran*)
                   (let ((l (aref *ngs-sound* (* k 2))) (r (aref *ngs-sound* (+ (* k 2) 1))) (at (+ (* d 1024) (* k 2))))
                     (setf (aref *vo-in* at) (max -1.0 (min 1.0 (+ (aref *vo-in* at) (* l m00) (* r m10))))
-                          (aref *vo-in* (+ at 1)) (max -1.0 (min 1.0 (+ (aref *vo-in* (+ at 1)) (* l m01) (* r m11))))))))))))))
+                          (aref *vo-in* (1+ at)) (max -1.0 (min 1.0 (+ (aref *vo-in* (1+ at)) (* l m01) (* r m11))))))))))))))
   nil)
 
 ;;; ---- the update ----------------------------------------------------------------------------------------

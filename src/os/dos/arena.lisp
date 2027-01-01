@@ -58,7 +58,7 @@
     (when (> left 0)
       (let ((n (logand (+ m paras 1) #xFFFF)))
         (dos-fill (dos-lin n 0) 16 0)
-        (mcb-set n (mcb-sig m) 0 (- left 1))
+        (mcb-set n (mcb-sig m) 0 (1- left))
         (mcb-set m +mcb-more+ (mcb-owner m) paras))))
   nil)
 
@@ -96,12 +96,12 @@
           (progn
             (mcb-split m paras)
             (dos-poke16 (dos-lin m 1) owner)))
-      (+ m 1))))
+      (1+ m))))
 
 (defun mcb-free (seg)
   "the block at SEG freed -> 0 or the error"
   (declare (type u16 seg))
-  (let ((m (logand (- seg 1) #xFFFF)))
+  (let ((m (logand (1- seg) #xFFFF)))
     (if (= (mcb-good m) 0)
         +err-invalid-block+
         (progn (dos-poke16 (dos-lin m 1) 0) 0))))
@@ -109,7 +109,7 @@
 ;; the block at SEG made PARAS long -> 0 or the error; too long, and it is left as long as it can be (*DOS-LARGEST*)
 (defun mcb-resize (seg paras)
   (declare (type u16 seg paras))
-  (let ((m (logand (- seg 1) #xFFFF)))
+  (let ((m (logand (1- seg) #xFFFF)))
     (when (= (mcb-good m) 0) (return-from mcb-resize +err-invalid-block+))
     (when (= (mcb-coalesce m) 1) (return-from mcb-resize +err-arena-trashed+))
     (when (> paras (mcb-size m))

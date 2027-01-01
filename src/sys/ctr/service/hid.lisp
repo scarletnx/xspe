@@ -64,7 +64,7 @@
   (when (= *hid-block* 0)
     (setq *hid-block* (block-sys #x1000))
     (unless (= *hid-block* 0) (obj-ref *hid-block*))
-    (dotimes (i 5) (setf (aref *hid-events* (+ i 1)) (event-new 0))))
+    (dotimes (i 5) (setf (aref *hid-events* (1+ i)) (event-new 0))))
   (setq memory (copy-handle *hid-block*) pad1 (copy-handle (aref *hid-events* 1))
         pad2 (copy-handle (aref *hid-events* 2)) accelerometer (copy-handle (aref *hid-events* 3))
         gyroscope (copy-handle (aref *hid-events* 4)) debug-pad (copy-handle (aref *hid-events* 5)))
@@ -187,7 +187,7 @@
         (wr16 (+ e 14) (wrap 16 y))
         (wr32 (+ va #x1C) state)
         (hid-advance va 0 i)
-        (setq *hid-pad-index* (logand (+ i 1) 7)))
+        (setq *hid-pad-index* (logand (1+ i) 7)))
       (let* ((p (host-pointer 0)) (i *hid-touch-index*) (e (+ va #xA8 #x20 (* i 8))) (down (= (pen-down p) 1)))
         (declare (type u64 p) (type u32 i e))
         (when down
@@ -197,7 +197,7 @@
         (wr16 (+ e 2) *hid-touch-y*)
         (wr32 (+ e 4) (if down 1 0))
         (hid-advance va #xA8 i)
-        (setq *hid-touch-index* (logand (+ i 1) 7)))
+        (setq *hid-touch-index* (logand (1+ i) 7)))
       (signal-obj (aref *hid-events* 1))
       (signal-obj (aref *hid-events* 2))
       ;; the sensors at rest: gravity along -y, no turn

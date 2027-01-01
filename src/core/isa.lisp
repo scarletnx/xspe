@@ -830,7 +830,7 @@
                              out))
                      (loop for tail on from
                            unless (assoc (car (car tail)) chosen)
-                             do (pick (cdr tail) (- n 1) (cons (car tail) chosen))))))
+                             do (pick (cdr tail) (1- n) (cons (car tail) chosen))))))
         (loop for n from 2 to most do (pick changes n nil)))
       (nreverse out)))
 

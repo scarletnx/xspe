@@ -99,7 +99,7 @@
   "Set 12-bit channel punch mask CH-MASK on 1-based LINE (1..144)."
   (declare (type ibm1403 d) (type u32 line ch-mask))
   (when (and (>= line 1) (<= line 144))
-    (setf (aref (ibm1403-fcb d) (- line 1)) (logand ch-mask #x0FFF)))
+    (setf (aref (ibm1403-fcb d) (1- line)) (logand ch-mask #x0FFF)))
   nil)
 
 (defun i1403-out-push (d b)
@@ -119,7 +119,7 @@
       (let* ((h (ibm1403-out-h d))
              (b (aref (ibm1403-out-buf d) h)))
         (declare (type u32 h b))
-        (setf (ibm1403-out-h d) (logand (+ h 1) 4095)
+        (setf (ibm1403-out-h d) (logand (1+ h) 4095)
               (ibm1403-out-n d) (- (ibm1403-out-n d) 1))
         (+ b 256))))
 
@@ -140,7 +140,7 @@
         (when (> ln plen) (setq ln 1))
         (setf (ibm1403-line-no d) ln)
         (i1403-out-push d #x15)          ; EBCDIC NL
-        (when (/= (logand (aref (ibm1403-fcb d) (- ln 1)) #x0800) 0)
+        (when (/= (logand (aref (ibm1403-fcb d) (1- ln)) #x0800) 0)
           (setq ovf 1))))
     ovf))
 
@@ -159,9 +159,9 @@
         (setf (ibm1403-line-no d) ln)
         (when (= ch 1)
           (when (= ln 1) (i1403-out-push d #x0C))) ; FF
-        (when (/= (logand (aref (ibm1403-fcb d) (- ln 1)) #x0800) 0)
+        (when (/= (logand (aref (ibm1403-fcb d) (1- ln)) #x0800) 0)
           (setq ovf 1))
-        (when (/= (logand (aref (ibm1403-fcb d) (- ln 1)) bit) 0)
+        (when (/= (logand (aref (ibm1403-fcb d) (1- ln)) bit) 0)
           (return))))
     (if (= ch 1) 0 ovf)))
 
@@ -203,7 +203,7 @@
     (declare (type u32 h zone digs dnum))
     (dotimes (k 9)
       (when (logbitp (- 8 k) digs)
-        (setq dnum (+ k 1))
+        (setq dnum (1+ k))
         (return)))
     (cond
       ((= h 0) #x40)                                            ; Space
@@ -244,9 +244,9 @@
         (declare (type u32 slot base stkid))
         (dotimes (i 80)
           (setf (aref (ibm1403-buf d) i) (aref (ibm1403-stacker-buf d) (+ base i))))
-        (setf (ibm1403-stk-h d) (logand (+ slot 1) 63)
+        (setf (ibm1403-stk-h d) (logand (1+ slot) 63)
               (ibm1403-stk-n d) (- (ibm1403-stk-n d) 1))
-        (+ stkid 1))))
+        (1+ stkid))))
 
 (defun ibm1403-cdp-count (d)
   (declare (type ibm1403 d))
@@ -299,7 +299,7 @@
              (let ((ch (logand (aref (ibm1403-buf d) i) #x0F)))
                (declare (type u32 ch))
                (setf (aref (ibm1403-fcb d) i)
-                     (if (and (>= ch 1) (<= ch 12)) (ash 1 (- ch 1)) 0)))))))
+                     (if (and (>= ch 1) (<= ch 12)) (ash 1 (1- ch)) 0)))))))
       ((or (= op +lpr-ccw-load-ucs+) (= op #xF3))
        (let ((n (min count 240)))
          (declare (type u32 n))
@@ -337,7 +337,7 @@
            (when (= (logand op #x03) #x02)
              (dotimes (i n)
                (setf (aref (ibm1403-buf d) i) (aref (ibm1403-hopper d) (+ base i)))))
-           (setf (ibm1403-hop-h d) (logand (+ slot 1) 63)
+           (setf (ibm1403-hop-h d) (logand (1+ slot) 63)
                  (ibm1403-hop-n d) (- (ibm1403-hop-n d) 1)
                  (ibm1403-sense d) 0)
            (logior +us-ce+ +us-de+))))
@@ -393,7 +393,7 @@
   (let* ((idx (logand (ibm1403-buf-idx d) 255))
          (b (aref (ibm1403-buf d) idx)))
     (declare (type u32 idx b))
-    (setf (ibm1403-buf-idx d) (logand (+ idx 1) 255))
+    (setf (ibm1403-buf-idx d) (logand (1+ idx) 255))
     b))
 
 (defun i1403-buf-push (d v)
@@ -401,7 +401,7 @@
   (let ((idx (logand (ibm1403-buf-idx d) 255)))
     (declare (type u32 idx))
     (setf (aref (ibm1403-buf d) idx) (wrap 8 v)
-          (ibm1403-buf-idx d) (logand (+ idx 1) 255)))
+          (ibm1403-buf-idx d) (logand (1+ idx) 255)))
   nil)
 
 (defun i1403-out-pop (d)

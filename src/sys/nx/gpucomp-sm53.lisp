@@ -81,9 +81,9 @@
 (defun mx-comp-step-pc (pc)
   "advance word index PC by 1, skipping any scheduling word (PC & 3 == 0)"
   (declare (type (unsigned-byte 32) pc))
-  (let ((np (+ pc 1)))
+  (let ((np (1+ pc)))
     (declare (type (unsigned-byte 32) np))
-    (if (= (logand np 3) 0) (+ np 1) np)))
+    (if (= (logand np 3) 0) (1+ np) np)))
 
 (defun mx-comp-fetch (st code pc)
   "ensure instruction word PC from GPU address CODE is fetched and decoded in ST -> opcode index"
@@ -98,7 +98,7 @@
       (declare (type (unsigned-byte 64) ea w) (type (unsigned-byte 32) dec))
       (setf (aref (mxc-prog-word st) pc) w
             (aref (mxc-prog-op st) pc) dec)
-      (when (>= pc (mxc-prog-max st)) (setf (mxc-prog-max st) (+ pc 1)))
+      (when (>= pc (mxc-prog-max st)) (setf (mxc-prog-max st) (1+ pc)))
       dec)))
 
 (defun mx-comp-note-write (st ea bytes)
@@ -118,7 +118,7 @@
       (progn (mx-write8 ea (logand v #xFF)) (mx-comp-note-write st ea 1))
       (progn
         (mx-write8 ea (logand v #xFF))
-        (mx-write8 (+ ea 1) (logand (ash v -8) #xFF))
+        (mx-write8 (1+ ea) (logand (ash v -8) #xFF))
         (mx-comp-note-write st ea 2)))
   nil)
 
@@ -184,7 +184,7 @@
                      (size (ldb (byte 3 48) word)) (e (ldb (byte 1 45) word))
                      (off (sext 24 (ldb (byte 24 20) word)))
                      (lo (if (= ra 255) 0 (aref r (+ wbase (ash ra 5) lane))))
-                     (ra1 (logand (+ ra 1) 255))
+                     (ra1 (logand (1+ ra) 255))
                      (hi (if (or (= e 0) (= ra1 255)) 0 (aref r (+ wbase (ash ra1 5) lane))))
                      (ea (wrap 64 (+ (logior lo (ash hi 32)) off))))
                 (declare (type (unsigned-byte 32) rd ra size e lo ra1 hi)
@@ -207,7 +207,7 @@
                      (size (ldb (byte 3 48) word)) (e (ldb (byte 1 45) word))
                      (off (sext 24 (ldb (byte 24 20) word)))
                      (lo (if (= ra 255) 0 (aref r (+ wbase (ash ra 5) lane))))
-                     (ra1 (logand (+ ra 1) 255))
+                     (ra1 (logand (1+ ra) 255))
                      (hi (if (or (= e 0) (= ra1 255)) 0 (aref r (+ wbase (ash ra1 5) lane))))
                      (ea (wrap 64 (+ (logior lo (ash hi 32)) off))))
                 (declare (type (unsigned-byte 32) rd ra size e lo ra1 hi)
@@ -228,7 +228,7 @@
               (let* ((rd (ldb (byte 8 0) word)) (ra (ldb (byte 8 8) word)) (rb (ldb (byte 8 20) word))
                      (e (ldb (byte 1 48) word)) (off (sext 20 (ldb (byte 20 28) word)))
                      (lo (if (= ra 255) 0 (aref r (+ wbase (ash ra 5) lane))))
-                     (ra1 (if (< ra 254) (+ ra 1) 255))
+                     (ra1 (if (< ra 254) (1+ ra) 255))
                      (hi (if (or (= e 0) (= ra1 255)) 0 (aref r (+ wbase (ash ra1 5) lane))))
                      (ea (wrap 64 (+ (logior lo (ash hi 32)) off)))
                      (old (mx-comp-gmmu-read32 ea))
@@ -238,7 +238,7 @@
                 (cond
                   ((= op ,(op 'atom-cas))
                    (let* ((cmpv (if (= rb 255) 0 (aref r (+ wbase (ash rb 5) lane))))
-                          (rb1 (if (< rb 254) (+ rb 1) 255))
+                          (rb1 (if (< rb 254) (1+ rb) 255))
                           (newv (if (= rb1 255) 0 (aref r (+ wbase (ash rb1 5) lane)))))
                      (declare (type (unsigned-byte 32) cmpv rb1 newv))
                      (when (= old cmpv) (setq new newv))))
@@ -334,7 +334,7 @@
                            (setq conv-all 0))))
              (loop
                (when (>= steps 20000000) (return))
-               (setq steps (+ steps 1))
+               (setq steps (1+ steps))
                ;; find lowest PC among active non-bar lanes, and check if warp is converged
                (let ((min-pc #xFFFFFFFF) (active-mask 0) (conv-mask 0))
                  (declare (type (unsigned-byte 32) min-pc active-mask conv-mask))
@@ -667,7 +667,7 @@
                              (sz (ldb (byte 3 48) word)) (dyn (ldb (byte 1 44) word))
                              (bank (ldb (byte 5 36) word)) (off (sext 16 (ldb (byte 16 20) word)))
                              (ab (+ wbase (ash ra 5))) (db (+ wbase (ash rd 5)))
-                             (rd1 (logand (+ rd 1) 255)) (db1 (+ wbase (ash rd1 5))))
+                             (rd1 (logand (1+ rd) 255)) (db1 (+ wbase (ash rd1 5))))
                         (declare (type (unsigned-byte 32) rd ra sz dyn bank ab db rd1 db1)
                                  (type (signed-byte 32) off))
                         (dotimes (l n-lanes)
@@ -780,7 +780,7 @@
                      (setf (aref (mxc-tid-x st) ti) x
                            (aref (mxc-tid-y st) ti) y
                            (aref (mxc-tid-z st) ti) z)
-                     (setq ti (+ ti 1))))))
+                     (setq ti (1+ ti))))))
              (dotimes (w n-warps)
                (let ((rzb (+ (ash w 13) (ash 255 5))))
                  (declare (type (unsigned-byte 32) rzb))

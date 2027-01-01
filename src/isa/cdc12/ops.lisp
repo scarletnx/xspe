@@ -97,11 +97,11 @@
     `(progn
        ,@(unless no-n `((c12op ,(funcall nm "N") ,n-code d nil ,models ,n-cycles)))
        (c12op ,(funcall nm "D") ,base d nil ,models ,d-cycles)
-       (c12op ,(funcall nm "I") ,(+ base 1) d nil ,models ,i-cycles)
+       (c12op ,(funcall nm "I") ,(1+ base) d nil ,models ,i-cycles)
        (c12op ,(funcall nm "F") ,(+ base 2) d nil ,models ,d-cycles)
        (c12op ,(funcall nm "B") ,(+ base 3) d nil ,models ,d-cycles)
        ,@(unless only-160
-           `((c12op ,(funcall nm "M") ,(+ base 1) 0 m (:cdc160a) ,i-cycles)
+           `((c12op ,(funcall nm "M") ,(1+ base) 0 m (:cdc160a) ,i-cycles)
              (c12op ,(funcall nm "C") ,(+ base 2) 0 m (:cdc160a) ,d-cycles)
              (c12op ,(funcall nm "S") ,(+ base 3) 0 nil (:cdc160a) ,d-cycles))))))
 

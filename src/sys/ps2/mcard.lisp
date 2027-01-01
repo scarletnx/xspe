@@ -143,7 +143,7 @@
   (declare (type (unsigned-byte 32) slot n))
   (when (>= n 2)
     (loop for k from 2 below (- n 2) do (setf (aref *sio2-ans* k) 0))
-    (setf (aref *sio2-ans* (- n 2)) #x2B (aref *sio2-ans* (- n 1)) (aref *mc-term* slot)))
+    (setf (aref *sio2-ans* (- n 2)) #x2B (aref *sio2-ans* (1- n)) (aref *mc-term* slot)))
   nil)
 
 ;;; ---- the commands -------------------------------------------------------------------------
@@ -155,7 +155,7 @@
   (mc-end slot n))
 
 (defcommands mcard
-  :width 8 :order :le :with ((slot u32) (n u32)) :items ((k) (aref *sio2-cmd* (+ 1 k)))
+  :width 8 :order :le :with ((slot u32) (n u32)) :items ((k) (aref *sio2-cmd* (1+ k)))
   :unknown ((setq *mc-said* (+ *mc-said* 1))
             (when (= *mc-said* 1)
               (say 0 "mcard: command " (hex (item 0) 2) " has no description here: the card answers its first two bytes "

@@ -27,20 +27,20 @@
             (declare (type (unsigned-byte 8) ch))
             (when (= ch 0) (return))
             (setf (aref *nsd-tmp* len) ch)
-            (setq len (+ len 1))))
-        (loop for i below len while (< (+ n 1) +nsd-fqdn+) do
+            (setq len (1+ len))))
+        (loop for i below len while (< (1+ n) +nsd-fqdn+) do
           (let ((ch (aref *nsd-tmp* i)))
             (declare (type (unsigned-byte 8) ch))
             (if (/= ch 37)                                             ; '%'
-                (progn (ww8 (+ out n) ch) (setq n (+ n 1)))
+                (progn (ww8 (+ out n) ch) (setq n (1+ n)))
                 (macrolet ((emit (c)
-                             `(when (< (+ n 1) +nsd-fqdn+)
+                             `(when (< (1+ n) +nsd-fqdn+)
                                 (ww8 (+ out n) ,c)
-                                (setq n (+ n 1)))))
+                                (setq n (1+ n)))))
                   (emit 108) (emit 112) (emit 49)))))                  ; "lp1"
         (loop while (< n +nsd-fqdn+) do
           (ww8 (+ out n) 0)
-          (setq n (+ n 1)))
+          (setq n (1+ n)))
         0)))
 
 (defhook nnnsd-resolve "_ZN2nn3nsd7ResolveEPNS0_4FqdnERKS1_"
@@ -58,6 +58,6 @@
 (defhook nnnsd-get-environment-identifier "_ZN2nn3nsd24GetEnvironmentIdentifierEPNS0_21EnvironmentIdentifierE"
   :family nn-nsd :ret :void :args ((out :addr))
   (when (/= out 0)
-    (ww8 out 108) (ww8 (+ out 1) 112) (ww8 (+ out 2) 49)              ; "lp1"
+    (ww8 out 108) (ww8 (1+ out) 112) (ww8 (+ out 2) 49)              ; "lp1"
     (loop for i from 3 below +nsd-identifier+ do (ww8 (+ out i) 0)))
   nil)

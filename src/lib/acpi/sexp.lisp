@@ -85,7 +85,7 @@
   (declare (type u32 i))
   (let ((e (sx-first i)) (n 0))
     (declare (type u32 e n))
-    (loop while (/= e 0) do (setq n (+ n 1) e (sx-next e)))
+    (loop while (/= e 0) do (setq n (1+ n) e (sx-next e)))
     n))
 
 (defmacro sx-sym= (i s)
@@ -132,7 +132,7 @@
              (setq *sx-bad* 1) 0)
       (let ((i *sx-count*))
         (declare (type u32 i))
-        (setq *sx-count* (+ i 1))
+        (setq *sx-count* (1+ i))
         (setf (aref *sx-kind* i) kind (aref *sx-val* i) 0 (aref *sx-ea* i) 0 (aref *sx-len* i) 0
               (aref *sx-first* i) 0 (aref *sx-next* i) 0 (aref *sx-line* i) *sx-line-now* (aref *sx-prefix* i) 0)
         i)))
@@ -225,7 +225,7 @@
         (let ((d (hex-digit (mem-read 8 (+ ea k)))))
           (declare (type u8 d))
           (when (>= d radix) (return-from digits nil))
-          (setq v (wrap 64 (+ (wrap 64 (* v radix)) d)) k (+ k 1) digits (+ digits 1))))
+          (setq v (wrap 64 (+ (wrap 64 (* v radix)) d)) k (1+ k) digits (1+ digits))))
       (when (> digits 0) (setq *sx-number-ok* 1)))
     (if (= neg 1) (wrap 64 (- 0 v)) v)))
 
@@ -246,7 +246,7 @@
     (let ((len (- *sx-pool* pool)) (raw (- *sx-pos* start)))
       (declare (type u32 len raw))
       (cond ((and (> raw 1) (= (mem-read 8 start) 36))
-             (let ((i (sx-new +sx-slot+)) (v (sx-number (+ start 1) (- raw 1))))
+             (let ((i (sx-new +sx-slot+)) (v (sx-number (1+ start) (1- raw))))
                (declare (type u32 i) (type u64 v))
                (when (/= i 0) (setf (aref *sx-val* i) v))
                (when (or (= *sx-number-ok* 0) (>= v +sx-slots+)) (sx-fail i "not a slot"))
@@ -260,7 +260,7 @@
             ((and (> len 1) (= (mem-read 8 start) 58))
              (let ((i (sx-new +sx-key+)))
                (declare (type u32 i))
-               (when (/= i 0) (setf (aref *sx-ea* i) (+ pool 1) (aref *sx-len* i) (- len 1)))
+               (when (/= i 0) (setf (aref *sx-ea* i) (1+ pool) (aref *sx-len* i) (1- len)))
                i))
             (t
              (let ((i (sx-new +sx-sym+)))
@@ -284,7 +284,7 @@
              (when (> depth 200) (sx-fail i "the form nests too deep") (setq *sx-bad* 1))
              (loop
                (when (= *sx-bad* 1) (return nil))
-               (let ((e (sx-read-one (+ depth 1))))
+               (let ((e (sx-read-one (1+ depth))))
                  (declare (type u32 e))
                  (when (= e 0)
                    (sx-skip-blank)

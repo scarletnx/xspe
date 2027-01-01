@@ -155,7 +155,7 @@
     (0 (cond ((= i 34) 1) ((= i 57) 2) (t 0)))
     (3 i)
     (7 0)
-    ((4 5 6 9) (mod (- i 1) (aref *mm-tex-variants* kind)))
+    ((4 5 6 9) (mod (1- i) (aref *mm-tex-variants* kind)))
     (t (mod i (aref *mm-tex-variants* kind)))))
 
 (defun mm-tail-of (style)
@@ -181,7 +181,7 @@
   (declare (type (unsigned-byte 32) style))
   (let ((tl (mm-tail-of style)))
     (declare (type (unsigned-byte 32) tl))
-    (cond ((< tl mm-tail-styles) (+ 1 tl))
+    (cond ((< tl mm-tail-styles) (1+ tl))
           ((or (= style 46) (= style 114)) mm-hat-band)
           ((or (= style 26) (= style 109)) mm-hat-bow)
           ((= style 61) mm-hat-clip)
@@ -268,7 +268,7 @@
     (cond ((<= e 0) sign)                                       ; below the half's normal range: zero
           ((>= e 31) (logior sign #x7C00))
           (t (setq mant (+ mant #x1000))                        ; round the 13 bits that go
-             (when (logbitp 23 mant) (setq mant 0 e (+ e 1)))
+             (when (logbitp 23 mant) (setq mant 0 e (1+ e)))
              (if (>= e 31) (logior sign #x7C00) (logior sign (ash e 10) (ash mant -13)))))))
 
 ;;; ---- the head -----------------------------------------------------------------------------------
@@ -467,7 +467,7 @@
   (declare (type (unsigned-byte 32) variant g))
   (let ((tail (mm-tail-style (- variant mm-hair-variants) 1)))
     (declare (type (unsigned-byte 32) tail))
-    (if (> g (mm-tail-count tail)) (mm-tail-set mm-tail-ahoge 0) (mm-tail-set tail (- g 1)))))
+    (if (> g (mm-tail-count tail)) (mm-tail-set mm-tail-ahoge 0) (mm-tail-set tail (1- g)))))
 
 ;;; ---- shapes -------------------------------------------------------------------------------------
 
@@ -673,7 +673,7 @@
              *mm-attrs* (logior (ash 1 mm-a-pos) (ash 1 mm-a-nrm) (ash 1 mm-a-tan) (ash 1 mm-a-col))))
       ((3 4) (cond ((= variant 0) (setq ns 24 nt 6))
                    ((<= variant mm-tail-styles)
-                    (setq ns 10 nt 6 grids (mm-tail-count (mm-tail-style (- variant 1) 1))))
+                    (setq ns 10 nt 6 grids (mm-tail-count (mm-tail-style (1- variant) 1))))
                    (t (setq ns (if (= variant mm-hat-band) 16 8) nt (if (= variant mm-hat-band) 1 6)))))
       (0 (setq ns 16 nt 6))
       (10 (setq ns 8 nt 8))
@@ -773,7 +773,7 @@
 (defun mm-st16 (ea v)
   (declare (type (unsigned-byte 32) ea v))
   (mem-write 8 ea (logand v #xFF))
-  (mem-write 8 (+ ea 1) (logand (ash v -8) #xFF))
+  (mem-write 8 (1+ ea) (logand (ash v -8) #xFF))
   nil)
 (defun mm-st32 (ea v)
   (declare (type (unsigned-byte 32) ea v))
@@ -822,7 +822,7 @@
                   (mm-let ((tg (mm-norm dx dy dz)))
                     (let ((a (+ raw (aref *mm-off* mm-a-tan) (* 4 n))))
                       (declare (type (unsigned-byte 32) a))
-                      (mem-write 8 a (mm-snorm8 tg-x)) (mem-write 8 (+ a 1) (mm-snorm8 tg-y))
+                      (mem-write 8 a (mm-snorm8 tg-x)) (mem-write 8 (1+ a) (mm-snorm8 tg-y))
                       (mem-write 8 (+ a 2) (mm-snorm8 tg-z)) (mem-write 8 (+ a 3) 127)))))
               (when (/= (aref *mm-size* mm-a-col) 0) ; the hair's shading parameters: no strand set apart
                 (mem-write 8 (+ raw (aref *mm-off* mm-a-col) (* 4 n) 1) 255)
@@ -830,7 +830,7 @@
               (setf (aref *mm-box* 0) (min (aref *mm-box* 0) p-x) (aref *mm-box* 1) (min (aref *mm-box* 1) p-y)
                     (aref *mm-box* 2) (min (aref *mm-box* 2) p-z) (aref *mm-box* 3) (max (aref *mm-box* 3) p-x)
                     (aref *mm-box* 4) (max (aref *mm-box* 4) p-y) (aref *mm-box* 5) (max (aref *mm-box* 5) p-z))))
-          (setq n (+ n 1))))))
+          (setq n (1+ n))))))
   ;; two triangles a quad: s runs to the right and t up as the surface faces out, so (a, b, c) and (a, c, d) are
   ;; counterclockwise from the side its normals face, as the console's parts are; each grid's after the last's
   (let ((n 0) (base 0))
@@ -840,7 +840,7 @@
         (declare (type (unsigned-byte 32) w))
         (dotimes (j (aref *mm-nt* g))
           (dotimes (i (aref *mm-ns* g))
-            (let* ((a (+ base (* j w) i)) (b (+ a 1)) (c (+ a w 1)) (d (+ a w)) (at (+ raw *mm-idx-off* (* 2 n))))
+            (let* ((a (+ base (* j w) i)) (b (1+ a)) (c (+ a w 1)) (d (+ a w)) (at (+ raw *mm-idx-off* (* 2 n))))
               (declare (type (unsigned-byte 32) a b c d at))
               (mm-st16 at a) (mm-st16 (+ at 2) b) (mm-st16 (+ at 4) c)
               (mm-st16 (+ at 6) a) (mm-st16 (+ at 8) c) (mm-st16 (+ at 10) d)

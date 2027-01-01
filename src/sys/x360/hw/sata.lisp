@@ -190,7 +190,7 @@
                 (setq cur-off (+ cur-off chunk)
                       done (+ done chunk))))
             (setf (sc-dma-bytes c) (wrap 64 (+ (sc-dma-bytes c) take)))
-            (setq rem (- rem take) prd-i (+ prd-i 1))
+            (setq rem (- rem take) prd-i (1+ prd-i))
             (when eot (return))))))
     (setf (sc-bm-stat c) (logand (sc-bm-stat c) (lognot 1))
           (sc-status c) (logior +ata-sr-drdy+ +ata-sr-dsc+))
@@ -244,8 +244,8 @@
              (sata-dma-xfer c (* (wrap 64 lba) 2048) (wrap 32 (* blks 2048)))
              (progn
                (sata-read-media c (* (wrap 64 lba) 2048) 2048)
-               (setf (sc-lba-next c) (+ lba 1)
-                     (sc-sec-left c) (if (> blks 1) (- blks 1) 0)
+               (setf (sc-lba-next c) (1+ lba)
+                     (sc-sec-left c) (if (> blks 1) (1- blks) 0)
                      (sc-pio-len c) 2048 (sc-pio-pos c) 0
                      (sc-lba-mid c) 0 (sc-lba-hi c) 8
                      (sc-seccnt c) 2 (sc-status c) (logior +ata-sr-drdy+ +ata-sr-drq+))
@@ -275,8 +275,8 @@
              (sc-seccnt c) 1 (sc-status c) (logior +ata-sr-drdy+ +ata-sr-drq+)))
       ((#x20 #x24) ; READ SECTORS (PIO)
        (sata-read-media c (* lba 512) 512)
-       (setf (sc-lba-next c) (+ lba 1)
-             (sc-sec-left c) (if (> cnt 1) (- cnt 1) 0)
+       (setf (sc-lba-next c) (1+ lba)
+             (sc-sec-left c) (if (> cnt 1) (1- cnt) 0)
              (sc-pio-len c) 512 (sc-pio-pos c) 0
              (sc-status c) (logior +ata-sr-drdy+ +ata-sr-dsc+ +ata-sr-drq+))
        (sata-raise c))
@@ -298,7 +298,7 @@
      (if (< (sc-pio-pos c) (sc-pio-len c))
          (let* ((p (sc-pio-pos c))
                 (w (logior (wrap 32 (aref (sc-buf c) p))
-                           (ash (wrap 32 (aref (sc-buf c) (+ p 1))) 8))))
+                           (ash (wrap 32 (aref (sc-buf c) (1+ p))) 8))))
            (declare (type u32 p w))
            (setf (sc-pio-pos c) (+ p 2))
            (when (>= (sc-pio-pos c) (sc-pio-len c))
@@ -338,7 +338,7 @@
        (let ((p (sc-pio-pos c)))
          (declare (type u32 p))
          (setf (aref (sc-buf c) p) (wrap 8 v)
-               (aref (sc-buf c) (+ p 1)) (wrap 8 (ash v -8))
+               (aref (sc-buf c) (1+ p)) (wrap 8 (ash v -8))
                (sc-pio-pos c) (+ p 2))
          (when (>= (sc-pio-pos c) 12)
            (setf (sc-atapi-pkt c) 0)

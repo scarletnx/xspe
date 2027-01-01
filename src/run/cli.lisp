@@ -116,7 +116,7 @@
       -1
       (let ((n 0))
         (declare (type u32 n))
-        (loop while (>= (host-arg-byte i n) 0) do (setq n (+ n 1)))
+        (loop while (>= (host-arg-byte i n) 0) do (setq n (1+ n)))
         n)))
 
 (declaim (type u32 *path-arg-len*))
@@ -183,12 +183,12 @@
       (let ((d (digit-value (host-arg-byte i k) base)))
         (when (= d 255) (return))
         (when (> v (floor (- arg-bad-number 16) base)) (return-from arg-number arg-bad-number))
-        (setq v (+ (* v base) d) k (+ k 1) digits (+ digits 1))))
+        (setq v (+ (* v base) d) k (1+ k) digits (1+ digits))))
     (let* ((c (host-arg-byte i k))
            (scale (cond ((= c 107) 1000) ((= c 77) 1000000) ((= c 71) 1000000000) (t 1))))
       (declare (type u64 scale))
-      (when (> scale 1) (setq k (+ k 1)))
-      (if (or (= digits 0) (/= (host-arg-byte i k) -1) (> v (floor (- arg-bad-number 1) scale)))
+      (when (> scale 1) (setq k (1+ k)))
+      (if (or (= digits 0) (/= (host-arg-byte i k) -1) (> v (floor (1- arg-bad-number) scale)))
           arg-bad-number
           (* v scale)))))
 
@@ -202,12 +202,12 @@
       (let ((d (digit-value (host-arg-byte i k) 10)))
         (when (= d 255) (return))
         (when (> v #xFFFFFFFF) (return-from arg-mib arg-bad-number))
-        (setq v (+ (* v 10) d) k (+ k 1) digits (+ digits 1))))
+        (setq v (+ (* v 10) d) k (1+ k) digits (1+ digits))))
     (let* ((c (logior (host-arg-byte i k) 32))
            (scale (cond ((= c 109) 1) ((= c 103) 1024) ((= c 116) 1048576) (t 0))))
       (declare (type u64 scale))
       (cond ((= scale 0) (setq scale 1))
-            (t (setq k (+ k 1))))
+            (t (setq k (1+ k))))
       (if (or (= digits 0) (/= (host-arg-byte i k) -1))
           arg-bad-number
           (* v scale)))))
@@ -229,12 +229,12 @@
   (declare (type u32 i k))
   (let ((at k) (base 10) (v 0) (digits 0))
     (declare (type u32 at digits) (type u8 base) (type u64 v))
-    (when (and (or (= (host-arg-byte i at) 35) (= (host-arg-byte i at) 48)) (= (host-arg-byte i (+ at 1)) 120))
+    (when (and (or (= (host-arg-byte i at) 35) (= (host-arg-byte i at) 48)) (= (host-arg-byte i (1+ at)) 120))
       (setq at (+ at 2) base 16))
     (loop
       (let ((d (digit-value (host-arg-byte i at) base)))
         (when (= d 255) (return))
-        (setq v (+ (* v base) d) at (+ at 1) digits (+ digits 1))
+        (setq v (+ (* v base) d) at (1+ at) digits (1+ digits))
         (when (> v #xFFFFFFFF) (return-from arg-number-from arg-bad-number))))
     (setq *arg-end* at)
     (let ((c (host-arg-byte i at)))
@@ -314,7 +314,7 @@
       (let ((c (host-arg-byte i k)))
         (when (< c 0) (return))
         (host-write-char c)
-        (setq k (+ k 1))))))
+        (setq k (1+ k))))))
 
 (defmacro option-error (&rest body)
   "say an error of the command line: BODY writes it, between the binary's name and where the options are listed,
@@ -334,12 +334,12 @@
   (let ((v (gensym "I")) (a (gensym "A")) (head (gensym "HEAD")) (tail (gensym "TAIL"))
         (n (length literal)))
     (let ((heads n) (tails n))
-      (loop for k from (- n 1) downto 0
+      (loop for k from (1- n) downto 0
             do (setq heads `(if (= (host-arg-byte ,v ,k) ,(char-code (char literal k))) ,heads ,k)))
       ;; J bytes agree at the ends so far: the next one back
-      (loop for j from (- n 1) downto 0
+      (loop for j from (1- n) downto 0
             do (setq tails `(if (and (> ,a ,j)
-                                     (= (host-arg-byte ,v (- ,a ,(+ j 1))) ,(char-code (char literal (- n 1 j)))))
+                                     (= (host-arg-byte ,v (- ,a ,(1+ j))) ,(char-code (char literal (- n 1 j)))))
                                 ,tails
                                 ,j)))
       `(let* ((,v ,i) (,a ,length) (,head ,heads) (,tail ,tails))
@@ -379,7 +379,7 @@
   "WORDS (strings) as \"a, b or c\", at build time"
   (let ((s "") (n (length words)))
     (loop for w in words for k from 0
-          do (setq s (concatenate 'string s (cond ((= k 0) "") ((= k (- n 1)) " or ") (t ", ")) w)))
+          do (setq s (concatenate 'string s (cond ((= k 0) "") ((= k (1- n)) " or ") (t ", ")) w)))
     s))
 
 (defun word-default (o) "a :word option's default as its usage says it: :default, else its first word"

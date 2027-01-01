@@ -677,7 +677,7 @@
   (declare (type u32 l))
   (let ((q (truncate #x10000000000000000 l))
         (r (rem #x10000000000000000 l)))
-    (if (= r 0) q (+ q 1))))
+    (if (= r 0) q (1+ q))))
 
 ;;; ---- Shared pure-DEFINSN host JIT vector fast-path emitters (x86-64 / AArch64 / RV64) ----
 ;;; Contract when REC-JIT-EMIT-IDIOM-FASTPATH is called right after REC-EMIT-PROLOGUE:
@@ -1408,9 +1408,9 @@
             (ix (aref *rjid-addi-idx* k)))
         (declare (type u32 r) (type (signed-byte 8) s) (type u8 ix))
         (cond
-          ((and (= r cnt) (= s -1)) (setq cnt-ok (+ cnt-ok 1) cnt-idx ix))
-          ((and (= r dst) (= s 1))  (setq dst-ok (+ dst-ok 1) dst-idx ix))
-          ((and (= *rjid-nloads* 1) (= r *rjid-ld-base*) (= s 1)) (setq src-ok (+ src-ok 1) src-idx ix))
+          ((and (= r cnt) (= s -1)) (setq cnt-ok (1+ cnt-ok) cnt-idx ix))
+          ((and (= r dst) (= s 1))  (setq dst-ok (1+ dst-ok) dst-idx ix))
+          ((and (= *rjid-nloads* 1) (= r *rjid-ld-base*) (= s 1)) (setq src-ok (1+ src-ok) src-idx ix))
           (t (setq extra 1)))))
     (when (or (/= extra 0) (/= cnt-ok 1) (/= dst-ok 1) (>= cnt-idx *rjid-br-idx*))
       (return-from rjid-rt-finalize nil))

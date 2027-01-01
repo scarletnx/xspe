@@ -288,13 +288,13 @@
   :write ((let ((idx (logand (aref *vce-regs* 1) #x1FF)))
             (declare (type u16 idx))
             (setf (aref *vce-pal* idx) (wrap 16 v)
-                  (aref *vce-regs* 1) (logand (+ idx 1) #x1FF))
+                  (aref *vce-regs* 1) (logand (1+ idx) #x1FF))
             (mark-picture-page *vce-pal-marks* 32 idx))))
 (defdevreg huc6261 ctr #x06 :place (aref *vce-regs* 3) :read-acts t
   :read (let* ((idx (logand (aref *vce-regs* 1) #x1FF))
                (val (aref *vce-pal* idx)))
           (declare (type u16 idx val))
-          (setf (aref *vce-regs* 1) (logand (+ idx 1) #x1FF))
+          (setf (aref *vce-regs* 1) (logand (1+ idx) #x1FF))
           val))
 (define-device-access huc6261 :read huc6261-read :write huc6261-write)
 
@@ -359,7 +359,7 @@
   :read (let* ((waddr (logand *king-kram-ra* #x3FFFF))
                (step (king-kram-step *king-kram-ra*))
                (lo (kram-r16 waddr))
-               (hi (kram-r16 (+ waddr 1))))
+               (hi (kram-r16 (1+ waddr))))
           (declare (type u32 waddr step) (type u16 lo hi))
           (setq *king-kram-ra*
                 (logior (logand *king-kram-ra* #xFFFC0000)
@@ -464,7 +464,7 @@
                     (let ((idx (aref *sb-widx* ch)))
                       (declare (type u8 idx))
                       (setf (aref *sb-wave* (+ (* ch 32) idx)) s
-                            (aref *sb-widx* ch) (logand (+ idx 1) #x1F))))
+                            (aref *sb-widx* ch) (logand (1+ idx) #x1F))))
                    (t nil)))))
       (7 (when (or (= ch 4) (= ch 5)) (setf (aref *sb-noise* ch) val)))
       (8 (setq *sb-lfo-freq* val))

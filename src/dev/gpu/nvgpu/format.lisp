@@ -22,11 +22,11 @@
     (declare (type (unsigned-byte 32) bw))
     (if (= bw 0)
         0
-        (* (floor (+ width (- bw 1)) bw) (mx-tex-bytes code)))))
+        (* (floor (+ width (1- bw)) bw) (mx-tex-bytes code)))))
 
 (defun mx-tex-block-rows (code height)
   "the rows of blocks of a texture HEIGHT texels high in format CODE (0: no format)"
   (declare (type (unsigned-byte 32) code height))
   (let ((bh (mx-tex-bh code)))
     (declare (type (unsigned-byte 32) bh))
-    (if (= bh 0) 0 (floor (+ height (- bh 1)) bh))))
+    (if (= bh 0) 0 (floor (+ height (1- bh)) bh))))

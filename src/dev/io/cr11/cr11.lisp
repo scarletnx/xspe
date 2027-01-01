@@ -210,7 +210,7 @@
     (declare (type u32 zone r9 r8 dig))
     ;; Rows 1..7 correspond to bits 8..2 in 12-bit Hollerith
     (dotimes (k 7)
-      (when (logbitp (- 8 k) hol) (setq dig (+ k 1))))
+      (when (logbitp (- 8 k) hol) (setq dig (1+ k))))
     (wrap 16 (logior zone r9 r8 dig))))
 
 (defstruct (cr11 (:include dev) (:conc-name cr11-))
@@ -322,10 +322,10 @@
               (let ((w (cr11-read-col-from-deck c col)))
                 (declare (type u16 w))
                 (dev-dma-write8 ba (wrap 8 (logand w #xFF)))
-                (dev-dma-write8 (wrap 32 (+ ba 1)) (wrap 8 (ldb (byte 8 8) w)))
+                (dev-dma-write8 (wrap 32 (1+ ba)) (wrap 8 (ldb (byte 8 8) w)))
                 (setq ba (wrap 16 (+ ba 2))
-                      cnt (wrap 16 (+ cnt 1))
-                      col (+ col 1))))
+                      cnt (wrap 16 (1+ cnt))
+                      col (1+ col))))
             (setf (cr11-crba c) ba
                   (cr11-crdb c) cnt)
             (cr11-finish-card c)

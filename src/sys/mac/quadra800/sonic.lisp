@@ -66,7 +66,7 @@
   (declare (type u32 a) (type u8 dw))
   (if (/= dw 0)
       (if (< (+ a 3) *ram-size*) (mem-read 32 (+ +ram+ a) :be) 0)
-      (if (< (+ a 1) *ram-size*) (mem-read 16 (+ +ram+ a) :be) 0)))
+      (if (< (1+ a) *ram-size*) (mem-read 16 (+ +ram+ a) :be) 0)))
 
 (defun sonic-load-cam ()
   "Load CAM entries from guest DRAM at (URRA << 16 | CDP) for CDC entries; raise ISR.LCD."

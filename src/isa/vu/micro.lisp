@@ -458,13 +458,13 @@
 ;; type 3 (bits 10-6 and 1-0)
 (deflower move "1000000 dest:4 ft:5 fs:5 01100 111100" (:asm "move" dest ft fs) (vu-lanes ft (vf fs l)))
 (deflower mr32 "1000000 dest:4 ft:5 fs:5 01100 111101" (:asm "mr32" dest ft fs)
-  (vu-lanes ft (vf fs (logand (+ l 1) 3))))
+  (vu-lanes ft (vf fs (logand (1+ l) 3))))
 (deflower-mem lqi "1000000 dest:4 ft:5 is:5 01101 111100" (:asm "lqi" dest ft is)
-  (let* ((q (vi is)) (v (dmemq q))) (vu-lanes ft (lane-le 32 v l)) (set-vib is (+ q 1))))
+  (let* ((q (vi is)) (v (dmemq q))) (vu-lanes ft (lane-le 32 v l)) (set-vib is (1+ q))))
 (deflower-mem sqi "1000000 dest:4 it:5 fs:5 01101 111101" (:asm "sqi" dest fs it)
   (let ((q (vi it)))
     (vu-store-vf q fs)
-    (set-vib it (+ q 1))))
+    (set-vib it (1+ q))))
 (deflower-mem lqd "1000000 dest:4 ft:5 is:5 01101 111110" (:asm "lqd" dest ft is)
   (let* ((q (wrap 16 (- (vi is) 1))) (v (dmemq q))) (set-vib is q) (vu-lanes ft (lane-le 32 v l))))
 (deflower-mem sqd "1000000 dest:4 it:5 fs:5 01101 111111" (:asm "sqd" dest fs it)
@@ -774,7 +774,7 @@
          (li (if (logbitp 31 upper) -1 (vu-decode-lower (ldb (byte 32 0) w))))
          ;; VU0's data memory has VU1's registers (DEFLOWER-MEM): its lowers that reach it are its own, bits 31-24
          (mi (if (and (= (vu-id cpu) 0) (>= li 0)) (vu0-decode-lower (ldb (byte 32 0) w)) -1))
-         (ix (logior (+ ui 1) (ash (+ li 1) 8) #x10000 (ash (+ mi 1) 24))))
+         (ix (logior (1+ ui) (ash (1+ li) 8) #x10000 (ash (1+ mi) 24))))
     (declare (type (signed-byte 32) ui li mi) (type (unsigned-byte 32) ix))
     (setf (aref (vu-dc-words cpu) k) w (aref (vu-dc-ix cpu) k) ix
           (aref (vu-dc-stalls cpu) k) (vu-pair-stalls (vu-pipe-of *vu-upper-pipe* ui) (vu-pipe-of *vu-lower-pipe* li)
@@ -799,7 +799,7 @@
        (loop while (< c now) do
          (setf (aref (vu-mac-hist cpu) (logand c 3)) (vu-mac cpu) (aref (vu-status-hist cpu) (logand c 3)) (vu-status cpu)
                (aref (vu-clip-hist cpu) (logand c 3)) (vu-clip cpu))
-         (setq c (+ c 1))))
+         (setq c (1+ c))))
      (let ((k (logand now 3)))
        (setf (vu-mac-seen cpu) (aref (vu-mac-hist cpu) k) (vu-status-seen cpu) (aref (vu-status-hist cpu) k)
              (vu-clip-seen cpu) (aref (vu-clip-hist cpu) k)))
@@ -824,7 +824,7 @@
        (setf (aref (vu-mac-hist cpu) k) (vu-mac cpu) (aref (vu-status-hist cpu) k) (vu-status cpu)
              (aref (vu-clip-hist cpu) k) (vu-clip cpu)))
      (vu-pair-written cpu ,s (+ now 4))
-     (setf (vu-cycle cpu) (+ now 1))
+     (setf (vu-cycle cpu) (1+ now))
      (setf (vu-steps cpu) (wrap 64 (+ (vu-steps cpu) 1)))
      ;; E: the next pair is the last; a branch taken here jumps after the next pair
      (when (= (vu-running cpu) 2) (setq end 1))
@@ -916,5 +916,5 @@
     (loop
       (when (= (vu-step cpu) 1) (return))
       (when (>= n (- +vu-program-max+ 1)) (vu-program-endless cpu pc) (return))
-      (setq n (+ n 1))))
+      (setq n (1+ n))))
   (vu-program-end))

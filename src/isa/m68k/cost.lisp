@@ -37,7 +37,7 @@
                      (:carry ,alu ,(max 1 alu) ,(first ports))
                      (:shift ,sh ,(if (> w 1) alu-r sh) ,alu-p)
                      ((:setcc :branch) ,br ,(max 1 br) ,(first ports))
-                     (:select ,(max 2 (+ alu 1)) ,(max 1 alu) 2 ,alu-p :gcc-est)
+                     (:select ,(max 2 (1+ alu)) ,(max 1 alu) 2 ,alu-p :gcc-est)
                      (:mul ,mul ,mul ,(first ports))
                      (:mulh ,mulh ,mulh ,(if (> mulh 30) 20 1) ,(first ports))
                      ,@(unless soft-div
@@ -47,7 +47,7 @@
                      (:bitmanip ,bit ,bit ,(first ports))
                      (:load ,ld ,ld-r ,ea-p) (:store ,st ,(max 1 st) ,ea-p)
                      (:atomic ,atom ,atom ,ea-p) (:fence ,(max 6 (- atom 2)) ,(max 6 (- atom 2)) ,ea-p :gcc-est)
-                     (:pause ,(max 2 (+ alu 1)) ,(max 2 (+ alu 1)) ,(first ports) :gcc-est)
+                     (:pause ,(max 2 (1+ alu)) ,(max 2 (1+ alu)) ,(first ports) :gcc-est)
                      (:timestamp ,(max 6 (* alu 3)) ,(max 6 (* alu 3)) ,(first ports) :gcc-est)
                      (:crc ,(* bit 2) ,(* bit 2) 6 ,(first ports) :gcc-est)
                      ,@(when fp
@@ -58,8 +58,8 @@
                              (:fdiv32 ,fd32 ,fd32 ,fpu-p) (:fdiv64 ,fd64 ,fd64 ,fpu-p)
                              (:frcp ,fd32 ,fd32 ,fpu-p :gcc-est)
                              ((:fsqrt32 :fsqrt64) ,fsq ,fsq ,fpu-p)
-                             ((:fround :fcvt :cvt-i2f :cvt-f2i) ,(+ fa 1) ,fa-r ,fpu-p)
-                             (:fminmax ,(+ fa 2) ,(+ fa-r 1) 2 ,fpu-p :gcc-est)
+                             ((:fround :fcvt :cvt-i2f :cvt-f2i) ,(1+ fa) ,fa-r ,fpu-p)
+                             (:fminmax ,(+ fa 2) ,(1+ fa-r) 2 ,fpu-p :gcc-est)
                              (:fcmp ,fcmp ,fcmp ,fpu-p)
                              ((:mov-f2i :mov-i2f) ,mov ,mov ,fpu-p)))))))))))
 

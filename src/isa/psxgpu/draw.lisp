@@ -18,9 +18,9 @@
           ((<= w 0) 0)
           ((= class 4) (* 2 w))                    ; a copy's: read and written
           ;; a rectangle's: half of it again, to even columns
-          ((= class 3) (if twice (+ w (ash (- (logand (+ past 1) -2) (logand from -2)) -1)) w))
+          ((= class 3) (if twice (+ w (ash (- (logand (1+ past) -2) (logand from -2)) -1)) w))
           ((or (logbitp 28 command) (logbitp 26 command)) (* 2 w))
-          (twice (+ w (ash (+ w 1) -1)))
+          (twice (+ w (ash (1+ w) -1)))
           (t w))))
 
 (defmacro do-px-pixels ((p command from to x y) &body body)
@@ -133,6 +133,6 @@
   (let ((i (gpu-xfer-i p)) (w (gpu-xfer-w p)))
     (setf (pixel-texel p) h)
     (px-run-pixel p (wrap 32 (+ (gpu-xfer-x p) (mod i w))) (wrap 32 (+ (gpu-xfer-y p) (floor i w))))
-    (setf (gpu-xfer-i p) (+ i 1)))
+    (setf (gpu-xfer-i p) (1+ i)))
   nil)
 (defun gpu-upload-pixel (p h) (declare (type prim p) (type u16 h)) (px-upload-pixel p h) nil)

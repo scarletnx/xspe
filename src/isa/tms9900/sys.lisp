@@ -52,7 +52,7 @@ update ST.IM to LV-1 (0 for LV=0)."
           (tms9900-ldd-pend cpu) 0)
     (let ((nwp (tms-mem-read16 cpu vec 0))
           (npc (tms-mem-read16 cpu (+ vec 2) 0))
-          (nmask (if (> lv 0) (- lv 1) 0)))
+          (nmask (if (> lv 0) (1- lv) 0)))
       (declare (type u16 nwp npc) (type u8 nmask))
       ;; Save R13/R14/R15 under Supervisor Map File 0 (sup-st) while writing original old-st into R15
       (tms-context-switch-with-st cpu nwp npc old-st)
@@ -102,7 +102,7 @@ update ST.IM to LV-1 (0 for LV=0)."
       (if (<= v 1)
           (setf (tms9900-dec-val cpu) (tms9900-dec-latch cpu)
                 (tms9900-irq-mask cpu) (logior (tms9900-irq-mask cpu) (ash 1 3)))
-          (setf (tms9900-dec-val cpu) (- v 1)))))
+          (setf (tms9900-dec-val cpu) (1- v)))))
   nil)
 
 ;;; ---- TMS99000 Macrostore Entry (MID Opcode Trap -> Macrostore ROM) ---------
@@ -211,7 +211,7 @@ update ST.IM to LV-1 (0 for LV=0)."
                (when (/= (tms9900-exc cpu) 0) (return))
                (setq op (tms-mem-read16 cpu ea 0)
                      cyc (+ cyc 8)
-                     xdepth (+ xdepth 1))))
+                     xdepth (1+ xdepth))))
            (when (= (tms9900-exc cpu) 0)
              (setq cyc (+ cyc (tms9900-execute cpu op))))
            (unless (or (= (logand op #xFFC0) #x0780) (= (logand op #xFFC0) #x07C0))

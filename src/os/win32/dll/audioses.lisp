@@ -203,7 +203,7 @@
 
 (defwin32-stdcall "$as$Release" :ret :u64 :args ((this :addr))
   (if (= this 0) 0
-      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (- c 1) 0)))
+      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (1- c) 0)))
         (mem-write 64 (+ this 16) n :le) n)))
 
 (defwin32-stdcall "$as$Client$Initialize" :ret :u64 :args ((this :addr) (mode :u32) (flags :u32) (dur :i64) (period :i64) (pfmt :addr) (session :addr))

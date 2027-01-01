@@ -231,7 +231,7 @@
            (declare (type "forward_list" tmp) (type :size k))
            (loop while (< k n) do
              (mcall tmp "emplace_front" x)
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
            (ret (mcall this "__take_after" position tmp))))
        (:method "insert_after" ((position "const_iterator") (first I) (last I)) "iterator"
          (:template ((:type I :is "input_iterator")))
@@ -274,23 +274,23 @@
            (declare (type (:ptr "__slist_links") p) (type :size k))
            (loop while (and (< k n) (not (nullp (field (deref p) "next")))) do
              (setq p (field (deref p) "next"))
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
            (loop while (not (nullp (field (deref p) "next"))) do (mcall this "drop_after" p))
            (loop while (< k n) do
              (mcall this "emplace_after" (make "const_iterator" p))
              (setq p (field (deref p) "next"))
-             (setq k (+ k 1)))))
+             (setq k (1+ k)))))
        (:method "resize" ((n :size) (value (:ref (:const T)))) :void ()
          (let ((p (mcall this "head")) (k 0))
            (declare (type (:ptr "__slist_links") p) (type :size k))
            (loop while (and (< k n) (not (nullp (field (deref p) "next")))) do
              (setq p (field (deref p) "next"))
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
            (loop while (not (nullp (field (deref p) "next"))) do (mcall this "drop_after" p))
            (loop while (< k n) do
              (mcall this "emplace_after" (make "const_iterator" p) value)
              (setq p (field (deref p) "next"))
-             (setq k (+ k 1)))))
+             (setq k (1+ k)))))
        (:method "clear" () :void (:noexcept t)
          (loop while (not (mcall this "empty")) do (mcall this "pop_front")))
 
@@ -322,7 +322,7 @@
              (if (call pred (op "*" (make "iterator" (field (deref p) "next"))))
                  (progn
                    (mcall this "relink" (mcall dead "head") p (field (deref (field (deref p) "next")) "next"))
-                   (setq n (+ n 1)))
+                   (setq n (1+ n)))
                  (setq p (field (deref p) "next"))))
            (ret n)))
        (:method "remove" ((value (:ref (:const T)))) "size_type" ()
@@ -334,7 +334,7 @@
              (if (op "==" (op "*" (make "iterator" (field (deref p) "next"))) value)
                  (progn
                    (mcall this "relink" (mcall dead "head") p (field (deref (field (deref p) "next")) "next"))
-                   (setq n (+ n 1)))
+                   (setq n (1+ n)))
                  (setq p (field (deref p) "next"))))
            (ret n)))
        (:method "unique" () "size_type" () (ret (mcall this "unique" (make ("equal_to" T)))))
@@ -346,7 +346,7 @@
              (if (call pred (op "*" (make "iterator" (field (deref p) "next"))) (op "*" (make "iterator" p)))
                  (progn
                    (mcall this "drop_after" p)
-                   (setq n (+ n 1)))
+                   (setq n (1+ n)))
                  (setq p (field (deref p) "next"))))
            (ret n)))
        (:method "merge" ((x (:ref "forward_list"))) :void () (mcall this "merge" x (make ("less" T))))

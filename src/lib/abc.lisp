@@ -132,18 +132,18 @@
           (when (>= p end) (setq *abc-err* 1 *abc-pos* p) (return 0))
           (let ((b (mem-read 8 p)))
             (declare (type u32 b))
-            (setq p (+ p 1))
+            (setq p (1+ p))
             (setq val (wrap 32 (logior val (ash (logand b #x7F) sh))))
             (when (= (logand b #x80) 0)
               (setq *abc-pos* p)
               (return val))
-            (setq sh (+ sh 7) i (+ i 1))))))
+            (setq sh (+ sh 7) i (1+ i))))))
 
 (defun abc-s24 (ea)
   "read 3-byte little-endian signed integer at EA -> s32"
   (declare (type u32 ea))
   (sext 24 (logior (mem-read 8 ea)
-                   (ash (mem-read 8 (+ ea 1)) 8)
+                   (ash (mem-read 8 (1+ ea)) 8)
                    (ash (mem-read 8 (+ ea 2)) 16))))
 
 (defun abc-skip-traits (p end n)
@@ -160,7 +160,7 @@
              (kind (logand kb #x0F))
              (attr (ash kb -4)))
         (declare (type u32 kb kind attr))
-        (setq cur (+ cur 1))
+        (setq cur (1+ cur))
         (cond ((or (= kind 0) (= kind 6))               ; Slot, Const
                (dotimes (j 2)
                  (abc-u30-at cur end)
@@ -172,7 +172,7 @@
                  (setq cur *abc-pos*)
                  (when (/= vindex 0)
                    (when (>= cur end) (return-from abc-skip-traits 0))
-                   (setq cur (+ cur 1)))))
+                   (setq cur (1+ cur)))))
               ((or (= kind 1) (= kind 2) (= kind 3) (= kind 4) (= kind 5)) ; Method, Getter, Setter, Class, Function
                (dotimes (j 2)
                  (abc-u30-at cur end)
@@ -225,7 +225,7 @@
           (let ((i 1)) (declare (type u32 i))
                (loop (when (>= i cnt) (return))
                      (mem-write 32 (+ tab (* 4 i)) (ru30))
-                     (setq i (+ i 1)))))
+                     (setq i (1+ i)))))
         ;; 2. uintegers
         (let* ((n (ru30)) (cnt (if (= n 0) 1 n)) (tab (alloc (* 4 cnt))))
           (mem-write 32 (+ ix abc-ix-nuint) cnt)
@@ -234,7 +234,7 @@
           (let ((i 1)) (declare (type u32 i))
                (loop (when (>= i cnt) (return))
                      (mem-write 32 (+ tab (* 4 i)) (ru30))
-                     (setq i (+ i 1)))))
+                     (setq i (1+ i)))))
         ;; 3. doubles (LE 64-bit)
         (let* ((n (ru30)) (cnt (if (= n 0) 1 n)) (tab (alloc (* 8 cnt))))
           (mem-write 32 (+ ix abc-ix-ndbl) cnt)
@@ -244,7 +244,7 @@
                (loop (when (>= i cnt) (return))
                      (need 8)
                      (mem-write 64 (+ tab (* 8 i)) (bswap 64 (mem-read 64 p)))
-                     (setq p (+ p 8) i (+ i 1)))))
+                     (setq p (+ p 8) i (1+ i)))))
         ;; 4. strings
         (let* ((n (ru30)) (cnt (if (= n 0) 1 n)) (tab (alloc (* abc-str-size cnt))))
           (mem-write 32 (+ ix abc-ix-nstr) cnt)
@@ -257,7 +257,7 @@
                        (need slen)
                        (mem-write 32 (+ e abc-s-ea) p)
                        (mem-write 32 (+ e abc-s-len) slen)
-                       (setq p (+ p slen) i (+ i 1))))))
+                       (setq p (+ p slen) i (1+ i))))))
         ;; 5. namespaces
         (let* ((n (ru30)) (cnt (if (= n 0) 1 n)) (tab (alloc (* abc-ns-size cnt))))
           (mem-write 32 (+ ix abc-ix-nns) cnt)
@@ -268,10 +268,10 @@
                (loop (when (>= i cnt) (return))
                      (need 1)
                      (let ((kind (mem-read 8 p)) (e (+ tab (* abc-ns-size i))))
-                       (setq p (+ p 1))
+                       (setq p (1+ p))
                        (mem-write 32 (+ e abc-ns-kind) kind)
                        (mem-write 32 (+ e abc-ns-name) (ru30))
-                       (setq i (+ i 1))))))
+                       (setq i (1+ i))))))
         ;; 6. ns_sets
         (let* ((n (ru30)) (cnt (if (= n 0) 1 n)) (tab (alloc (* 4 cnt))))
           (mem-write 32 (+ ix abc-ix-nnsset) cnt)
@@ -282,7 +282,7 @@
                      (mem-write 32 (+ tab (* 4 i)) p)
                      (let ((k (ru30)))
                        (dotimes (j k) (ru30)))
-                     (setq i (+ i 1)))))
+                     (setq i (1+ i)))))
         ;; 7. multinames
         (let* ((n (ru30)) (cnt (if (= n 0) 1 n)) (tab (alloc (* abc-mn-size cnt))))
           (mem-write 32 (+ ix abc-ix-nmn) cnt)
@@ -295,7 +295,7 @@
                      (need 1)
                      (let ((kind (mem-read 8 p)) (e (+ tab (* abc-mn-size i))) (d1 0) (d2 0))
                        (declare (type u32 kind e d1 d2))
-                       (setq p (+ p 1))
+                       (setq p (1+ p))
                        (cond ((or (= kind abc-mn-qname) (= kind abc-mn-qnamea)
                                   (= kind abc-mn-multiname) (= kind abc-mn-multinamea))
                               (setq d1 (ru30) d2 (ru30)))
@@ -311,7 +311,7 @@
                        (mem-write 32 (+ e abc-mn-kind) kind)
                        (mem-write 32 (+ e abc-mn-d1) d1)
                        (mem-write 32 (+ e abc-mn-d2) d2)
-                       (setq i (+ i 1))))))
+                       (setq i (1+ i))))))
         ;; 8. method_info
         (let* ((nm (ru30)) (mt (alloc (* abc-m-size nm))))
           (mem-write 32 (+ ix abc-ix-nmethod) nm)
@@ -327,13 +327,13 @@
               (let ((name (ru30)))
                 (need 1)
                 (let ((flags (mem-read 8 p)))
-                  (setq p (+ p 1))
+                  (setq p (1+ p))
                   (mem-write 32 (+ m abc-m-name) name)
                   (mem-write 32 (+ m abc-m-flags) flags)
                   (mem-write 32 (+ m abc-m-body) #xFFFFFFFF)
                   (when (/= (logand flags #x08) 0)       ; HAS_OPTIONAL
                     (let ((oc (ru30)))
-                      (dotimes (j oc) (ru30) (need 1) (setq p (+ p 1)))))
+                      (dotimes (j oc) (ru30) (need 1) (setq p (1+ p)))))
                   (when (/= (logand flags #x80) 0)       ; HAS_PARAM_NAMES
                     (dotimes (j np) (ru30))))))))
         ;; 9. metadata_info
@@ -355,7 +355,7 @@
                   (sup (ru30)))
               (need 1)
               (let ((flags (mem-read 8 p)))
-                (setq p (+ p 1))
+                (setq p (1+ p))
                 (when (/= (logand flags #x08) 0) (ru30)) ; protectedNs
                 (let ((ic (ru30))) (dotimes (j ic) (ru30)))
                 (let ((iinit (ru30)) (nt (ru30)))

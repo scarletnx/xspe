@@ -145,7 +145,7 @@
           ;; the LOD bias: 31 is none, a step an eighth of a level (unverified)
           (gs sampler u lod-bias) (if strided 0.0 (/ (float (- (gxm-tex-lod-bias t0) 31) 1.0) 8.0))
           (gs sampler u min-lod) 0.0
-          (gs sampler u max-lod) (float (- levels 1) 1.0)
+          (gs sampler u max-lod) (float (1- levels) 1.0)
           (gs sampler u anisotropy) 1.0
           (gs sampler u compare-enable) 0
           (gs sampler u border-r) 0.0 (gs sampler u border-g) 0.0 (gs sampler u border-b) 0.0

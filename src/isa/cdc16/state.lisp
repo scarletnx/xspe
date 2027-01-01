@@ -208,7 +208,7 @@
       (setq v (if (/= (cdc16-sys-mode cpu) 0)
                   (cdc16-sys-read cpu (wrap 15 v))
                   (mem-read 16 (* 2 (mod (wrap 15 v) mwords)) :be))
-            n (+ n 1)))
+            n (1+ n)))
     (the (unsigned-byte 32) (wrap 15 v))))
 
 ;; the index sum of the q and x flags, or nil-free 0 when neither

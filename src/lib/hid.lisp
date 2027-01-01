@@ -184,18 +184,18 @@
 
   (defun hid-assign (cost n m)
     "COST: an N x M matrix of integers (N <= M), row-major in a vector, -> a vector of N columns, the least sum"
-    (let ((u (make-array (+ n 1) :initial-element 0)) (v (make-array (+ m 1) :initial-element 0))
-          (p (make-array (+ m 1) :initial-element 0)) (way (make-array (+ m 1) :initial-element 0)))
+    (let ((u (make-array (1+ n) :initial-element 0)) (v (make-array (1+ m) :initial-element 0))
+          (p (make-array (1+ m) :initial-element 0)) (way (make-array (1+ m) :initial-element 0)))
       (loop for i from 1 to n do
         (setf (aref p 0) i)
-        (let ((j0 0) (minv (make-array (+ m 1) :initial-element (* 4 +hid-never+)))
-              (used (make-array (+ m 1) :initial-element nil)))
+        (let ((j0 0) (minv (make-array (1+ m) :initial-element (* 4 +hid-never+)))
+              (used (make-array (1+ m) :initial-element nil)))
           (loop
             (setf (aref used j0) t)
             (let ((i0 (aref p j0)) (delta (* 8 +hid-never+)) (j1 0))
               (loop for j from 1 to m do
                 (unless (aref used j)
-                  (let ((cur (- (aref cost (+ (* (- i0 1) m) (- j 1))) (aref u i0) (aref v j))))
+                  (let ((cur (- (aref cost (+ (* (- i0 1) m) (1- j))) (aref u i0) (aref v j))))
                     (when (< cur (aref minv j)) (setf (aref minv j) cur (aref way j) j0))
                     (when (< (aref minv j) delta) (setq delta (aref minv j) j1 j)))))
               (loop for j from 0 to m do
@@ -210,7 +210,7 @@
               (setq j0 j1)
               (when (= j0 0) (return))))))
       (let ((r (make-array n :initial-element nil)))
-        (loop for j from 1 to m do (when (> (aref p j) 0) (setf (aref r (- (aref p j) 1)) (- j 1))))
+        (loop for j from 1 to m do (when (> (aref p j) 0) (setf (aref r (- (aref p j) 1)) (1- j))))
         r)))
 
   (defun hid-solve (controls)

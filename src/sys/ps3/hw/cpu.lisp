@@ -69,7 +69,7 @@
     (declare (type u64 pa0))
     (if (= pa0 +no-pa+)
         0
-        (let ((pa1 (data-pa (wrap 64 (+ a (- sz 1))) 0)))
+        (let ((pa1 (data-pa (wrap 64 (+ a (1- sz))) 0)))
           (declare (type u64 pa1))
           (if (= pa1 +no-pa+)
               0
@@ -88,7 +88,7 @@
   (let ((pa0 (data-pa a 1)))
     (declare (type u64 pa0))
     (unless (= pa0 +no-pa+)
-      (let ((pa1 (data-pa (wrap 64 (+ a (- sz 1))) 1)))
+      (let ((pa1 (data-pa (wrap 64 (+ a (1- sz))) 1)))
         (declare (type u64 pa1))
         (unless (= pa1 +no-pa+)
           (let* ((n0 (- 4096 (logand a #xFFF)))
@@ -428,7 +428,7 @@
             (declare (type u32 b))
             (when (or (= b 0) (>= n 63)) (return))
             (mem-write 8 (+ *ux-path* n) b)
-            (setq n (+ n 1))))
+            (setq n (1+ n))))
         (say 2 "ps3:   open's path: " (text *ux-path* n)))))
   nil)
 
@@ -578,11 +578,11 @@
                        (budget (if (< now dec-tick) (min lim1 (- dec-tick now)) lim1))
                        (taken t-intrs))
                   (declare (type u64 now left lim1 budget) (type u32 taken))
-                  (when (and (>= now hdec-tick) (= (ppc-interrupt c #x980) 1)) (setq t-intrs (+ t-intrs 1)))
-                  (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq t-intrs (+ t-intrs 1)))
+                  (when (and (>= now hdec-tick) (= (ppc-interrupt c #x980) 1)) (setq t-intrs (1+ t-intrs)))
+                  (when (and (>= now dec-tick) (= (ppc-interrupt c #x900) 1)) (setq t-intrs (1+ t-intrs)))
                   ;; the IIC's external interrupt signal (iic.lisp), or LV1's IRQ state bitmap when *lv1-active* = 1
                   (when (and (= (if (= *lv1-active* 1) (lv1-irq-pending k) (iic-signal k)) 1) (= (ppc-interrupt c #x500) 1))
-                    (setq t-intrs (+ t-intrs 1)))
+                    (setq t-intrs (1+ t-intrs)))
                   ;; one that was delivered may still be there and enabled (the hypervisor decrementer's in problem
                   ;; state): it is looked at again before the next instruction, not after a run of blocks
                   (unless (= t-intrs taken) (setq budget 1))
@@ -622,7 +622,7 @@
                         (when (= stop 1) (return +cpu-stop+))
                         (when (= paused 1) (return +cpu-go+)))
                       (progn
-                        (setq t-faults (+ t-faults 1))
+                        (setq t-faults (1+ t-faults))
                         (with-hw-lock
                           (when (and (= (ppu-exc c) isa.ppc::+exc-syscall+) (logbitp 14 (ppu-msr c)) (logbitp 60 (ppu-msr c)))
                             (say-ux-call k c))

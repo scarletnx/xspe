@@ -69,9 +69,9 @@
   (let ((n 0) (go 1))
     (declare (type u32 n) (type u8 go))
     (loop while (= go 1) do
-      (cond ((or (> n max) (not (pf-ram-p a (+ n 1)))) (setq n +pf-no-string+ go 0))
+      (cond ((or (> n max) (not (pf-ram-p a (1+ n)))) (setq n +pf-no-string+ go 0))
             ((= (pf-r8 (+ a n)) 0) (setq go 0))
-            (t (setq n (+ n 1)))))
+            (t (setq n (1+ n)))))
     n))
 
 (defmacro pf-with-string ((len a max) call &body body)
@@ -94,7 +94,7 @@
         (declare (type u8 x y))
         (cond ((/= x y) (setq same 0 go 0))
               ((or (= x 0) (>= i 255)) (setq go 0))
-              (t (setq i (+ i 1))))))
+              (t (setq i (1+ i))))))
     (= same 1)))
 
 ;;; ---- items ---------------------------------------------------------------------------
@@ -147,7 +147,7 @@
     (declare (type u32 found i))
     (loop while (and (= found 0) (< i +pf-items+)) do
       (when (= (aref *pf-item-nodes* i) 0) (setq found i))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (when (= found 0) (pf-refuse "more than " (udec (- +pf-items+ 1)) " items"))
     found))
 
@@ -213,7 +213,7 @@
         (when (and (/= n 0) (= (pf-r8 (+ n 8)) subsys) (= (pf-r8 (+ n 9)) type)
                    (/= (pf-r32 (+ n 16)) 0) (pf-same-name-p (pf-r32 (+ n 16)) name))
           (setq found i)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     found))
 
 ;;; ---- folios ---------------------------------------------------------------------------
@@ -256,7 +256,7 @@
         (pf-node-name base name)
         (pf-item-adopt base)
         (dotimes (k slots)
-          (pf-w32 (- base (* 4 (+ k 1)))
-                  (pf-make-trap (logior #xF00000 (ash folio 16) (+ k 1)))))
+          (pf-w32 (- base (* 4 (1+ k)))
+                  (pf-make-trap (logior #xF00000 (ash folio 16) (1+ k)))))
         (setf (aref *pf-folio-bases* folio) base))))
   nil)

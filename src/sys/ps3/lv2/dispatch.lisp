@@ -342,7 +342,7 @@
           (t (let ((j *hle-unbound-count*))
                (setf (aref *hle-unbound-module* j) (wrap 16 module)
                      (aref *hle-unbound-nid* j) nid)
-               (setq *hle-unbound-count* (+ j 1))
+               (setq *hle-unbound-count* (1+ j))
                (hle-write-thunk (+ hle-function-count j))
                (+ hle-function-count j))))))
 

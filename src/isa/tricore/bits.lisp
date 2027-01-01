@@ -48,7 +48,7 @@
   (declare (type (unsigned-byte 32) x) (type (unsigned-byte 8) pos w) (type (unsigned-byte 1) sign))
   (let ((v (logand (ash x (- pos)) (- (ash 1 w) 1))))
     (declare (type (unsigned-byte 32) v))
-    (if (and (= sign 1) (> w 0) (= (bit-at v (- w 1)) 1))
+    (if (and (= sign 1) (> w 0) (= (bit-at v (1- w)) 1))
         (wrap 32 (- v (ash 1 w)))
         v)))
 
@@ -151,7 +151,7 @@
                      (cond ((and (not (,better hi lo)) (,better lo best))
                             (logior (ash (wrap 16 lo) 32) (ash ix 16) next))
                            ((and (,better hi lo) (,better hi best))
-                            (logior (ash (wrap 16 hi) 32) (ash (wrap 16 (+ ix 1)) 16) next))
+                            (logior (ash (wrap 16 hi) 32) (ash (wrap 16 (1+ ix)) 16) next))
                            (t (logior (logand e #x0000FFFFFFFF0000) next)))))))))
 (def-tc-ix (ixmax :s >) (ixmax-u :u >) (ixmin :s <) (ixmin-u :u <))
 
@@ -246,7 +246,7 @@
          (crc (logand (logxor (gd s3) inv) ones)))
     (declare (type (unsigned-byte 32) ctl ones gen data inv crc) (type (unsigned-byte 8) n m))
     (dotimes (i m)
-      (let ((top (logxor (bit-at crc (- n 1))
+      (let ((top (logxor (bit-at crc (1- n))
                          (bit-at data (if (= (bit-at ctl 8) 1) i (- m 1 i))))))
         (declare (type (unsigned-byte 1) top))
         (setq crc (logxor (logand (ash crc 1) ones) (if (= top 1) gen 0)))))

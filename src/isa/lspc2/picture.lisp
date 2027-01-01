@@ -34,7 +34,7 @@
     (:rank 1))
   (:sprites sprite (n 380 :last)
     (:when (> (cfg 0) 0))
-    (:let (s (+ n 1))
+    (:let (s (1+ n))
           (scb3 (slow (+ #x200 s)))
           (scb4 (slow (+ #x400 s)))
           (sticky (logbitp 6 scb3)))

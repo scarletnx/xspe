@@ -92,11 +92,11 @@
       (when (>= *wasm-at* *wv-end*) (wv-fail +wv-malformed+) (return 0))
       (let ((b (wasm-fetch-u8)))
         (declare (type u32 b))
-        (setq v (logior v (wrap 64 (ash (logand b 127) shift))) n (+ n 1) shift (+ shift 7))
+        (setq v (logior v (wrap 64 (ash (logand b 127) shift))) n (1+ n) shift (+ shift 7))
         (when (< b 128)
           ;; the last byte's bits past BITS are zero, or copies of the sign ([WASM3] 5.2.2)
           (when (= n most)
-            (let* ((over (- bits (* 7 (- most 1)) signed)) (top (ash b (- over))))
+            (let* ((over (- bits (* 7 (1- most)) signed)) (top (ash b (- over))))
               (declare (type u32 over top))
               (unless (or (= top 0) (and (= signed 1) (= top (ash 127 (- over)))))
                 (wv-fail +wv-malformed+))))
@@ -130,7 +130,7 @@
         (declare (type u32 b))
         (cond ((> more 0)
                (wv-need (<= low b high) +wv-malformed+)
-               (setq more (- more 1) low 128 high 191))
+               (setq more (1- more) low 128 high 191))
               ((< b 128))
               ((<= #xC2 b #xDF) (setq more 1))
               ((<= #xE0 b #xEF)
@@ -195,14 +195,14 @@
     (declare (type u32 n at))
     (let ((k 0))
       (declare (type u32 k))
-      (loop while (and (< k n) (wv-okay)) do (wv-valtype) (setq k (+ k 1))))
+      (loop while (and (< k n) (wv-okay)) do (wv-valtype) (setq k (1+ k))))
     (wv-seq n at)))
 
 (defun wv-labels ()
   "a vector of labels, passed over -> how many, and the first one's address"
   (let* ((n (wv-count)) (at *wasm-at*) (k 0))
     (declare (type u32 n at k))
-    (loop while (and (< k n) (wv-okay)) do (wv-u32) (setq k (+ k 1)))
+    (loop while (and (< k n) (wv-okay)) do (wv-u32) (setq k (1+ k)))
     (wv-seq n at)))
 
 ;;; ---- the index spaces ----------------------------------------------------------------------------------------
@@ -306,7 +306,7 @@
       (let ((v (wv-peek k)))
         (declare (type u32 v))
         (wv-need (or (= v 0) (= v (mem-read 8 (+ (wv-seq-at seq) (- n k 1))))))
-        (setq k (+ k 1)))))
+        (setq k (1+ k)))))
   nil)
 
 (defun wv-pop-seq (seq)
@@ -314,7 +314,7 @@
   (let ((n (wv-seq-n seq)))
     (declare (type u32 n))
     (loop while (and (> n 0) (wv-okay)) do
-      (setq n (- n 1))
+      (setq n (1- n))
       (wv-pop (mem-read 8 (+ (wv-seq-at seq) n)))))
   nil)
 
@@ -396,7 +396,7 @@
         (declare (type u64 types))
         (wv-need (= (wv-seq-n types) (wv-seq-n seq)))
         (when (wv-okay) (wv-match types))
-        (setq n (- n 1))))
+        (setq n (1- n))))
     (when (wv-okay) (setq *wasm-at* after)))
   nil)
 
@@ -640,7 +640,7 @@
       (let ((at *wv-top*))
         (declare (type u32 at))
         (mem-write 8 at type)
-        (setq *wv-top* (+ at 1))
+        (setq *wv-top* (1+ at))
         (wv-expression (wv-seq 1 at) 1)
         (setq *wv-top* at)))
   nil)
@@ -753,7 +753,7 @@
         (wv-results results)
         (mem-write 64 e params)
         (mem-write 64 (+ e 8) results)
-        (setf (aref *wv-n* +wv-types+) (+ k 1)))))
+        (setf (aref *wv-n* +wv-types+) (1+ k)))))
   nil)
 
 (defun wv-segment-kind ()

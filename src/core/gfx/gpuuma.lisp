@@ -308,7 +308,7 @@
         (model (gu-model u)))
     (declare (type u64 align) (type u8 mode model))
     (cond
-      ((or (= align 0) (/= (logand align (- align 1)) 0)) 0)
+      ((or (= align 0) (/= (logand align (1- align)) 0)) 0)
       ((= mode +gpuuma-mode-copy+) 0)
       ((= mode +gpuuma-mode-in-place+) 1)
       ((= model +gpuuma-model-copy+) 0)
@@ -331,7 +331,7 @@
               (aref (gu-drop-base u) dc) (aref (gu-base u) slot)
               (aref (gu-drop-size u) dc) (aref (gu-size u) slot)
               (aref (gu-drop-submit u) dc) sub
-              (gu-drop-count u) (+ dc 1))
+              (gu-drop-count u) (1+ dc))
         (when (> sub (gu-wait-submit u))
           (setf (gu-wait-submit u) sub)))))
   nil)
@@ -351,7 +351,7 @@
           (setf (gu-imported-bytes u) (- (gu-imported-bytes u) sz)))
         (setf (gu-imports-dropped u) (+ (gu-imports-dropped u) 1))
         (when (and (> cnt 0) (< pos cnt))
-          (let ((last-idx (- cnt 1)))
+          (let ((last-idx (1- cnt)))
             (declare (type u32 last-idx))
             (when (< pos last-idx)
               (let ((moved (aref (gu-active u) last-idx)))
@@ -370,7 +370,7 @@
       (let ((slot (logand (+ ns step) (- +gpuuma-max+ 1))))
         (declare (type u32 slot))
         (when (= (aref used slot) 0)
-          (setf (gu-next-slot u) (logand (+ slot 1) (- +gpuuma-max+ 1)))
+          (setf (gu-next-slot u) (logand (1+ slot) (- +gpuuma-max+ 1)))
           (return-from gpuuma-alloc-slot slot)))))
   +gpuuma-max+)
 
@@ -401,7 +401,7 @@
     (dotimes (i +gpuuma-front-cap+)
       (when (= (aref fused i) 1)
         (setf (aref tmp n) (aref fkey i))
-        (setq n (+ n 1)))
+        (setq n (1+ n)))
       (setf (aref fused i) 0
             (aref fkey i) 0))
     (setf (gu-front-count u) 0
@@ -420,7 +420,7 @@
                     (gu-front-count u) (+ (gu-front-count u) 1)
                     (gu-front-slots u) (+ (gu-front-slots u) 1))
               (return))
-            (setq idx (logand (+ idx 1) +gpuuma-front-mask+)))))))
+            (setq idx (logand (1+ idx) +gpuuma-front-mask+)))))))
   nil)
 
 (defun gpuuma-front-insert-page (u pg-num)
@@ -428,7 +428,7 @@
   ;; Compact tombstones when live + tombstones reaches load threshold
   (when (>= (gu-front-slots u) +gpuuma-front-prune-at+)
     (gpuuma-front-compact u))
-  (let ((key (+ pg-num 1))
+  (let ((key (1+ pg-num))
         (fkey (gu-front-key u))
         (fused (gu-front-used u))
         (first-tomb +gpuuma-front-cap+))
@@ -455,7 +455,7 @@
                (setq first-tomb idx)))
             ((and (= st 1) (= (aref fkey idx) key))
              (return-from gpuuma-front-insert-page nil))))
-        (setq idx (logand (+ idx 1) +gpuuma-front-mask+))))
+        (setq idx (logand (1+ idx) +gpuuma-front-mask+))))
     (when (< first-tomb +gpuuma-front-cap+)
       (setf (aref fkey first-tomb) key
             (aref fused first-tomb) 1
@@ -478,7 +478,7 @@
           (return-from gpuuma-front-page-p 1)))))
   (when (= (gu-front-count u) 0)
     (return-from gpuuma-front-page-p 0))
-  (let* ((last-byte (gpuuma-add-sat addr (- size 1)))
+  (let* ((last-byte (gpuuma-add-sat addr (1- size)))
          (p0 (ash addr (- (gu-page-shift u))))
          (p1 (ash last-byte (- (gu-page-shift u))))
          (span (+ (- p1 p0) 1))
@@ -491,7 +491,7 @@
           (declare (type u64 pg))
           (dotimes (k (the u32 span))
             (declare (ignore k))
-            (let* ((key (+ pg 1))
+            (let* ((key (1+ pg))
                    (idx (gpuuma-hash-page key)))
               (declare (type u64 key) (type u32 idx))
               (dotimes (step +gpuuma-front-cap+)
@@ -501,8 +501,8 @@
                   (when (= st 0) (return))
                   (when (and (= st 1) (= (aref fkey idx) key))
                     (return-from gpuuma-front-page-p 1)))
-                (setq idx (logand (+ idx 1) +gpuuma-front-mask+))))
-            (setq pg (+ pg 1)))
+                (setq idx (logand (1+ idx) +gpuuma-front-mask+))))
+            (setq pg (1+ pg)))
           0)
         (let ((k0 (+ p0 1))
               (k1 (+ p1 1)))
@@ -531,7 +531,7 @@
             (setf (gu-front-bulk-count u) (- (gu-front-bulk-count u) 1)))))))
   (when (= (gu-front-count u) 0)
     (return-from gpuuma-front-clear-range nil))
-  (let* ((last-byte (gpuuma-add-sat addr (- size 1)))
+  (let* ((last-byte (gpuuma-add-sat addr (1- size)))
          (k0 (+ (ash addr (- (gu-page-shift u))) 1))
          (k1 (+ (ash last-byte (- (gu-page-shift u))) 1))
          (fkey (gu-front-key u))
@@ -633,7 +633,7 @@
       (return-from gpuuma-plan +gpuuma-act-hit+)))
   ;; Compute 2 MiB window bounds clipped to [map-lo, map-hi) and aligned to import-align
   (let* ((align (gu-import-align u))
-         (amask (- align 1))
+         (amask (1- align))
          (wmask (- +gpuuma-window-bytes+ 1))
          (end (+ addr size))
          (wlo (logand addr (lognot wmask)))
@@ -710,7 +710,7 @@
             (progn
               (gpuuma-drop-push u slot)
               (gpuuma-remove-slot u slot))
-            (setq i (+ i 1))))))
+            (setq i (1+ i))))))
   ;; If still full, evict LRU slot
   (when (>= (gu-active-count u) +gpuuma-max+)
     (let ((victim (gpuuma-pick-lru-slot u)))
@@ -732,7 +732,7 @@
             (aref (gu-used u) slot) 1
             (aref (gu-active u) pos) slot
             (aref (gu-active-pos u) slot) pos
-            (gu-active-count u) (+ pos 1)
+            (gu-active-count u) (1+ pos)
             (gu-imports-made u) (+ (gu-imports-made u) 1)
             (gu-imported-bytes u) (+ (gu-imported-bytes u) size)
             (gu-plan-slot u) slot))
@@ -790,7 +790,7 @@
             (progn
               (gpuuma-drop-push u slot)
               (gpuuma-remove-slot u slot))
-            (setq i (+ i 1))))))
+            (setq i (1+ i))))))
   ;; Clear overlapping refused spans (backing pages are changing)
   (let ((rused (gu-ref-used u))
         (rbase (gu-ref-base u))
@@ -827,7 +827,7 @@
           (let ((sub (aref subs slot)))
             (declare (type u64 sub))
             (when (> sub wait-sub) (setq wait-sub sub))))))
-    (let* ((last-byte (gpuuma-add-sat addr (- size 1)))
+    (let* ((last-byte (gpuuma-add-sat addr (1- size)))
            (p0 (ash addr (- (gu-page-shift u))))
            (p1 (ash last-byte (- (gu-page-shift u))))
            (span (+ (- p1 p0) 1)))
@@ -838,7 +838,7 @@
             (dotimes (k (the u32 span))
               (declare (ignore k))
               (gpuuma-front-insert-page u pg)
-              (setq pg (+ pg 1))))
+              (setq pg (1+ pg))))
           (progn
             (gpuuma-invalidate u addr size)
             (let ((slot (gu-front-bulk-next u)))
@@ -848,7 +848,7 @@
               (setf (aref (gu-front-bulk-base u) slot) addr
                     (aref (gu-front-bulk-size u) slot) size
                     (aref (gu-front-bulk-used u) slot) 1
-                    (gu-front-bulk-next u) (logand (+ slot 1) 7))))))
+                    (gu-front-bulk-next u) (logand (1+ slot) 7))))))
     (when (> wait-sub 0)
       (setf (gu-front-waits u) (+ (gu-front-waits u) 1)))
     wait-sub))
@@ -872,7 +872,7 @@
             (progn
               (gpuuma-drop-push u slot)
               (gpuuma-remove-slot u slot))
-            (setq i (+ i 1)))))
+            (setq i (1+ i)))))
     (let ((rused (gu-ref-used u))
           (rexp (gu-ref-expire u)))
       (dotimes (j +gpuuma-refused-max+)

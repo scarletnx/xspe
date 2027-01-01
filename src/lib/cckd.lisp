@@ -84,7 +84,7 @@
 (defun cckd-id-p (hd a b c d)
   "the device header at flat HD has the id \"CKD_\" and the four bytes A B C D"
   (declare (type u32 hd a b c d))
-  (and (= (mem-read 8 hd) 67) (= (mem-read 8 (+ hd 1)) 75) (= (mem-read 8 (+ hd 2)) 68) (= (mem-read 8 (+ hd 3)) 95)
+  (and (= (mem-read 8 hd) 67) (= (mem-read 8 (1+ hd)) 75) (= (mem-read 8 (+ hd 2)) 68) (= (mem-read 8 (+ hd 3)) 95)
        (= (mem-read 8 (+ hd 4)) a) (= (mem-read 8 (+ hd 5)) b) (= (mem-read 8 (+ hd 6)) c)
        (= (mem-read 8 (+ hd 7)) d)))
 
@@ -146,7 +146,7 @@
                  (cyls (floor (floor body trksz) heads)))
             (declare (type s64 size) (type u64 body cyls))
             (when (or (= cyls 0) (> cyls #xFFFF) (/= (* cyls heads trksz) body)
-                      (and (/= highcyl 0) (/= highcyl (- cyls 1))))
+                      (and (/= highcyl 0) (/= highcyl (1- cyls))))
               (return-from cckd-open (cckd-refuse 6)))
             (setf (aref *cckd-kind* k) +cckd-raw+ (aref *cckd-cyls* k) (wrap 32 cyls)))
           (let ((ch (+ hd 512)))                      ; the compressed device header
@@ -165,7 +165,7 @@
                   (return-from cckd-open (cckd-refuse 6)))
                 (setf (aref *cckd-kind* k) +cckd-comp+ (aref *cckd-cyls* k) cyls (aref *cckd-null* k) nullfmt
                       (aref *cckd-n1* k) n1 (aref *cckd-l1* k) l1)))))
-      (setq *cckd-n* (+ k 1))
+      (setq *cckd-n* (1+ k))
       (sext 32 k))))
 
 ;;; ---- a track ------------------------------------------------------------------------------------
@@ -183,11 +183,11 @@
   (declare (type u32 k trk fmt ea))
   (let* ((heads (cckd-heads k)) (cyl (floor trk heads)) (head (mod trk heads)) (p (+ ea 5)))
     (declare (type u32 cyl head p))
-    (mem-write 8 ea 0) (mem-write 16 (+ ea 1) cyl :be) (mem-write 16 (+ ea 3) head :be)
+    (mem-write 8 ea 0) (mem-write 16 (1+ ea) cyl :be) (mem-write 16 (+ ea 3) head :be)
     (cckd-put-count p cyl head 0 0 8)
     (setq p (+ p 16))
     (cond ((= fmt 0) (cckd-put-count p cyl head 1 0 0) (setq p (+ p 8)))
-          ((= fmt 2) (dotimes (i 12) (cckd-put-count p cyl head (+ i 1) 0 4096) (setq p (+ p 8 4096)))))
+          ((= fmt 2) (dotimes (i 12) (cckd-put-count p cyl head (1+ i) 0 4096) (setq p (+ p 8 4096)))))
     (dotimes (i 8) (mem-write 8 (+ p i) #xFF))
     (- (+ p 8) ea)))
 
@@ -241,7 +241,7 @@
           (t (return-from cckd-comp-track 0)))
         (mem-write 8 ea 0)
         ;; the track's header names it (cckddasd.c cckd_cchh)
-        (let ((cyl (mem-read 16 (+ ea 1) :be)) (head (mem-read 16 (+ ea 3) :be)))
+        (let ((cyl (mem-read 16 (1+ ea) :be)) (head (mem-read 16 (+ ea 3) :be)))
           (declare (type u32 cyl head))
           (if (and (< cyl (cckd-cyls k)) (< head (cckd-heads k)) (= (+ (* cyl (cckd-heads k)) head) trk)) 1 0))))))
 

@@ -206,7 +206,7 @@
       (let ((s *css-count*))
         (setf (aref *css-map* addr) s (aref *css-addr* s) addr (aref *css-kind* s) kind
               (aref *css-unit* s) unit (aref *css-chan* (ash addr -8)) 1)
-        (setq *css-count* (+ s 1))
+        (setq *css-count* (1+ s))
         s)))
 
 (defun css-slot (addr)
@@ -332,7 +332,7 @@
              (setf (aref *css-busy* s) +busy-turn+ (aref *css-ccwa* s) a)
              (return-from css-run nil))
             (t
-             (setq prev-tic 0 turn (+ turn 1))
+             (setq prev-tic 0 turn (1+ turn))
              ;; the data chain: this CCW and each after it while CD is one (12-30)
              (let ((nseg 0) (total 0) (next (+ a 8)) (fl flags) (tic 0))
                (declare (type u32 nseg total next) (type u8 fl tic))
@@ -359,7 +359,7 @@
                                         (aref *seg-count* nseg) count
                                         (aref *seg-flags* nseg) fl
                                         (aref *seg-ccw* nseg) (+ next 8))
-                                  (setq nseg (+ nseg 1) total (+ total count) next (+ next 8))))))))
+                                  (setq nseg (1+ nseg) total (+ total count) next (+ next 8))))))))
                (dotimes (i nseg)
                  (when (/= (logand (aref *seg-flags* i) +f-pci+) 0) (setq pci 1)))
                (let* ((class (ccw-class cmd))
@@ -390,8 +390,8 @@
                      ;; the CCW the program is at: the one whose count is not used up, for the next takes over with
                      ;; the last byte (13-42); PAST the bytes up to its end. An immediate command moves no data: CD
                      ;; is ignored, its CCW's count is left (13-55)
-                     (loop while (and (not immed) (< (+ cur 1) nseg) (>= moved past))
-                           do (setq cur (+ cur 1) past (+ past (aref *seg-count* cur))))
+                     (loop while (and (not immed) (< (1+ cur) nseg) (>= moved past))
+                           do (setq cur (1+ cur) past (+ past (aref *seg-count* cur))))
                      ;; a read's or sense's data to storage, over the chain's CCWs
                      (when (and (= write 0) (not control) (> moved 0))
                        (let ((off 0) (left moved))
@@ -408,9 +408,9 @@
                      ;; incorrect length (13-41, 13-70): the CCW's count is not used up, or the device had more; not
                      ;; with SLI, which counts for nothing where data chaining was to go on; with a unit check too
                      (when (and (not immed) (or (/= moved past) (= (bit-at r 24) 1))
-                                (or (< (+ cur 1) nseg) (= (logand fl +f-sli+) 0)))
+                                (or (< (1+ cur) nseg) (= (logand fl +f-sli+) 0)))
                        (setq cs (logior cs +cs-il+)))
-                     (setq idle (if (and (> moved 0) (/= class +ccw-no-operation+)) 0 (+ idle 1)))
+                     (setq idle (if (and (> moved 0) (/= class +ccw-no-operation+)) 0 (1+ idle)))
                      (if (and (= (logand (if immed (aref *seg-flags* 0) fl) (logior +f-cc+ +f-cd+)) +f-cc+)
                               (= (logand us (logior +us-uc+ +us-ue+)) 0)
                               (= (logand cs +cs-il+) 0)

@@ -89,7 +89,7 @@
             ((< offset +vd-tex-base+)
              (let ((x (ldb (byte 10 1) offset)) (y (ldb (byte 10 11) offset)))
                (vd-lfb-write16 *vd-ref* x y (ldb (byte 16 0) v))
-               (vd-lfb-write16 *vd-ref* (+ x 1) y (ldb (byte 16 16) v))))
+               (vd-lfb-write16 *vd-ref* (1+ x) y (ldb (byte 16 16) v))))
             (t (vd-tex-write *vd-ref* offset v))))
   nil)
 
@@ -132,7 +132,7 @@
   (if (= *vd-card* 1)
       (host-vd-read32 offset)
       (let ((x (ldb (byte 10 1) offset)) (y (ldb (byte 10 11) offset)))
-        (logior (vd-lfb-read16 *vd-ref* x y) (ash (vd-lfb-read16 *vd-ref* (+ x 1) y) 16)))))
+        (logior (vd-lfb-read16 *vd-ref* x y) (ash (vd-lfb-read16 *vd-ref* (1+ x) y) 16)))))
 
 (defun vd-lfb-in16 (x y)
   "pixel (X, Y) of lfbMode's read buffer, 16 bits, through vd-lfb-in"
@@ -154,7 +154,7 @@
   (let ((clear 0))
     (declare (type u32 clear))
     (loop while (< clear 2)
-          do (setq clear (if (logbitp 9 (vd-in (vd-reg-at "status"))) 0 (+ clear 1)))))
+          do (setq clear (if (logbitp 9 (vd-in (vd-reg-at "status"))) 0 (1+ clear)))))
   nil)
 
 (defun vd-modify (offset clear set)
@@ -260,12 +260,12 @@
   (if (= *vd-scale* 2)
       (let ((sx (* 2 x)) (sy (* 2 y)) (w0 (* c0 #x10001)) (w1 (* c1 #x10001)))
         (declare (type u32 sx sy w0 w1))
-        (when (and (< (+ sx 3) +vd-screen-w+) (< (+ sy 1) +vd-screen-h+))
+        (when (and (< (+ sx 3) +vd-screen-w+) (< (1+ sy) +vd-screen-h+))
           (dotimes (r 2)
             (let ((a (+ +vd-lfb-base+ (ash (+ sy r) 11) (ash sx 1))))
               (vd-out a w0)
               (vd-out (+ a 4) w1)))))
-      (when (and (< (+ x 1) +vd-screen-w+) (< y +vd-screen-h+))
+      (when (and (< (1+ x) +vd-screen-w+) (< y +vd-screen-h+))
         (vd-out (+ +vd-lfb-base+ (ash y 11) (ash x 1)) (logior c0 (ash c1 16)))))
   nil)
 
@@ -418,7 +418,7 @@
   (declare (type s64 a d))
   (let* ((q (floor a d)) (m (- a (* q d))))
     (declare (type s64 q m))
-    (if (or (> (* 2 m) d) (and (= (* 2 m) d) (logbitp 0 q))) (+ q 1) q)))
+    (if (or (> (* 2 m) d) (and (= (* 2 m) d) (logbitp 0 q))) (1+ q) q)))
 
 (defun vd-tmu-reset ()
   "Clear TMU0 texture memory ring and upload deduplication cache."

@@ -56,9 +56,9 @@
                    (y (case vec-mode
                         (:sse nil)
                         (:avx-split
-                         (list :y (if perm (+ lat 1) lat) (* 2.0 rtp) (* 2 uops) ports :gcc))
+                         (list :y (if perm (1+ lat) lat) (* 2.0 rtp) (* 2 uops) ports :gcc))
                         ((:avx-native :avx512-split :avx512-native)
-                         (list :y (if perm (+ lat 1) lat) (if dbl (* 1.6 rtp) rtp) uops ports :gcc))))
+                         (list :y (if perm (1+ lat) lat) (if dbl (* 1.6 rtp) rtp) uops ports :gcc))))
                    (z (case vec-mode
                         (:avx512-split
                          (list :z (if perm (+ lat 3) lat) (* 2.0 (if dbl (* 1.6 rtp) rtp)) uops ports :gcc))

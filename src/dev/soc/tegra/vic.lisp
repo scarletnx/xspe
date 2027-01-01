@@ -79,7 +79,7 @@
   (let ((n (logand (- format 31) 3)))
     (cond ((= n 0) k)                                  ; A8B8G8R8
           ((= n 1) (if (= k 3) 3 (- 2 k)))             ; A8R8G8B8
-          ((= n 2) (if (= k 3) 0 (+ k 1)))             ; B8G8R8A8
+          ((= n 2) (if (= k 3) 0 (1+ k)))             ; B8G8R8A8
           (t (- 3 k)))))                               ; R8G8B8A8
 
 (defun tvic-plane (v p address pitch least blk height)
@@ -167,8 +167,8 @@
         (let ((u (if (= format 67) 1 0)) (cx (logand x #xFFFFFFFE)))
           (declare (type u32 u cx))
           (setf (aref rgb 0) (ash (tvic-byte v p x y) 2)
-                (aref rgb 1) (ash (tvic-byte v (+ p 1) (+ cx u) (ash y -1)) 2)
-                (aref rgb 2) (ash (tvic-byte v (+ p 1) (+ cx (- 1 u)) (ash y -1)) 2)
+                (aref rgb 1) (ash (tvic-byte v (1+ p) (+ cx u) (ash y -1)) 2)
+                (aref rgb 2) (ash (tvic-byte v (1+ p) (+ cx (- 1 u)) (ash y -1)) 2)
                 (aref rgb 3) planar))
         (let ((w (tvic-word v p x y)))
           (declare (type u32 w))
@@ -232,7 +232,7 @@
       (declare (type u32 bytes blk high dw dh xstep ystep))
       (tvic-plane v (* 2 s) (aref (tvic-methods v) (+ #x100 m)) (* bytes (+ 1 (vic-field v sc 64 14))) (* bytes sw) blk high)
       (tvic-plane v (+ (* 2 s) 1) (aref (tvic-methods v) (+ #x101 m)) (* 2 (+ 1 (vic-field v sc 96 14)))
-                  (* 2 (ash (+ sw 1) -1)) blk high)
+                  (* 2 (ash (1+ sw) -1)) blk high)
       (when (or (/= xstep #x10000) (/= ystep #x10000))
         (dev-refuse v 11 "tegra vic: the scaler's filter is not described: a scaled slot takes the nearest pixels"))
       (dotimes (j dh)
@@ -243,7 +243,7 @@
               (let ((x (+ dx0 i)) (sx (ash (+ x0 (* xstep i) (ash xstep -1)) -16)))
                 (declare (type u32 x sx))
                 (when (and (<= left x) (<= x right))
-                  (tvic-pixel v s sf at (if (< sx sw) sx (- sw 1)) (if (< sy sh) sy (- sh 1)))
+                  (tvic-pixel v s sf at (if (< sx sw) sx (1- sw)) (if (< sy sh) sy (1- sh)))
                   ;; AlphaFillMode (DXVA's): 0 opaque, 1 the background's
                   (cond ((= fill 0) (setf (aref (tvic-rgb v) 3) 1023))
                         ((= fill 1) (setf (aref (tvic-rgb v) 3) (vic-field v #x10 6 10))))
@@ -278,7 +278,7 @@
       (return-from tvic-execute nil))
     (tvic-plane v 16 (aref (tvic-methods v) #x1C8) (* bytes (+ 1 (if turn (vic-field v #x20 78 14) (vic-field v #x20 64 14)))) (* bytes row)
                 blk high)
-    (tvic-plane v 17 (aref (tvic-methods v) #x1C9) (* 2 (+ 1 (if turn (vic-field v #x20 110 14) (vic-field v #x20 96 14)))) (* 2 (ash (+ row 1) -1))
+    (tvic-plane v 17 (aref (tvic-methods v) #x1C9) (* 2 (+ 1 (if turn (vic-field v #x20 110 14) (vic-field v #x20 96 14)))) (* 2 (ash (1+ row) -1))
                 blk high)
     (when (and (<= left right) (<= top bottom))
       (dotimes (j (+ 1 (- bottom top)))

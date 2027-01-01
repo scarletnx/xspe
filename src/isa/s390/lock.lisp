@@ -78,10 +78,10 @@
      (when (and inreg (or (and (>= ,op 1) (= (logand r1 1) 1)) (and (= ,op 2) (= (logand r2 1) 1))))
        (raise :specification))
      (when (or (not inreg) (>= ,op 4)) (align-or-spec pl 7))
-     (align-or-spec a2 (- size 1))
+     (align-or-spec a2 (1- size))
      ;; the fourth operand: D4(B4) with operands in registers and no more than four of them, else in the list
      (when (and (/= ,op 1) (or (not inreg) (>= ,op 4))) (setq a4 (s390-mask-addr cpu (with-ar b2 (mem 64 (ea+ pl 72))))))
-     (when (/= ,op 1) (align-or-spec a4 (- size 1)))
+     (when (/= ,op 1) (align-or-spec a4 (1- size)))
      (if inreg
          (let ((cur (if (= ,kind 0) (mem 32 a2) (mem 64 a2))))
            (when (/= cur hi)
@@ -111,8 +111,8 @@
        (let* ((a6 (if (>= ,op 4) (s390-mask-addr cpu (with-ar b2 (mem 64 (ea+ pl 104)))) 0))
               (a8 (if (= ,op 5) (s390-mask-addr cpu (with-ar b2 (mem 64 (ea+ pl 136)))) 0)))
          (declare (type (unsigned-byte 64) a6 a8))
-         (align-or-spec a6 (- size 1))
-         (align-or-spec a8 (- size 1))
+         (align-or-spec a6 (1- size))
+         (align-or-spec a8 (1- size))
          (with-ar b2
            (cond ((= ,op 0)
                   (cond ((= ,kind 0) (set-g32 r2 (mem 32 a4)))
@@ -155,13 +155,13 @@
          (dotimes (i ,count)
            (when (= bad 0)
              (let ((a (s390-mask-addr cpu (mem 64 (ea+ pl (* 8 i))))) (v (ea+ pl (+ 64 (* i gap)))))
-               (when (= (mem= a v ,size) 0) (mem-copy v a ,size) (setq bad (+ i 1)))))))
+               (when (= (mem= a v ,size) 0) (mem-copy v a ,size) (setq bad (1+ i)))))))
        (if (/= bad 0)
            (progn (set-mem 8 (ea+ pl 48) bad) (set-cc 2))
            (progn
              ;; the first operand's store is the last one
              (dotimes (j ,count)
-               (let* ((i (if (= (+ j 1) ,count) 0 (+ j 1)))
+               (let* ((i (if (= (1+ j) ,count) 0 (1+ j)))
                       (a (s390-mask-addr cpu (mem 64 (ea+ pl (* 8 i))))) (v (ea+ pl (+ 64 (* i gap)))))
                  (cond ((= ,what 1) (mem-copy v a ,size))
                        ((= ,what 2) (mem-copy a v ,size))

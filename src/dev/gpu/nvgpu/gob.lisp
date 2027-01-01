@@ -176,7 +176,7 @@
                                   (t 4))))
                  (declare (type (unsigned-byte 32) align))
                  (when (> align 1)
-                   (setq step (min lrows (* (max 1 (floor (+ step (- align 1)) align)) align))))
+                   (setq step (min lrows (* (max 1 (floor (+ step (1- align)) align)) align))))
                  (loop while (and (> step align) (not (fits-whole step)))
                        do (let ((half (* (max 1 (floor (ash step -1) align)) align)))
                             (declare (type (unsigned-byte 32) half))

@@ -213,7 +213,7 @@
   `(let ((parts (if (= (bit-field ,command 29 3) 1) (let ((gfx (gpu-gfx ,p))) (- (gs immediate count) 2)) 1)))
      (declare (type u32 parts))
      (dotimes (part parts)
-       (setf (prim-i0 ,p) part (prim-i1 ,p) (+ part 1) (prim-i2 ,p) (+ part 2))
+       (setf (prim-i0 ,p) part (prim-i1 ,p) (1+ part) (prim-i2 ,p) (+ part 2))
        (px-setup-run ,p ,command)
        (let ((,from (max (sext 32 (prim-row0 ,p)) (the s32 (gpu-ay1 ,p)))) (,to (min (sext 32 (prim-row1 ,p)) (the s32 (+ (gpu-ay2 ,p) 1)))))
          (declare (type s32 ,from ,to))

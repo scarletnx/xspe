@@ -80,7 +80,7 @@
   (declare (type u8 c))
   (let* ((base (ash c 1))
          (c0 (aref *dmac-chcr* base))
-         (c1 (aref *dmac-chcr* (+ base 1))))
+         (c1 (aref *dmac-chcr* (1+ base))))
     (declare (type u8 base) (type u32 c0 c1))
     (cond ((= (logand c0 6) 6) 0)       ; TE=1 && IE=1 on Ch0
           ((= (logand c1 6) 6) 1)       ; TE=1 && IE=1 on Ch1
@@ -234,19 +234,19 @@
            (sat-write8 dar (sat-read8 sar))
            (setq sar (sh-dmac-step-addr sar sm 1)
                  dar (sh-dmac-step-addr dar dm 1)
-                 cnt (- cnt 1))))
+                 cnt (1- cnt))))
         (1
          (loop while (> cnt 0) do
            (sat-write16 dar (sat-read16 sar))
            (setq sar (sh-dmac-step-addr sar sm 2)
                  dar (sh-dmac-step-addr dar dm 2)
-                 cnt (- cnt 1))))
+                 cnt (1- cnt))))
         (2
          (loop while (> cnt 0) do
            (sat-write32 dar (sat-read32 sar))
            (setq sar (sh-dmac-step-addr sar sm 4)
                  dar (sh-dmac-step-addr dar dm 4)
-                 cnt (- cnt 1))))
+                 cnt (1- cnt))))
         (t
          ;; 16-byte burst: 4x32-bit read at SAR+0..+12 (SAR += 16), 4 writes stepping DAR by 0/+4/-4 [MEDNAFEN-SS]
          (let ((dmode (if (= dm 3) 2 dm)))
@@ -259,16 +259,16 @@
                (declare (type u32 w0 w1 w2 w3))
                (setq sar (wrap 32 (+ sar 16)))
                (sat-write32 dar w0)
-               (setq dar (sh-dmac-step-addr dar dmode 4) cnt (- cnt 1))
+               (setq dar (sh-dmac-step-addr dar dmode 4) cnt (1- cnt))
                (when (> cnt 0)
                  (sat-write32 dar w1)
-                 (setq dar (sh-dmac-step-addr dar dmode 4) cnt (- cnt 1)))
+                 (setq dar (sh-dmac-step-addr dar dmode 4) cnt (1- cnt)))
                (when (> cnt 0)
                  (sat-write32 dar w2)
-                 (setq dar (sh-dmac-step-addr dar dmode 4) cnt (- cnt 1)))
+                 (setq dar (sh-dmac-step-addr dar dmode 4) cnt (1- cnt)))
                (when (> cnt 0)
                  (sat-write32 dar w3)
-                 (setq dar (sh-dmac-step-addr dar dmode 4) cnt (- cnt 1))))))))
+                 (setq dar (sh-dmac-step-addr dar dmode 4) cnt (1- cnt))))))))
       (setq *dmac-busy* 0)
       (setf (aref *dmac-sar* idx) sar
             (aref *dmac-dar* idx) dar

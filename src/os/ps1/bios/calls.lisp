@@ -45,7 +45,7 @@
       (declare (type u32 i))
       (when (/= short 0)
         (loop while (and (/= (rd8 (+ short i)) 0) (= (logior (rd8 (+ name i)) 32) (rd8 (+ short i))) (< i 16))
-              do (setq i (+ i 1)))
+              do (setq i (1+ i)))
         (when (and (> i 0) (= (rd8 (+ short i)) 0)
                    (let ((c (rd8 (+ name i)))) (or (= c 58) (and (>= c 48) (<= c 57)))))
           (return-from dev-dcb d)))))
@@ -56,7 +56,7 @@
   (declare (type u32 name))
   (let ((i 0))
     (declare (type u32 i))
-    (loop while (and (/= (rd8 (+ name i)) 0) (/= (rd8 (+ name i)) 58) (< i 32)) do (setq i (+ i 1)))
+    (loop while (and (/= (rd8 (+ name i)) 0) (/= (rd8 (+ name i)) 58) (< i 32)) do (setq i (1+ i)))
     (if (= (rd8 (+ name i)) 58) (+ name i 1) name)))
 
 (defun dev-call (d func port a1 a2)
@@ -107,14 +107,14 @@
    the port of the FCB), then firstfile"
   (let* ((fcb (reg r-a0)) (d (rd32 (+ fcb #x1C))) (short (rd32 d)) (path (reg r-a1)) (o 0))
     (declare (type u32 o))
-    (loop while (and (/= (rd8 (+ short o)) 0) (< o 8)) do (wr8 (+ k-dev-name o) (rd8 (+ short o))) (setq o (+ o 1)))
+    (loop while (and (/= (rd8 (+ short o)) 0) (< o 8)) do (wr8 (+ k-dev-name o) (rd8 (+ short o))) (setq o (1+ o)))
     (when (= (rd32 (+ d 8)) #x80)
       (wr8 (+ k-dev-name o) (if (= (rd32 (+ fcb 4)) #x10) 49 48)) (wr8 (+ k-dev-name o 1) 48) (setq o (+ o 2)))
-    (wr8 (+ k-dev-name o) 58) (setq o (+ o 1))
+    (wr8 (+ k-dev-name o) 58) (setq o (1+ o))
     (let ((i 0))
       (declare (type u32 i))
       (loop while (and (/= (rd8 (+ path i)) 0) (< i 40))
-            do (wr8 (+ k-dev-name o) (rd8 (+ path i))) (setq o (+ o 1) i (+ i 1))))
+            do (wr8 (+ k-dev-name o) (rd8 (+ path i))) (setq o (1+ o) i (1+ i))))
     (wr8 (+ k-dev-name o) 0)
     (ret (f-firstfile (logior k-dev-name #x80000000) (reg r-a2))))
   0)
@@ -190,7 +190,7 @@
   (let ((base (fr 1)) (sz (fr 3)) (j (fr 6)))
     (if (>= (fr 5) (fr 2))
         (let ((ra (fr 7))) (fr-pop) (set-pc ra))
-        (set-call (fr 4) (+ base (* (- j 1) sz)) (+ base (* j sz)))))
+        (set-call (fr 4) (+ base (* (1- j) sz)) (+ base (* j sz)))))
   0)
 
 (defun qsort-resume ()
@@ -199,10 +199,10 @@
     (if (> (sext 32 (reg r-v0)) 0)
         (progn
           (dotimes (k sz)
-            (let ((x (rd8 (+ base (* (- j 1) sz) k))))
-              (wr8 (+ base (* (- j 1) sz) k) (rd8 (+ base (* j sz) k)))
+            (let ((x (rd8 (+ base (* (1- j) sz) k))))
+              (wr8 (+ base (* (1- j) sz) k) (rd8 (+ base (* j sz) k)))
               (wr8 (+ base (* j sz) k) x)))
-          (setf (fr 6) (- j 1))
+          (setf (fr 6) (1- j))
           (when (= (fr 6) 0)
             (setf (fr 5) (+ (fr 5) 1) (fr 6) (fr 5))))
         (setf (fr 5) (+ (fr 5) 1) (fr 6) (fr 5))))
@@ -273,13 +273,13 @@
 
 (defbios :a "strcat"
   (let ((d (+ a0 (g-strlen a0))) (s a1))
-    (loop (let ((c (rd8 s))) (wr8 d c) (setq d (+ d 1) s (+ s 1)) (when (= c 0) (return))))
+    (loop (let ((c (rd8 s))) (wr8 d c) (setq d (1+ d) s (1+ s)) (when (= c 0) (return))))
     (ret a0)))
 
 (defbios :a "strncat"
   (let ((d (+ a0 (g-strlen a0))) (s a1) (k a2))
     (loop while (> k 0) do
-      (let ((c (rd8 s))) (when (= c 0) (return)) (wr8 d c) (setq d (+ d 1) s (+ s 1) k (- k 1))))
+      (let ((c (rd8 s))) (when (= c 0) (return)) (wr8 d c) (setq d (1+ d) s (1+ s) k (1- k))))
     (wr8 d 0)
     (ret a0)))
 
@@ -291,15 +291,15 @@
 
 (defbios :a "strcpy"
   (let ((d a0) (s a1))
-    (loop (let ((c (rd8 s))) (wr8 d c) (setq d (+ d 1) s (+ s 1)) (when (= c 0) (return))))
+    (loop (let ((c (rd8 s))) (wr8 d c) (setq d (1+ d) s (1+ s)) (when (= c 0) (return))))
     (ret a0)))
 
 (defbios :a "strncpy"
   (let ((i 0))
     (declare (type u32 i))
     (loop while (< i a2) do
-      (let ((c (rd8 (+ a1 i)))) (wr8 (+ a0 i) c) (setq i (+ i 1)) (when (= c 0) (return))))
-    (loop while (< i a2) do (wr8 (+ a0 i) 0) (setq i (+ i 1)))
+      (let ((c (rd8 (+ a1 i)))) (wr8 (+ a0 i) c) (setq i (1+ i)) (when (= c 0) (return))))
+    (loop while (< i a2) do (wr8 (+ a0 i) 0) (setq i (1+ i)))
     (ret a0)))
 
 (defbios :a "strlen"
@@ -316,13 +316,13 @@
     (declare (type u32 s r))
     (loop while (/= (rd8 s) 0) do
       (when (g-in-set a1 (rd8 s)) (setq r s) (return))
-      (setq s (+ s 1)))
+      (setq s (1+ s)))
     (ret r)))
 
 (defbios :a ("strspn" "strcspn")
   (let ((s a0))
     (declare (type u32 s))
-    (loop while (and (/= (rd8 s) 0) (if (= n #x21) (g-in-set a1 (rd8 s)) (not (g-in-set a1 (rd8 s))))) do (setq s (+ s 1)))
+    (loop while (and (/= (rd8 s) 0) (if (= n #x21) (g-in-set a1 (rd8 s)) (not (g-in-set a1 (rd8 s))))) do (setq s (1+ s)))
     (ret (- s a0))))
 
 (defbios :a "strtok"
@@ -331,13 +331,13 @@
     (if (= s 0)
         (ret 0)
         (progn
-          (loop while (and (/= (rd8 s) 0) (g-in-set a1 (rd8 s))) do (setq s (+ s 1)))
+          (loop while (and (/= (rd8 s) 0) (g-in-set a1 (rd8 s))) do (setq s (1+ s)))
           (if (= (rd8 s) 0)
               (progn (setq *strtok-save* 0) (ret 0))
               (let ((tok s))
-                (loop while (and (/= (rd8 s) 0) (not (g-in-set a1 (rd8 s)))) do (setq s (+ s 1)))
+                (loop while (and (/= (rd8 s) 0) (not (g-in-set a1 (rd8 s)))) do (setq s (1+ s)))
                 (if (/= (rd8 s) 0)
-                    (progn (wr8 s 0) (setq *strtok-save* (+ s 1)))
+                    (progn (wr8 s 0) (setq *strtok-save* (1+ s)))
                     (setq *strtok-save* 0))
                 (ret tok)))))))
 
@@ -349,7 +349,7 @@
         (progn
           (loop while (/= (rd8 s) 0) do
             (when (= (g-strncmp s a1 nl) 0) (setq r s) (return))
-            (setq s (+ s 1)))
+            (setq s (1+ s)))
           (ret r)))))
 
 (defbios :a "toupper"
@@ -849,7 +849,7 @@
     (declare (type u32 prev cur guard))
     (loop while (and (/= cur 0) (< guard 64)) do
       (when (= cur a1) (wr32 prev (rd32 cur)) (return))
-      (setq prev cur cur (rd32 cur) guard (+ guard 1)))
+      (setq prev cur cur (rd32 cur) guard (1+ guard)))
     (ret 0)))
 
 (defbios :c "get_free_EvCB_slot"

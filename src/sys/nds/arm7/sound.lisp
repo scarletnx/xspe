@@ -247,9 +247,9 @@
                                (hex (snd-rd32 (+ list 20)) 8))
                           (snd-command cmd (snd-rd32 (+ list 8)) (snd-rd32 (+ list 12)) (snd-rd32 (+ list 16))
                                        (snd-rd32 (+ list 20)))
-                          (setq list next n (+ n 1))))
+                          (setq list next n (1+ n))))
                (unless (= *snd-shared* 0) (snd-wr32 *snd-shared* (wrap 32 (+ (snd-rd32 *snd-shared*) 1)))))
-             (setq qi (+ qi 1)))
+             (setq qi (1+ qi)))
     (setq *snd-queued* 0))
   nil)
 
@@ -312,7 +312,7 @@
 (defun sound-say-summary ()
   (let ((on 0))
     (declare (type u32 on))
-    (dotimes (i 16) (when (logbitp 0 (aref *q-flags* i)) (setq on (+ on 1))))
+    (dotimes (i 16) (when (logbitp 0 (aref *q-flags* i)) (setq on (1+ on))))
     (say 1 "arm7 sound: lists " (udec *snd-lists*) ", commands " (udec *snd-commands*) " (not described: "
          (udec *snd-unknown*) "), library version " (udec *snd-version*) ", sequences playing " (udec on)
          "; mixed samples " (udec *spu-samples*)))

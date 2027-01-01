@@ -196,7 +196,7 @@
         (progn
           (setq out (logand a (logxor (- (ash 1 n) 1) #xFFFFFFFF)))
           (dotimes (i n)
-            (when (logbitp i a) (setq out (logior out (ash 1 (- (- n 1) i))))))))
+            (when (logbitp i a) (setq out (logior out (ash 1 (- (1- n) i))))))))
     (score-r-write cpu rd out)))
 
 (defscore bitclr-c (:doc "Clear bit imm5 in ra, update N/Z")
@@ -267,14 +267,14 @@
 (defsemantics score32 score-do-srl ((a (unsigned-byte 32)) (s (unsigned-byte 8)) (flags-p boolean))
   (let* ((sh (logand s 31))
          (r (ash a (- sh)))
-         (c (if (= sh 0) (score-cond-c cpu) (if (logbitp (- sh 1) a) 1 0))))
+         (c (if (= sh 0) (score-cond-c cpu) (if (logbitp (1- sh) a) 1 0))))
     (when flags-p (score-set-nzc cpu r c))
     r))
 
 (defsemantics score32 score-do-sra ((a (unsigned-byte 32)) (s (unsigned-byte 8)) (flags-p boolean))
   (let* ((sh (logand s 31))
          (r (wrap 32 (ash (score-s32 a) (- sh))))
-         (c (if (= sh 0) (score-cond-c cpu) (if (logbitp (- sh 1) a) 1 0))))
+         (c (if (= sh 0) (score-cond-c cpu) (if (logbitp (1- sh) a) 1 0))))
     (when flags-p (score-set-nzc cpu r c))
     r))
 
@@ -302,7 +302,7 @@
                (w (logior (ash v (- sh)) (wrap 64 (ash v (- 33 sh))))))
           (setq r (wrap 32 w) c (ldb (byte 1 32) w)))
         (when (/= sh 0)
-          (setq c (if (logbitp (- sh 1) a) 1 0))
+          (setq c (if (logbitp (1- sh) a) 1 0))
           (setq r (wrap 32 (logior (ash a (- sh)) (ash a (- 32 sh)))))))
     (when flags-p (score-set-nzc cpu r c))
     r))

@@ -101,7 +101,7 @@
     (declare (type u32 r i))
     (loop while (and (= r 0) (< i +objects+))
           do (when (= (okind i) +o-free+) (setq r i))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
     (unless (= r 0)
       (setf (okind r) kind (aref *obj-refs* r) 0 (oa r) 0 (ob r) 0 (oc r) 0 (od r) 0
             (aref *obj-at* r) 0 (aref *obj-every* r) 0)
@@ -134,11 +134,11 @@
     (declare (type u32 r i))
     (loop while (and (= r 0) (< i +handles+))
           do (when (= (aref *h-obj* i) 0) (setq r i))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
     (if (= r 0)
         0
         (let ((g (+ (logand (aref *h-gen* r) #x3FFF) 1)))
-          (setf (aref *h-obj* r) (+ o 1) (aref *h-gen* r) g)
+          (setf (aref *h-obj* r) (1+ o) (aref *h-gen* r) g)
           (obj-ref o)
           (logior (ash g 9) r)))))
 

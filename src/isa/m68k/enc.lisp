@@ -43,5 +43,5 @@
   (declare (type (simple-array (unsigned-byte 8) (16384)) code)
            (type (unsigned-byte 32) pos) (type (unsigned-byte 16) word))
   (setf (aref code pos) (ldb (byte 8 8) word)
-        (aref code (+ pos 1)) (ldb (byte 8 0) word))
+        (aref code (1+ pos)) (ldb (byte 8 0) word))
   (+ pos 2))

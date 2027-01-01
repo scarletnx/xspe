@@ -130,11 +130,11 @@
     (put dif r) (cc-sub sz min sub r) (overflow-trap)))
 (def-int-family "inc~A" ((b 8) (w 16) (l 32)) (sum)
   (:doc "INCx sum.mx")
-  (let ((r (wrap sz (+ sum 1))))
+  (let ((r (wrap sz (1+ sum))))
     (put sum r) (cc-add sz sum 1 r) (overflow-trap)))
 (def-int-family "dec~A" ((b 8) (w 16) (l 32)) (dif)
   (:doc "DECx dif.mx")
-  (let ((r (wrap sz (- dif 1))))
+  (let ((r (wrap sz (1- dif))))
     (put dif r) (cc-sub sz dif 1 r) (overflow-trap)))
 
 (defvax adwc (add sum)
@@ -253,7 +253,7 @@
 ;; shifted out of the left differs from the sign
 (defmacro do-ash (sz cnt src dst)
   `(let* ((k (sext 8 ,cnt)) (x (sext ,sz ,src))
-          (p (if (>= k 0) (if (> k ,sz) (if (= x 0) 0 (ash x ,(+ sz 1))) (ash x k)) (ash x (max k ,(- sz)))))
+          (p (if (>= k 0) (if (> k ,sz) (if (= x 0) 0 (ash x ,(1+ sz))) (ash x k)) (ash x (max k ,(- sz)))))
           (r (wrap ,sz p)))
      (put ,dst r)
      (set-reg-fields psl n (msb ,sz r) z (zbit r) v (b2i (/= (sext ,sz r) p)) c 0)

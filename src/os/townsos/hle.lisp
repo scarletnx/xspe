@@ -228,7 +228,7 @@
         (declare (type u8 c))
         (when (or (= c os.dos:+string-end+) (= c 0)) (return))
         (towns-hw-putc c)
-        (setq p (wrap 32 (+ p 1)))))))
+        (setq p (wrap 32 (1+ p)))))))
 
 (deftowns-int dos-get-time
   ;; Get time (deterministic from frame count).

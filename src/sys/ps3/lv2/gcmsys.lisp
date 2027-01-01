@@ -569,7 +569,7 @@
       (dotimes (h 2)
         (let* ((head (+ lv2-rsx-driver-info #x10B8 (* h #x40)))
                (prev (mem-read 64 (+ head #x20)))
-               (next-t (if (> at prev) at (+ prev 1))))
+               (next-t (if (> at prev) at (1+ prev))))
           (mem-write 64 (+ head #x20) next-t)
           (mem-write 32 (+ head #x1C) (ldb (byte 32 0) tb))
           (mem-write 32 (+ head #x3C) (ldb (byte 32 32) tb))
@@ -974,9 +974,9 @@
   "the begin of the default command buffer's segment after the one CURRENT is in"
   (declare (type (unsigned-byte 32) current))
   (let ((k (floor (- current *gcm-io-address*) gcm-segment)))
-    (if (>= (+ k 1) *gcm-segments*)
+    (if (>= (1+ k) *gcm-segments*)
         (+ *gcm-io-address* #x1000)
-        (+ *gcm-io-address* (* (+ k 1) gcm-segment)))))
+        (+ *gcm-io-address* (* (1+ k) gcm-segment)))))
 
 (defun gcm-fifo-offset (ea)
   "the FIFO offset of EA: a local offset when the FIFO is in local memory, else its IO offset (#xFFFFFFFF if none)"
@@ -1006,7 +1006,7 @@
     (mem-write 32 current (logior #x20000000 (gcm-fifo-offset next)))    ; the old jump
     (guest-set cell-gcm-context-data begin context next)
     (guest-set cell-gcm-context-data current context next)
-    (guest-set cell-gcm-context-data end context (- (+ (logand next (lognot (- gcm-segment 1))) gcm-segment) 4))
+    (guest-set cell-gcm-context-data end context (- (+ (logand next (lognot (1- gcm-segment))) gcm-segment) 4))
     (gcm-trace "wrap" current next (if (rsx-work-threaded-p) *gcm-rsx-status* (rsx-status *gcm-rsx*)))
     cell_ok))
 
@@ -1034,7 +1034,7 @@
   (gcm-flush context)
   (let* ((next (gcm-next-segment (guest-ref cell-gcm-context-data current context)))
          (from (gcm-fifo-offset next))
-         (to (gcm-fifo-offset (+ (logand next (lognot (- gcm-segment 1))) gcm-segment)))
+         (to (gcm-fifo-offset (+ (logand next (lognot (1- gcm-segment))) gcm-segment)))
          (place (gcm-buffer-place (guest-ref cell-gcm-control get *gcm-control*))))
     (declare (type (unsigned-byte 32) from to place))
     (or (and (= (if (rsx-work-threaded-p) *gcm-rsx-status* (rsx-status *gcm-rsx*)) +rsx-idle+)
@@ -1445,7 +1445,7 @@
   (let ((r *gcm-rsx*))
     (setf (aref (rsx-display-offset r) id) offset (aref (rsx-display-pitch r) id) pitch
           (aref (rsx-display-width r) id) width (aref (rsx-display-height r) id) height)
-    (when (> (+ id 1) (rsx-display-count r)) (setf (rsx-display-count r) (+ id 1))))
+    (when (> (1+ id) (rsx-display-count r)) (setf (rsx-display-count r) (1+ id))))
   nil)
 
 (defhle "cellGcmSys" "cellGcmSetDisplayBuffer"
@@ -1535,7 +1535,7 @@
   (let ((i *gcm-flip-queue-read*) (buffer #xFF))
     (declare (type (unsigned-byte 32) i buffer))
     (loop while (and (= buffer #xFF) (/= i *gcm-flip-queue-write*)) do
-      (setq i (logand (+ i 1) 7))
+      (setq i (logand (1+ i) 7))
       (when (= i index) (setq buffer (aref *gcm-flip-queue* i))))
     (when (and (/= buffer #xFF) (= take 1)) (setq *gcm-flip-queue-read* (logand index 7)))
     buffer))
@@ -1581,7 +1581,7 @@
   (declare (type ppu cpu) (type (unsigned-byte 32) thunk))
   (let* ((th *thr-current*) (sp (aref *gcm-cb-sp* th)))
     (if (and (> sp 0) (= (wrap 32 (ppu-lr cpu)) thunk))
-        (let* ((s (+ (* th gcm-cb-depth) (- sp 1)))
+        (let* ((s (+ (* th gcm-cb-depth) (1- sp)))
                (op (aref *gcm-cb-op* s))
                (lr (aref *gcm-cb-lr* s))
                (context (aref *gcm-cb-ctx* s))
@@ -1589,7 +1589,7 @@
                (a1 (aref *gcm-cb-a1* s))
                (a2 (aref *gcm-cb-a2* s))
                (cb-res (wrap 32 (hle-gpr cpu 3))))
-          (setf (aref *gcm-cb-sp* th) (- sp 1)
+          (setf (aref *gcm-cb-sp* th) (1- sp)
                 (aref *gcm-cb-op* s) 0
                 (ppu-npc cpu) lr)
           (if (/= cb-res cell_ok)
@@ -1629,7 +1629,7 @@
                        (aref *gcm-cb-a0* s) a0
                        (aref *gcm-cb-a1* s) a1
                        (aref *gcm-cb-a2* s) a2
-                       (aref *gcm-cb-sp* th) (+ sp 1)))
+                       (aref *gcm-cb-sp* th) (1+ sp)))
                (hle-tail-call cpu cb thunk context words)
                gcm-room-deferred))))))
 
@@ -1791,9 +1791,9 @@
         ((or (>= location 2) (and (/= comp 0) (or (< comp 7) (> comp 12)))) cell_gcm_error_invalid_enum)
         (t
          (let ((t0 (+ *gcm-tile-info* (* index (guest-sizeof cell-gcm-tile-info))))
-               (last (if (= size 0) 0 (- size 1))))
+               (last (if (= size 0) 0 (1- size))))
            (guest-set cell-gcm-tile-info tile t0
-                      (logior (+ location 1) (ash bank 4) (ash (ash offset -16) 16) (ash location 31)))
+                      (logior (1+ location) (ash bank 4) (ash (ash offset -16) 16) (ash location 31)))
            (guest-set cell-gcm-tile-info limit t0
                       (logior (ash (ash (wrap 32 (+ offset last)) -16) 16) (ash location 31)))
            (guest-set cell-gcm-tile-info pitch t0 (ash (ash pitch -8) 8))
@@ -1875,8 +1875,8 @@
   "the smallest tile pitch that holds SIZE bytes (0 for 0 or above #x10000)"
   (declare (type (unsigned-byte 32) size))
   (dotimes (i 32 0)
-    (when (and (< (aref *gcm-tiled-pitches* i) size) (<= size (aref *gcm-tiled-pitches* (+ i 1))))
-      (return (aref *gcm-tiled-pitches* (+ i 1))))))
+    (when (and (< (aref *gcm-tiled-pitches* i) size) (<= size (aref *gcm-tiled-pitches* (1+ i))))
+      (return (aref *gcm-tiled-pitches* (1+ i))))))
 
 (defhle "cellGcmSys" "cellGcmGetTiledPitchSize" ((size u32))
   (:returns u32)

@@ -157,7 +157,7 @@
          (n (isa.rdp::rdp-cmd-len rdp)))
     (declare (type u32 n))
     (setf (aref (isa.rdp::rdp-cmd rdp) n) w
-          (isa.rdp::rdp-cmd-len rdp) (+ n 1))
+          (isa.rdp::rdp-cmd-len rdp) (1+ n))
     (when (>= (isa.rdp::rdp-cmd-len rdp) (isa.rdp::rdp-words (aref (isa.rdp::rdp-cmd rdp) 0)))
       (isa.rdp::rdp-run rdp)
       (setf (isa.rdp::rdp-cmd-len rdp) 0)))

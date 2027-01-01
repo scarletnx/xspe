@@ -116,7 +116,7 @@
       (setf (aref *ctx-gpr* (+ g r)) (aref (mips-gpr cpu) r)
             (aref *ctx-gpr* (+ g 32 r)) (aref (mips-gprhi cpu) r)
             (aref *ctx-fpr* (+ f r)) (aref (mips-fpr cpu) r)))
-    (setf (aref *ctx-misc* m) (mips-hi cpu) (aref *ctx-misc* (+ m 1)) (mips-lo cpu)
+    (setf (aref *ctx-misc* m) (mips-hi cpu) (aref *ctx-misc* (1+ m)) (mips-lo cpu)
           (aref *ctx-misc* (+ m 2)) (mips-hi1 cpu) (aref *ctx-misc* (+ m 3)) (mips-lo1 cpu)
           (aref *ctx-misc* (+ m 4)) (mips-sa cpu) (aref *ctx-misc* (+ m 5)) (mips-pc cpu)
           (aref *ctx-misc* (+ m 6)) (mips-npc cpu) (aref *ctx-misc* (+ m 7)) (mips-nnpc cpu)
@@ -132,7 +132,7 @@
       (setf (aref (mips-gpr cpu) r) (aref *ctx-gpr* (+ g r))
             (aref (mips-gprhi cpu) r) (aref *ctx-gpr* (+ g 32 r))
             (aref (mips-fpr cpu) r) (aref *ctx-fpr* (+ f r))))
-    (setf (mips-hi cpu) (aref *ctx-misc* m) (mips-lo cpu) (aref *ctx-misc* (+ m 1))
+    (setf (mips-hi cpu) (aref *ctx-misc* m) (mips-lo cpu) (aref *ctx-misc* (1+ m))
           (mips-hi1 cpu) (aref *ctx-misc* (+ m 2)) (mips-lo1 cpu) (aref *ctx-misc* (+ m 3))
           (mips-sa cpu) (ldb (byte 32 0) (aref *ctx-misc* (+ m 4)))
           (mips-pc cpu) (ldb (byte 32 0) (aref *ctx-misc* (+ m 5)))
@@ -263,7 +263,7 @@
     (loop for t1 from 1 below +max-thr+ do
       (when (and (or (= (aref *thr-status* t1) 4) (= (aref *thr-status* t1) 12)) (= (aref *thr-wait* t1) 2)
                  (= (aref *thr-wait-id* t1) id))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 ;;; ---- interrupt handlers ----------------------------------------------------------------------
@@ -427,8 +427,8 @@
     (when (and (= (aref *alarm-used* i) 1) (<= (aref *alarm-due* i) *ee-cycles*))
       (setf (aref *alarm-used* i) 0)
       (unless (= *cur* 0) (ctx-save 0))
-      (setq *in-irq* 1 *irq-kind* 3 *irq-cause* (+ i 1) *irq-status* (aref (mips-cop0 *ee*) 12))
-      (irq-call (aref *alarm-addr* i) (+ i 1) (logand (aref *alarm-time* i) #xFFFF) (aref *alarm-arg* i)
+      (setq *in-irq* 1 *irq-kind* 3 *irq-cause* (1+ i) *irq-status* (aref (mips-cop0 *ee*) 12))
+      (irq-call (aref *alarm-addr* i) (1+ i) (logand (aref *alarm-time* i) #xFFFF) (aref *alarm-arg* i)
                 (aref *alarm-gp* i))
       (return-from kern-interrupts t)))
   nil)
@@ -437,7 +437,7 @@
   "threads that exist"
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
-    (loop for id from 1 below +max-thr+ do (unless (= (aref *thr-status* id) 0) (setq n (+ n 1))))
+    (loop for id from 1 below +max-thr+ do (unless (= (aref *thr-status* id) 0) (setq n (1+ n))))
     n))
 
 (defun kern-say-threads ()

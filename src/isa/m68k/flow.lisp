@@ -183,7 +183,7 @@
                               (declare (type (unsigned-byte 32) i))
                               (loop while (< i argcnt)
                                     do (wr 8 (wrap 32 (+ new-sp i)) (rd 8 (wrap 32 (+ old-sp i))))
-                                       (setq i (+ i 1)))))
+                                       (setq i (1+ i)))))
                           (let ((sp (wrap 32 (- new-sp 24))))
                             (wr 16 sp (logior (ash opt 13) (ash typ 8) cur-al))
                             (wr 16 (wrap 32 (+ sp 2)) saved-ccr)

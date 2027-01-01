@@ -110,7 +110,7 @@
         (declare (type (unsigned-byte 64) x))
         (when (= x a) (setq r i) (return))
         (when (= x 0) (return))
-        (setq i (logand (+ i 1) (- cvm-max 1)))))
+        (setq i (logand (1+ i) (1- cvm-max)))))
     r))
 
 (defun cvm-add (a owner)
@@ -123,7 +123,7 @@
         (setf (aref *cvm-addr* i) a (aref *cvm-owner* i) owner (aref *cvm-depth* i) 1 (aref *cvm-contended* i) 0)
         (setq r i)
         (return))
-      (setq i (logand (+ i 1) (- cvm-max 1))))
+      (setq i (logand (1+ i) (1- cvm-max))))
     (when (and (= r cvm-max) (= *cvm-full-said* 0))
       (setq *cvm-full-said* 1)
       (say 0 "hooks: " (udec cvm-max) " mutexes of the C++ library are held at once (a limit of xspe, not of the "
@@ -137,7 +137,7 @@
   (let ((hole i) (j i))
     (declare (type (unsigned-byte 32) hole j))
     (dotimes (_ cvm-max)
-      (setq j (logand (+ j 1) (- cvm-max 1)))
+      (setq j (logand (1+ j) (1- cvm-max)))
       (when (= (aref *cvm-addr* j) 0) (return))
       (let ((h (cvm-home (aref *cvm-addr* j))))
         (declare (type (unsigned-byte 32) h))
@@ -263,7 +263,7 @@
         (declare (type (unsigned-byte 32) w))
         (when (= w thread-max) (return))
         (cvm-take w)
-        (setq n (+ n 1)))))
+        (setq n (1+ n)))))
   nil)
 
 (defun condvar-wait-on (cpu cv m usec timed-p)

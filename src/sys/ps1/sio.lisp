@@ -141,7 +141,7 @@
   "the device's answer to byte B -> the byte; *SIO-ACK* says whether it acknowledges"
   (declare (type u32 b))
   (let ((step *sio-step*) (port (if (logbitp 13 *sio-ctrl*) 1 0)))
-    (setq *sio-step* (+ step 1) *sio-ack* 0)
+    (setq *sio-step* (1+ step) *sio-ack* 0)
     (if (= step 0)
         (cond ((and (= b 1) (= port 0) (logbitp 32 (setq *pad-in* (host-hid-sample 0))))
                (setq *sio-dev* 1 *sio-ack* 1)

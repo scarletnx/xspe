@@ -27,7 +27,7 @@
   (dotimes (i n) (when (< (+ at i) 65536) (setf (aref *ckd-buf* (+ at i)) v)))
   nil)
 (defun put8 (at v) (declare (type u32 at v)) (when (< at 65536) (setf (aref *ckd-buf* at) (logand v #xFF))) nil)
-(defun put16 (at v) (declare (type u32 at v)) (put8 at (ash v -8)) (put8 (+ at 1) v))
+(defun put16 (at v) (declare (type u32 at v)) (put8 at (ash v -8)) (put8 (1+ at) v))
 (defun put32 (at v) (declare (type u32 at v)) (put16 at (ash v -16)) (put16 (+ at 2) (logand v #xFFFF)))
 (defun get8 (at) (declare (type u32 at)) (if (< at 65536) (aref *ckd-buf* at) 0))
 
@@ -104,7 +104,7 @@
     (declare (type u32 r))
     (loop while (and (< r +dv-count+)
                      (not (and (= (dv r +dv-type+) type) (<= cyls (+ (dv r +dv-cyls+) (dv r +dv-alt+))))))
-          do (setq r (+ r 1)))
+          do (setq r (1+ r)))
     (min r (- +dv-count+ 1))))
 
 (defun devid-bytes (row)

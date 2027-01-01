@@ -44,7 +44,7 @@
   (declare (type s32 v) (type u32 lim))
   (cond ((<= lim 1) 0)
         ((< v 0) 0)
-        ((>= v (the s32 lim)) (- lim 1))
+        ((>= v (the s32 lim)) (1- lim))
         (t (wrap 32 v))))
 
 (defun r700-tex-unclamped-lod (st w h coord-norm-mask)
@@ -74,7 +74,7 @@
 (defun r700-tex-clamp-lod (lod mips)
   "Clamp computed LOD to [0.0, max(0, mips - 1)]."
   (declare (type u32 lod mips))
-  (let ((hi (if (> mips 1) (int-to-f :f32 :rne (the u64 (- mips 1))) +r700-f32-zero+)))
+  (let ((hi (if (> mips 1) (int-to-f :f32 :rne (the u64 (1- mips))) +r700-f32-zero+)))
     (declare (type u32 hi))
     (r700-fmin-dx10 hi (r700-fmax-dx10 +r700-f32-zero+ lod))))
 
@@ -308,7 +308,7 @@
        (setq v0 (bits16-f32 (r700-endian-swap16 (r700-mem-read16 st addr) eswap))))
       (7  ; FMT_8_8
        (setq v0 (r700-unpack-u8 (r700-mem-read8 st addr) nfmt comp)
-             v1 (r700-unpack-u8 (r700-mem-read8 st (+ addr 1)) nfmt comp)))
+             v1 (r700-unpack-u8 (r700-mem-read8 st (1+ addr)) nfmt comp)))
       ((13 14) ; FMT_32 / FMT_32_FLOAT
        (setq v0 (r700-unpack-u32 (r700-endian-swap32 (r700-mem-read32 st addr) eswap) nfmt comp (b2i (= dfmt 14)))))
       (15 ; FMT_16_16
@@ -390,8 +390,8 @@
            (let* ((base-dw (+ first-dw (* b esize)))
                   (v0 (if (and (< base-dw max-dw) (> esize 0))
                           (r700-endian-swap32 (r700-mem-read st mem-op base-dw) eswap) 0))
-                  (v1 (if (and (< (+ base-dw 1) max-dw) (> esize 1))
-                          (r700-endian-swap32 (r700-mem-read st mem-op (+ base-dw 1)) eswap) 0))
+                  (v1 (if (and (< (1+ base-dw) max-dw) (> esize 1))
+                          (r700-endian-swap32 (r700-mem-read st mem-op (1+ base-dw)) eswap) 0))
                   (v2 (if (and (< (+ base-dw 2) max-dw) (> esize 2))
                           (r700-endian-swap32 (r700-mem-read st mem-op (+ base-dw 2)) eswap) 0))
                   (v3 (if (and (< (+ base-dw 3) max-dw) (> esize 3))
@@ -443,7 +443,7 @@
                (r700-fetch-swizzle-write st (+ dgpr b) drel
                                          (if (/= wx 0) 0 7) (if (/= wy 0) 1 7)
                                          (if (/= wz 0) 2 7) (if (/= ww 0) 3 7)
-                                         (aref lds base) (aref lds (+ base 1))
+                                         (aref lds base) (aref lds (1+ base))
                                          (aref lds (+ base 2)) (aref lds (+ base 3)) 1)))))
        1)
       (t
@@ -464,7 +464,7 @@
   (declare (type r700 st) (type u32 addr count))
   (let ((prog (r700-prog st))
         (plen (r700-prog-len st))
-        (n (+ count 1)))
+        (n (1+ count)))
     (declare (type u32 plen n))
     (dotimes (i n)
       (let ((dw (+ (* addr 2) (* i 4))))
@@ -473,7 +473,7 @@
           (r700-fault st 0 0)
           (return-from r700-exec-vtx-clause 0))
         (let* ((w0 (aref prog dw))
-               (w1 (aref prog (+ dw 1)))
+               (w1 (aref prog (1+ dw)))
                (w2 (aref prog (+ dw 2)))
                (vinst (r700-field vtx_word0 vtx_inst w0))
                (ok (case vinst
@@ -490,7 +490,7 @@
   (declare (type r700 st) (type u32 addr count))
   (let ((prog (r700-prog st))
         (plen (r700-prog-len st))
-        (n (+ count 1)))
+        (n (1+ count)))
     (declare (type u32 plen n))
     (dotimes (i n)
       (let ((dw (+ (* addr 2) (* i 4))))
@@ -499,7 +499,7 @@
           (r700-fault st 0 0)
           (return-from r700-exec-tex-clause 0))
         (let* ((w0 (aref prog dw))
-               (w1 (aref prog (+ dw 1)))
+               (w1 (aref prog (1+ dw)))
                (w2 (aref prog (+ dw 2)))
                (tinst (r700-field tex_word0 tex_inst w0)))
           (declare (type u32 w0 w1 w2) (type u8 tinst))

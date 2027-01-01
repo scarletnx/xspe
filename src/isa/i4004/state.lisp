@@ -60,7 +60,7 @@
          (b (with-isa (i4004) (mem 8 npc))))
     (declare (type (unsigned-byte 16) npc)
              (type (unsigned-byte 8) b))
-    (setf (i4004-npc cpu) (logand (+ npc 1) #xFFF))
+    (setf (i4004-npc cpu) (logand (1+ npc) #xFFF))
     (setf (i4004-cycles cpu) (+ (i4004-cycles cpu) 1))
     b))
 
@@ -70,14 +70,14 @@
   (let ((sp (i4004-sp cpu)))
     (declare (type (unsigned-byte 8) sp))
     (setf (aref (i4004-stack cpu) sp) (logand addr #xFFF))
-    (setf (i4004-sp cpu) (if (= sp 2) 0 (+ sp 1))))
+    (setf (i4004-sp cpu) (if (= sp 2) 0 (1+ sp))))
   0)
 
 (defun i4004-pop-pc (cpu)
   "Pop 12-bit return address from the 3-level hardware return stack."
   (declare (type i4004 cpu))
   (let* ((sp (i4004-sp cpu))
-         (prev (if (= sp 0) 2 (- sp 1))))
+         (prev (if (= sp 0) 2 (1- sp))))
     (declare (type (unsigned-byte 8) sp prev))
     (setf (i4004-sp cpu) prev)
     (logand (aref (i4004-stack cpu) prev) #xFFF)))

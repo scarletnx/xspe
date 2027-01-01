@@ -24,10 +24,10 @@
     (set-ref :str r 0 (lit "."))
     (loop while (< i 10) do
       (set-ref :str r i (lit ""))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (setq bytes (* 10 (size-of :str)))
     (setq i 0)
     (loop while (< i 14) do
       (set-uc r (+ bytes i) max)
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     r))

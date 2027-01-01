@@ -222,7 +222,7 @@
   (let* ((d (spc-fetch8 cpu))
          (v (logand (- (spc-dp-rd16 cpu d) 1) #xFFFF)))
     (spc-wr8 (spc-dp-addr cpu d) (logand v #xFF))
-    (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (ash v -8))
+    (spc-wr8 (spc-dp-addr cpu (logand (1+ d) #xFF)) (ash v -8))
     (spc-set-nz16 cpu v)
     (spc-add-cycles cpu 6)))
 
@@ -236,7 +236,7 @@
   (let* ((d (spc-fetch8 cpu))
          (v (logand (+ (spc-dp-rd16 cpu d) 1) #xFFFF)))
     (spc-wr8 (spc-dp-addr cpu d) (logand v #xFF))
-    (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (ash v -8))
+    (spc-wr8 (spc-dp-addr cpu (logand (1+ d) #xFF)) (ash v -8))
     (spc-set-nz16 cpu v)
     (spc-add-cycles cpu 6)))
 
@@ -296,7 +296,7 @@
 (defspc #xDA movw-dp-ya "MOVW dp, YA"
   (let ((d (spc-fetch8 cpu)))
     (spc-wr8 (spc-dp-addr cpu d) (spc700-a cpu))
-    (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (spc700-y cpu))
+    (spc-wr8 (spc-dp-addr cpu (logand (1+ d) #xFF)) (spc700-y cpu))
     (spc-add-cycles cpu 5)))
 
 (defspc #xEA not1 "NOT1 m.b"
@@ -503,13 +503,13 @@
 (defspc #xAF mov-xinc-a "MOV (X)+, A"
   (let ((x (spc700-x cpu)))
     (spc-wr8 (spc-dp-addr cpu x) (spc700-a cpu))
-    (setf (spc700-x cpu) (logand (+ x 1) #xFF))
+    (setf (spc700-x cpu) (logand (1+ x) #xFF))
     (spc-add-cycles cpu 4)))
 
 (defspc #xBF mov-a-xinc "MOV A, (X)+"
   (let ((x (spc700-x cpu)))
     (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu x)))
-          (spc700-x cpu) (logand (+ x 1) #xFF))
+          (spc700-x cpu) (logand (1+ x) #xFF))
     (spc-add-cycles cpu 4)))
 
 (defspc #xCF mul-ya "MUL YA"

@@ -126,7 +126,7 @@
         (px-init rdp 0 (aref (rdp-tail-seq rdp) k))
         (cond ((= n 0) (draw-fill-rect rdp (rdp-tail-rect rdp) -1 0))
               ((= k 0) (draw-fill-rect rdp (rdp-tail-rect rdp) (aref cut 1) #x7FFFFFFF))
-              (t (draw-fill-rect rdp (rdp-tail-rect rdp) (if (< k n) (aref cut (+ k 1)) 0) (aref cut k)))))
+              (t (draw-fill-rect rdp (rdp-tail-rect rdp) (if (< k n) (aref cut (1+ k)) 0) (aref cut k)))))
       (setf (rdp-env rdp) env)))
   nil)
 
@@ -181,7 +181,7 @@
     (loop while (< cur end) do
       (let ((n (rdp-cmd-len rdp)))
         (setf (aref (rdp-cmd rdp) n) (fetch-word rdp cur xbus)
-              (rdp-cmd-len rdp) (+ n 1))
+              (rdp-cmd-len rdp) (1+ n))
         (setq cur (+ cur 8))
         (when (>= (rdp-cmd-len rdp) (rdp-words (aref (rdp-cmd rdp) 0)))
           (rdp-run rdp)

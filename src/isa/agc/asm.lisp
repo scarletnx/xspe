@@ -32,7 +32,7 @@
                            do (let ((x (if (keywordp v)
                                            (or (cdr (assoc v labels)) (error "agc-assemble: no label ~S" v))
                                            v)))
-                                (when (string= (symbol-name f) "KP") (setq x (+ x 1)))
+                                (when (string= (symbol-name f) "KP") (setq x (1+ x)))
                                 (setq plist (list* (intern (symbol-name f) :keyword) x plist))))
                      (push (ldb (byte 15 0) (apply #'isa-encode 'agc name plist)) out)
                      (incf pc)))))

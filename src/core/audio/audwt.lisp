@@ -187,7 +187,7 @@
                      (logior (logand idx #xC0000) (logand (ash idx 1) #x3FFFE))
                      (logand (* idx 2) mask))))
           (declare (type u32 a))
-          (sext 16 (logior (aref mem (logand a mask)) (ash (aref mem (logand (+ a 1) mask)) 8)))))))
+          (sext 16 (logior (aref mem (logand a mask)) (ash (aref mem (logand (1+ a) mask)) 8)))))))
 
 (defun aud-wt-voice-sample (w v)
   "voice V's sample at its position, between two by the rule"
@@ -199,7 +199,7 @@
         (let ((f (logand (ash p (- 9 +wt-frac+)) 511)))
           (declare (type (unsigned-byte 9) f))
           (if (= f 0) s0
-              (ash (+ (* s0 (- 512 f)) (* (aud-wt-fetch w v (+ i 1)) f)) -9))))))
+              (ash (+ (* s0 (- 512 f)) (* (aud-wt-fetch w v (1+ i)) f)) -9))))))
 
 ;;; The loop rule, for a voice's position and for a ramp's level alike (the same mode bits): a move past the end
 ;;; (backward: the start) loops, the overshoot taken from the other end, or turns back (bidi), or stops the voice or

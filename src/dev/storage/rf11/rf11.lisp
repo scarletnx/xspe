@@ -58,12 +58,12 @@
 
 (defun rf-rd16 (r pa)
   (declare (type rf11 r) (type u64 pa))
-  (logior (rf11-dma-read8 r pa) (ash (rf11-dma-read8 r (+ pa 1)) 8)))
+  (logior (rf11-dma-read8 r pa) (ash (rf11-dma-read8 r (1+ pa)) 8)))
 
 (defun rf-wr16 (r pa v)
   (declare (type rf11 r) (type u64 pa) (type u32 v))
   (rf11-dma-write8 r pa (logand v #xFF))
-  (rf11-dma-write8 r (+ pa 1) (ldb (byte 8 8) v))
+  (rf11-dma-write8 r (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun rf-ensure-stage (r)
@@ -231,12 +231,12 @@
 
 (defun rc-rd16 (c pa)
   (declare (type rc11 c) (type u64 pa))
-  (logior (rc11-dma-read8 c pa) (ash (rc11-dma-read8 c (+ pa 1)) 8)))
+  (logior (rc11-dma-read8 c pa) (ash (rc11-dma-read8 c (1+ pa)) 8)))
 
 (defun rc-wr16 (c pa v)
   (declare (type rc11 c) (type u64 pa) (type u32 v))
   (rc11-dma-write8 c pa (logand v #xFF))
-  (rc11-dma-write8 c (+ pa 1) (ldb (byte 8 8) v))
+  (rc11-dma-write8 c (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun rc-ensure-stage (c)

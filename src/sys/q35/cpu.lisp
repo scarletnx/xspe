@@ -331,7 +331,7 @@
                        (setf (aref *trail* (logand (- *trail-at* 1) 255)) at))
                      (let ((r (cpu-step)))
                        (declare (type u32 r))
-                       (setq *ticks* (+ *ticks* 1) *insns* (+ *insns* 1) n (+ n 1))
+                       (setq *ticks* (+ *ticks* 1) *insns* (+ *insns* 1) n (1+ n))
                        (unless (= r +i386-ok+)
                          (say-stop r)
                          (setq *cpu-faulted* 1)

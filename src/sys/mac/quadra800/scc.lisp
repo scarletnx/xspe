@@ -79,7 +79,7 @@
       (let ((tail (logand (+ (aref *scc-rxh* c) cnt) 7)))
         (declare (type u8 tail))
         (setf (aref *scc-rxb* (+ (* c 8) tail)) b
-              (aref *scc-rxc* c) (+ cnt 1)
+              (aref *scc-rxc* c) (1+ cnt)
               (aref *scc-rr* (+ (* c 16) 0)) (logior (aref *scc-rr* (+ (* c 16) 0)) #x01))
         (scc-update-irq))))
   nil)
@@ -93,9 +93,9 @@
         (let* ((h (aref *scc-rxh* c))
                (b (aref *scc-rxb* (+ (* c 8) h))))
           (declare (type u8 h b))
-          (setf (aref *scc-rxh* c) (logand (+ h 1) 7)
-                (aref *scc-rxc* c) (- cnt 1))
-          (when (= (- cnt 1) 0)
+          (setf (aref *scc-rxh* c) (logand (1+ h) 7)
+                (aref *scc-rxc* c) (1- cnt))
+          (when (= (1- cnt) 0)
             (setf (aref *scc-rr* (+ (* c 16) 0)) (logand (aref *scc-rr* (+ (* c 16) 0)) #xFE)))
           (scc-update-irq)
           b))))
@@ -111,7 +111,7 @@
           (let ((tail (logand (+ (aref *scc-txh* c) cnt) 7)))
             (declare (type u8 tail))
             (setf (aref *scc-txb* (+ (* c 8) tail)) v
-                  (aref *scc-txc* c) (+ cnt 1))))))
+                  (aref *scc-txc* c) (1+ cnt))))))
   (scc-update-irq)
   nil)
 

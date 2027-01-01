@@ -86,7 +86,7 @@
         (let* ((pte (phys-rd 32 pte-pa)) (prot (bit-field pte 27 4))
                (lim (bit-field (if (= wrt 1) +prot-write+ +prot-read+) (* 4 prot) 4)))
           (cond ((= prot 1) (unpredictable +unpred-prot+) 0)
-                ((> (+ mode 1) lim) (mm-fault :protection va wbit))
+                ((> (1+ mode) lim) (mm-fault :protection va wbit))
                 ((= (bit-at pte 31) 0) (mm-fault :page-fault va wbit))
                 (t
                  (when (and (= wrt 1) (= (bit-at pte 26) 0))
@@ -130,7 +130,7 @@
                    (progn
                      (mcall translate va mode 1)
                      (exit-if-raised)
-                     (mcall translate (wrap 32 (+ va ,(- b 1))) mode 1)
+                     (mcall translate (wrap 32 (+ va ,(1- b))) mode 1)
                      (exit-if-raised)
                      (mcall ,whalf va (wrap ,(/ n 2) v) mode)
                      (mcall ,whalf (wrap 32 (+ va ,(/ b 2))) (bit-field v ,(/ n 2) ,(/ n 2)) mode)
@@ -169,4 +169,4 @@
                (lim (bit-field (if (= wrt 1) +prot-write+ +prot-read+) (* 4 prot) 4)))
           (if (= prot 1)
               (progn (unpredictable +unpred-prot+) 0)
-              (b2i (<= (+ mode 1) lim)))))))
+              (b2i (<= (1+ mode) lim)))))))

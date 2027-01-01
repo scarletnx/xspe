@@ -92,7 +92,7 @@
 ;; FPSCR[RN] as a primitive's rounding mode: RN is 0 nearest even, 1 toward
 ;; zero, 2 toward +infinity, 3 toward -infinity; the primitives count
 ;; :rne :rna :rtz :rup :rdn from 0
-(defmacro fpscr-rm () `(let ((rn (fpscr-rn))) (if (= rn 0) 0 (+ rn 1))))
+(defmacro fpscr-rm () `(let ((rn (fpscr-rn))) (if (= rn 0) 0 (1+ rn))))
 
 (defconstant +f64-qnan+ #x7FF8000000000000)   ; PowerPC's default NaN
 (defconstant +f64-inf+ #x7FF0000000000000)
@@ -473,7 +473,7 @@
 ;; gives the most negative integer, a value out of range the integer
 ;; nearest it (A.2, p. 141-143); both VXCVI, FR = FI = 0
 (defmacro fp-to-int (width rm)
-  (let ((lo (- (ash 1 (- width 1)))) (hi (- (ash 1 (- width 1)) 1)))
+  (let ((lo (- (ash 1 (1- width)))) (hi (- (ash 1 (1- width)) 1)))
     `(let* ((b (reg fpr frb))
             (rm ,(if (keywordp rm) (position rm *rounding-modes*) rm))
             (fpx 0)

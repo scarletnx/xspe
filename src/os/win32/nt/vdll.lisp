@@ -117,7 +117,7 @@
     (loop while (< lo hi)
           do (let* ((mid (floor (+ lo hi) 2)) (x (aref *vd-key* mid)))
                (cond ((= x key) (setq r mid lo hi))
-                     ((< x key) (setq lo (+ mid 1)))
+                     ((< x key) (setq lo (1+ mid)))
                      (t (setq hi mid)))))
     r))
 
@@ -241,7 +241,7 @@
                        (loop while (/= c 0)
                              do (setq c (vd-name-byte src))
                                 (mem-write 8 (+ f at) c)
-                                (setq at (+ at 1) src (+ src 1))))))))
+                                (setq at (1+ at) src (1+ src))))))))
              (setq r (pe-map f isize (+ path s) len))
              (when (>= r 0)
                ;; each function's names, for its messages (HLE-BOUND keeps the first a function got)

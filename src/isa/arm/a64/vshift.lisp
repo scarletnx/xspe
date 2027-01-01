@@ -156,7 +156,7 @@
 ;; byte SH of Vm's element, rounded where ROUND; saturated to esize bits
 ;; (QC) where SAT, unsigned where U
 (defmacro shl-reg (esize v y u round sat scalar)
-  (let ((r `(let ((s (max ,(- (+ esize 1)) (min (sext 8 (logand ,y #xFF)) ,esize))))
+  (let ((r `(let ((s (max ,(- (1+ esize)) (min (sext 8 (logand ,y #xFF)) ,esize))))
               (if (< s 0) (shr-int ,v (- s) ,round) (ash ,v s)))))
     (if sat `(satq ,esize ,r ,u ,scalar) r)))
 (defmacro shl-reg-body (vector u round sat)

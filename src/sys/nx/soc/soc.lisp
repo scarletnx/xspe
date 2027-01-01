@@ -713,7 +713,7 @@
   "the host's fingers or mouse on the panel (up to 4 simultaneous touches: panels 0, 2, 3, 4), looked at once
    a frame: 1280x720 are 15 to 1264 and 15 to 704 of the controller's units ([L4TDTS] max-real-coords, edge-offset)"
   (dotimes (id 4)
-    (let ((p (host-pointer (if (= id 0) 0 (+ id 1)))))
+    (let ((p (host-pointer (if (= id 0) 0 (1+ id)))))
       (declare (type u64 p))
       (fts-touch-finger (i2c-touch (ti2c-bus *i2c3*)) id (if (logbitp 32 p) 1 0)
                         (+ 15 (ash (* (ldb (byte 16 16) p) 1250) -16))
@@ -1052,7 +1052,7 @@
   (let ((w (dev-merge (dev-reg *car* #x058) v mask)))
     (if (logbitp 31 w)
         (let ((win (logand w #xF)))
-          (setf (dev-reg *car* #x05C) (logand (ash (* 38400000 (+ win 1)) -15) #xFFFF)
+          (setf (dev-reg *car* #x05C) (logand (ash (* 38400000 (1+ win)) -15) #xFFFF)
                 (dev-reg *car* #x058) (logand w #x7FFFFFFF)))
         (setf (dev-reg *car* #x058) w)))
   nil)
@@ -1249,7 +1249,7 @@
   "map T210 WDT_CFG.TMR_SRC (0..15) to *tmr-ptv* index (0..9), or 10 if none (UNVERIFIED live boot)"
   (declare (type u32 src))
   (cond ((= src 0) 9)
-        ((<= src 9) (- src 1))
+        ((<= src 9) (1- src))
         (t 10)))
 
 (defun wdt-tmr-expired (tmr-idx)
@@ -1268,7 +1268,7 @@
               (declare (type u32 cnt exp flags))
               (if (> cnt 1)
                   (setf (aref *wdt-status* i)
-                        (logior flags (ash exp 12) (ash (- cnt 1) 4)))
+                        (logior flags (ash exp 12) (ash (1- cnt) 4)))
                   (let* ((raw-per (ldb (byte 8 4) cfg))
                          (per (if (= raw-per 0) 1 raw-per)))
                     (declare (type u32 raw-per per))
@@ -1310,7 +1310,7 @@
                   (setq *tmr-irq* (logior *tmr-irq* (ash 1 i)))
                   (if (logbitp 30 ptv)
                       (let* ((rem (- step cnt 1))
-                             (period (+ reload 1))
+                             (period (1+ reload))
                              (fires (min 1024 (+ 1 (floor rem period)))))
                         (declare (type u32 rem period fires))
                         (setf (aref *tmr-cnt* i) (- reload (mod rem period)))
@@ -1421,7 +1421,7 @@
     :fields ((low 0 14) (event-flag 14 1 :w1c) (intr-flag 15 1 :w1c) (high 16 16)))
   (halt-cpu0-events #x00 :place (dev-reg *flow* #x00) :write ((flow-halt-events 0 #x00)))
   (halt-cpu-events (#x14 :count 3 :stride 8) :place (dev-reg *flow* (+ #x14 (* 8 i)))
-    :write ((flow-halt-events (+ 1 i) (+ #x14 (* 8 i)))))
+    :write ((flow-halt-events (1+ i) (+ #x14 (* 8 i)))))
   (halt-cop-events #x04 :place (dev-reg *flow* #x04)
     :write ((let ((nv (dev-reg *flow* #x04)))
               (setq *flow-cop-halt-reg* nv
@@ -1590,12 +1590,12 @@
                            (let ((v (soc-read32 apb)))
                              (unless (= pa +tmc-fault+)
                                (soc-watch-store pa n)
-                               (when (> n 1) (soc-watch-store (+ pa (- n 1)) 1))
+                               (when (> n 1) (soc-watch-store (+ pa (1- n)) 1))
                                (cond ((= n 4) (dev-dma-write32 pa v))
                                      ((= n 2) (wmem-write 16 pa v :le))
                                      (t (dotimes (i n) (dev-dma-write8 (+ pa i) (ldb (byte 8 (* 8 i)) v))))))))
                        (tapb-moved *apbdma* ch n)
-                       (setq guard (+ guard 1)))))))
+                       (setq guard (1+ guard)))))))
       (soc-serial))
     nil))
 
@@ -1849,7 +1849,7 @@
          (val (if (< addr 144) (aref *kfuse-keys* addr) 0)))
     (declare (type u32 addr val))
     (when (logbitp 16 *kfuse-keyaddr*)
-      (let ((next (if (< addr 143) (+ addr 1) 0)))
+      (let ((next (if (< addr 143) (1+ addr) 0)))
         (declare (type u32 next))
         (setq *kfuse-keyaddr* (logior (logand *kfuse-keyaddr* #x10000) next))))
     val))
@@ -1897,7 +1897,7 @@
             (setq *soc-said-n* (+ *soc-said-n* 1))
             (say 1 "nx soc: over " (udec +soc-said-max+) " registers have no device described: the others are not said"))
           (return-from soc-said-new-p nil))
-        (setq at (logand (+ at 1) (- +soc-said-size+ 1)))))
+        (setq at (logand (1+ at) (- +soc-said-size+ 1)))))
     nil))
 
 (defun soc-unmapped (pa)
@@ -2074,7 +2074,7 @@
   (unless (= pa #x60005010)
     (let ((last (* 3 (logand (- *soc-ring-n* 1) 63))))
       (unless (and (> *soc-ring-n* 0) (= (aref *soc-ring* last) (wrap 32 pa))
-                   (= (aref *soc-ring* (+ last 1)) v) (= (aref *soc-ring* (+ last 2)) w))
+                   (= (aref *soc-ring* (1+ last)) v) (= (aref *soc-ring* (+ last 2)) w))
         (let ((k (* 3 (logand *soc-ring-n* 63))))
           ;; --log 2: an access to the APE's space (702C_0000h-702F_FFFFh, no device of it described), a
           ;; run of the same access said once
@@ -2087,7 +2087,7 @@
             (if (= w 1)
                 (say 2 "nx soc: XUSB write " (hex pa 8) " " (hex v 8))
                 (say 2 "nx soc: XUSB read " (hex pa 8) " " (hex v 8))))
-          (setf (aref *soc-ring* k) (wrap 32 pa) (aref *soc-ring* (+ k 1)) v (aref *soc-ring* (+ k 2)) w)
+          (setf (aref *soc-ring* k) (wrap 32 pa) (aref *soc-ring* (1+ k)) v (aref *soc-ring* (+ k 2)) w)
           (setq *soc-ring-n* (+ *soc-ring-n* 1))))))
   nil)
 
@@ -2097,7 +2097,7 @@
     (dotimes (j n)
       (let ((k (* 3 (logand (+ (- *soc-ring-n* n) j) 63))))
         (say 0 "  " (udec (aref *soc-ring* (+ k 2))) " " (hex (aref *soc-ring* k) 8) " "
-             (hex (aref *soc-ring* (+ k 1)) 8)))))
+             (hex (aref *soc-ring* (1+ k)) 8)))))
   nil)
 
 (defun soc-tsec-keys ()
@@ -2119,7 +2119,7 @@
   (if (or (= *soc-irom-loaded* 0) (soc-irom-disabled-p) (> (+ off 3) (- +irom-size+ 1)))
       0
       (let ((w (logior (aref *soc-irom* off)
-                       (ash (aref *soc-irom* (+ off 1)) 8)
+                       (ash (aref *soc-irom* (1+ off)) 8)
                        (ash (aref *soc-irom* (+ off 2)) 16)
                        (ash (aref *soc-irom* (+ off 3)) 24)))
             (sel (dev-reg *ipatch* #x00)))
@@ -2232,7 +2232,7 @@
             (setq *soc-tz-said-n* (+ *soc-tz-said-n* 1))
             (say 1 "nx soc: over " (udec +soc-tz-said-max+) " TrustZone accesses denied: the others are not said"))
           (return-from soc-tz-said-new-p nil))
-        (setq at (logand (+ at 1) (- +soc-tz-said-size+ 1)))))
+        (setq at (logand (1+ at) (- +soc-tz-said-size+ 1)))))
     nil))
 
 (defun soc-tz-say-denied (pa kind write-p)

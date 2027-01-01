@@ -55,7 +55,7 @@
                           ;; repeat: loop while RPC > 0, decrementing RPC
                           (let ((rpc (aref (mep-cr cpu) +cr-rpc+)))
                             (if (> rpc 0)
-                                (setf (aref (mep-cr cpu) +cr-rpc+) (- rpc 1)
+                                (setf (aref (mep-cr cpu) +cr-rpc+) (1- rpc)
                                       (mep-npc cpu) (aref (mep-cr cpu) +cr-rpb+))
                                 (setf (mep-rep-active cpu) 0)))))))
                 (step-end)))

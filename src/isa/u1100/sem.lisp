@@ -42,7 +42,7 @@
 (defmacro refuse (kind) `(progn (raise ,kind :address insn) (branch-to (insn-pc))))
 (defmacro a72 () `(oc72 (ga) (ga1)))
 (defmacro put-a72 (v) `(let ((v ,v)) (put-a (wrap 36 (ash v -36))) (put-a1 (wrap 36 v))))
-(defmacro u72 () `(let ((u (eff-addr))) (oc72 (u11-read cpu u (ab)) (u11-read cpu (+ u 1) (ab)))))
+(defmacro u72 () `(let ((u (eff-addr))) (oc72 (u11-read cpu u (ab)) (u11-read cpu (1+ u) (ab)))))
 
 ;;; ---- the table ---------------------------------------------------------------------------
 ;;;
@@ -153,7 +153,7 @@
 (defu11 da #o71 #o10 (:only :u1108) (put-a72 (u11-add72 cpu (a72) (u72))))
 (defu11 dan #o71 #o11 (:only :u1108) (put-a72 (u11-add72 cpu (a72) (oc72-neg (u72)))))
 (defu11 ds #o71 #o12 (:only :u1108)
-  (let ((u (eff-addr))) (u11-write cpu u (ab) (ga)) (u11-write cpu (+ u 1) (ab) (ga1))))
+  (let ((u (eff-addr))) (u11-write cpu u (ab) (ga)) (u11-write cpu (1+ u) (ab) (ga1))))
 (defu11 dl #o71 #o13 (:only :u1108) (put-a72 (u72)))
 (defu11 dln #o71 #o14 (:only :u1108) (put-a72 (oc72-neg (u72))))
 (defu11 dlm #o71 #o15 (:only :u1108)
@@ -171,7 +171,7 @@
         (when (= (u1100-exc cpu) 0)
           (u11-write cpu u (ab) nv)
           (when (= (u1100-exc cpu) 0)
-            (branch-to (+ u 1))))))))
+            (branch-to (1+ u))))))))
 (defu11 jps #o72 2 (let ((v (ga))) (put-a (u11-rot v 1 36)) (when (= (bit-at v 35) 0) (branch-to (eff-addr)))))
 (defu11 jns #o72 3 (let ((v (ga))) (put-a (u11-rot v 1 36)) (when (= (bit-at v 35) 1) (branch-to (eff-addr)))))
 (defu11 ah #o72 4 (put-a (u11-fields (ga) (opnd) 18 0)))

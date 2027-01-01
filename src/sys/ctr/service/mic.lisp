@@ -63,7 +63,7 @@
   (when (and (/= *mic-block* 0) (>= *mic-shared-size* 4) (<= *mic-start* (- *mic-shared-size* 4)))
     (let* ((va (block-va *mic-block*)) (room (min *mic-size* (- *mic-shared-size* 4 *mic-start*)))
            (wide (logand *mic-encoding* 1)) (signed (logand *mic-encoding* 2))
-           (bytes (* units +mic-unit+ (+ wide 1))) (full nil))
+           (bytes (* units +mic-unit+ (1+ wide))) (full nil))
       (declare (type u32 va room wide signed bytes))
       (dotimes (k bytes)
         (when (< *mic-offset* room)

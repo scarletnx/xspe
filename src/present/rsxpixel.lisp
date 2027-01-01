@@ -156,7 +156,7 @@
 (defun present-raster-pipeline-drop (pipe)
   "the program PIPE is not wanted any more: its number and its room are free -> 1, or 0 when there is none"
   (declare (type u64 pipe))
-  (let ((p (wrap 32 (- pipe 1))))
+  (let ((p (wrap 32 (1- pipe))))
     (declare (type u32 p))
     (when (or (>= p *rsxp-n*) (= (aref *rsxp-bytes* p) 0)) (return-from present-raster-pipeline-drop 0))
     ;; a draw that was not submitted yet still reads it. If that list fails, its picture is the processor's (PRESENT-RASTER-TAKEN)
@@ -187,12 +187,12 @@
     (setf (aref *rsxp-off* p) off (aref *rsxp-bytes* p) bytes (aref *rsxp-registers* p) (max 2 isel::*grx-registers*) (aref *rsxp-patch0* p) patch0
           (aref *rsxp-npatch* p) np (aref *rsxp-code0* p) code0 (aref *rsxp-ncode* p) *sxf-ncode* (aref *rsxp-in-batch* p) 0
           (aref *rsxp-aparts* p) *sxf-aparts*)
-    (setq *sx-no-room* 0 *rsxp-n* (max *rsxp-n* (+ p 1)))
+    (setq *sx-no-room* 0 *rsxp-n* (max *rsxp-n* (1+ p)))
     ;; the vertex program is made in the same graph: after the last word of this one was taken
     (when (= (rsxr-ensure-vp 1) 0)
       (setf (aref *rsxp-bytes* p) 0 (aref *rsxp-npatch* p) 0 (aref *rsxp-ncode* p) 0) ; the number and the room are free again
       (return-from present-raster-module-place 0))
-    (+ p 1)))
+    (1+ p)))
 
 (defun present-raster-no-room-say ()
   "why PRESENT-RASTER-MODULE-PLACE found no room, once nothing is left to drop"
@@ -200,7 +200,7 @@
     (declare (type u32 n bytes patches code))
     (dotimes (p *rsxp-n*)
       (when (/= (aref *rsxp-bytes* p) 0)
-        (setq n (+ n 1) bytes (+ bytes (aref *rsxp-bytes* p)) patches (+ patches (aref *rsxp-npatch* p)) code (+ code (aref *rsxp-ncode* p)))))
+        (setq n (1+ n) bytes (+ bytes (aref *rsxp-bytes* p)) patches (+ patches (aref *rsxp-npatch* p)) code (+ code (aref *rsxp-ncode* p)))))
     (incf *rsxp-refused*)
     (host-write-string "present: rsx: no room for another program beside the ") (host-write-udec n) (host-write-string " of ") (host-write-udec +rsxp-pipes+)
     (host-write-string " kept: bytes ") (host-write-udec bytes) (host-write-string " + ") (host-write-udec (* 16 *rsxp-last*)) (host-write-string " of ")
@@ -275,7 +275,7 @@
              (host-write-string ": ")
              (host-write-string (case which (0 "a picture's draws") (1 "the copy that reads a picture back") (t "the state that draws begin with")))
              (host-write-string ", ") (host-write-udec n) (host-write-string " words; the next picture tries again")
-             (when (= (+ said 1) +rsxp-tell+) (host-write-string " (further failures are only counted)"))
+             (when (= (1+ said) +rsxp-tell+) (host-write-string " (further failures are only counted)"))
              (host-newline)))
           ((/= *rsxp-failing* 0)
            (when (<= said +rsxp-tell+)
@@ -427,7 +427,7 @@
 (defun rsxp-draw (pipe at w h)
   "PRESENT-RASTER-DISPATCH's draw into the FIFO -> 1, or 0"
   (declare (type u64 pipe) (type u32 at w h))
-  (let ((p (wrap 32 (- pipe 1))) (block (ash (- at *rsxp-at*) -2)) (voff 0) (x 0) (y 0))
+  (let ((p (wrap 32 (1- pipe))) (block (ash (- at *rsxp-at*) -2)) (voff 0) (x 0) (y 0))
     (declare (type u32 p block voff x y))
     (when (or (= *rsxp-open* 0) (>= p *rsxp-n*) (= w 0) (= h 0) (> (+ block 256) +rsxp-block-words+)) (return-from rsxp-draw 0))
     (when (= (rsxp-ready) 0) (return-from rsxp-draw 0))
@@ -450,7 +450,7 @@
   (setq *rsxp-apart-off* 0)
   (when (or (= *rsxp-open* 0) (= w 0) (= h 0) (> w +sxf-places+) (> h +sxf-places+)) (return-from present-raster-apart 0))
   ;; powers of two, so that a pixel's place is a whole number over the size in a float, exactly. A surface's row has 64 bytes at least
-  (let* ((tw (ash 1 (integer-length (- (max w 16) 1)))) (th (ash 1 (integer-length (- h 1)))) (bytes (* 4 tw th)) (end (logand *rsxr-sf-limit* (lognot 63)))
+  (let* ((tw (ash 1 (integer-length (- (max w 16) 1)))) (th (ash 1 (integer-length (1- h)))) (bytes (* 4 tw th)) (end (logand *rsxr-sf-limit* (lognot 63)))
          (out (max *rsxp-out-bytes* (* (rsxr-align64 (* 4 out-w)) out-h))))
     (declare (type u32 tw th bytes end out))
     (when (or (> tw isa.rsx:+rsx-hd-max-surf-w+) (> th isa.rsx:+rsx-hd-max-surf-h+) (> (+ bytes out) (- end *rsxr-sf-base*))) (return-from present-raster-apart 0))
@@ -461,7 +461,7 @@
   "the rectangles from now on (PRESENT-RASTER-SPAN) are by the program PIPE with the block at AT; BEGUN 0: the picture apart is empty
    first -> 1, or 0: then no draw of the picture is sent"
   (declare (type u64 pipe) (type u32 at begun))
-  (let ((p (wrap 32 (- pipe 1))) (block (ash (- at *rsxp-at*) -2)))
+  (let ((p (wrap 32 (1- pipe))) (block (ash (- at *rsxp-at*) -2)))
     (declare (type u32 p block))
     (when (or (= *rsxp-apart-off* 0) (>= p *rsxp-n*) (> (+ block 256) +rsxp-block-words+) (= (rsxp-ready) 0))
       (return-from present-raster-spans-begin (rsxp-given-up)))

@@ -675,7 +675,7 @@
 (defsm53 vadd (:doc "VADD")
   (video-exec nil b55 b54 0
     (let ((r (case f56w2 (1 (- left right)) (2 (- right left)) (t (+ left right)))))
-      (if (= f56w2 3) (+ r 1) r))))
+      (if (= f56w2 3) (1+ r) r))))
 
 (defsm53 vabsdiff (:doc "VABSDIFF")
   (video-exec nil b55 b54 0

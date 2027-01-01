@@ -254,7 +254,7 @@
   (let ((a (aref (spu2-tsa s) core)))
     (setf (aref (spu2-ram s) a) (logand h #xFFFF))
     (touch s a)
-    (setf (aref (spu2-tsa s) core) (logand (+ a 1) #xFFFFF)))
+    (setf (aref (spu2-tsa s) core) (logand (1+ a) #xFFFFF)))
   nil)
 
 ;;; ---- the voices ---------------------------------------------------------------------------
@@ -287,7 +287,7 @@
     (touch-block s a)
     (setf (aref (spuv-flags b) v) fl)
     (setf (aref buf o) (aref buf (+ o 28))
-          (aref buf (+ o 1)) (aref buf (+ o 29))
+          (aref buf (1+ o)) (aref buf (+ o 29))
           (aref buf (+ o 2)) (aref buf (+ o 30)))
     (with-adpcm (xa hdr (logand (ash hdr -4) 7)) (p1 p2)
       (dotimes (j 7)
@@ -295,7 +295,7 @@
               (dst (+ o 3 (* 4 j))))
           (declare (type (unsigned-byte 32) h dst))
           (setf (aref buf dst) (adpcm-next h)
-                (aref buf (+ dst 1)) (adpcm-next (ash h -4))
+                (aref buf (1+ dst)) (adpcm-next (ash h -4))
                 (aref buf (+ dst 2)) (adpcm-next (ash h -8))
                 (aref buf (+ dst 3)) (adpcm-next (ash h -12))))))
     (setf (aref (spuv-prev1 b) v) p1 (aref (spuv-prev2 b) v) p2)
@@ -338,7 +338,7 @@
     (dotimes (k (if (= half 0) 16 8))
       (when (logbitp k h)
         (let* ((v (+ (* 16 half) k)) (a (+ (* core #x200) +r-voice-addr+ (* 6 v))))
-          (spuv-key-on b v (logand (logior (ash (logand (spu2-reg s a) #xF) 16) (spu2-reg s (+ a 1))) #xFFFF8))
+          (spuv-key-on b v (logand (logior (ash (logand (spu2-reg s a) #xF) 16) (spu2-reg s (1+ a))) #xFFFF8))
           (voice-block s b v)))))
   nil)
 
@@ -434,7 +434,7 @@
           (touch s a)
           (touch s (+ a #x200))
           (setf (spu2-inl s) (ash (* (sext 16 (aref (spu2-ram s) a)) (sext 16 (spu2-reg s v))) -15)
-                (spu2-inr s) (ash (* (sext 16 (aref (spu2-ram s) (+ a #x200))) (sext 16 (spu2-reg s (+ v 1)))) -15)))))
+                (spu2-inr s) (ash (* (sext 16 (aref (spu2-ram s) (+ a #x200))) (sext 16 (spu2-reg s (1+ v)))) -15)))))
   nil)
 
 ;; a core's output: its voices' dry mix, its sound data input and the external input EXT-L EXT-R, each side of each as
@@ -475,8 +475,8 @@
       (declare (type (unsigned-byte 32) n))
       (when (< n 256)
         (setf (aref (spu2-out s) (* 2 n)) (clamp16 out-l) (aref (spu2-out s) (+ (* 2 n) 1)) (clamp16 out-r)
-              (spu2-out-n s) (+ n 1))))
-    (setf (spu2-cap s) (logand (+ cap 1) #x1FF)))
+              (spu2-out-n s) (1+ n))))
+    (setf (spu2-cap s) (logand (1+ cap) #x1FF)))
   nil)
 
 (defun attr-written (s core before v)
@@ -595,7 +595,7 @@
            (let ((a (aref (spu2-tsa s) core)))
              (mem-write 16 (+ src (* 2 j)) (aref (spu2-ram s) a) :le)
              (touch s a)
-             (setf (aref (spu2-tsa s) core) (logand (+ a 1) #xFFFFF))))
+             (setf (aref (spu2-tsa s) core) (logand (1+ a) #xFFFFF))))
          (dma-end s core)
          1)))
 
@@ -695,7 +695,7 @@
                   (setq last-no-rep (if (logbitp 1 fl) 0 1))
                   (setf (aref (spuv-addr b) v) rep)
                   (voice-block-silent s b v)
-                  (setq nb (- nb 1))
+                  (setq nb (1- nb))
                   ;; Self-looping block: all remaining crossings hit the exact same block/flags/repeat
                   (when (and (> nb 0) (= rep a)
                              (= (aref (spuv-flags b) v) fl)
@@ -705,7 +705,7 @@
                   (setq last-no-rep 0)
                   (setf (aref (spuv-addr b) v) (logand (+ a 8) #xFFFFF))
                   (voice-block-silent s b v)
-                  (setq nb (- nb 1))))))
+                  (setq nb (1- nb))))))
         ;; phase stays 4 iff the last crossing happened on the final sample with loop-end & no repeat
         (setf (aref (spuv-phase b) v) (if (and (= last-no-rep 1) (< rem step)) 4 0)))))
   nil)
@@ -727,7 +727,7 @@
               (setq rem (- rem skip)))
             (progn
               (spuv-noise-step b nshift nstep)
-              (setq rem (- rem 1)))))))
+              (setq rem (1- rem)))))))
   nil)
 
 (defun spu2-advance-silent (s samples)
@@ -752,7 +752,7 @@
           (spu2-inl s) 0 (spu2-inr s) 0)
     (dotimes (k nout)
       (let ((i (* 2 (+ out-n k))))
-        (setf (aref out i) 0 (aref out (+ i 1)) 0)))
+        (setf (aref out i) 0 (aref out (1+ i)) 0)))
     (setf (spu2-out-n s) (+ out-n nout))
     (noise-advance-n (spu2-voices0 s) (spu2-reg s +r-attr+) samples)
     (noise-advance-n (spu2-voices1 s) (spu2-reg s (+ #x200 +r-attr+)) samples)
@@ -809,7 +809,7 @@
               (let* ((i (ash pc -12))
                      (g (bit-field pc 4 8))
                      (o (+ buf-base i))
-                     (raw (clamp16 (aud-gauss4 g (aref buf o) (aref buf (+ o 1))
+                     (raw (clamp16 (aud-gauss4 g (aref buf o) (aref buf (1+ o))
                                                (aref buf (+ o 2)) (aref buf (+ o 3)))))
                      (out (ash (* raw env) -15))
                      (dl (ash (* out vl) -15))
@@ -822,7 +822,7 @@
               (let* ((i (ash pc -12))
                      (g (bit-field pc 4 8))
                      (o (+ buf-base i))
-                     (raw (clamp16 (aud-gauss4 g (aref buf o) (aref buf (+ o 1))
+                     (raw (clamp16 (aud-gauss4 g (aref buf o) (aref buf (1+ o))
                                                (aref buf (+ o 2)) (aref buf (+ o 3)))))
                      (out (ash (* raw env) -15))
                      (dl (ash (* out vl) -15))
@@ -843,7 +843,7 @@
                 (let* ((i (min 27 (ash pc -12)))
                        (g (bit-field pc 4 8))
                        (o (+ buf-base i))
-                       (raw (clamp16 (aud-gauss4 g (aref buf o) (aref buf (+ o 1))
+                       (raw (clamp16 (aud-gauss4 g (aref buf o) (aref buf (1+ o))
                                                  (aref buf (+ o 2)) (aref buf (+ o 3))))))
                   (declare (type (unsigned-byte 32) i g o) (type (signed-byte 32) raw))
                   (setq out (ash (* raw env) -15))
@@ -881,7 +881,7 @@
          (ph (aref (spuv-phase b) v))
          (env (aref (spuv-env b) v))
          (is-mod (if (and (> v 0) (logbitp v pmon)) 1 0))
-         (need-prev (and (< v 23) (logbitp (+ v 1) pmon)))
+         (need-prev (and (< v 23) (logbitp (1+ v) pmon)))
          (prev (spu2-b-prev s))
          (cap1 (spu2-b-cap1 s))
          (cap3 (spu2-b-cap3 s)))
@@ -995,7 +995,7 @@
                                        (g (bit-field pc 4 8))
                                        (o (+ buf-base i)))
                                   (declare (type (unsigned-byte 32) i g o))
-                                  (clamp16 (aud-gauss4 g (aref buf o) (aref buf (+ o 1))
+                                  (clamp16 (aud-gauss4 g (aref buf o) (aref buf (1+ o))
                                                        (aref buf (+ o 2)) (aref buf (+ o 3))))))))
                    (declare (type (signed-byte 32) raw))
                    (setq out (ash (* raw env) -15))
@@ -1144,7 +1144,7 @@
                 (aref ram (+ #xA00 cap)) (logand out-r #xFFFF)
                 (aref ext-l k) (ash (* out-l avol1-l) -15)
                 (aref ext-r k) (ash (* out-r avol1-r) -15)))
-        (setq cap (logand (+ cap 1) #x1FF)))))
+        (setq cap (logand (1+ cap) #x1FF)))))
   nil)
 
 (defun spu2-batch-finish-core1 (s cap0)
@@ -1211,9 +1211,9 @@
           (when (< out-n 256)
             (setf (aref out (* 2 out-n)) (clamp16 out-l)
                   (aref out (+ (* 2 out-n) 1)) (clamp16 out-r))
-            (setq out-n (+ out-n 1))))
+            (setq out-n (1+ out-n))))
         (setq last-dl dl last-dr dr last-wl wl last-wr wr last-il inl last-ir inr
-              cap (logand (+ cap 1) #x1FF))))
+              cap (logand (1+ cap) #x1FF))))
     (setf (spu2-out-n s) out-n (spu2-cap s) cap
           (spu2-mixl s) last-dl (spu2-mixr s) last-dr
           (spu2-wetl s) last-wl (spu2-wetr s) last-wr
@@ -1261,7 +1261,7 @@
   (declare (type spu2 s) (type (unsigned-byte 32) vc pmon iq limit) (type spu-voices b)
            (type (unsigned-byte 8) v))
   ;; Pitch-modulated by an active voice: step can be up to #x4000, so sound lower bound is time to next block
-  (when (and (> v 0) (logbitp v pmon) (not (voice-silent-p b (- v 1))))
+  (when (and (> v 0) (logbitp v pmon) (not (voice-silent-p b (1- v))))
     (let ((dt (floor (+ (- 114688 (aref (spuv-counter b) v)) #x3FFF) #x4000)))
       (declare (type (unsigned-byte 32) dt))
       (return-from voice-to-irqa (if (< dt limit) (max 1 dt) +spu2-never+))))
@@ -1274,7 +1274,7 @@
           (jumps 0) (jpow 1) (ja 0) (jr 0) (jf 0))
       (declare (type (unsigned-byte 32) a rep fl ctr t-acc steps jumps jpow ja jr jf))
       (loop while (< t-acc limit) do
-        (let* ((dt (floor (+ (- 114688 ctr) (- step 1)) step))
+        (let* ((dt (floor (+ (- 114688 ctr) (1- step)) step))
                (t-next (+ t-acc dt)))
           (declare (type (unsigned-byte 32) dt t-next))
           (when (>= t-next limit) (return-from voice-to-irqa +spu2-never+))
@@ -1297,10 +1297,10 @@
                   (return-from voice-to-irqa +spu2-never+))
                 (when (and (> jumps 0) (= next-a ja) (= nrep jr) (= nfl jf))
                   (return-from voice-to-irqa +spu2-never+))
-                (setq jumps (+ jumps 1))
+                (setq jumps (1+ jumps))
                 (when (= jumps jpow)
                   (setq ja next-a jr nrep jf nfl jpow (ash jpow 1))))
-              (setq a next-a fl nfl rep nrep steps (+ steps 1))
+              (setq a next-a fl nfl rep nrep steps (1+ steps))
               (when (>= steps 4096)
                 (return-from voice-to-irqa t-acc)))))))
     +spu2-never+))

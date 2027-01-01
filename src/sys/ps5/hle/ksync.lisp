@@ -73,7 +73,7 @@
     (dotimes (i 16)
       (when (and (= r 16) (/= (aref *nsem* i) 0))
         (let ((same 1))
-          (dotimes (k (+ n 1)) (when (/= (aref *nsem-name* (+ (* i 32) k)) (if (< k n) (mem-read 8 (+ name k)) 0)) (setq same 0)))
+          (dotimes (k (1+ n)) (when (/= (aref *nsem-name* (+ (* i 32) k)) (if (< k n) (mem-read 8 (+ name k)) 0)) (setq same 0)))
           (when (= same 1) (setq r i)))))
     r))
 (defun sem-fail (e) (declare (type u64 e)) (set-errno e) 0)

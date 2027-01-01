@@ -46,7 +46,7 @@
   (declare (type u32 ea x))
   (let ((n 1) (v x))
     (declare (type u32 n v))
-    (loop while (>= v 10) do (setq v (floor v 10) n (+ n 1)))
+    (loop while (>= v 10) do (setq v (floor v 10) n (1+ n)))
     (let ((v2 x))
       (declare (type u32 v2))
       (dotimes (i n)
@@ -82,7 +82,7 @@
     (loop (let ((c (mem-read 8 (+ s i))))
             (when (or (= c 0) (= c 47) (>= i 64)) (return))
             (when (= c 58) (setq r 1) (return))
-            (setq i (+ i 1))))
+            (setq i (1+ i))))
     r))
 
 (defun fs-write-at (hp n data size off truncate)

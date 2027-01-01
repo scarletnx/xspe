@@ -56,7 +56,7 @@
   (let ((a (aref *f-name* id)) (n 0))
     (declare (type u32 a n))
     (loop (when (or (>= (+ a n) #x10000) (= (uxn-ram8 (+ a n)) 0)) (return n))
-          (setq n (+ n 1)))))
+          (setq n (1+ n)))))
 
 (defun file-reset (id)
   (declare (type u8 id))
@@ -127,13 +127,13 @@
 (defun dir-put (dst at limit c)
   "byte C at DST + AT when AT is below LIMIT -> the next AT"
   (declare (type u32 dst at limit c))
-  (if (< at limit) (progn (uxn-set-ram8 (+ dst at) c) (+ at 1)) at))
+  (if (< at limit) (progn (uxn-set-ram8 (+ dst at) c) (1+ at)) at))
 
 (defun dir-listing (id dst len)
   "entries of file ID's directory from its index as lines at DST, in LEN - 1 bytes and a 0 byte after
    them ([UXN11] put_fdir): the entry that does not fit is cut, and the next read goes on after it"
   (declare (type u8 id) (type u32 dst len))
-  (let ((a (aref *f-name* id)) (n (name-length id)) (out 0) (limit (if (> len 0) (- len 1) 0)))
+  (let ((a (aref *f-name* id)) (n (name-length id)) (out 0) (limit (if (> len 0) (1- len) 0)))
     (declare (type u32 a n out limit))
     (loop
       (when (>= out limit) (return))

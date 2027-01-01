@@ -443,11 +443,11 @@
     (:variable "__extent_v" :size
       (:clause "[meta.unary.prop.query]" :template ((:type T) (:value J :uint)) :specializes
         ((:array T) ("integral_constant" :uint J)) :constexpr t)
-      (if (= J 0) 0 ("__extent_v" T ("integral_constant" :uint (- J 1)))))
+      (if (= J 0) 0 ("__extent_v" T ("integral_constant" :uint (1- J)))))
     (:variable "__extent_v" :size
       (:clause "[meta.unary.prop.query]" :template ((:type T) (:value N :size) (:value J :uint)) :specializes
         ((:array T N) ("integral_constant" :uint J)) :constexpr t)
-      (if (= J 0) N ("__extent_v" T ("integral_constant" :uint (- J 1)))))
+      (if (= J 0) N ("__extent_v" T ("integral_constant" :uint (1- J)))))
     (:variable "extent_v" :size
       (:clause "[meta.unary.prop.query]" :template ((:type T) (:value I :uint :default 0)) :constexpr t :inline t)
       ("__extent_v" T ("integral_constant" :uint I)))

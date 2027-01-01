@@ -75,7 +75,7 @@
                 `(let ((result (progn ,@value)))
                    (when (= (wasm-exc cpu) 0)
                      (set-reg slot base (wrap 128 result))
-                     (set-reg sp (wrap 32 (+ base 1)))))
+                     (set-reg sp (wrap 32 (1+ base)))))
                 `(progn ,@value (when (= (wasm-exc cpu) 0) (set-reg sp base))))))))
 
 (defmacro trap-value (kind)

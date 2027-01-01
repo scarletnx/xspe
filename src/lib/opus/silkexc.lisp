@@ -73,7 +73,7 @@
     ;; 4.2.7.8.2: the pulse count of each block, 17 for a block with LSBs
     (dotimes (i blocks)
       (setf (aref sums i) (icdf ec (+ silk-pulses-per-block-icdf (* 18 rate-level))))
-      (loop while (= (aref sums i) (+ max-pulses 1)) do
+      (loop while (= (aref sums i) (1+ max-pulses)) do
         (setf (aref shifts i) (+ (aref shifts i) 1))
         (setf (aref sums i) (icdf ec (+ silk-pulses-per-block-icdf (* 18 9) (if (= (aref shifts i) 10) 1 0))))))
     ;; 4.2.7.8.3: the pulses of each block

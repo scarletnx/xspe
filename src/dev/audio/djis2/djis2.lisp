@@ -141,7 +141,7 @@
   (let ((a (logand (+ (aref (djis2-ch-base d) ch) (* (aref (djis2-ch-pos d) ch) 2)) #x7FFFF))
         (dmem (djis2-dmem d)))
     (declare (type u32 a))
-    (sext 16 (logior (aref dmem a) (ash (aref dmem (logand (+ a 1) #x7FFFF)) 8)))))
+    (sext 16 (logior (aref dmem a) (ash (aref dmem (logand (1+ a) #x7FFFF)) 8)))))
 
 ;; control: bit 0 runs, bit 1 loops; the end of a channel that does not loop raises IRQ_FRAME
 (defvoice djis2-voice (ch 4)

@@ -541,11 +541,11 @@
 
 (defun intr-tag-id (slot)
   (declare (type (unsigned-byte 32) slot))
-  (logior intr-tag-base (+ slot 1)))
+  (logior intr-tag-base (1+ slot)))
 
 (defun intr-hdl-id (slot)
   (declare (type (unsigned-byte 32) slot))
-  (logior intr-hdl-base (+ slot 1)))
+  (logior intr-hdl-base (1+ slot)))
 
 (defun intr-tag-slot (id)
   (declare (type (unsigned-byte 32) id))
@@ -567,13 +567,13 @@
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (i intr-max n)
-      (when (/= (aref *intr-tag-used* i) 0) (setq n (+ n 1))))))
+      (when (/= (aref *intr-tag-used* i) 0) (setq n (1+ n))))))
 
 (defun intr-hdl-count ()
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (i intr-max n)
-      (when (/= (aref *intr-hdl-used* i) 0) (setq n (+ n 1))))))
+      (when (/= (aref *intr-hdl-used* i) 0) (setq n (1+ n))))))
 
 ;; *(unverified)* syscall 80 signature beyond RPCS3 syscall name table
 (deflv2 80 "sys_interrupt_tag_create" ((intrtag u32) (irq u32) (hwthread u32))

@@ -219,7 +219,7 @@
     (loop while (and (< count max-bundles)
                      (= (crusoe-stop cpu) 0)
                      (= (crusoe-exc cpu) 0)) do
-      (setq count (+ count 1))
+      (setq count (1+ count))
       (when (= (crusoe-step cpu) 0)
         (return)))
     count))

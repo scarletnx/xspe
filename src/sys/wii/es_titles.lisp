@@ -71,10 +71,10 @@
     (declare (type u32 n))
     (dotimes (s *titles-n*)
       (when (or (= tickets 0) (and (= (title-load s) 1) (= *title-has-tik* 1)))
-        (when (<= (* 8 (+ n 1)) len)
+        (when (<= (* 8 (1+ n)) len)
           (gc-write32 (+ pa (* 8 n)) (aref *titles-hi* s))
           (gc-write32 (+ pa (* 8 n) 4) (aref *titles-lo* s)))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun es-title-contents (pa len)
@@ -84,8 +84,8 @@
     (declare (type u32 n))
     (dotimes (i (title-count))
       (when (/= (title-content-form i) 0)
-        (when (<= (* 4 (+ n 1)) len) (gc-write32 (+ pa (* 4 n)) (title-content-id i)))
-        (setq n (+ n 1))))
+        (when (<= (* 4 (1+ n)) len) (gc-write32 (+ pa (* 4 n)) (title-content-id i)))
+        (setq n (1+ n))))
     n))
 
 (defun es-title-view (pa)

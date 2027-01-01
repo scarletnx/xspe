@@ -209,7 +209,7 @@
     (loop while (< i +cafe-thread-max+) do
       (when (= (aref sched:*thr-state* i) sched:thread-free)
         (return-from cafe-alloc-thread-slot i))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   ;; Reclaim any detached zombie slot if full
   (let ((i 1))
     (declare (type u32 i))
@@ -218,7 +218,7 @@
                  (= (aref *ct-detached* i) 1))
         (setf (aref sched:*thr-state* i) sched:thread-free)
         (return-from cafe-alloc-thread-slot i))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   +cafe-thread-max+)
 
 (defun cafe-current-thread-obj ()
@@ -275,7 +275,7 @@
       (loop while (/= bits 0) do
         (let ((i (ctz 64 bits)))
           (declare (type u32 i))
-          (setq bits (logand bits (- bits 1)))
+          (setq bits (logand bits (1- bits)))
           (if (= (aref sched:*thr-state* i) sched:thread-waiting)
               (let ((due (aref *ct-sleep-until* i)))
                 (declare (type u64 due))
@@ -300,7 +300,7 @@
     (loop while (/= bits 0) do
       (let ((i (ctz 64 bits)))
         (declare (type u32 i))
-        (setq bits (logand bits (- bits 1)))
+        (setq bits (logand bits (1- bits)))
         (if (= (aref sched:*thr-state* i) sched:thread-waiting)
             (let ((due (aref *ct-sleep-until* i)))
               (declare (type u64 due))
@@ -316,7 +316,7 @@
     (loop while (/= bits 0) do
       (let ((i (ctz 64 bits)))
         (declare (type u32 i))
-        (setq bits (logand bits (- bits 1)))
+        (setq bits (logand bits (1- bits)))
         (if (= (aref sched:*thr-state* i) sched:thread-waiting)
             (when (= (aref sched:*thr-wait* i) +cafe-wait-vsync+)
               (return-from cafe-sched-has-vsync-waiter-p 1))
@@ -439,7 +439,7 @@
     (loop while (/= bits 0) do
       (let ((i (ctz 64 bits)))
         (declare (type u32 i))
-        (setq bits (logand bits (- bits 1)))
+        (setq bits (logand bits (1- bits)))
         (when (and (= (aref sched:*thr-state* i) sched:thread-ready)
                    (/= (logand (aref sched:*thr-mask* i) bit) 0))
           (when (or (= best +cafe-thread-max+)
@@ -487,7 +487,7 @@
     (loop while (/= bits 0) do
       (let ((i (ctz 64 bits)))
         (declare (type u32 i))
-        (setq bits (logand bits (- bits 1)))
+        (setq bits (logand bits (1- bits)))
         (when (= (aref sched:*thr-state* i) sched:thread-ready)
           (when (or (= best +cafe-thread-max+)
                     (< (aref sched:*thr-prio* i) (aref sched:*thr-prio* best))
@@ -687,7 +687,7 @@
     (let ((old (aref *ct-suspend* slot)))
       (declare (type u32 old))
       (when (> old 0)
-        (let ((nw (- old 1)))
+        (let ((nw (1- old)))
           (declare (type u32 nw))
           (setf (aref *ct-suspend* slot) nw)
           (cafe-hw-write32 (wrap 32 (+ thread #x328)) nw)
@@ -707,8 +707,8 @@
       (return-from cafe-sched-suspend 0))
     (let ((old (aref *ct-suspend* slot)))
       (declare (type u32 old))
-      (setf (aref *ct-suspend* slot) (+ old 1))
-      (cafe-hw-write32 (wrap 32 (+ thread #x328)) (+ old 1))
+      (setf (aref *ct-suspend* slot) (1+ old))
+      (cafe-hw-write32 (wrap 32 (+ thread #x328)) (1+ old))
       (when (= (aref sched:*thr-state* slot) sched:thread-ready)
         (setf (aref sched:*thr-state* slot) sched:thread-created)
         (sched:sched-ready-bit-clear slot)

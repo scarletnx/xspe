@@ -85,7 +85,7 @@
                (declare (type u32 c))
                (if (= c 0)
                    (setq go 0)
-                   (setq h (fnv-step h c) n (+ n 1)))))
+                   (setq h (fnv-step h c) n (1+ n)))))
     (and (= n len) (= h lit-hash))))
 
 (defun wgl-ctx-slot (h)
@@ -252,7 +252,7 @@
                           (declare (type u32 c))
                           (if (= c 0)
                               (setq go 0)
-                              (setq h (fnv-step h c) i (+ i 1)))))
+                              (setq h (fnv-step h c) i (1+ i)))))
                (let ((idx (hle-resolve h)))
                  (declare (type s32 idx))
                  (if (< idx 0) 0 (+ +thunk-base+ (* 16 (wrap 32 idx)))))))))))

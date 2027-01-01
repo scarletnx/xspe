@@ -164,7 +164,7 @@
                           (setf (aref (sp804-ris s) idx) 1
                                 (aref (sp804-val s) idx) 0)
                           (setq left 0))
-                        (setq cur reload left (- left 1)))))
+                        (setq cur reload left (1- left)))))
               (when (> left 0)
                 (if (> cur left)
                     (setf (aref (sp804-val s) idx) (wrap 32 (- cur left)))
@@ -176,7 +176,7 @@
                           (if (= reload 0)
                               (setf (aref (sp804-val s) idx) 0)
                               (let* ((rem (- left cur))
-                                     (period (+ reload 1))
+                                     (period (1+ reload))
                                      (m (mod rem period)))
                                 (declare (type u64 rem period m))
                                 (setf (aref (sp804-val s) idx)

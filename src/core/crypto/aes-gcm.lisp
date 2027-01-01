@@ -367,7 +367,7 @@
             (dotimes (i 16) (setf (aref *ghash-state* i) (aref *gcm-ctr* i))))
         (setq done (ash blocks 4))
         (when (< done data-len)
-          (gcm-inc32-add *gcm-ctr* *gcm-j0* (wrap 32 (+ 1 blocks))))))
+          (gcm-inc32-add *gcm-ctr* *gcm-j0* (wrap 32 (1+ blocks))))))
     (when (< done data-len)
       (gcm-payload-sw encrypt-p (+ data-ea done) (- data-len done))))
   nil)

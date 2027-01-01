@@ -68,7 +68,7 @@
   "two decimal digits of V (0..99) at EA"
   (declare (type u64 ea v))
   (mem-write 8 ea (+ 48 (floor v 10)))
-  (mem-write 8 (+ ea 1) (+ 48 (mod v 10))))
+  (mem-write 8 (1+ ea) (+ 48 (mod v 10))))
 
 ;; (*out *utc tz): the tick at UTC (NULL: now) shifted by TZ minutes (-1439..1439) as
 ;; "YYYY-MM-DDTHH:MM:SS.hh" and "Z" (TZ 0) or "+hh:mm" / "-hh:mm", then a NUL: 23 to 29 bytes
@@ -153,19 +153,19 @@
           (setq bad 1))
         ;; the fraction (RFC 3339 requires at least one digit after '.')
         (when (and (= bad 0) (= (mem-read 8 at) 46))
-          (setq at (+ at 1))
+          (setq at (1+ at))
           (let ((fdigits 0))
             (declare (type u32 fdigits))
             (loop while (and (>= (mem-read 8 at) 48) (<= (mem-read 8 at) 57))
                   do (setq us (+ us (* (- (mem-read 8 at) 48) scale)) scale (floor scale 10)
-                           at (+ at 1) fdigits (+ fdigits 1)))
+                           at (1+ at) fdigits (1+ fdigits)))
             (when (= fdigits 0) (setq bad 1))))
         ;; the offset ([FPPS4] ps4_libscertc: hour <= 23, minute <= 59)
         (when (= bad 0)
           (let ((c (mem-read 8 at)))
             (declare (type u64 c))
             (cond ((or (= c 43) (= c 45))
-                   (let ((oh (rtc-digits (+ at 1) 2)) (om (rtc-digits (+ at 4) 2)))
+                   (let ((oh (rtc-digits (1+ at) 2)) (om (rtc-digits (+ at 4) 2)))
                      (declare (type u64 oh om))
                      (if (or (= oh #xFFFFFFFF) (> oh 23) (/= (mem-read 8 (+ at 3)) 58) (= om #xFFFFFFFF) (> om 59))
                          (setq bad 1)

@@ -78,7 +78,7 @@
     (declare (type u32 unit pages first done p))
     (loop while (and (< done size) (< p pages))
           do (setf (aref *vram-page* (+ first p)) (+ +vram-store+ (bank-lcdc bank) done))
-             (setq done (+ done unit) p (+ p 1))))
+             (setq done (+ done unit) p (1+ p))))
   nil)
 
 (defun vram-remap ()

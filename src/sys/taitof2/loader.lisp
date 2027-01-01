@@ -32,7 +32,7 @@
         *adpcma-size* 0 *adpcmb-size* 0)
   (if (and (>= n 28)
            (= (mem-read 8 buf) #x54)       ; T
-           (= (mem-read 8 (+ buf 1)) #x46) ; F
+           (= (mem-read 8 (1+ buf)) #x46) ; F
            (= (mem-read 8 (+ buf 2)) #x32) ; 2
            (= (mem-read 8 (+ buf 3)) #x21)) ; !
       (let* ((psz (min #x100000 (tf2-rd-le32 buf 4)))

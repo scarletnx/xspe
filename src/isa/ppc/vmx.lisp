@@ -348,7 +348,7 @@
 (defvx3 vsum2sws 1672 "Vector Sum across Half Signed Word Saturate"
   (sum-sat :signed
            (if (evenp i) 0
-               (+ (sext 32 (lane-be 32 a (- i 1))) (sext 32 (lane-be 32 a i)) (sext 32 (lane-be 32 b i))))))
+               (+ (sext 32 (lane-be 32 a (1- i))) (sext 32 (lane-be 32 a i)) (sext 32 (lane-be 32 b i))))))
 (defvx3 vsumsws 1928 "Vector Sum across Signed Word Saturate"
   (sum-sat :signed
            (if (/= i 3) 0

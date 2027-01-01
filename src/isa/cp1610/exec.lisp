@@ -34,7 +34,7 @@
   (let* ((pc (reg gpr 7))
          (w (cp1610-read16 pc)))
     (declare (type u16 pc w))
-    (set-reg gpr 7 (wrap 16 (+ pc 1)))
+    (set-reg gpr 7 (wrap 16 (1+ pc)))
     w))
 
 (defsemantics cp1610 cp-fetch10 ()
@@ -105,13 +105,13 @@
          (declare (type u16 ea))
          (if (= sdbd 1)
              (let* ((lo (logand (cp1610-read16 ea) #xFF))
-                    (ea1 (wrap 16 (+ ea 1)))
+                    (ea1 (wrap 16 (1+ ea)))
                     (hi (logand (cp1610-read16 ea1) #xFF)))
                (declare (type u16 lo ea1 hi))
                (set-reg gpr m (wrap 16 (+ ea 2)))
                (logior lo (ash hi 8)))
              (progn
-               (set-reg gpr m (wrap 16 (+ ea 1)))
+               (set-reg gpr m (wrap 16 (1+ ea)))
                (cp1610-read16 ea)))))
       (t
        ;; Non-auto-increment R1..R3
@@ -119,7 +119,7 @@
          (declare (type u16 ea))
          (if (= sdbd 1)
              (let ((lo (logand (cp1610-read16 ea) #xFF))
-                   (hi (logand (cp1610-read16 (wrap 16 (+ ea 1))) #xFF)))
+                   (hi (logand (cp1610-read16 (wrap 16 (1+ ea))) #xFF)))
                (declare (type u16 lo hi))
                (logior lo (ash hi 8)))
              (cp1610-read16 ea)))))))
@@ -499,7 +499,7 @@
     (declare (type u16 ea))
     (cp1610-write16 ea (reg gpr s))
     (when (>= m 4)
-      (set-reg gpr m (wrap 16 (+ ea 1))))
+      (set-reg gpr m (wrap 16 (1+ ea))))
     9))
 
 (defmacro defcp-memop (dir-name ind-name opbits doc writes-dst &body expr)
@@ -583,7 +583,7 @@
         (vec (cp1610-irq-vec cpu)))
     (declare (type u16 sp pc vec))
     (cp1610-write16 sp pc)
-    (setf (aref (cp1610-r cpu) 6) (wrap 16 (+ sp 1))
+    (setf (aref (cp1610-r cpu) 6) (wrap 16 (1+ sp))
           (aref (cp1610-r cpu) 7) vec
           (cp1610-pc cpu) vec
           (cp1610-npc cpu) vec

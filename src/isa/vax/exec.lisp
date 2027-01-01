@@ -52,7 +52,7 @@
          (let ((pc (vax-pc cpu)))
            (setf (aref (vax-r cpu) 15) pc)
            (let* ((b0 (rd 8 pc))
-                  (b1 (mcall peek8 (wrap 32 (+ pc 1)))))
+                  (b1 (mcall peek8 (wrap 32 (1+ pc)))))
              (step-begin 1)
              (,execute cpu (logior (ash b0 8) b1))
              0)))
@@ -105,7 +105,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (vax-stop cpu) 0))
-                 do (,(vax-sym m 'step) cpu) (setq k (+ k 1)))
+                 do (,(vax-sym m 'step) cpu) (setq k (1+ k)))
            k)))))
 
 ;; after an exception's frame: a fault there is refused (exc.lisp)

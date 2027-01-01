@@ -185,7 +185,7 @@
         (sp (score-r-read cpu 0)))
     (declare (type (unsigned-byte 8) cnt) (type (unsigned-byte 32) sp))
     (dotimes (k cnt)
-      (let ((idx (logand (+ rd (- (- cnt 1) k)) 31)))
+      (let ((idx (logand (+ rd (- (1- cnt) k)) 31)))
         (score-r-write cpu idx (mem 32 sp))
         (setq sp (wrap 32 (+ sp 4)))))
     (score-r-write cpu 0 sp)))

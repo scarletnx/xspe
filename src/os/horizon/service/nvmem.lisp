@@ -73,7 +73,7 @@
 (defun d8 (o) (declare (type u32 o)) (aref *nv-d* (logand o #x3FFF)))
 (defun d32 (o)
   (declare (type u32 o))
-  (logior (d8 o) (ash (d8 (+ o 1)) 8) (ash (d8 (+ o 2)) 16) (ash (d8 (+ o 3)) 24)))
+  (logior (d8 o) (ash (d8 (1+ o)) 8) (ash (d8 (+ o 2)) 16) (ash (d8 (+ o 3)) 24)))
 (defun d64 (o) (declare (type u32 o)) (logior (d32 o) (ash (d32 (+ o 4)) 32)))
 (defun sd8 (o v) (declare (type u32 o) (type u8 v)) (setf (aref *nv-d* (logand o #x3FFF)) v) nil)
 (defun sd32 (o v)
@@ -191,7 +191,7 @@
     (cond ((< *nvh-next* nvmap-handles) (setq h *nvh-next* *nvh-next* (+ *nvh-next* 1)))
           ((> *nvh-nfree* 0)
            (setq h (aref *nvh-free* 0) *nvh-nfree* (- *nvh-nfree* 1))
-           (dotimes (i *nvh-nfree*) (setf (aref *nvh-free* i) (aref *nvh-free* (+ i 1))))))
+           (dotimes (i *nvh-nfree*) (setf (aref *nvh-free* i) (aref *nvh-free* (1+ i))))))
     (sd32 nvmap-create-args-handle-at h)
     (if (= h 0)
         (progn (when (nv-say-once 0) (say 0 "nvdrv: nvmap has no handle left (" (udec nvmap-handles) " in all)"))
@@ -283,7 +283,7 @@
 ;; :guest-va the first unit and the first unit past the guest's address space (ScarletNX's va_lo, va_alloc_lo)
 (defconstant va-lo (if (mx-model-has :guest-va) va-unit va-base))
 (defconstant va-alloc-lo
-  (let ((past (logand (+ nv-as-size (- va-unit 1)) (lognot (- va-unit 1)))))
+  (let ((past (logand (+ nv-as-size (1- va-unit)) (lognot (1- va-unit)))))
     (if (and (mx-model-has :guest-va) (> past va-base) (< past va-end)) past va-base)))
 
 (declaim (type (simple-array u64 (4096)) *va-a* *va-e*) (type u32 *va-n*))
@@ -291,7 +291,7 @@
 (defparameter *va-e* (make-array 4096 :element-type 'u64 :initial-element 0))
 (defparameter *va-n* 0)
 
-(defun va-round (size) (declare (type u64 size)) (logand (+ size (- va-unit 1)) (lognot (- va-unit 1))))
+(defun va-round (size) (declare (type u64 size)) (logand (+ size (1- va-unit)) (lognot (1- va-unit))))
 (defun gva-ok-p (gva size)
   "a GPU range the program names: inside the 40 bits"
   (declare (type u64 gva size))
@@ -305,8 +305,8 @@
         (let ((i *va-n*))
           (declare (type u32 i))
           (loop (when (<= i k) (return))
-                (setf (aref *va-a* i) (aref *va-a* (- i 1)) (aref *va-e* i) (aref *va-e* (- i 1)))
-                (setq i (- i 1))))
+                (setf (aref *va-a* i) (aref *va-a* (1- i)) (aref *va-e* i) (aref *va-e* (1- i)))
+                (setq i (1- i))))
         (setf (aref *va-a* k) a (aref *va-e* k) e)
         (setq *va-n* (+ *va-n* 1))))
   nil)
@@ -328,10 +328,10 @@
       (let ((ra (aref *va-a* k)) (re (aref *va-e* k)))
         (declare (type u64 ra re))
         (if (or (<= re a) (>= ra e))
-            (setq k (+ k 1))
+            (setq k (1+ k))
             (progn (va-remove k)
-                   (when (< ra a) (va-insert k ra a) (setq k (+ k 1)))
-                   (when (< e re) (va-insert k e re) (setq k (+ k 1))))))))
+                   (when (< ra a) (va-insert k ra a) (setq k (1+ k)))
+                   (when (< e re) (va-insert k e re) (setq k (1+ k))))))))
   nil)
 
 (defun va-reserve (a size) (declare (type u64 a size)) (va-take a (+ a (va-round size))))
@@ -345,9 +345,9 @@
       (va-take a e)
       (let ((k 0))
         (declare (type u32 k))
-        (loop (when (or (>= k *va-n*) (>= (aref *va-a* k) a)) (return)) (setq k (+ k 1)))
-        (when (and (> k 0) (= (aref *va-e* (- k 1)) a))
-          (setq a (aref *va-a* (- k 1)) k (- k 1))
+        (loop (when (or (>= k *va-n*) (>= (aref *va-a* k) a)) (return)) (setq k (1+ k)))
+        (when (and (> k 0) (= (aref *va-e* (1- k)) a))
+          (setq a (aref *va-a* (1- k)) k (1- k))
           (va-remove k))
         (when (and (< k *va-n*) (= (aref *va-a* k) e))
           (setq e (aref *va-e* k))
@@ -365,7 +365,7 @@
     (dotimes (k *va-n*)
       (when (= found 0)
         (let* ((from (max (aref *va-a* k) va-alloc-lo))
-               (a (logand (+ from (- align 1)) (lognot (- align 1)))))
+               (a (logand (+ from (1- align)) (lognot (1- align)))))
           (declare (type u64 from a))
           (when (and (>= a from) (< a (aref *va-e* k)) (<= (va-round size) (- (aref *va-e* k) a)))
             (setq found a)))))
@@ -398,7 +398,7 @@
         (declare (type u32 k))
         (setf (aref *gm-h* k) h (aref *gm-gva* k) gva (aref *gm-size* k) size (aref *gm-cpu* k) cpu
               (aref *gm-base* k) base (aref *gm-va* k) va)
-        (setq *gm-n* (+ k 1))
+        (setq *gm-n* (1+ k))
         (nvh-pin h)
         t)))
 
@@ -422,15 +422,15 @@
       (when (>= k *gm-n*) (return))
       (let* ((g (aref *gm-gva* k)) (ge (+ g (aref *gm-size* k))))
         (declare (type u64 g ge))
-        (cond ((or (<= ge gva) (>= g e)) (setq k (+ k 1)))
+        (cond ((or (<= ge gva) (>= g e)) (setq k (1+ k)))
               ((and (< g gva) (> ge e))
                (gmap-new (aref *gm-h* k) e (- ge e) (+ (aref *gm-cpu* k) (- e g)) (aref *gm-base* k) (aref *gm-va* k))
                (setf (aref *gm-size* k) (- gva g))
-               (setq k (+ k 1)))
-              ((< g gva) (setf (aref *gm-size* k) (- gva g)) (setq k (+ k 1)))
+               (setq k (1+ k)))
+              ((< g gva) (setf (aref *gm-size* k) (- gva g)) (setq k (1+ k)))
               ((> ge e)
                (setf (aref *gm-cpu* k) (+ (aref *gm-cpu* k) (- e g)) (aref *gm-size* k) (- ge e) (aref *gm-gva* k) e)
-               (setq k (+ k 1)))
+               (setq k (1+ k)))
               (t (gmap-drop k))))))
   nil)
 
@@ -471,7 +471,7 @@
   (declare (type u32 fd))
   (if (and (< fd 256) (= (aref *as-fd-set* fd) 1)) (aref *as-fd-split* fd) *as-split*))
 
-(defun pow2-p (v) (declare (type u64 v)) (= (logand v (wrap 64 (- v 1))) 0))
+(defun pow2-p (v) (declare (type u64 v)) (= (logand v (wrap 64 (1- v))) 0))
 
 (defun as-alloc-space ()
   (let* ((page (d32 4)) (size (* (d32 0) page)) (field (d64 16)))
@@ -506,7 +506,7 @@
     (loop
       (when (>= k *gm-n*) (return))
       (if (/= (aref *gm-base* k) base)
-          (setq k (+ k 1))
+          (setq k (1+ k))
           (progn (gmmu-unmap (aref *gm-gva* k) (aref *gm-size* k) 1 (aref *gm-cpu* k))
                  (when (/= (aref *gm-va* k) 0) (setq va (aref *gm-va* k)))
                  (gmap-drop k))))
@@ -676,11 +676,11 @@
   (let ((last (- *h1x-niova* 1)))
     (declare (type u32 last))
     (loop for k from idx below last do
-      (setf (aref *h1x-iova* k) (aref *h1x-iova* (+ k 1))
-            (aref *h1x-span* k) (aref *h1x-span* (+ k 1))
-            (aref *h1x-addr* k) (aref *h1x-addr* (+ k 1))
-            (aref *h1x-size* k) (aref *h1x-size* (+ k 1))
-            (aref *h1x-handle* k) (aref *h1x-handle* (+ k 1))))
+      (setf (aref *h1x-iova* k) (aref *h1x-iova* (1+ k))
+            (aref *h1x-span* k) (aref *h1x-span* (1+ k))
+            (aref *h1x-addr* k) (aref *h1x-addr* (1+ k))
+            (aref *h1x-size* k) (aref *h1x-size* (1+ k))
+            (aref *h1x-handle* k) (aref *h1x-handle* (1+ k))))
     (setq *h1x-niova* last))
   nil)
 
@@ -690,7 +690,7 @@
   (let ((i 0))
     (declare (type u32 i))
     (loop while (< i *h1x-niova*) do
-      (if (= (aref *h1x-handle* i) h) (h1x-iova-remove i) (setq i (+ i 1)))))
+      (if (= (aref *h1x-handle* i) h) (h1x-iova-remove i) (setq i (1+ i)))))
   nil)
 
 (defun h1x-iova-map (h)
@@ -728,11 +728,11 @@
                        nv-insufficient-memory
                        (progn
                          (loop for k from *h1x-niova* above pos do
-                           (setf (aref *h1x-iova* k) (aref *h1x-iova* (- k 1))
-                                 (aref *h1x-span* k) (aref *h1x-span* (- k 1))
-                                 (aref *h1x-addr* k) (aref *h1x-addr* (- k 1))
-                                 (aref *h1x-size* k) (aref *h1x-size* (- k 1))
-                                 (aref *h1x-handle* k) (aref *h1x-handle* (- k 1))))
+                           (setf (aref *h1x-iova* k) (aref *h1x-iova* (1- k))
+                                 (aref *h1x-span* k) (aref *h1x-span* (1- k))
+                                 (aref *h1x-addr* k) (aref *h1x-addr* (1- k))
+                                 (aref *h1x-size* k) (aref *h1x-size* (1- k))
+                                 (aref *h1x-handle* k) (aref *h1x-handle* (1- k))))
                          (setf (aref *h1x-iova* pos) at
                                (aref *h1x-span* pos) span
                                (aref *h1x-addr* pos) addr
@@ -753,11 +753,11 @@
           (let ((mid (+ lo (ash (- hi lo) -1))))
             (declare (type u32 mid))
             (if (<= (aref *h1x-iova* mid) iova)
-                (setq lo (+ mid 1))
+                (setq lo (1+ mid))
                 (setq hi mid))))
         (if (= lo 0)
             0
-            (let* ((k (- lo 1))
+            (let* ((k (1- lo))
                    (base (aref *h1x-iova* k))
                    (sz (aref *h1x-size* k))
                    (off (- iova base)))
@@ -788,7 +788,7 @@
         (cond ((< *nvh-next* nvmap-handles) (setq h *nvh-next* *nvh-next* (+ *nvh-next* 1)))
               ((> *nvh-nfree* 0)
                (setq h (aref *nvh-free* 0) *nvh-nfree* (- *nvh-nfree* 1))
-               (dotimes (i *nvh-nfree*) (setf (aref *nvh-free* i) (aref *nvh-free* (+ i 1))))))
+               (dotimes (i *nvh-nfree*) (setf (aref *nvh-free* i) (aref *nvh-free* (1+ i))))))
         (if (= h 0)
             (progn (when (nv-say-once 0) (say 0 "nvdrv: nvmap has no handle left (" (udec nvmap-handles) " in all)"))
                    0)

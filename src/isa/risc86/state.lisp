@@ -258,7 +258,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
          (bits (risc86-size-bits sz))
          (r (logand res mask))
          (zf (if (= r 0) +fl-zf+ 0))
-         (sf (if (/= (logand r (ash 1 (- bits 1))) 0) +fl-sf+ 0))
+         (sf (if (/= (logand r (ash 1 (1- bits))) 0) +fl-sf+ 0))
          (pf (risc86-parity-bit r))
          (fl (logior (if (/= cf 0) +fl-cf+ 0)
                      pf
@@ -288,7 +288,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
 (defun risc86-mem-r32 (cpu addr)
   (declare (type risc86-cpu cpu) (type u64 addr))
   (let ((b0 (risc86-mem-r8 cpu addr))
-        (b1 (risc86-mem-r8 cpu (+ addr 1)))
+        (b1 (risc86-mem-r8 cpu (1+ addr)))
         (b2 (risc86-mem-r8 cpu (+ addr 2)))
         (b3 (risc86-mem-r8 cpu (+ addr 3))))
     (declare (type u64 b0 b1 b2 b3))
@@ -297,7 +297,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
 (defun risc86-mem-w32 (cpu addr val)
   (declare (type risc86-cpu cpu) (type u64 addr val))
   (risc86-mem-w8 cpu addr       (logand val #xFF))
-  (risc86-mem-w8 cpu (+ addr 1) (logand (ash val -8) #xFF))
+  (risc86-mem-w8 cpu (1+ addr) (logand (ash val -8) #xFF))
   (risc86-mem-w8 cpu (+ addr 2) (logand (ash val -16) #xFF))
   (risc86-mem-w8 cpu (+ addr 3) (logand (ash val -24) #xFF))
   0)
@@ -325,7 +325,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
 (defun risc86-phys-r32 (cpu addr)
   (declare (type risc86-cpu cpu) (type u64 addr))
   (let ((b0 (risc86-phys-r8 cpu addr))
-        (b1 (risc86-phys-r8 cpu (+ addr 1)))
+        (b1 (risc86-phys-r8 cpu (1+ addr)))
         (b2 (risc86-phys-r8 cpu (+ addr 2)))
         (b3 (risc86-phys-r8 cpu (+ addr 3))))
     (declare (type u64 b0 b1 b2 b3))
@@ -334,7 +334,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
 (defun risc86-phys-w32 (cpu addr val)
   (declare (type risc86-cpu cpu) (type u64 addr val))
   (risc86-phys-w8 cpu addr       (logand val #xFF))
-  (risc86-phys-w8 cpu (+ addr 1) (logand (ash val -8) #xFF))
+  (risc86-phys-w8 cpu (1+ addr) (logand (ash val -8) #xFF))
   (risc86-phys-w8 cpu (+ addr 2) (logand (ash val -16) #xFF))
   (risc86-phys-w8 cpu (+ addr 3) (logand (ash val -24) #xFF))
   0)
@@ -378,7 +378,7 @@ architectural RFLAGS into ECF; ss=0 reads microcode EFLAGS.ECF directly."
     (when (< n +risc86-ms-max+)
       (setf (aref addrs n) addr
             (aref vals n) (wrap 64 val)
-            (risc86-ms-count cpu) (+ n 1))))
+            (risc86-ms-count cpu) (1+ n))))
   0)
 
 ;;; ---- Segmented LdStOp read/write dispatch -------------------------------------------------

@@ -44,7 +44,7 @@
                     (and (>= ch 97) (<= ch 122))
                     (= ch 95))
           (setq ok 0))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     (and (= ok 1) (> n 0) (< n +prepo-event-id+))))
 
 (defun prepo-restart (buffer capacity)
@@ -52,7 +52,7 @@
   (declare (type (unsigned-byte 64) buffer capacity))
   (if (or (= buffer 0) (< capacity 3))
       0
-      (progn (ww8 buffer #xDE) (ww8 (+ buffer 1) 0) (ww8 (+ buffer 2) 0) 3)))
+      (progn (ww8 buffer #xDE) (ww8 (1+ buffer) 0) (ww8 (+ buffer 2) 0) 3)))
 
 (defun prepo-over-ring (send-p)
   "record a save (SEND-P 0) or send (SEND-P 1); T when 900 calls occurred within 90 minutes"
@@ -67,8 +67,8 @@
     (unless over
       (setf (aref ring slot) now)
       (if (= send-p 0)
-          (setq *prepo-saved* (+ cnt 1))
-          (setq *prepo-sent* (+ cnt 1))))
+          (setq *prepo-saved* (1+ cnt))
+          (setq *prepo-sent* (1+ cnt))))
     over))
 
 (defhook nnprepo-save-unlimited "_ZN2nn5prepo10PlayReport4SaveEv"

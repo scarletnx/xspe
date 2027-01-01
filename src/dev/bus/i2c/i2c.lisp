@@ -169,11 +169,11 @@
                          (setf (aref (i2c-mem bus) (+ (* i 512) (* 2 reg) (i2c-half-byte bus i))) (ldb (byte 8 0) b)
                                (aref (i2c-half bus) i) 0)
                          (i2c-slave-written bus i kind reg)
-                         (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (+ reg 1)))))
+                         (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (1+ reg)))))
                    (progn
                      (setf (i2c-reg8 bus i reg) (ldb (byte 8 0) b))
                      (i2c-slave-written bus i kind reg)
-                     (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (+ reg 1)))))
+                     (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (1+ reg)))))
                1)))))
 
 (defun i2c-get (bus)
@@ -195,11 +195,11 @@
                 (if (= (aref (i2c-half bus) i) 0)
                     (setf (aref (i2c-half bus) i) 1)
                     (progn
-                      (setf (aref (i2c-half bus) i) 0 (aref (i2c-ptr bus) i) (ldb (byte 8 0) (+ reg 1)))
+                      (setf (aref (i2c-half bus) i) 0 (aref (i2c-ptr bus) i) (ldb (byte 8 0) (1+ reg)))
                       (i2c-slave-read bus i kind reg)))
                 b)
               (let ((b (i2c-reg8 bus i reg)))
-                (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (+ reg 1)))
+                (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (1+ reg)))
                 (i2c-slave-read bus i kind reg)
                 b))))))
 

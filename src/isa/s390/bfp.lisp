@@ -64,7 +64,7 @@
          (big (b2i (and (/= sig 0) (> (- (integer-length sig) k) 66))))         ; an infinity or a NaN too
          (r (cond ((= big 1) 0) ((<= k 0) (wrap 256 (ash sig (- 1 k)))) (t (bfp-shift (wrap 3 rm) s sig k 0))))
          (m (wrap 128 (ash r -1))) (up (bfp-went-up sig k m))
-         (least (if (= signed 1) (wrap 128 (ash 1 (- bits 1))) 0))                 ; the magnitude of the least number
+         (least (if (= signed 1) (wrap 128 (ash 1 (1- bits))) 0))                 ; the magnitude of the least number
          (most (low-ones (- bits signed))))
     (declare (type u1 s nan big up) (type s32 k) (type (unsigned-byte 256) r) (type u128 sig m least most))
     (if (or (= big 1) (> m (if (= s 1) least most)))
@@ -106,7 +106,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun bfp-forms (names)
     "NAMES (short long extended short-from-storage long-from-storage): (name format register-p) of each"
-    (loop for n in names for i from 0 when n collect (list n (if (< i 3) (+ i 2) (- i 1)) (< i 3))))
+    (loop for n in names for i from 0 when n collect (list n (if (< i 3) (+ i 2) (1- i)) (< i 3))))
   (defun bfp-doc (doc f reg) (format nil "~A (~A BFP~A)" doc (nth (- f 2) '("short" "long" "extended")) (if reg "" ", storage"))))
 
 (defmacro def-bfp-2 (names doc (a b) word &optional store)
@@ -151,7 +151,7 @@
   (declare (type u4 f g) (type u128 x))
   (let ((w (bfp-lengthen g x)))
     (declare (type (unsigned-byte 256) w))
-    (if (= (+ g 1) f) w (bfp-word (bfp-lengthen 3 (wrap 128 w)) (bfp-flags w)))))
+    (if (= (1+ g) f) w (bfp-word (bfp-lengthen 3 (wrap 128 w)) (bfp-flags w)))))
 (defun bfp-wide-mul (f g a b)
   (declare (type u4 f g) (type u128 a b))
   (let ((n (bfp-pick-nan g a b)))
@@ -234,7 +234,7 @@
                                (nth (- f 2) '("short" "long" "extended"))))
                 (bfp-begin ,@(when (= f 4) '(r1)))
                 (bfp-modifiers t)
-                (let* ((v ,(if (= bits 32) '(g32 r2) '(g64 r2))) (s ,(if signed `(bit-at v ,(- bits 1)) 0)))
+                (let* ((v ,(if (= bits 32) '(g32 r2) '(g64 r2))) (s ,(if signed `(bit-at v ,(1- bits)) 0)))
                   (bfp-end (bfp-from-int ,f (bfp-rm-of t) s (if (= s 1) (wrap ,bits (- v)) v))
                            (set-bf ,f r1 res)
                            (bfp-xxc)))))
@@ -273,15 +273,15 @@
          ((or (= (bfp-mag ,f b) (bfp-inf ,f)) (= (bfp-mag ,f a) 0)) (setq quo (bfp-zero ,f sq) rem (bfp-word a 0)))
          (t
           ;; the significands with their leading one at bit P-1, as if no number were subnormal
-          (let* ((fb (bfp-frac-bits ,f)) (p (+ fb 1)) (za (- p (integer-length (bfp-sig ,f a))))
+          (let* ((fb (bfp-frac-bits ,f)) (p (1+ fb)) (za (- p (integer-length (bfp-sig ,f a))))
                  (zb (- p (integer-length (bfp-sig ,f b)))) (r (wrap 128 (ash (bfp-sig ,f a) za)))
                  (d (wrap 128 (ash (bfp-sig ,f b) zb))) (ub (- (bfp-unit ,f b) zb)) (e (- (- (bfp-unit ,f a) za) ub))
                  (q 0) (left 0) (inc 0))
             (declare (type s32 za zb ub e left) (type u128 r d q) (type u8 fb p) (type u1 inc))
-            (when (< r d) (setq r (wrap 128 (ash r 1)) e (- e 1)))
+            (when (< r d) (setq r (wrap 128 (ash r 1)) e (1- e)))
             ;; E is the quotient's exponent and R/D is 1 to 2: E + 1 bits of quotient, but no more than the precision
             (when (>= e 0)
-              (dotimes (k (min (+ e 1) p))
+              (dotimes (k (min (1+ e) p))
                 (when (> k 0) (setq r (wrap 128 (ash r 1)) q (wrap 128 (ash q 1))))
                 (when (>= r d) (setq r (wrap 128 (- r d)) q (logior q 1))))
               (setq left (max 0 (- e fb))))

@@ -174,7 +174,7 @@
   "the application's FCRAM in use, in bytes"
   (let ((n 0))
     (declare (type u32 n))
-    (dotimes (i (floor *app-size* +page+)) (unless (= (aref *fc-owner* i) 0) (setq n (+ n 1))))
+    (dotimes (i (floor *app-size* +page+)) (unless (= (aref *fc-owner* i) 0) (setq n (1+ n))))
     (* n +page+)))
 
 (defun fc-linear (i)
@@ -215,8 +215,8 @@
     (declare (type u32 n top lo got))
     ;; the lowest page of the N highest free ones
     (loop while (and (< got n) (> lo 0))
-          do (setq lo (- lo 1))
-             (when (= (aref *fc-owner* lo) 0) (setq got (+ got 1))))
+          do (setq lo (1- lo))
+             (when (= (aref *fc-owner* lo) 0) (setq got (1+ got))))
     (if (< got n)
         0
         (let ((k 0) (run-va 0) (run-first 0) (run-n 0))
@@ -231,10 +231,10 @@
                   (when (= keep 1) (guest-move (fc-linear i) v +page+))
                   ;; a run of pages that follow each other in FCRAM is one alias
                   (if (and (> run-n 0) (= i (+ run-first run-n)))
-                      (setq run-n (+ run-n 1))
+                      (setq run-n (1+ run-n))
                       (progn (unless (= run-n 0) (fc-show run-va run-first run-n))
                              (setq run-va v run-first i run-n 1)))
-                  (setq k (+ k 1))))))
+                  (setq k (1+ k))))))
           (unless (= run-n 0) (fc-show run-va run-first run-n))
           1))))
 
@@ -262,10 +262,10 @@
           (declare (type u32 i))
           (loop while (and (< i top) (>= first top))
                 do (if (= (aref *fc-owner* i) 0)
-                       (progn (setq run (+ run 1))
-                              (when (= run n) (setq first (- (+ i 1) n))))
+                       (progn (setq run (1+ run))
+                              (when (= run n) (setq first (- (1+ i) n))))
                        (setq run 0))
-                   (setq i (+ i 1))))
+                   (setq i (1+ i))))
         (dotimes (i n)
           (when (or (>= (+ first i) top) (/= (aref *fc-owner* (+ first i)) 0)) (setq first top))))
     (if (>= first top)
@@ -290,7 +290,7 @@
             ((< (ash v -12) +map-pages+)
              (let ((f (aref *pg-fc* (ash v -12))))
                (unless (= f 0)
-                 (setf (aref *fc-owner* (- f 1)) 0 (aref *pg-fc* (ash v -12)) 0)
+                 (setf (aref *fc-owner* (1- f)) 0 (aref *pg-fc* (ash v -12)) 0)
                  (host-fmem-unalias v +page+)))))))
   nil)
 
@@ -314,7 +314,7 @@
         ((and (>= va +dspram-base+) (< va (+ +dspram-base+ +dspram-size+))) va)
         ((< (ash va -12) +map-pages+)
          (let ((f (aref *pg-fc* (ash va -12))))
-           (if (= f 0) 0 (+ +fcram-phys+ (* (- f 1) +page+) (logand va #xFFF)))))
+           (if (= f 0) 0 (+ +fcram-phys+ (* (1- f) +page+) (logand va #xFFF)))))
         (t 0)))
 
 ;;; ---- aliases: ControlMemory MAP, a memory block at a second address ---------------------------------
@@ -462,10 +462,10 @@
       (let ((f (aref *pg-fc* p)))
         (declare (type u32 f))
         (if (and (/= f 0) (not (linear-p (* p +page+))))
-            (if (and (> run-n 0) (= p (+ run-p run-n)) (= (- f 1) (+ run-f run-n)))
-                (setq run-n (+ run-n 1))
+            (if (and (> run-n 0) (= p (+ run-p run-n)) (= (1- f) (+ run-f run-n)))
+                (setq run-n (1+ run-n))
                 (progn (unless (= run-n 0) (host-fmem-alias (* run-p +page+) (fc-linear run-f) (* run-n +page+)))
-                       (setq run-p p run-f (- f 1) run-n 1)))
+                       (setq run-p p run-f (1- f) run-n 1)))
             (progn (unless (= run-n 0) (host-fmem-alias (* run-p +page+) (fc-linear run-f) (* run-n +page+)))
                    (setq run-n 0)))))
     (unless (= run-n 0) (host-fmem-alias (* run-p +page+) (fc-linear run-f) (* run-n +page+))))

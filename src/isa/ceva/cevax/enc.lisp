@@ -13,7 +13,7 @@
       pos
       (progn
         (setf (aref code pos) (logand word #xFF)
-              (aref code (+ pos 1)) (logand (ash word -8) #xFF))
+              (aref code (1+ pos)) (logand (ash word -8) #xFF))
         (+ pos 2))))
 
 (defun cevax-enc-mov-imm32-reg (val reg &optional parallel)

@@ -223,9 +223,9 @@
                (let* ((r (aref *ref-media-in* (+ (* 2 y) x))) (g (* 16 x)) (b (* 16 y))
                       (a (+ ea (* y pitch) (* x (case format (3 3) (4 1) (t 4))))))
                  (case format
-                   (1 (mem-write 8 a 255) (mem-write 8 (+ a 1) r) (mem-write 8 (+ a 2) g) (mem-write 8 (+ a 3) b))
-                   (2 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b) (mem-write 8 (+ a 3) 255))
-                   (3 (mem-write 8 a r) (mem-write 8 (+ a 1) g) (mem-write 8 (+ a 2) b))
+                   (1 (mem-write 8 a 255) (mem-write 8 (1+ a) r) (mem-write 8 (+ a 2) g) (mem-write 8 (+ a 3) b))
+                   (2 (mem-write 8 a r) (mem-write 8 (1+ a) g) (mem-write 8 (+ a 2) b) (mem-write 8 (+ a 3) 255))
+                   (3 (mem-write 8 a r) (mem-write 8 (1+ a) g) (mem-write 8 (+ a 2) b))
                    (t (mem-write 8 a r))))))
            0)))
 

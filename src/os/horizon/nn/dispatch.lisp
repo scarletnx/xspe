@@ -60,7 +60,7 @@
       (dotimes (i n)
         (when (char= (char pat i) #\*)
           (push (subseq pat start i) parts)
-          (setq start (+ i 1))))
+          (setq start (1+ i))))
       (push (subseq pat start n) parts)
       (nreverse parts)))
 
@@ -323,7 +323,7 @@
   (declare (type (unsigned-byte 64) a end))
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
-    (loop while (and (< (+ a n) end) (ascii-letter-p (wr8 (+ a n)))) do (setq n (+ n 1)))
+    (loop while (and (< (+ a n) end) (ascii-letter-p (wr8 (+ a n)))) do (setq n (1+ n)))
     n))
 
 (declaim (type (unsigned-byte 32) *label-part*))
@@ -336,7 +336,7 @@
   (let ((n 0) (v 0))
     (declare (type (unsigned-byte 64) n) (type (unsigned-byte 32) v))
     (loop while (and (< (+ a n) end) (< n 3) (>= (wr8 (+ a n)) 48) (<= (wr8 (+ a n)) 57))
-          do (setq v (+ (* v 10) (- (wr8 (+ a n)) 48)) n (+ n 1)))
+          do (setq v (+ (* v 10) (- (wr8 (+ a n)) 48)) n (1+ n)))
     (setq *label-part* v)
     (if (or (= n 0) (> v 255) (and (< (+ a n) end) (>= (wr8 (+ a n)) 48) (<= (wr8 (+ a n)) 57))) 0 n)))
 
@@ -375,7 +375,7 @@
                                      (progn
                                        (setq v (logior (ash v 8) *label-part*) q (+ q d))
                                        (when (< i 2)
-                                         (if (or (>= q end) (/= (wr8 q) 95)) (setq ok 0) (setq q (+ q 1))))))))
+                                         (if (or (>= q end) (/= (wr8 q) 95)) (setq ok 0) (setq q (1+ q))))))))
                              (if (= ok 1) v 0)))))))))))
 
 (define-label-reader label-sdk-at "nnSdk")
@@ -389,7 +389,7 @@
     (loop while (and (= v 0) (< a end))
           do (when (= (wr8 a) 83)                                                 ; 'S'
                (setq v (if (= key 1) (label-sdk-at a end) (label-movie-at a end))))
-             (setq a (+ a 1)))
+             (setq a (1+ a)))
     v))
 
 ;;; ---- the install --------------------------------------------------------------------------------------------
@@ -415,7 +415,7 @@
   (let ((h #xCBF29CE484222325) (n 0))
     (declare (type (unsigned-byte 64) h) (type (unsigned-byte 32) n))
     (loop while (and (< n 1024) (/= (wr8 (+ a n)) 0))
-          do (setq h (wrap 64 (* (logxor h (wr8 (+ a n))) #x100000001B3)) n (+ n 1)))
+          do (setq h (wrap 64 (* (logxor h (wr8 (+ a n))) #x100000001B3)) n (1+ n)))
     (setq *label-part* n)
     h))
 
@@ -564,7 +564,7 @@
           (t (let ((site *hook-sites*))
                (setf (aref *hook-site-addr* site) addr (aref *hook-site-entry* site) k)
                (hook-patch-site site addr)
-               (setq *hook-sites* (+ site 1)))))
+               (setq *hook-sites* (1+ site)))))
     nil))
 
 (defun hook-stage-site (addr k)
@@ -577,7 +577,7 @@
           ((>= *hook-sites* hook-site-max) (setq *hook-full* (+ *hook-full* 1)))
           (t (let ((site *hook-sites*))
                (setf (aref *hook-site-addr* site) addr (aref *hook-site-entry* site) k)
-               (setq *hook-sites* (+ site 1))))))
+               (setq *hook-sites* (1+ site))))))
   nil)
 
 (defun hook-select-any (first)
@@ -613,7 +613,7 @@
                          (aref *hook-site-entry* site) k
                          (aref *hook-site-tramp* site) 0
                          (aref *hook-entry-stub* k) stub)
-                   (setq *hook-sites* (+ site 1))
+                   (setq *hook-sites* (1+ site))
                    stub))))))
 
 (defun hook-restore (addr size)
@@ -688,7 +688,7 @@
           (aref *hook-site-entry* new-site) k)
     (hook-patch-site new-site tramp-pc)
     (setf (aref *hook-site-tramp-pc* site) tramp-pc)
-    (setq *hook-sites* (+ new-site 1))
+    (setq *hook-sites* (1+ new-site))
     new-site))
 
 (declaim (type (unsigned-byte 8) *hook-resolve-why*))
@@ -969,7 +969,7 @@
       (declare (type (unsigned-byte 32) idx base state0 ret-word ok done budget)
                (type a64 cpu)
                (type (unsigned-byte 64) ret-pc))
-      (setf (aref *hook-call-depth* slot) (+ d 1))
+      (setf (aref *hook-call-depth* slot) (1+ d))
       ;; save hook dispatch state and A64 user registers (X0..X30 + SP, V0..V31, PC, NZCV, FPCR/FPSR)
       (setf (aref *hook-call-site* idx) *hook-site*
             (aref *hook-call-resumed* idx) *hook-resumed*
@@ -1101,7 +1101,7 @@
         (d *hook-depth*)
         (prev-k *hook-on-kcpu*))
     (declare (type (unsigned-byte 32) k d prev-k))
-    (setq *hook-depth* (+ d 1)
+    (setq *hook-depth* (1+ d)
           *hook-on-kcpu* (if (eq cpu (aref *k-cpu* *thr-current*)) 1 0)
           *hook-site* site *hook-resumed* resumed *hook-pc-set* 0)
     (setf (aref *hook-calls* k) (wrap 64 (+ (aref *hook-calls* k) 1)))
@@ -1151,7 +1151,7 @@
                (tag (aref *k-handle* slot)))
            (declare (type (unsigned-byte 64) cs) (type (unsigned-byte 32) tag))
            (if (and (/= tag 0) (word-cas cs 0 tag))
-               (let ((idx (+ base (- kind 1))))
+               (let ((idx (+ base (1- kind))))
                  (declare (type (unsigned-byte 32) idx))
                  (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
                        (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
@@ -1165,7 +1165,7 @@
            (if (= tag 0)
                os-call-not-weak
                (let ((ok (if (word-cas cs 0 tag) 1 0))
-                     (idx (+ base (- kind 1))))
+                     (idx (+ base (1- kind))))
                  (declare (type (unsigned-byte 64) ok) (type (unsigned-byte 32) idx))
                  (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
                        (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
@@ -1179,7 +1179,7 @@
            ;; Atomic CAS (not read-then-store): a waiter under sched_lock can set +handle-wait+
            ;; between a read and a plain store, which would clear the bit and lose the wake.
            (if (and (/= tag 0) (word-cas cs tag 0))
-               (let ((idx (+ base (- kind 1))))
+               (let ((idx (+ base (1- kind))))
                  (declare (type (unsigned-byte 32) idx))
                  (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
                        (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
@@ -1193,7 +1193,7 @@
            (if (= tag 0)
                os-call-not-weak
                (let ((mine (if (= (logand (wr32 cs) (lognot +handle-wait+)) tag) 1 0))
-                     (idx (+ base (- kind 1))))
+                     (idx (+ base (1- kind))))
                  (declare (type (unsigned-byte 64) mine) (type (unsigned-byte 32) idx))
                  (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
                        (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
@@ -1206,7 +1206,7 @@
            (declare (type (unsigned-byte 64) m) (type (unsigned-byte 32) tag))
            (if (= tag 0)
                os-call-not-weak
-               (let ((idx (+ base (- kind 1))))
+               (let ((idx (+ base (1- kind))))
                  (declare (type (unsigned-byte 32) idx))
                  (cond
                    ((word-cas m 0 tag)
@@ -1228,7 +1228,7 @@
                             0)))))))))
         ((= kind +hook-weak-steady-now+)
          (let ((ns (wrap 64 (* (clock-now) 1000)))
-               (idx (+ base (- kind 1))))
+               (idx (+ base (1- kind))))
            (declare (type (unsigned-byte 64) ns) (type (unsigned-byte 32) idx))
            (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
                  (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
@@ -1240,7 +1240,7 @@
            (declare (type (signed-byte 32) core))
            (if (< core 0)
                os-call-not-weak
-               (let ((idx (+ base (- kind 1))))
+               (let ((idx (+ base (1- kind))))
                  (declare (type (unsigned-byte 32) idx))
                  (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0
                        (a64-pc cpu) (aref (a64-x cpu) 30) (aref *k-late* slot) 0
@@ -1260,6 +1260,6 @@
                 (setf (aref *hook-resume* slot) 0)
                 (setq *hook-woke* (wrap 32 (aref (a64-x cpu) (hook-res-reg))))
                 (hook-restore-arg-regs cpu slot)
-                (hook-enter cpu (- site 1) 1))))
+                (hook-enter cpu (1- site) 1))))
         (let ((site (- n +hook-trap+ 1)))
           (if (>= site *hook-sites*) 2 (hook-enter cpu site 0))))))

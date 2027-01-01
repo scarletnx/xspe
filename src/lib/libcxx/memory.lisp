@@ -41,7 +41,7 @@
       (:clause "[ptr.align]" :refused "needs a pointer's address as an integer, which the form does not name"))
     (:function "assume_aligned" ((ptr (:ptr T))) (:ptr T)
       (:clause "[ptr.align]" :template ((:value N :size) (:type T)) :constexpr t :nodiscard t
-       :refused "a promise to the compiler with no intrinsic" :mandates (and (/= N 0) (= (op "&" N (- N 1)) 0))))
+       :refused "a promise to the compiler with no intrinsic" :mandates (and (/= N 0) (= (op "&" N (1- N)) 0))))
 
     (:function "start_lifetime_as" ((p (:ptr :void))) (:ptr T)
       (:clause "[obj.lifetime]" :template ((:type T)) :noexcept t :refused "the form has no word for implicit object creation" :mandates (> (sizeof T) 0)))
@@ -324,7 +324,7 @@
       (loop while (> n 0) do
         ("destroy_at" ("addressof" (deref first)))
         (op "++" first)
-        (setq n (- n 1)))
+        (setq n (1- n)))
       (ret first))
     (:function "destroy" ((first It) (last It)) :void
       (:clause "[specialized.destroy]" :template ((:type It)) :constexpr t)
@@ -348,7 +348,7 @@
         (on-unwind
           (loop while (> n 0) do
             (new-at ("addressof" (deref cur)) (:dep ("iterator_traits" It) "value_type"))
-            (progn  (op "++" cur) (setq n (- n 1))))
+            (progn  (op "++" cur) (setq n (1- n))))
           ("destroy" first_out cur))
         (ret cur)))
     (:function "uninitialized_value_construct" ((first_out It) (last It)) :void
@@ -367,7 +367,7 @@
         (on-unwind
           (loop while (> n 0) do
             (new-at ("addressof" (deref cur)) (:dep ("iterator_traits" It) "value_type"))
-            (progn  (op "++" cur) (setq n (- n 1))))
+            (progn  (op "++" cur) (setq n (1- n))))
           ("destroy" first_out cur))
         (ret cur)))
     (:function "uninitialized_fill" ((first_out It) (last It) (x (:ref (:const T)))) :void
@@ -386,7 +386,7 @@
         (on-unwind
           (loop while (> n 0) do
             (new-at ("addressof" (deref cur)) (:dep ("iterator_traits" It) "value_type") x)
-            (progn  (op "++" cur) (setq n (- n 1))))
+            (progn  (op "++" cur) (setq n (1- n))))
           ("destroy" first_out cur))
         (ret cur)))
     (:function "uninitialized_copy" ((first In) (last In) (first_out It)) It
@@ -406,7 +406,7 @@
         (on-unwind
           (loop while (> n 0) do
             (new-at ("addressof" (deref cur)) (:dep ("iterator_traits" It) "value_type") (deref first))
-            (progn (op "++" first) (op "++" cur) (setq n (- n 1))))
+            (progn (op "++" first) (op "++" cur) (setq n (1- n))))
           ("destroy" first_out cur))
         (ret cur)))
     (:function "uninitialized_move" ((first In) (last In) (first_out It)) It
@@ -426,7 +426,7 @@
         (on-unwind
           (loop while (> n 0) do
             (new-at ("addressof" (deref cur)) (:dep ("iterator_traits" It) "value_type") ("move" (deref first)))
-            (progn (op "++" first) (op "++" cur) (setq n (- n 1))))
+            (progn (op "++" first) (op "++" cur) (setq n (1- n))))
           ("destroy" first_out cur))
         (ret (make ("pair" In It) first cur))))
     (:namespace "ranges"

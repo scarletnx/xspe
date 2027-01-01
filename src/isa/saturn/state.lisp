@@ -133,7 +133,7 @@
   "A (20 bits) onto the return stack; the eighth level is lost"
   (declare (type saturn cpu) (type (unsigned-byte 32) a))
   (let ((s (saturn-rstk cpu)))
-    (loop for i from 7 downto 1 do (setf (aref s i) (aref s (- i 1))))
+    (loop for i from 7 downto 1 do (setf (aref s i) (aref s (1- i))))
     (setf (aref s 0) (wrap 20 a)))
   nil)
 
@@ -141,7 +141,7 @@
   "the top of the return stack, taken off; an empty level gives 0"
   (declare (type saturn cpu))
   (let* ((s (saturn-rstk cpu)) (top (aref s 0)))
-    (loop for i from 0 below 7 do (setf (aref s i) (aref s (+ i 1))))
+    (loop for i from 0 below 7 do (setf (aref s i) (aref s (1+ i))))
     (setf (aref s 7) 0)
     top))
 

@@ -21,7 +21,7 @@
   (declare (type (unsigned-byte 32) addr))
   (with-isa (nds32)
     (logior (ash (mem 8 addr) 8)
-            (mem 8 (wrap 32 (+ addr 1))))))
+            (mem 8 (wrap 32 (1+ addr))))))
 
 (defun nds-load-be32 (addr)
   "Fetch big-endian 32-bit instruction word at ADDR."

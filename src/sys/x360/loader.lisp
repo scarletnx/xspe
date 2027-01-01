@@ -78,7 +78,7 @@
   "Classify a NUL-terminated library name at guest/staging VA: +lib-xam+ if xam*, else +lib-xboxkrnl+."
   (declare (type u32 va))
   (let ((c0 (logior (mem-read 8 va) #x20))
-        (c1 (logior (mem-read 8 (wrap 32 (+ va 1))) #x20))
+        (c1 (logior (mem-read 8 (wrap 32 (1+ va))) #x20))
         (c2 (logior (mem-read 8 (wrap 32 (+ va 2))) #x20)))
     (declare (type u8 c0 c1 c2))
     (if (and (= c0 120) (= c1 97) (= c2 109)) ; "xam"
@@ -174,12 +174,12 @@
           (when (>= pos str-end) (return))
           (let ((ch (stg-r8 base pos)))
             (declare (type u8 ch))
-            (setq pos (+ pos 1))
+            (setq pos (1+ pos))
             (when (= ch 0) (return))))
         (loop
           (when (or (>= pos str-end) (= (logand (- pos str-start) 3) 0)) (return))
-          (setq pos (+ pos 1)))
-        (setq idx (+ idx 1))))
+          (setq pos (1+ pos)))
+        (setq idx (1+ idx))))
     ;; Walk import library blocks following the string table
     (let ((pos str-end))
       (declare (type u32 pos))

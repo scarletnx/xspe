@@ -126,7 +126,7 @@
     (declare (type s64 r))
     (loop while (>= r rs) do
       (rx-push cpu 2 (aref (rx-r cpu) (logand r 15)))
-      (setq r (- r 1)))))
+      (setq r (1- r)))))
 
 (defrx pop (:doc "Pop 32-bit Value from Stack into rd")
   (setf (aref (rx-r cpu) rd) (rx-pop cpu 2)))
@@ -139,7 +139,7 @@
     (declare (type s64 r))
     (loop while (and (<= r rd2) (< r 16)) do
       (setf (aref (rx-r cpu) (logand r 15)) (rx-pop cpu 2))
-      (setq r (+ r 1)))))
+      (setq r (1+ r)))))
 
 ;;; ---- XCHG and SCCnd ----
 

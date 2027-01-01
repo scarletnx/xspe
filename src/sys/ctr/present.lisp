@@ -126,7 +126,7 @@
        :vs-handle (progn (when (= (vgx-vs-slot vx) 0) (setf (vgx-vs-slot vx) (present-vkgfx-env-module vx p gfx 0)))
                          (if (= (vgx-vs-slot vx) 0) 0 (pair-module-at (vgx-pc vx) (- (vgx-vs-slot vx) 1))))
        :fs-handle (let ((s (present-vkgfx-env-module vx p gfx 1)))
-                    (if (= s 0) 0 (pair-module-at (vgx-pc vx) (- s 1))))
+                    (if (= s 0) 0 (pair-module-at (vgx-pc vx) (1- s))))
        :prepare-textures (present-vkgfx-prepare-env-textures (vx p gfx 3 u)
                            (isa.pica:pica-levels (gfx-ref gfx texture u width) (gfx-ref gfx texture u height) (gfx-ref gfx texture u levels))
                            (pv-texture-image p gfx u))

@@ -278,7 +278,7 @@
   (cond ((= psa 0) +com-e-invalidarg+)
         (t (let ((lk (mem-read 32 (+ psa 8) :le)))
              (declare (type u32 lk))
-             (when (> lk 0) (put-u32 (+ psa 8) (- lk 1)))
+             (when (> lk 0) (put-u32 (+ psa 8) (1- lk)))
              +com-s-ok+))))
 
 (defwin32-stdcall "SafeArrayGetLBound" :ordinal 20 :ret :i32 :args ((psa :addr) (n-dim :u32) (pl-lbound :addr)) :win-ret win-hresult :win-args (win-safearray* win-uint win-long*)

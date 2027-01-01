@@ -266,13 +266,13 @@
 ;; generator reads (gen/gp.lisp leaves them unread); 64-bit mode's count is RCX ([SDM] LOOP/LOOPcc;
 ;; an address-size prefix's ECX is not described)
 (defx86 loop.rel8 "E2 cb" ((src :imm rel 8 :r)) (:asm "LOOP rel8") (:page "LOOP/LOOPcc") (:opsize 64)
-  (setq rcx (wrap 64 (- rcx 1)))
+  (setq rcx (wrap 64 (1- rcx)))
   (when (/= rcx 0) (setq rip (wrap 64 (+ rip (sext 8 src))))))
 (defx86 loope.rel8 "E1 cb" ((src :imm rel 8 :r)) (:asm "LOOPE rel8") (:page "LOOP/LOOPcc") (:opsize 64)
-  (setq rcx (wrap 64 (- rcx 1)))
+  (setq rcx (wrap 64 (1- rcx)))
   (when (and (/= rcx 0) (= zf 1)) (setq rip (wrap 64 (+ rip (sext 8 src))))))
 (defx86 loopne.rel8 "E0 cb" ((src :imm rel 8 :r)) (:asm "LOOPNE rel8") (:page "LOOP/LOOPcc") (:opsize 64)
-  (setq rcx (wrap 64 (- rcx 1)))
+  (setq rcx (wrap 64 (1- rcx)))
   (when (and (/= rcx 0) (= zf 0)) (setq rip (wrap 64 (+ rip (sext 8 src))))))
 
 ;;; ---- INS, OUTS --------------------------------------------------------------------------------

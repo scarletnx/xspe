@@ -346,7 +346,7 @@
              (let ((top (ash 1 (- (mx-field-width engine method (first f)) 1))))
                (list (list (first f) `(if (< ,p 0.0)
                                           (logand (- 0 (mx-in-256ths (- 0.0 ,p) ,top)) ,(- (* 2 top) 1))
-                                          (mx-in-256ths ,p ,(- top 1)))))))
+                                          (mx-in-256ths ,p ,(1- top)))))))
             ((string= k "STEPS")
              (list (list (first f) `(cond ,@(reverse (loop for x in (cddr f) for n from 1 collect `((>= ,p ,x) ,n))) (t 0))))))))
   (defun mx-word-form (engine method fields)
@@ -678,7 +678,7 @@
              ,@(and free `((mx-used 0))))
          (declare (type (unsigned-byte 8) ,@(mapcar #'cdr vars)) ,@(and free '((type (unsigned-byte 32) mx-used))))
          ;; the first element that shows its equation, or 0: what the others are compared with, and what all are given
-         ,@(and free `((loop while (and (< mx-used ,n) ,(mx-free-form group gfx free 'mx-used)) do (setq mx-used (+ mx-used 1)))
+         ,@(and free `((loop while (and (< mx-used ,n) ,(mx-free-form group gfx free 'mx-used)) do (setq mx-used (1+ mx-used)))
                        (when (= mx-used ,n) (setq mx-used 0))))
          ,@(loop for v in vars
                  for mine = (remove-if-not (lambda (p) (equal (mx-needed-by p settings) (car v))) places)
@@ -876,7 +876,7 @@
         ((>= v 65535.0) 65535)
         (t (let ((n (truncate v)))
              (declare (type (unsigned-byte 32) n))
-             (if (and (= up 1) (< (float n 1.0) v)) (+ n 1) n)))))
+             (if (and (= up 1) (< (float n 1.0) v)) (1+ n) n)))))
 
 (defmacro mx-viewport-methods ((engine gfx n) head word)
   "the methods of the class ENGINE that give GFX's viewports and scissors 0 to N - 1: as MX-STATE-METHODS"

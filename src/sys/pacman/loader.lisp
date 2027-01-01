@@ -17,7 +17,7 @@
   (pac-init-default-gfx)
   (if (and (>= sz 16)
            (= (mem-read 8 buf) #x50)        ; 'P'
-           (= (mem-read 8 (+ buf 1)) #x41)  ; 'A'
+           (= (mem-read 8 (1+ buf)) #x41)  ; 'A'
            (= (mem-read 8 (+ buf 2)) #x43)  ; 'C'
            (= (mem-read 8 (+ buf 3)) #x4D)) ; 'M'
       (let* ((plen (min (pac-rd32-le buf 4) +prom-max+))

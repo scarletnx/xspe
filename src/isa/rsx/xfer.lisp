@@ -117,10 +117,10 @@
          (dst-stride (if (= pitch-out 0) dst-row
                          (if (< pitch-out 0) (wrap 32 (- 0 pitch-out)) (wrap 32 pitch-out))))
          (src-lo (if (and (> lcnt 0) (< pitch-in 0))
-                     (wrap 32 (- in (wrap 32 (* (- lcnt 1) src-stride))))
+                     (wrap 32 (- in (wrap 32 (* (1- lcnt) src-stride))))
                      in))
          (dst-lo (if (and (> lcnt 0) (< pitch-out 0))
-                     (wrap 32 (- out (wrap 32 (* (- lcnt 1) dst-stride))))
+                     (wrap 32 (- out (wrap 32 (* (1- lcnt) dst-stride))))
                      out))
          ;; An output step > 1 leaves bytes untouched between written elements, so even a whole-rect
          ;; overlap must write back before invalidation.
@@ -377,10 +377,10 @@
             (cond
               (is-swz
                (dotimes (y h-clip)
-                 (let* ((sy (min (- in-h 1) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
+                 (let* ((sy (min (1- in-h) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
                         (srow (wrap 32 (+ src (* sy s-stride)))))
                    (dotimes (x w-clip)
-                     (let* ((sx (min (- in-w 1) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
+                     (let* ((sx (min (1- in-w) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
                             (px (if (= sbpp 4)
                                     (mem-read 32 (rsx-at rsx (wrap 32 (+ srow (* 4 sx))) src-window))
                                     (mem-read 16 (rsx-at rsx (wrap 32 (+ srow (* 2 sx))) src-window)))))
@@ -398,12 +398,12 @@
                      (rsx-copy-row rsx sa da row-bytes src-window dst-window)))))
               (t
                (dotimes (y h-clip)
-                 (let* ((sy (min (- in-h 1) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
+                 (let* ((sy (min (1- in-h) (+ in-y (ash (* (+ dy0 y) dt-dy) -20))))
                         (srow (wrap 32 (+ src (* sy s-stride))))
                         (drow (wrap 32 (+ dst (* (+ y0 y) d-stride) (* x0 dbpp)))))
                    (rsx-display-wrote rsx drow (* w-clip dbpp))
                    (dotimes (x w-clip)
-                     (let* ((sx (min (- in-w 1) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
+                     (let* ((sx (min (1- in-w) (+ in-x (ash (* (+ dx0 x) ds-dx) -20))))
                             (px (if (= sbpp 4)
                                     (mem-read 32 (rsx-at rsx (wrap 32 (+ srow (* 4 sx))) src-window))
                                     (mem-read 16 (rsx-at rsx (wrap 32 (+ srow (* 2 sx))) src-window)))))

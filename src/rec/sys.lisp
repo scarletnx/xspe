@@ -50,7 +50,7 @@
                                          (aref *rec-sys-pa* s) tag-pa))
                            (aref *rec-sys-key* s) key
                            (aref *rec-sys-pg-next* s) (aref *rec-sys-pg-head* pg)
-                           (aref *rec-sys-pg-head* pg) (+ s 1)))))
+                           (aref *rec-sys-pg-head* pg) (1+ s)))))
       `(progn
          (declaim (type (simple-array u64 (,n)) *rec-sys-key*)
                   (type (simple-array u32 (,n)) *rec-sys-pg-next*)
@@ -106,7 +106,7 @@
                        (setf (aref *rec-sys-pg-head* pg) 0)
                        (loop
                          (when (= head 0) (return))
-                         (let* ((s (- head 1))
+                         (let* ((s (1- head))
                                 (next (aref *rec-sys-pg-next* s)))
                            (declare (type u32 s next))
                            (setf (aref *rec-sys-pg-next* s) 0)
@@ -137,14 +137,14 @@
                    (let* ((pg (wrap 32 (ash (logand (aref *rec-sys-pa* s) #xFFFFFFFF) -12)))
                           (at (aref *rec-sys-pg-head* pg)) (next (aref *rec-sys-pg-next* s)))
                      (declare (type u32 pg at next))
-                     (if (= at (+ s 1))
+                     (if (= at (1+ s))
                          (setf (aref *rec-sys-pg-head* pg) next)
                          (loop
                            (when (= at 0) (return))
-                           (let ((after (aref *rec-sys-pg-next* (- at 1))))
+                           (let ((after (aref *rec-sys-pg-next* (1- at))))
                              (declare (type u32 after))
-                             (when (= after (+ s 1))
-                               (setf (aref *rec-sys-pg-next* (- at 1)) next)
+                             (when (= after (1+ s))
+                               (setf (aref *rec-sys-pg-next* (1- at)) next)
                                (return))
                              (setq at after)))))
                    (setf (aref *rec-sys-pg-next* s) 0)
@@ -206,14 +206,14 @@
                     release under rec-lock so concurrent SMP readers never see stale data"
                    (declare (type u64 pc key tag-pa) (type u32 pg))
                    (rec-region-following)
-                   (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
+                   (let ((slot (rec-slot key)) (tag (wrap 64 (1+ key))))
                      (declare (type u32 slot) (type u64 tag))
                      (when (and (= (host-rec-tag *rec-tag* slot) tag)
                                 (= (aref *rec-sys-pc* slot) pc)
                                 (= (aref *rec-sys-pa* slot) tag-pa))
                        (return-from rec-sys-lookup slot)))
                    (loop
-                     (let ((gen0 (host-code-resets)) (tag (wrap 64 (+ key 1))) (shared (host-rec-shared-tls)))
+                     (let ((gen0 (host-code-resets)) (tag (wrap 64 (1+ key))) (shared (host-rec-shared-tls)))
                        (declare (type u32 gen0) (type u64 tag) (type u8 shared))
                        (when (= shared 0)
                          (rec-translate-compile pc))
@@ -261,13 +261,13 @@
                    (rec-region-following)
                    (let ((slot (rec-slot key)))
                      (declare (type u32 slot))
-                     (if (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
+                     (if (= (aref *rec-tag* slot) (wrap 64 (1+ key)))
                          slot
                          ;; a full region drops every block first, and the lists with them (rec-reset-others)
                          (let ((s (rec-lookup-key pc key)))
                            (declare (type u32 s))
                            ,@(if (rec-two-p) ; no block where the region is full (REC-NO-BLOCK): none to put in a list
-                                 `((when (= (aref *rec-tag* s) (wrap 64 (+ key 1))) ,@enlist))
+                                 `((when (= (aref *rec-tag* s) (wrap 64 (1+ key))) ,@enlist))
                                  enlist)
                            s))))))))))
 
@@ -297,6 +297,6 @@
                (rec-resume-world))
              (let ((e *rec-sys-ctx-next*))
                (declare (type u32 e))
-               (setq *rec-sys-ctx-next* (+ e 1))
+               (setq *rec-sys-ctx-next* (1+ e))
                (host-rec-unlock)
                (return (ash (wrap 64 e) ,low-bit))))))))

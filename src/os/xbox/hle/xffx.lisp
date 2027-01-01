@@ -206,7 +206,7 @@
                           do (when (and (= (mem-read 64 ext :le) +fx-desc-backend-dx12+)
                                         (/= (mem-read 64 (+ ext 16) :le) 0))
                                (setf (aref *fx-dev* s) (mem-read 64 (+ ext 16) :le)))
-                             (setq ext (mem-read 64 (+ ext 8) :le) k (+ k 1))))
+                             (setq ext (mem-read 64 (+ ext 8) :le) k (1+ k))))
                   (mem-write 64 context blk :le)
                   +fx-ok+))))))
 

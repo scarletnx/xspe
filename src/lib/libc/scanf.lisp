@@ -171,7 +171,7 @@
 (defcfun "__lc_in_set" ((f (const (* :char))) (wf (const (* "wchar_t"))) (i "size_t") (end "size_t") (c :int)) :int
     (:static t)
   (while (< i end)
-    (if (and (< (+ i 2) end) (= (__lc-at f wf (+ i 1)) #\-))
+    (if (and (< (+ i 2) end) (= (__lc-at f wf (1+ i)) #\-))
         (progn
           (when (and (>= c (__lc-at f wf i)) (<= c (__lc-at f wf (+ i 2)))) (return 1))
           (incf i 3))
@@ -189,7 +189,7 @@
         (while (__lc-space-p (__lc-at f wf i)) (post++ i))
         (__lc-skip in)
         (continue))
-      (when (or (/= c #\%) (= (__lc-at f wf (+ i 1)) #\%))
+      (when (or (/= c #\%) (= (__lc-at f wf (1+ i)) #\%))
         (when (= c #\%)
           (post++ i)
           (__lc-skip in))

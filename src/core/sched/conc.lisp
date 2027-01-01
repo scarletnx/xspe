@@ -411,8 +411,8 @@
           (aref (ccrt-cl-speed *sched-conc-table*) idx) speed
           (aref *sched-conc-cl-mask-lo* idx) mask-lo
           (aref *sched-conc-cl-mask-hi* idx) mask-hi)
-    (when (>= (+ idx 1) (ccrt-nclusters *sched-conc-table*))
-      (setf (ccrt-nclusters *sched-conc-table*) (+ idx 1)))
+    (when (>= (1+ idx) (ccrt-nclusters *sched-conc-table*))
+      (setf (ccrt-nclusters *sched-conc-table*) (1+ idx)))
     (let ((tot 0))
       (declare (type (unsigned-byte 32) tot))
       (dotimes (i (ccrt-nclusters *sched-conc-table*))
@@ -435,15 +435,15 @@
     (declare (type conc-rt-table tbl) (type (unsigned-byte 32) nc speed at))
     (dotimes (i nc)
       (when (or (= (aref (ccrt-cl-id tbl) i) capacity)
-                (and (>= nc +cc-max-clusters+) (= (+ i 1) nc)))
+                (and (>= nc +cc-max-clusters+) (= (1+ i) nc)))
         (sched-conc-set-cluster i (aref (ccrt-cl-id tbl) i) (+ (aref (ccrt-cl-cores tbl) i) cores)
                                 (max speed (aref (ccrt-cl-speed tbl) i))
                                 (logior (aref *sched-conc-cl-mask-lo* i) mask-lo)
                                 (logior (aref *sched-conc-cl-mask-hi* i) mask-hi))
         (return-from sched-conc-tier-add nil)))
     (loop
-      (when (or (= at 0) (>= (aref (ccrt-cl-speed tbl) (- at 1)) speed)) (return))
-      (let ((from (- at 1)))
+      (when (or (= at 0) (>= (aref (ccrt-cl-speed tbl) (1- at)) speed)) (return))
+      (let ((from (1- at)))
         (declare (type (unsigned-byte 32) from))
         (sched-conc-set-cluster at (aref (ccrt-cl-id tbl) from) (aref (ccrt-cl-cores tbl) from)
                                 (aref (ccrt-cl-speed tbl) from)
@@ -480,11 +480,11 @@
       (let ((v (aref *sched-probe-samples* i))
             (j i))
         (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) j))
-        (loop while (and (> j 0) (> (aref *sched-probe-samples* (- j 1)) v)) do
-          (setf (aref *sched-probe-samples* j) (aref *sched-probe-samples* (- j 1)))
-          (setq j (- j 1)))
+        (loop while (and (> j 0) (> (aref *sched-probe-samples* (1- j)) v)) do
+          (setf (aref *sched-probe-samples* j) (aref *sched-probe-samples* (1- j)))
+          (setq j (1- j)))
         (setf (aref *sched-probe-samples* j) v))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   nil)
 
 (defun sched-conc-probe-worker ()
@@ -702,7 +702,7 @@
         (when (>= i +sched-conc-kinds-max+) (return))
         (setf (aref *sched-conc-kind-lw* i) 2
               (aref *sched-conc-kind-mux* i) 0)
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   nil)
 
 (defun sched-conc-host-threads-detected ()
@@ -739,7 +739,7 @@
     (declare (type (unsigned-byte 32) avail))
     (if (<= avail 1)
         0
-        (min (- avail 1) unit-max))))
+        (min (1- avail) unit-max))))
 
 (defun sched-unit-refresh-shared ()
   "Under sched_lock: recompute *UNIT-SHARED-MASK* bit W = 1 whenever any active unit U /= W maps to worker W."
@@ -783,11 +783,11 @@
           (when (and (/= u uid)
                      (/= (logand *unit-active* (ash 1 u)) 0)
                      (= (aref *unit-worker* u) w))
-            (setq load (+ load 1))))
+            (setq load (1+ load))))
         (when (or (< load best-load)
                   (and (= load best-load) (= w uid)))
           (setq best-load load best w)))
-      (setq w (+ w 1)))
+      (setq w (1+ w)))
     (setf (aref *unit-worker* uid) (ldb (byte 8 0) best))
     (setq *sched-unit-spawn-pending* 1)
     (sched-unit-refresh-shared)
@@ -818,7 +818,7 @@
       (loop
         (when (>= i +cc-max-slots+) (return))
         (setq contend (max contend (aref (ccrs-ewma-contend *sched-conc-state*) i))
-              i (+ i 1))))
+              i (1+ i))))
     (let ((packed (cc-rt-pick-exec *sched-conc-table* (max 1 ntasks) work-ns switches contend det)))
       (declare (type (unsigned-byte 32) packed))
       (setq *sched-conc-exec-packed* packed)
@@ -871,8 +871,8 @@
   "the host threads of the run: one for each guest thread and unit that has one, and the run loop's"
   (let ((n 1))
     (declare (type (unsigned-byte 32) n))
-    (dotimes (i thread-max) (when (= (aref *thr-host* i) 1) (setq n (+ n 1))))
-    (dotimes (u unit-max) (when (= (aref *unit-host* u) 1) (setq n (+ n 1))))
+    (dotimes (i thread-max) (when (= (aref *thr-host* i) 1) (setq n (1+ n))))
+    (dotimes (u unit-max) (when (= (aref *unit-host* u) 1) (setq n (1+ n))))
     n))
 
 (defun sched-conc-role-first (role)
@@ -893,7 +893,7 @@
     (loop
       (when (or (>= end nc) (>= cores need)) (return))
       (setq cores (+ cores (aref (ccrt-cl-cores *sched-conc-table*) end))
-            end (+ end 1)))
+            end (1+ end)))
     (if (or (< cores need) (and (= first 0) (= end nc))) first end)))
 
 (defun sched-conc-pin-masks (role)
@@ -911,7 +911,7 @@
           (when (>= i end) (return))
           (setq lo (logior lo (aref *sched-conc-cl-mask-lo* i))
                 hi (logior hi (aref *sched-conc-cl-mask-hi* i))
-                i (+ i 1)))
+                i (1+ i)))
         (values lo hi))
       (values 0 0)))
 

@@ -71,7 +71,7 @@
   (:while (and (>= (:bits-left) 2) (/= unit-type 3))
     (ch-unit-id (u 2) :local t)
     (:set unit-type ch-unit-id)
-    (:when (/= ch-unit-id 3) (:set units (+ units 1)))
+    (:when (/= ch-unit-id 3) (:set units (1+ units)))
     ;; the unit's body: the derived decoder's; the description stops at the first unit
     (:set unit-type 3)))
 

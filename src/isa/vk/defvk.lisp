@@ -336,7 +336,7 @@
   "allocate a fresh tagged handle and count it as live"
   (declare (type vk-model vk) (type (unsigned-byte 32) tag))
   (let ((id (vkm-next-handle vk)))
-    (setf (vkm-next-handle vk) (+ id 1)
+    (setf (vkm-next-handle vk) (1+ id)
           (vkm-live-count vk) (+ (vkm-live-count vk) 1))
     (vk-tag-handle tag id)))
 
@@ -484,7 +484,7 @@
     (declare (type (unsigned-byte 32) n at))
     (when (>= n (vk-log-capacity))
       (error "command buffer ~D: its log holds ~D commands, not more" cb (vk-log-capacity)))
-    (setf (aref (vkm-log-count vk) cb) (+ n 1)
+    (setf (aref (vkm-log-count vk) cb) (1+ n)
           (aref (vkm-log-op vk) at) op)
     (* at (vk-log-args))))
 

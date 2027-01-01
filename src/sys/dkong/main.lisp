@@ -28,7 +28,7 @@
   (let ((a (logand address #xFFFF)))
     (declare (type u16 a))
     (logior (dk-peek8 a)
-            (ash (dk-peek8 (wrap 16 (+ a 1))) 8)
+            (ash (dk-peek8 (wrap 16 (1+ a))) 8)
             (ash (dk-peek8 (wrap 16 (+ a 2))) 16)
             (ash (dk-peek8 (wrap 16 (+ a 3))) 24))))
 

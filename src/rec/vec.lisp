@@ -219,7 +219,7 @@
                    (aref *rec-vslot-reg* ns) +no-reg+
                    (aref *rec-vslot-slot* ns) 0
                    (aref *rec-vslot-width* ns) width
-                   *rec-vslot-n* (+ ns 1))
+                   *rec-vslot-n* (1+ ns))
              ns))
           (t 255))))
 
@@ -335,7 +335,7 @@
       (when (and (< n +rp-max-regs+)
                  (or (> (aref *rec-vreads* g) 0) (> (aref *rec-vwrites* g) 0)))
         (setf (aref *rec-vrp-gpr* n) g)
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     (setq *rec-vrp-n* n)
     (rp-wt-begin n *rec-vloop-scale*)
     (let ((live 0))
@@ -439,7 +439,7 @@
                 (unless extra
                   (setq *rec-valias-slots* (logior *rec-valias-slots* (ash 1 idx))))
                 (setq *rec-valias-mask* (logior *rec-valias-mask* (ash (the u64 1) vreg))
-                      *rec-valias-n* (+ slot 1)))))))))
+                      *rec-valias-n* (1+ slot)))))))))
   nil)
 
 (defmacro define-rec-vctx-word0-defaults ()
@@ -534,7 +534,7 @@
   (let ((free 0))
     (declare (type u8 free))
     (dotimes (i +rec-nvscratch+)
-      (unless (logbitp i *rec-valias-slots*) (setq free (+ free 1))))
+      (unless (logbitp i *rec-valias-slots*) (setq free (1+ free))))
     (<= n free)))
 
 (defun rec-valias-tables (there)
@@ -581,10 +581,10 @@
    (gen.lisp's variant-fits-p keeps an instruction within them)"
   (let ((i 0))
     (declare (type u8 i))
-    (loop (when (or (logbitp i *rec-vfree*) (>= i +rec-nvscratch+)) (return)) (setq i (+ i 1)))
+    (loop (when (or (logbitp i *rec-vfree*) (>= i +rec-nvscratch+)) (return)) (setq i (1+ i)))
     (when (>= i +rec-nvscratch+) (rec-scratch-exhausted 1) (setq i 0))
     (setq *rec-vfree* (logand *rec-vfree* (lognot (ash 1 i))))
-    (when (>= i *rec-nvtemp*) (setq *rec-nvtemp* (+ i 1)))
+    (when (>= i *rec-nvtemp*) (setq *rec-nvtemp* (1+ i)))
     (aref *rec-vscratch* i)))
 
 (defun rec-vtemp-free (r keep)
@@ -800,7 +800,7 @@
   (declare (type u64 hi lo) (type u8 imm-bytes))
   (let ((k 0))
     (declare (type u32 k))
-    (loop (when (or (>= k *rec-npool*) (rec-pool-entry-p k hi lo)) (return)) (setq k (+ k 1)))
+    (loop (when (or (>= k *rec-npool*) (rec-pool-entry-p k hi lo)) (return)) (setq k (1+ k)))
     (when (>= *rec-nfix* +rec-pool-loads+) (rec-pool-full))
     (when (= k *rec-npool*) (rec-pool-add hi lo))
     (rec-pool-fix k imm-bytes)))
@@ -811,12 +811,12 @@
   (let ((k 0))
     (declare (type u32 k))
     (loop
-      (when (or (>= k *rec-npool*) (and (rec-pool-entry-p k hi lo) (rec-pool-entry-p (+ k 1) hi lo))) (return))
-      (setq k (+ k 1)))
+      (when (or (>= k *rec-npool*) (and (rec-pool-entry-p k hi lo) (rec-pool-entry-p (1+ k) hi lo))) (return))
+      (setq k (1+ k)))
     (when (>= *rec-nfix* +rec-pool-loads+) (rec-pool-full))
     (when (= k *rec-npool*)
       ;; the last entry may be the value already
-      (if (and (> k 0) (rec-pool-entry-p (- k 1) hi lo)) (setq k (- k 1)) (rec-pool-add hi lo))
+      (if (and (> k 0) (rec-pool-entry-p (1- k) hi lo)) (setq k (1- k)) (rec-pool-add hi lo))
       (rec-pool-add hi lo))
     (rec-pool-fix k imm-bytes)))
 
@@ -920,7 +920,7 @@
               (aref *rec-vconst-lo* count) lo
               (aref *rec-vconst-uses* count) n
               (aref *rec-vconst-reg* count) +no-reg+
-              *rec-vconst-n* (+ count 1)))))
+              *rec-vconst-n* (1+ count)))))
   nil)
 
 (defun rec-vload-hot ()

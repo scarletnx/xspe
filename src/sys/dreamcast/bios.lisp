@@ -86,7 +86,7 @@
             (let ((at (+ gbase (* (+ 3 row) 3))))
               (declare (type u32 at))
               (mem-write 8 at       (wrap 8 (ash row12 -4)))
-              (mem-write 8 (+ at 1) (wrap 8 (logior (ash (logand row12 #xF) 4) (ash row12 -8))))
+              (mem-write 8 (1+ at) (wrap 8 (logior (ash (logand row12 #xF) 4) (ash row12 -8))))
               (mem-write 8 (+ at 2) (wrap 8 (logand row12 #xFF)))))))))
   nil)
 
@@ -183,7 +183,7 @@
   (let* ((id *gdc-next-id*)
          (slot (mod id +gdc-max-reqs+)))
     (declare (type u32 id slot))
-    (setq *gdc-next-id* (if (= id #x7FFFFFFF) 1 (+ id 1)))
+    (setq *gdc-next-id* (if (= id #x7FFFFFFF) 1 (1+ id)))
     (setf (aref *gdc-req-id* slot) id
           (aref *gdc-req-status* slot) 2 ; GDC_STAT_COMPLETE
           (aref *gdc-req-secs* slot) secs
@@ -292,7 +292,7 @@
            (dotimes (i sz) (mem-write 8 (+ dst i) 0))
            (when (>= sz 2)
              (mem-write 8 dst 0)
-             (mem-write 8 (+ dst 1) ast))
+             (mem-write 8 (1+ dst) ast))
            (when (and (= p0 1) (>= sz 14))
              (let ((tr (max 1 (cdisc-track-of *cdda-fad*))))
                (declare (type u32 tr))
@@ -315,14 +315,14 @@
            (cond
              ((= p0 0)
               (mem-write 8 dst 2) ; pause/ready
-              (mem-write 8 (+ dst 1) 0)
+              (mem-write 8 (1+ dst) 0)
               (mem-write 8 (+ dst 2) 2) ; 2 sessions
               (mem-write 8 (+ dst 3) (ldb (byte 8 16) end-fad))
               (mem-write 8 (+ dst 4) (ldb (byte 8 8) end-fad))
               (mem-write 8 (+ dst 5) (ldb (byte 8 0) end-fad)))
              ((= p0 1)
               (mem-write 8 dst 2)
-              (mem-write 8 (+ dst 1) 0)
+              (mem-write 8 (1+ dst) 0)
               (mem-write 8 (+ dst 2) 1)
               (mem-write 8 (+ dst 3) 0)
               (mem-write 8 (+ dst 4) 0)
@@ -331,7 +331,7 @@
               (let ((fad (if (= *cdisc-open* 1) (cdisc-track-start hd-tr) 0)))
                 (declare (type u32 fad))
                 (mem-write 8 dst 2)
-                (mem-write 8 (+ dst 1) 0)
+                (mem-write 8 (1+ dst) 0)
                 (mem-write 8 (+ dst 2) (wrap 8 hd-tr))
                 (mem-write 8 (+ dst 3) (ldb (byte 8 16) fad))
                 (mem-write 8 (+ dst 4) (ldb (byte 8 8) fad))

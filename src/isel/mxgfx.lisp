@@ -302,7 +302,7 @@
              (size (if (= on 1) (mxgfx-clamp-span start (dev.gpu.nvgpu::mx-vertex-stream-size ch s start)) 0))
              (buf-ok (and (= on 1) (/= size 0))))
         (declare (type (unsigned-byte 32) f on) (type (unsigned-byte 64) start size))
-        (when (= on 1) (setq top (+ s 1)))
+        (when (= on 1) (setq top (1+ s)))
         (setf (gfx-ref gfx vertex-binding s stride) (if (= on 1) (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-stream-a-format dev.gpu.nvgpu::stride f) 0)
               (gfx-ref gfx vertex-binding s input-rate) (if (= (dev.gpu.nvgpu:mxf :3d dev.gpu.nvgpu::set-vertex-stream-instance-a dev.gpu.nvgpu::is-instanced
                                                                              (dev.gpu.nvgpu::reg-3d ch dev.gpu.nvgpu::set-vertex-stream-instance-a s))
@@ -432,7 +432,7 @@
                    1))
            (lvls (let ((mx (max w ht dp)) (lim 1))
                    (declare (type (unsigned-byte 32) mx lim))
-                   (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
+                   (loop while (> mx 1) do (setq mx (ash mx -1) lim (1+ lim)))
                    (if (= ttype (dev.gpu.nvgpu::mxtv :tic-bl dev.gpu.nvgpu::texture-type dev.gpu.nvgpu::two-d-no-mipmap))
                        1
                        (min (+ 1 (dev.gpu.nvgpu::mxt :tic-bl h dev.gpu.nvgpu::max-mip-level)) lim))))
@@ -991,15 +991,15 @@
               (loop while (<= (+ pos 4) chunk) do
                 (setq h (wrap 64 (* h +gfx-fnv-prime+)) pos (+ pos 4)))
               (loop while (< pos chunk) do
-                (setq h (wrap 64 (* h +gfx-fnv-prime+)) pos (+ pos 1))))
+                (setq h (wrap 64 (* h +gfx-fnv-prime+)) pos (1+ pos))))
             (let ((pa (ldb (byte 39 0) cpu)))
               (declare (type (unsigned-byte 64) pa))
               (loop while (and (< pos chunk) (/= (logand (+ pa pos) 3) 0)) do
-                (setq h (gfx-mix h (wmem-read 8 (+ pa pos))) pos (+ pos 1)))
+                (setq h (gfx-mix h (wmem-read 8 (+ pa pos))) pos (1+ pos)))
               (loop while (<= (+ pos 4) chunk) do
                 (setq h (gfx-mix h (wmem-read 32 (+ pa pos))) pos (+ pos 4)))
               (loop while (< pos chunk) do
-                (setq h (gfx-mix h (wmem-read 8 (+ pa pos))) pos (+ pos 1)))))
+                (setq h (gfx-mix h (wmem-read 8 (+ pa pos))) pos (1+ pos)))))
         (setq done (+ done chunk) cur-gva (wrap 64 (+ cur-gva chunk)))))
     h))
 

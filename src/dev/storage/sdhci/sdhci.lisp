@@ -350,7 +350,7 @@
       (let* ((attr (dev-dma-read32 (sdhci-pa h d))) (len (ldb (byte 16 16) attr))
              (a (logior (dev-dma-read32 (sdhci-pa h (+ d 4))) (if wide (ash (dev-dma-read32 (sdhci-pa h (+ d 8))) 32) 0)))
              (act (ldb (byte 2 4) attr)) (n (if (= len 0) 65536 len)))
-        (setq steps (+ steps 1))
+        (setq steps (1+ steps))
         (cond ((or (not (logbitp 0 attr)) (> steps 65536))
                (sdhci-error h +err-adma+) (setq done 1))
               ((= act 3) (setq d a))                               ; link
@@ -359,7 +359,7 @@
                        ;; to the card: the bytes gathered, a block each 512
                        (dotimes (i n)
                          (mem-write 8 (+ (sdhci-stage h) used) (dev-dma-read8 (sdhci-pa h (+ a i))))
-                         (setq used (+ used 1))
+                         (setq used (1+ used))
                          (when (= used 512)
                            (when (= (sd-data-write card (sdhci-stage h)) 0) (setq have 1))
                            (setf (sdhci-moved h) (wrap 32 (+ (sdhci-moved h) 1)))
@@ -371,7 +371,7 @@
                            (when (= have 0) (setq have 1)              ; the card ran dry: zeros
                              (mem-write 8 (sdhci-stage h) 0)))
                          (dev-dma-write8 (sdhci-pa h (+ a i)) (mem-read 8 (+ (sdhci-stage h) used)))
-                         (setq used (+ used 1)))))
+                         (setq used (1+ used)))))
                  (when (logbitp 2 attr) (sdhci-later h +int-dma+))
                  (if (logbitp 1 attr) (setq done 2) (setq d (+ d dsize)))))))
     (setf (sdhci-r h #x58) (ldb (byte 32 0) d))

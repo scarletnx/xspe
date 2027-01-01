@@ -390,7 +390,7 @@
   (prop-case :level
     ((1 2) (bus-address a))
     (t
-     (when (and (> bytes 1) (/= (logand a (- bytes 1)) 0))
+     (when (and (> bytes 1) (/= (logand a (1- bytes)) 0))
        (build-case (:hle nil)
                    (t (raise-acc :address-error acc a))))
      (if (= acc 0) (user-check a :load) (user-check a :store))

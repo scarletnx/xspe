@@ -377,7 +377,7 @@
 
 (defun buf4-read (buf base)
   (declare (type (simple-array u8 (8)) buf) (type u32 base))
-  (logior (aref buf base) (ash (aref buf (+ base 1)) 8)
+  (logior (aref buf base) (ash (aref buf (1+ base)) 8)
           (ash (aref buf (+ base 2)) 16) (ash (aref buf (+ base 3)) 24)))
 
 (defun buf4-write (buf base v mask)

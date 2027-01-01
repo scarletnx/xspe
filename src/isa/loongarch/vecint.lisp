@@ -260,9 +260,9 @@
                           (let ((x `(,get ww ,v ,i)))
                             `(wrap w (,fit w ,(if (string= r "") `(ash ,x (- ,c)) `(la-round-shift ,x ,c))))))
              collect `(def-la-vec ,(la-vec-symbol "V" s "SR" kind r "N") ,sat3 (j k) ,doc
-                        (vlanes-le w nn (i) ,(funcall lane 'j 'i '(logand (la-u ww k i) (- ww 1)))))
+                        (vlanes-le w nn (i) ,(funcall lane 'j 'i '(logand (la-u ww k i) (1- ww)))))
              collect `(def-la-vec ,(la-vec-symbol "V" s "SR" kind r "NI") ,sat4 (d j imm) ,(format nil "~A, Immediate" doc)
-                        (let ((c (logand imm (- ww 1))))
+                        (let ((c (logand imm (1- ww))))
                           (logior (vlanes-le w nn (i) ,(funcall lane 'j 'i 'c))
                                   (ash (vlanes-le w nn (i) ,(funcall lane 'd 'i 'c)) 64)))))))))
 (def-la-vec-narrow)
@@ -285,9 +285,9 @@
   (let ((n (floor 128 w)))
     `(ctz 32 (logior (gather-bits ,w (vmap ,w (lambda (x) (ash x ,(- 1 w))) ,v)) ,(ash 1 n)))))
 (def-la-vec vfrstp :bh (d j k) "Position of the First Negative Element"
-  (set-lane-le w d (logand (la-u w k 0) (- n 1)) (la-first-negative w j)))
+  (set-lane-le w d (logand (la-u w k 0) (1- n)) (la-first-negative w j)))
 (def-la-vec vfrstpi :bh (d j imm) "Position of the First Negative Element, Immediate"
-  (set-lane-le w d (logand imm (- n 1)) (la-first-negative w j)))
+  (set-lane-le w d (logand imm (1- n)) (la-first-negative w j)))
 
 ;;; ---- Comparisons: ones or zeros in each element ---------------------------
 

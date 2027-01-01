@@ -431,7 +431,7 @@
                           (put-u64 at (aref *pk-key* p))
                           (put-u64 (+ at 8) (aref *pk-apc* p))
                           (iosb-set (+ at 16) (aref *pk-status* p) (aref *pk-info* p))
-                          (setq k (+ k 1))))
+                          (setq k (1+ k))))
                       (put-u32 written k)
                       (sy-done tid)
                       +status-success+)
@@ -1257,7 +1257,7 @@
                            (setf (aref *w32-heap-free* slot) nxt)
                            (mem-write 64 (+ prev 24) nxt :le))
                        (setq hdr cur))
-                      (t (setq prev cur cur nxt steps (+ steps 1)))))))
+                      (t (setq prev cur cur nxt steps (1+ steps)))))))
           (cond ((/= hdr 0)
                  (mem-write 32 hdr #x48454150 :le)
                  (mem-write 32 (+ hdr 4) slot :le)
@@ -1418,7 +1418,7 @@
       (when (= (aref *w32-heap-used* i) 1)
         (when (and (/= heaps 0) (< n count))
           (mem-write 64 (+ heaps (* 8 n)) (aref *w32-heap-base* i) :le))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defwin32-stdcall "RtlQueryHeapInformation" :ret :i32 :args ((handle :addr) (info-class :i32) (info :addr) (size-in :usize) (size-out :addr))
@@ -1489,7 +1489,7 @@
            (mem-write 32 (+ crit 8) #xFFFFFFFF :le)
            (thread-wake +wait-keyed+ crit))
           (t
-           (mem-write 32 (+ crit 12) (- rec 1) :le)
+           (mem-write 32 (+ crit 12) (1- rec) :le)
            (mem-write 32 (+ crit 8) (wrap 32 (- (mem-read 32 (+ crit 8) :le) 1)) :le))))
   +status-success+)
 
@@ -1548,7 +1548,7 @@
   (let ((v (mem-read 64 lock :le)))
     (declare (type u64 v))
     (if (= (logand v #x8000000000000000) 0)
-        (progn (mem-write 64 lock (+ v 1) :le) 1)
+        (progn (mem-write 64 lock (1+ v) :le) 1)
         0)))
 
 (defwin32-stdcall "RtlAcquireSRWLockExclusive" :ret :void :args ((lock :addr))
@@ -1560,7 +1560,7 @@
   (let ((v (mem-read 64 lock :le)))
     (declare (type u64 v))
     (if (= (logand v #x8000000000000000) 0)
-        (mem-write 64 lock (+ v 1) :le)
+        (mem-write 64 lock (1+ v) :le)
         (thread-block +wait-keyed+ lock 0))))
 
 (defwin32-stdcall "RtlReleaseSRWLockExclusive" :ret :void :args ((lock :addr))
@@ -1571,7 +1571,7 @@
   (let ((v (mem-read 64 lock :le)))
     (declare (type u64 v))
     (when (and (> v 0) (= (logand v #x8000000000000000) 0))
-      (mem-write 64 lock (- v 1) :le)
+      (mem-write 64 lock (1- v) :le)
       (when (= v 1) (thread-wake +wait-keyed+ lock)))))
 
 ;; Shared waiter table for Condition Variables & WaitOnAddress
@@ -1631,7 +1631,7 @@
                               +status-success+
                               (progn
                                 (setf (aref *w32-wt-used* w) 0)
-                                (mem-write 32 (+ crit 8) (- rec 1) :le)
+                                (mem-write 32 (+ crit 8) (1- rec) :le)
                                 (mem-write 32 (+ crit 12) rec :le)
                                 (mem-write 64 (+ crit 16) tid :le)
                                 +status-timeout+))))))))
@@ -1641,7 +1641,7 @@
                  (st (if (= (aref *w32-wt-woken* w) 1) +status-success+ +status-timeout+)))
              (declare (type u64 owner) (type u32 rec st))
              (cond ((or (= owner 0) (= owner tid))
-                    (mem-write 32 (+ crit 8) (- rec 1) :le)
+                    (mem-write 32 (+ crit 8) (1- rec) :le)
                     (mem-write 32 (+ crit 12) rec :le)
                     (mem-write 64 (+ crit 16) tid :le)
                     (setf (aref *w32-wt-used* w) 0)
@@ -1654,7 +1654,7 @@
            (let ((owner (mem-read 64 (+ crit 16) :le)) (rec (aref *w32-wt-rec* w)))
              (declare (type u64 owner) (type u32 rec))
              (cond ((or (= owner 0) (= owner tid))
-                    (mem-write 32 (+ crit 8) (- rec 1) :le)
+                    (mem-write 32 (+ crit 8) (1- rec) :le)
                     (mem-write 32 (+ crit 12) rec :le)
                     (mem-write 64 (+ crit 16) tid :le)
                     (setf (aref *w32-wt-used* w) 0)
@@ -1677,7 +1677,7 @@
                               (let ((v (mem-read 64 lock :le)))
                                 (declare (type u64 v))
                                 (when (and (> v 0) (= (logand v #x8000000000000000) 0))
-                                  (mem-write 64 lock (- v 1) :le)
+                                  (mem-write 64 lock (1- v) :le)
                                   (when (= v 1) (thread-wake +wait-keyed+ lock))))
                               (progn (mem-write 64 lock 0 :le) (thread-wake +wait-keyed+ lock)))
                           (if (= (sy-block +wait-keyed+ cv tid us 0) 1)
@@ -1693,7 +1693,7 @@
                  (st (if (= (aref *w32-wt-woken* w) 1) +status-success+ +status-timeout+)))
              (declare (type u64 v) (type u32 st))
              (cond ((and (= shared 1) (= (logand v #x8000000000000000) 0))
-                    (mem-write 64 lock (+ v 1) :le)
+                    (mem-write 64 lock (1+ v) :le)
                     (setf (aref *w32-wt-used* w) 0)
                     (sy-done tid)
                     st)
@@ -1709,7 +1709,7 @@
            (let ((v (mem-read 64 lock :le)))
              (declare (type u64 v))
              (cond ((and (= shared 1) (= (logand v #x8000000000000000) 0))
-                    (mem-write 64 lock (+ v 1) :le)
+                    (mem-write 64 lock (1+ v) :le)
                     (setf (aref *w32-wt-used* w) 0)
                     +status-timeout+)
                    ((and (= shared 0) (= v 0))
@@ -1891,7 +1891,7 @@
          (let ((i len))
            (declare (type u64 i))
            (loop while (> i 0) do
-             (setq i (- i 1))
+             (setq i (1- i))
              (mem-write 8 (+ dst i) (mem-read 8 (+ src i))))))
         (t (guest-move dst src len)))
   nil)
@@ -1903,7 +1903,7 @@
     (declare (type u32 n))
     (when (/= s 0)
       (loop while (and (< n max-units) (/= (mem-read 16 (+ s (* 2 n)) :le) 0)) do
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun w32-alen (s max-bytes)
@@ -1913,7 +1913,7 @@
     (declare (type u32 n))
     (when (/= s 0)
       (loop while (and (< n max-bytes) (/= (mem-read 8 (+ s n)) 0)) do
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun w32-wchar-up (c)
@@ -1934,13 +1934,13 @@
     (declare (type u32 b) (type u64 i))
     (loop while (< i len) do
       (mem-write 8 (+ dest i) b)
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 (defwin32-stdcall "RtlCompareMemory" :ret :usize :args ((src1 :addr) (src2 :addr) (len :usize))
   (let ((i 0))
     (declare (type u64 i))
     (loop while (and (< i len) (= (mem-read 8 (+ src1 i)) (mem-read 8 (+ src2 i)))) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))
 
 (defwin32-stdcall "RtlInitAnsiString" :ret :void :args ((target :addr) (source :addr))
@@ -1951,7 +1951,7 @@
         (t (let ((n (w32-alen source 65534)))
              (declare (type u32 n))
              (mem-write 16 target n :le)
-             (mem-write 16 (+ target 2) (+ n 1) :le)
+             (mem-write 16 (+ target 2) (1+ n) :le)
              (mem-write 64 (+ target 8) source :le)))))
 
 (defwin32-stdcall "RtlInitString" :ret :void :args ((target :addr) (source :addr))
@@ -1962,7 +1962,7 @@
         (t (let ((n (w32-alen source 65534)))
              (declare (type u32 n))
              (mem-write 16 target n :le)
-             (mem-write 16 (+ target 2) (+ n 1) :le)
+             (mem-write 16 (+ target 2) (1+ n) :le)
              (mem-write 64 (+ target 8) source :le)))))
 
 (defwin32-stdcall "RtlInitAnsiStringEx" :ret :i32 :args ((target :addr) (source :addr))
@@ -1977,7 +1977,7 @@
                  #xC0000106 ; STATUS_NAME_TOO_LONG
                  (progn
                    (mem-write 16 target n :le)
-                   (mem-write 16 (+ target 2) (+ n 1) :le)
+                   (mem-write 16 (+ target 2) (1+ n) :le)
                    (mem-write 64 (+ target 8) source :le)
                    +status-success+))))))
 
@@ -2039,7 +2039,7 @@
 (defwin32-stdcall "RtlUnicodeStringToAnsiString" :ret :i32 :args ((ansi :addr) (uni :addr) (doalloc :u8))
   (let* ((units (ash (mem-read 16 uni :le) -1))
          (ubuf (mem-read 64 (+ uni 8) :le))
-         (need (+ units 1))
+         (need (1+ units))
          (abuf 0))
     (declare (type u32 units need) (type u64 ubuf abuf))
     (cond ((> need 65535) #xC0000106)
@@ -2246,8 +2246,8 @@
                        (let ((j *w32-veh-count*))
                          (declare (type u32 j))
                          (loop while (> j 0) do
-                           (setf (aref *w32-veh-order* j) (aref *w32-veh-order* (- j 1)))
-                           (setq j (- j 1)))
+                           (setf (aref *w32-veh-order* j) (aref *w32-veh-order* (1- j)))
+                           (setq j (1- j)))
                          (setf (aref *w32-veh-order* 0) (wrap 8 slot)))
                        (setf (aref *w32-veh-order* *w32-veh-count*) (wrap 8 slot)))
                    (setq *w32-veh-count* (+ *w32-veh-count* 1))
@@ -2271,7 +2271,7 @@
               (let ((n (- *w32-veh-count* 1)))
                 (declare (type u32 n))
                 (loop for j of-type u32 from pos below n do
-                  (setf (aref *w32-veh-order* j) (aref *w32-veh-order* (+ j 1))))
+                  (setf (aref *w32-veh-order* j) (aref *w32-veh-order* (1+ j))))
                 (setq *w32-veh-count* n))))
           (setq ok 1))))
     ok))
@@ -2458,7 +2458,7 @@
          (hour (mod hr-total 24))
          (days (floor hr-total 24))
          (ymd (days-to-civil days +civil-epoch-1601+))
-         (dow (mod (+ days 1) 7)))
+         (dow (mod (1+ days) 7)))
     (declare (type u64 ms-total ms sec-total sec min-total minute hr-total hour days dow)
              (type (signed-byte 64) ymd))
     (mem-write 16 out (wrap 16 (civil-year ymd)) :le)

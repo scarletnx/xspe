@@ -798,7 +798,7 @@
 
 (defun am3d-align (v a)
   (declare (type u32 v a))
-  (logand (+ v (- a 1)) (lognot (- a 1))))
+  (logand (+ v (1- a)) (lognot (1- a))))
 
 ;;; ---- built-in utility wave32 kernels (clear & copy, compiled once via grvrdna) -------------------
 
@@ -1354,7 +1354,7 @@
             (aref *am3d-act-y1* n) y1
             (aref *am3d-act-cslot* n) cslot
             (aref *am3d-act-zslot* n) zslot)
-      (setq *am3d-act-n* (+ n 1))))
+      (setq *am3d-act-n* (1+ n))))
   nil)
 
 (defun am3d-flush ()
@@ -1528,7 +1528,7 @@
                   (/= (aref *am3d-zf-w* slot) w) (/= (aref *am3d-zf-h* slot) h))
           (let* ((base-align (if (= *am3d-gfx-on* 1) #x10000 256))
                  (reuse (if (and (>= (aref *am3d-zf-cap* slot) size)
-                                 (= (logand (aref *am3d-zf-at* slot) (- base-align 1)) 0))
+                                 (= (logand (aref *am3d-zf-at* slot) (1- base-align)) 0))
                             1 0))
                  (at (if (= reuse 1) (aref *am3d-zf-at* slot) (am3d-align *am3d-depth-next* base-align))))
             (declare (type u32 base-align at) (type u8 reuse))
@@ -1581,7 +1581,7 @@
                 (aref *am3d-sf-kind* slot) (logand kind #xFF)
                 (aref *am3d-sf-bpp* slot) bpp
                 (aref *am3d-sf-gpu* slot) 0 (aref *am3d-sf-cclear* slot) 0)
-          (gpumeta-register *am3d-gm-tbl* (+ 1 slot)
+          (gpumeta-register *am3d-gm-tbl* (1+ slot)
                             (logior +gm-flag-compressible+ +gm-flag-sample-comp+ +gm-flag-scanout-comp+))
           (am3d-tex-invalidate-range addr size)))
     1))
@@ -1672,21 +1672,21 @@
                             (block-write32 +am-card+
                              rb-m bo
                              (logior (sw-unorm-int (aref *sw-color* p) 8)
-                                     (ash (sw-unorm-int (aref *sw-color* (+ p 1)) 8) 8)
+                                     (ash (sw-unorm-int (aref *sw-color* (1+ p)) 8) 8)
                                      (ash (sw-unorm-int (aref *sw-color* (+ p 2)) 8) 16)
                                      (ash (sw-unorm-int (aref *sw-color* (+ p 3)) 8) 24))))
                            ((= wpp 2)
                             (block-write32 +am-card+
                              rb-m bo
                              (logior (f16-bits (f32-bits (aref *sw-color* p)))
-                                     (ash (f16-bits (f32-bits (aref *sw-color* (+ p 1)))) 16)))
+                                     (ash (f16-bits (f32-bits (aref *sw-color* (1+ p)))) 16)))
                             (block-write32 +am-card+
                              rb-m (+ bo 4)
                              (logior (f16-bits (f32-bits (aref *sw-color* (+ p 2))))
                                      (ash (f16-bits (f32-bits (aref *sw-color* (+ p 3)))) 16))))
                            (t
                             (block-write32 +am-card+ rb-m bo        (f32-bits (aref *sw-color* p)))
-                            (block-write32 +am-card+ rb-m (+ bo 4)  (f32-bits (aref *sw-color* (+ p 1))))
+                            (block-write32 +am-card+ rb-m (+ bo 4)  (f32-bits (aref *sw-color* (1+ p))))
                             (block-write32 +am-card+ rb-m (+ bo 8)  (f32-bits (aref *sw-color* (+ p 2))))
                             (block-write32 +am-card+ rb-m (+ bo 12) (f32-bits (aref *sw-color* (+ p 3)))))))
                        (dotimes (k wpp)
@@ -1719,7 +1719,7 @@
                 (p (+ base (* 4 (+ (* y w) x)))))
             (declare (type u32 v p))
             (setf (aref *sw-color* p)       (/ (float (ldb (byte 8 0) v) 1.0) 255.0)
-                  (aref *sw-color* (+ p 1)) (/ (float (ldb (byte 8 8) v) 1.0) 255.0)
+                  (aref *sw-color* (1+ p)) (/ (float (ldb (byte 8 8) v) 1.0) 255.0)
                   (aref *sw-color* (+ p 2)) (/ (float (ldb (byte 8 16) v) 1.0) 255.0)
                   (aref *sw-color* (+ p 3)) (/ (float (ldb (byte 8 24) v) 1.0) 255.0)))))
       (return-from am3d-download-color nil))
@@ -1742,7 +1742,7 @@
                           (let ((v (block-read32 +am-card+ rb-m bo)))
                             (declare (type u32 v))
                             (setf (aref *sw-color* p)       (/ (float (ldb (byte 8 0) v) 1.0) 255.0)
-                                  (aref *sw-color* (+ p 1)) (/ (float (ldb (byte 8 8) v) 1.0) 255.0)
+                                  (aref *sw-color* (1+ p)) (/ (float (ldb (byte 8 8) v) 1.0) 255.0)
                                   (aref *sw-color* (+ p 2)) (/ (float (ldb (byte 8 16) v) 1.0) 255.0)
                                   (aref *sw-color* (+ p 3)) (/ (float (ldb (byte 8 24) v) 1.0) 255.0))))
                          ((= wpp 2)
@@ -1750,12 +1750,12 @@
                                 (v1 (block-read32 +am-card+ rb-m (+ bo 4))))
                             (declare (type u32 v0 v1))
                             (setf (aref *sw-color* p)       (bits-f32 (bits16-f32 (ldb (byte 16 0) v0)))
-                                  (aref *sw-color* (+ p 1)) (bits-f32 (bits16-f32 (ldb (byte 16 16) v0)))
+                                  (aref *sw-color* (1+ p)) (bits-f32 (bits16-f32 (ldb (byte 16 16) v0)))
                                   (aref *sw-color* (+ p 2)) (bits-f32 (bits16-f32 (ldb (byte 16 0) v1)))
                                   (aref *sw-color* (+ p 3)) (bits-f32 (bits16-f32 (ldb (byte 16 16) v1))))))
                          (t
                           (setf (aref *sw-color* p)       (bits-f32 (block-read32 +am-card+ rb-m bo))
-                                (aref *sw-color* (+ p 1)) (bits-f32 (block-read32 +am-card+ rb-m (+ bo 4)))
+                                (aref *sw-color* (1+ p)) (bits-f32 (block-read32 +am-card+ rb-m (+ bo 4)))
                                 (aref *sw-color* (+ p 2)) (bits-f32 (block-read32 +am-card+ rb-m (+ bo 8)))
                                 (aref *sw-color* (+ p 3)) (bits-f32 (block-read32 +am-card+ rb-m (+ bo 12))))))))))
                (setq off (+ off n))))
@@ -2069,7 +2069,7 @@
       (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address)
                  (= (aref *am3d-sf-bpp* i) 4)
                  (or (= (aref *am3d-sf-gpu* i) 1) (= (aref *am3d-sf-cclear* i) 1)))
-        (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-scanout+)
+        (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (1+ i) +gm-use-scanout+)
         (when (= (am3d-readback-slot i) 1)
           (let* ((sw (aref *sw-sf-width* i))
                  (sh (aref *sw-sf-height* i))
@@ -2133,7 +2133,7 @@
                (let* ((pitch-px (if (> (aref *am3d-sf-pitch-px* i) 0) (aref *am3d-sf-pitch-px* i) w))
                       (total (* pitch-px h)))
                  (declare (type u32 pitch-px total))
-                 (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-cpu-readback+)
+                 (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (1+ i) +gm-use-cpu-readback+)
                  (when (= (am3d-readback-slot i) 1)
                    (let ((rb-m *am3d-bo-rb*)
                          (at0 (wrap 32 sa))
@@ -2167,7 +2167,7 @@
                ;; Read-only write-back for FP16/FP32 colour RTT: keep *AM3D-SF-GPU* = 1
                (when (= (aref *am3d-sf-cclear* i) 1)
                  (am3d-flush-pending-clears 1 i 0 +sw-surfaces+))
-               (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-cpu-readback+)
+               (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (1+ i) +gm-use-cpu-readback+)
                (am3d-download-color i)
                (let ((base (aref *sw-sf-base* i)) (at0 (wrap 32 sa)))
                  (declare (type u32 base at0))
@@ -2230,7 +2230,7 @@
           (when (= (aref *am3d-sf-cclear* slot) 1)
             (am3d-flush-pending-clears 1 slot 0 +sw-surfaces+))
           (when (= (aref *am3d-sf-gpu* slot) 1)
-            (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 slot) +gm-use-cpu-readback+)
+            (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (1+ slot) +gm-use-cpu-readback+)
             (when (and (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 0))
               (am3d-download-color slot))
             (am3d-flush)
@@ -2263,7 +2263,7 @@
     (am3d-flush-all-pending-clears)
     (dotimes (i +sw-surfaces+)
       (when (= (aref *am3d-sf-gpu* i) 1)
-        (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-cpu-readback+)
+        (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (1+ i) +gm-use-cpu-readback+)
         (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0)) (am3d-download-color i))
         (setf (aref *am3d-sf-gpu* i) 0)))
     (am3d-flush)
@@ -2368,7 +2368,7 @@
             (when (= (am3d-surface cslot 0) 0) (return-from present-sw-gpu-clear 0))
             (let* ((cb (* 4 att))
                    (v0 (sw-quantize (gs clear r) (aref *sw-cchan* cb)))
-                   (v1 (sw-quantize (gs clear g) (aref *sw-cchan* (+ cb 1))))
+                   (v1 (sw-quantize (gs clear g) (aref *sw-cchan* (1+ cb))))
                    (v2 (sw-quantize (gs clear b) (aref *sw-cchan* (+ cb 2))))
                    (v3 (sw-quantize (gs clear a) (aref *sw-cchan* (+ cb 3)))))
               (declare (type u32 cb) (type single-float v0 v1 v2 v3))
@@ -2391,11 +2391,11 @@
               (when (and (= (aref *am3d-sf-cclear* cslot) 1)
                          (= (aref *am3d-sf-cval0* cslot) cr-bits) (= (aref *am3d-sf-cval1* cslot) cg-bits)
                          (= (aref *am3d-sf-cval2* cslot) cb-bits) (= (aref *am3d-sf-cval3* cslot) ca-bits)
-                         (= (gpumeta-state *am3d-gm-tbl* (+ 1 cslot)) +gm-state-fast-cleared+))
+                         (= (gpumeta-state *am3d-gm-tbl* (1+ cslot)) +gm-state-fast-cleared+))
                 (setq *am3d-gm-clears-elided* (+ *am3d-gm-clears-elided* 1)))
               (when (= (aref *am3d-sf-cclear* cslot) 1)
                 (setq *am3d-pp-dead-clears* (+ *am3d-pp-dead-clears* 1)))
-              (gpumeta-on-clear *am3d-gm-tbl* *am3d-gm-prof* (+ 1 cslot)
+              (gpumeta-on-clear *am3d-gm-tbl* *am3d-gm-prof* (1+ cslot)
                                 cr-bits cg-bits cb-bits ca-bits 1)
               (when (and (= *am3d-rb-valid* 1) (= *am3d-rb-slot* cslot))
                 (setq *am3d-rb-valid* 0))
@@ -2426,7 +2426,7 @@
                   (let ((b (aref *sw-sf-base* *sw-dslot*)))
                     (declare (type u32 b))
                     (am3d-flush-stencil-clear zslot)
-                    (do ((y y0 (+ y 1))) ((>= y y1))
+                    (do ((y y0 (1+ y))) ((>= y y1))
                       (declare (type s32 y))
                       (dotimes (i cw)
                         (let ((at (+ b (* (wrap 32 y) *sw-dwidth*) (wrap 32 x0) i)))
@@ -2441,7 +2441,7 @@
             (return-from present-sw-gpu-clear 0))
           (when (= do-c 1)
             (am3d-tex-invalidate-slot cslot)
-            (gpumeta-on-clear *am3d-gm-tbl* *am3d-gm-prof* (+ 1 cslot)
+            (gpumeta-on-clear *am3d-gm-tbl* *am3d-gm-prof* (1+ cslot)
                               cr-bits cg-bits cb-bits ca-bits 0)
             (when (and (= *am3d-rb-valid* 1) (= *am3d-rb-slot* cslot))
               (setq *am3d-rb-valid* 0))
@@ -2535,7 +2535,7 @@
                 (let ((b (aref *sw-sf-base* *sw-dslot*)))
                   (declare (type u32 b))
                   (am3d-flush-stencil-clear zslot)
-                  (do ((y y0 (+ y 1))) ((>= y y1))
+                  (do ((y y0 (1+ y))) ((>= y y1))
                     (declare (type s32 y))
                     (dotimes (i cw)
                       (let ((at (+ b (* (wrap 32 y) *sw-dwidth*) (wrap 32 x0) i)))
@@ -2618,7 +2618,7 @@
                (declare (type u32 u))
                (when (or (>= u max-tex) (>= nsmp 64)) (return-from am3d-snapshot-fp 0))
                (setq *am3d-fp-texmask* (logior *am3d-fp-texmask* (ash 1 u))
-                     nsmp (+ nsmp 1)))))))))
+                     nsmp (1+ nsmp)))))))))
   1)
 
 ;;; ---- grv shader building helpers (compare, wrap, sample, blend, unorm8) --------------------------
@@ -2847,7 +2847,7 @@
            (am3d-grv-sample-2d-slice fbase tw th (am3d-c 2) (am3d-c 2) lin isf32 upx vpx)
            (setf (aref *am3d-sp-smp-id* si) old-id)
            (dotimes (c 4) (setf (aref *am3d-sp-smp-ch* (+ (* 4 si) c)) (aref *am3d-sp-s2d* c)))
-           (setq *am3d-sp-nsmp* (+ si 1))))
+           (setq *am3d-sp-nsmp* (1+ si))))
         ((= tk 2)
          ;; 3D volume: trilinear (lin = 1) or nearest (lin = 0) across depth slices
          (let* ((td (am3d-ld 2 *am3d-sp-s2* (isel::grv "add" desc (am3d-c 24))))
@@ -2888,7 +2888,7 @@
                (declare (type u32 g3))
                (setf (aref *am3d-sp-smp-id* si) old-id)
                (dotimes (c 4) (setf (aref *am3d-sp-smp-ch* (+ (* 4 si) c)) (isel::grv-out g3 c isel::+grv-u32+)))
-               (setq *am3d-sp-nsmp* (+ si 1))))))
+               (setq *am3d-sp-nsmp* (1+ si))))))
         (t
          ;; 2D fast path (unchanged)
          (let ((upx (isel::grv "select" unnorm su (isel::grv "fmul" su (isel::grv "u2f" tw))))
@@ -2897,7 +2897,7 @@
            (am3d-grv-sample-2d-slice base tw th au av lin isf32 upx vpx)
            (setf (aref *am3d-sp-smp-id* si) old-id)
            (dotimes (c 4) (setf (aref *am3d-sp-smp-ch* (+ (* 4 si) c)) (aref *am3d-sp-s2d* c)))
-           (setq *am3d-sp-nsmp* (+ si 1)))))))
+           (setq *am3d-sp-nsmp* (1+ si)))))))
   nil)
 
 (defun am3d-find-smp-out (old-id comp)
@@ -3020,9 +3020,9 @@
                        (setf (aref *am3d-fp-map* old-arg)
                              (isel::grv-arg rb-new j (aref *am3d-fp-type* old-arg)))))))
                (am3d-splice-region rb-old (aref *am3d-fp-rg-first* rb-old) (aref *am3d-fp-rg-end* rb-old))
-               (dotimes (j (+ na 1))
+               (dotimes (j (1+ na))
                  (isel::grv-stage j (aref *am3d-fp-map* (aref *am3d-fp-args* (+ (aref *am3d-fp-rg-res* rb-old) j)))))
-               (isel::grv-region-close rb-new (+ na 1))
+               (isel::grv-region-close rb-new (1+ na))
                (dotimes (j na)
                  (isel::grv-stage j (aref *am3d-fp-map* (aref *am3d-fp-args* (+ a0 j)))))
                (setf (aref *am3d-fp-map* x) (isel::grv-theta rb-new na))))
@@ -3032,7 +3032,7 @@
                    (m2 (if (> na 2) (aref *am3d-fp-map* (aref *am3d-fp-args* (+ a0 2))) 0)))
                (declare (type u32 m0 m1 m2))
                (setf (aref *am3d-fp-map* x) (isel::grv-node k ty imm m0 m1 m2 na)))))))
-      (setq x (+ x 1))))
+      (setq x (1+ x))))
   nil)
 
 (defun am3d-grv-blend-factor (f is-alpha src dst sa da k ka)
@@ -3119,7 +3119,7 @@
     (let ((src (present-grv-fp-input a 0)) (b (* 4 a)))
       (declare (type u32 src b))
       (cond ((= src +grv-in-position+)
-             (setf (aref *am3d-sp-in* b) x (aref *am3d-sp-in* (+ b 1)) y
+             (setf (aref *am3d-sp-in* b) x (aref *am3d-sp-in* (1+ b)) y
                    (aref *am3d-sp-in* (+ b 2)) z (aref *am3d-sp-in* (+ b 3)) w))
             ((= src +grv-in-facing+)
              (dotimes (c 4) (setf (aref *am3d-sp-in* (+ b c)) face))))))
@@ -3656,7 +3656,7 @@
                             (am3d-grv-mrt-write-target cur-s0 mk px-idx mo mc mb pass logic-on logic-op
                                                        bc-r bc-g bc-b bc-a
                                                        (aref *am3d-sp-out* (+ bo 0))
-                                                       (aref *am3d-sp-out* (+ bo 1))
+                                                       (aref *am3d-sp-out* (1+ bo))
                                                        (aref *am3d-sp-out* (+ bo 2))
                                                        (aref *am3d-sp-out* (+ bo 3))))))
                   (isel::grv-stage 0 cur-s0) (isel::grv-stage 1 new-z)
@@ -4033,7 +4033,7 @@
                 (aref *am3d-p-tdim* idx) tdim-m)
           (dotimes (s 16)
             (setf (aref *am3d-p-attr* (+ (* 16 idx) s)) (aref *am3d-fp-attr-list* s)))
-          (setq *am3d-nprogs* (+ idx 1))
+          (setq *am3d-nprogs* (1+ idx))
           (if (> ndw 0)
               (progn (setq *am3d-progs-compiled* (+ *am3d-progs-compiled* 1)) idx)
               (progn (setq *am3d-progs-refused* (+ *am3d-progs-refused* 1)) #xFFFFFFFF)))))))
@@ -4347,7 +4347,7 @@
                                    found-pitch (aref *am3d-tc-pitch-px* c))
                              (setq stale-c c))
                          (return))
-                       (setq b (logand (+ b 1) ht-mask))))
+                       (setq b (logand (1+ b) ht-mask))))
                    (if (/= found #xFFFFFFFF)
                        (setf (aref *am3d-draw-tex-off* u) found
                              (aref *am3d-draw-tex-pitch* u) found-pitch
@@ -4356,7 +4356,7 @@
                        (let* ((slice-bytes (* want-pitch h (if (= is-f32 1) 16 4)))
                               (bytes (am3d-align (* slice-bytes nslices) align))
                               (reuse (if (and (/= stale-c #xFFFFFFFF)
-                                              (= (logand (aref *am3d-tc-off* stale-c) (- align 1)) 0)
+                                              (= (logand (aref *am3d-tc-off* stale-c) (1- align)) 0)
                                               (or (< rtt-slot +sw-surfaces+) (= *am3d-pending* 0)))
                                          1 0)))
                          (declare (type u32 slice-bytes bytes) (type u8 reuse))
@@ -4372,7 +4372,7 @@
                            (if (< rtt-slot +sw-surfaces+)
                                (if (and (= *am3d-gfx-on* 1) (= use-tmu 1))
                                    (progn
-                                     (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 rtt-slot) +gm-use-texture-sample+)
+                                     (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (1+ rtt-slot) +gm-use-texture-sample+)
                                      (when (= (am3d-flush-pending-clears 1 rtt-slot 0 +sw-surfaces+) 0)
                                        (return-from am3d-prepare-textures 0))
                                      (when (= (am3d-gfx-ensure-room 64 0 0) 0)
@@ -4590,7 +4590,7 @@
                                        (ins (am3d-tc-hash addr fmt w h swiz (logior tmode (ash tkind 2)))))
                                    (declare (type u32 c ins))
                                    (loop while (/= (aref *am3d-tc-ht* ins) #xFFFFFFFF)
-                                         do (setq ins (logand (+ ins 1) ht-mask)))
+                                         do (setq ins (logand (1+ ins) ht-mask)))
                                    (setf (aref *am3d-tc-ht* ins) c
                                          (aref *am3d-tc-addr* c) addr (aref *am3d-tc-sig* c) sig
                                          (aref *am3d-tc-fmt* c) fmt
@@ -4600,7 +4600,7 @@
                                          (aref *am3d-tc-swiz* c) swiz (aref *am3d-tc-remap* c) remap
                                          (aref *am3d-tc-off* c) at (aref *am3d-tc-pitch-px* c) want-pitch
                                          (aref *am3d-tc-mode* c) tmode
-                                         *am3d-ntex-cache* (+ c 1))))))))))))))))
+                                         *am3d-ntex-cache* (1+ c))))))))))))))))
     (when (= need-depth-flush 1)
       (when (= (am3d-gfx-ensure-room 64 0 0) 0) (return-from am3d-prepare-textures 0))
       (am3d-gfx-emit-preamble)
@@ -4634,7 +4634,7 @@
                (cond
                  ((= kind 0) (setq r +am3d-r-format+))
                  ((and (= (aref *sw-blend-on* m) 1)
-                       (or (> (aref *sw-blend* (+ b 0)) 14) (> (aref *sw-blend* (+ b 1)) 14) (> (aref *sw-blend* (+ b 2)) 4)
+                       (or (> (aref *sw-blend* (+ b 0)) 14) (> (aref *sw-blend* (1+ b)) 14) (> (aref *sw-blend* (+ b 2)) 4)
                            (> (aref *sw-blend* (+ b 3)) 14) (> (aref *sw-blend* (+ b 4)) 14) (> (aref *sw-blend* (+ b 5)) 4)))
                   (setq r +am3d-r-blend+))
                  ((and (= *sw-logic* 1) (= (aref *sw-blend-on* m) 1) (= kind 1))
@@ -4656,7 +4656,7 @@
                  (cond
                    ((= (am3d-compute-format-ok fmt) 0) (setq r +am3d-r-format+))
                    ((and (= (aref *sw-blend-on* m) 1)
-                         (or (> (aref *sw-blend* (+ b 0)) 14) (> (aref *sw-blend* (+ b 1)) 14) (> (aref *sw-blend* (+ b 2)) 4)
+                         (or (> (aref *sw-blend* (+ b 0)) 14) (> (aref *sw-blend* (1+ b)) 14) (> (aref *sw-blend* (+ b 2)) 4)
                              (> (aref *sw-blend* (+ b 3)) 14) (> (aref *sw-blend* (+ b 4)) 14) (> (aref *sw-blend* (+ b 5)) 4)))
                     (setq r +am3d-r-blend+)))))
              (when (= r #xFF)
@@ -4724,7 +4724,7 @@
                        (b (* 8 u)))
                   (declare (type u8 gk) (type u32 on tk w0 w1 w2 w3 w4 lin unn f32 w5 w6 w7 b))
                   (when (or (/= w0 (aref *am3d-last-tex-words* (+ b 0)))
-                            (/= w1 (aref *am3d-last-tex-words* (+ b 1)))
+                            (/= w1 (aref *am3d-last-tex-words* (1+ b)))
                             (/= w2 (aref *am3d-last-tex-words* (+ b 2)))
                             (/= w3 (aref *am3d-last-tex-words* (+ b 3)))
                             (/= w4 (aref *am3d-last-tex-words* (+ b 4)))
@@ -4771,7 +4771,7 @@
                       (block-write32 +am-card+ up-m (+ d 24) td)
                       (block-write32 +am-card+ up-m (+ d 28) aw)
                       (setf (aref *am3d-last-tex-words* (+ b 0)) w0
-                            (aref *am3d-last-tex-words* (+ b 1)) tw
+                            (aref *am3d-last-tex-words* (1+ b)) tw
                             (aref *am3d-last-tex-words* (+ b 2)) th
                             (aref *am3d-last-tex-words* (+ b 3)) au
                             (aref *am3d-last-tex-words* (+ b 4)) av
@@ -4915,7 +4915,7 @@
                                   (ash (logand (aref *sw-blend-on* m) 1) 4)
                                   (ash (logand (am3d-alpha-mode (aref *sw-sf-format* cs)) 3) 5)))
                    (m-bl (logior (logand (aref *sw-blend* (+ b 0)) 31)
-                                 (ash (logand (aref *sw-blend* (+ b 1)) 31) 5)
+                                 (ash (logand (aref *sw-blend* (1+ b)) 31) 5)
                                  (ash (logand (aref *sw-blend* (+ b 2)) 7) 10)
                                  (ash (logand (aref *sw-blend* (+ b 3)) 31) 13)
                                  (ash (logand (aref *sw-blend* (+ b 4)) 31) 18)
@@ -4997,14 +4997,14 @@
               (a1 (min tx1 (ash (+ (wrap 32 (max 0 (aref *sw-bx1* i))) 63) -6)))
               (b1 (min ty1 (ash (+ (wrap 32 (max 0 (aref *sw-by1* i))) 63) -6))))
           (declare (type u32 a0 b0 a1 b1))
-          (do ((ty b0 (+ ty 1))) ((>= ty b1))
+          (do ((ty b0 (1+ ty))) ((>= ty b1))
             (declare (type u32 ty))
-            (do ((tx a0 (+ tx 1))) ((>= tx a1))
+            (do ((tx a0 (1+ tx))) ((>= tx a1))
               (declare (type u32 tx))
               (let ((ti (+ (* (- ty ty0) ntx) (- tx tx0))))
                 (declare (type u32 ti))
                 (setf (aref *am3d-tile-cnt* ti) (+ (aref *am3d-tile-cnt* ti) 1))
-                (setq refs (+ refs 1)))))))
+                (setq refs (1+ refs)))))))
       (when (or (= refs 0) (> refs +am3d-max-bin-refs+))
         (return-from am3d-dispatch-binned 0))
       ;; Check upload ring room for tile lists (must not flush, as hdr-at/tri-at live in *am3d-bo-up*)
@@ -5025,14 +5025,14 @@
                 (a1 (min tx1 (ash (+ (wrap 32 (max 0 (aref *sw-bx1* i))) 63) -6)))
                 (b1 (min ty1 (ash (+ (wrap 32 (max 0 (aref *sw-by1* i))) 63) -6))))
             (declare (type u32 a0 b0 a1 b1))
-            (do ((ty b0 (+ ty 1))) ((>= ty b1))
+            (do ((ty b0 (1+ ty))) ((>= ty b1))
               (declare (type u32 ty))
-              (do ((tx a0 (+ tx 1))) ((>= tx a1))
+              (do ((tx a0 (1+ tx))) ((>= tx a1))
                 (declare (type u32 tx))
                 (let* ((ti (+ (* (- ty ty0) ntx) (- tx tx0)))
                        (p (aref *am3d-tile-cur* ti)))
                   (declare (type u32 ti p))
-                  (setf (aref *am3d-bin-tris* p) i (aref *am3d-tile-cur* ti) (+ p 1)))))))
+                  (setf (aref *am3d-bin-tris* p) i (aref *am3d-tile-cur* ti) (1+ p)))))))
         ;; Upload tile lists
         (let ((up-m *am3d-bo-up*)
               (list-base (am3d-align *am3d-up-pos* 16))
@@ -5068,7 +5068,7 @@
                           (rdna-ib-cs-flush *am3d-ib*)
                           (rdna-ib-acquire-mem *am3d-ib* +am3d-gcr-draw+)
                           (when (> batch-tiles 1)
-                            (setq *am3d-pp-barriers-elided* (+ *am3d-pp-barriers-elided* (- batch-tiles 1)))))
+                            (setq *am3d-pp-barriers-elided* (+ *am3d-pp-barriers-elided* (1- batch-tiles)))))
                         (let ((saved-up *am3d-up-pos*)
                               (saved-tex *am3d-last-tex-at*)
                               (saved-cb *am3d-last-cb-at*)
@@ -5091,9 +5091,9 @@
                                                      (+ list-base (* 4 (aref *am3d-tile-off* ti)))))
                                0)
                         (return-from am3d-dispatch-binned 0))
-                      (setq batch-tiles (+ batch-tiles 1)))))))
+                      (setq batch-tiles (1+ batch-tiles)))))))
             (when (and (= par-tiles 1) (> batch-tiles 1))
-              (setq *am3d-pp-barriers-elided* (+ *am3d-pp-barriers-elided* (- batch-tiles 1)))))))))
+              (setq *am3d-pp-barriers-elided* (+ *am3d-pp-barriers-elided* (1- batch-tiles)))))))))
   1)
 
 ;;; ---- Native RDNA GFX10.3 / GFX11 Hardware 3D Pipeline (AMDGPU_HW_IP_GFX + 3-slot async ring) ----
@@ -5278,7 +5278,7 @@
           (am3d-off "GFX wait failed")
           (return-from am3d-gfx-flush-impl 0)))
       ;; Rotate to next async ring slot and ensure it is idle before CPU writes into it
-      (let ((nxt (mod (+ cur 1) +am3d-ring-n+)))
+      (let ((nxt (mod (1+ cur) +am3d-ring-n+)))
         (declare (type u32 nxt))
         (when (= (am3d-gfx-wait-slot nxt) 0)
           (am3d-off "GFX ring slot wait failed")
@@ -5544,11 +5544,11 @@
             (rdna-ib-set-ctx ib (+ +reg-cb-color0-base+ off) (wrap 32 (ash cva -8)))
             (rdna-ib-set-ctx ib (+ +reg-cb-color0-base-ext+ m4) (wrap 32 (ash cva -40)))
             (rdna-ib-set-ctx ib (+ +reg-cb-color0-info+ off) (am3d-gfx-cb-info kind))
-            (rdna-ib-set-ctx ib (+ +reg-cb-color0-attrib2+ m4) (logior (- sh 1) (ash (- spitch 1) 14)))
+            (rdna-ib-set-ctx ib (+ +reg-cb-color0-attrib2+ m4) (logior (1- sh) (ash (1- spitch) 14)))
             (rdna-ib-set-ctx ib (+ +reg-cb-color0-attrib3+ m4) (am3d-if-gfx11 (logior 1 (ash 1 24)) (logior 1 (ash 1 24) (ash 1 27)))))))
     ;; Zero CB_COLORm_INFO on unused MRTs after an MRT pass so RB+ dual-quad stays at full 2x fill rate
     (when (> *am3d-gfx-max-mrt* (max 1 nmrt))
-      (do ((m (max 1 nmrt) (+ m 1))) ((>= m *am3d-gfx-max-mrt*))
+      (do ((m (max 1 nmrt) (1+ m))) ((>= m *am3d-gfx-max-mrt*))
         (declare (type u32 m))
         (rdna-ib-set-ctx ib (+ +reg-cb-color0-info+ (* m isa.rdna::+reg-cb-color-stride+)) 0)))
     (setq *am3d-gfx-max-mrt* (max 1 nmrt))
@@ -5570,7 +5570,7 @@
     (rdna-ib-set-ctx2 ib isa.rdna::+reg-db-stencilrefmask+ sref-f sref-b)
     (if (or (= has-z 1) (= has-s 1))
         (progn
-          (rdna-ib-set-ctx ib +reg-db-depth-size-xy+ (logior (- zw 1) (ash (- zh 1) 16)))
+          (rdna-ib-set-ctx ib +reg-db-depth-size-xy+ (logior (1- zw) (ash (1- zh) 16)))
           (am3d-if-gfx11
            (progn
              (rdna-ib-set-ctx-seq-hdr ib +reg-db-z-info+ 6)
@@ -5617,9 +5617,9 @@
            (r0 (wrap 32 (ash va -8)))
            (r1 (logior (logand (wrap 32 (ash va -40)) #xFF)
                        (ash fmt 20)
-                       (ash (logand (- w 1) 3) 30)))
-           (r2 (logior (logand (ash (- w 1) -2) #xFFF)
-                       (ash (logand (- h 1) #x3FFF) 14)
+                       (ash (logand (1- w) 3) 30)))
+           (r2 (logior (logand (ash (1- w) -2) #xFFF)
+                       (ash (logand (1- h) #x3FFF) 14)
                        (am3d-if-gfx11 0 #x80000000)))
            (r3 (logior #x204 (ash 24 20) (ash 9 28))) ; DST_SEL=(X,0,0,1) | SW_64KB_Z_X(24) | 2D(9)
            (s0 (logior 2 (ash 2 3) (ash 2 6) (ash 1 15) (ash 1 27) (ash 1 28))) ; LAST_TEXEL | UNORM | TRUNC_COORD
@@ -5661,10 +5661,10 @@
       (rdna-ib-set-ctx ib +reg-cb-color0-base+ (wrap 32 (ash rb-va -8)))
       (rdna-ib-set-ctx ib +reg-cb-color0-base-ext+ (wrap 32 (ash rb-va -40)))
       (rdna-ib-set-ctx ib +reg-cb-color0-info+ (am3d-if-gfx11 #x00060704 #x00060710))
-      (rdna-ib-set-ctx ib +reg-cb-color0-attrib2+ (logior (- h 1) (ash (- pitch-px 1) 14)))
+      (rdna-ib-set-ctx ib +reg-cb-color0-attrib2+ (logior (1- h) (ash (1- pitch-px) 14)))
       (rdna-ib-set-ctx ib +reg-cb-color0-attrib3+ (am3d-if-gfx11 (logior 1 (ash 1 24)) (logior 1 (ash 1 24) (ash 1 27))))
       (when (> *am3d-gfx-max-mrt* 1)
-        (do ((m 1 (+ m 1))) ((>= m *am3d-gfx-max-mrt*))
+        (do ((m 1 (1+ m))) ((>= m *am3d-gfx-max-mrt*))
           (declare (type u32 m))
           (rdna-ib-set-ctx ib (+ +reg-cb-color0-info+ (* m isa.rdna::+reg-cb-color-stride+)) 0)))
       (rdna-ib-set-ctx ib +reg-cb-target-mask+ 15)
@@ -5761,7 +5761,7 @@
     ;; Stage all state groups through gpustate-shadow (strictly within each group's slot bounds)
     (gpustate-set-group4 *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+
                          (wrap 32 cva) (wrap 32 (ash cva -32))
-                         (logior (- h 1) (ash (- pitch-px 1) 14))
+                         (logior (1- h) (ash (1- pitch-px) 14))
                          (logior (logand cmask 15) (ash has-c 8) (ash ckind 12) (ash w 16)))
     (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+ 4 0)
     (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+ 5 0)
@@ -5769,7 +5769,7 @@
     (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+ 7 0)
     (gpustate-set-group4 *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-depth+
                          (wrap 32 zva) (logxor (wrap 32 (ash zva -32)) (wrap 32 sva))
-                         db-ctrl (logior (- zh 1) (ash (- zw 1) 16)))
+                         db-ctrl (logior (1- zh) (ash (1- zw) 16)))
     (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-depth+ 4 db-sctrl)
     (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-depth+ 5 (logxor sref (wrap 32 (ash sref 1))))
     (gpustate-set-group4 *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-blend+ #x00CC0010 0 0 0)
@@ -5918,14 +5918,14 @@
         (let* ((b (* 4 m))
                (am (logand (ash amode-packed (* -2 m)) 3))
                (or0 (aref *am3d-sp-out* (+ b 0)))
-               (og0 (aref *am3d-sp-out* (+ b 1)))
+               (og0 (aref *am3d-sp-out* (1+ b)))
                (ob0 (aref *am3d-sp-out* (+ b 2)))
                (oa0 (cond ((= am 1) (am3d-fc 0.0))
                           ((= am 2) (am3d-fc 1.0))
                           (t (aref *am3d-sp-out* (+ b 3))))))
           (declare (type u32 b am or0 og0 ob0 oa0))
           (setq st (isel::grv "output" st or0 :imm (+ b 0)))
-          (setq st (isel::grv "output" st og0 :imm (+ b 1)))
+          (setq st (isel::grv "output" st og0 :imm (1+ b)))
           (setq st (isel::grv "output" st ob0 :imm (+ b 2)))
           (setq st (isel::grv "output" st oa0 :imm (+ b 3)))))
       (when (/= (aref *am3d-sp-out* 16) isel::+grv-none+)
@@ -5971,7 +5971,7 @@
           (when (= (aref *am3d-gp-hash* c) h)
             (setq base-idx c)
             (return))
-          (setq bb (logand (+ bb 1) ht-mask))))
+          (setq bb (logand (1+ bb) ht-mask))))
       (when (/= base-idx #xFFFFFFFF)
         ;; Bit 3 of flags marks a permanently refused FP graph (avoids re-translating on every draw)
         (when (/= (logand (aref *am3d-gp-flags* base-idx) 8) 0)
@@ -6007,7 +6007,7 @@
                 (when (and (= (aref *am3d-gp-hash* c) h) (= (aref *am3d-gp-key2* c) key2)
                            (= (aref *am3d-gp-tdim* c) tdim))
                   (return-from am3d-gfx-program (if (= (aref *am3d-gp-va* c) 0) #xFFFFFFFF c)))
-                (setq b (logand (+ b 1) ht-mask)))))))
+                (setq b (logand (1+ b) ht-mask)))))))
       ;; Cache miss: build & snapshot FP graph, compute exact key2, compile PS
       (when (>= *am3d-gp-n* +am3d-gp-max+)
         (am3d-reset-shader-pool)
@@ -6023,7 +6023,7 @@
                   (aref *am3d-gp-va* idx) 0
                   (aref *am3d-gp-flags* idx) 8
                   (aref *am3d-gp-base-ht* bb) idx
-                  *am3d-gp-n* (+ idx 1))))
+                  *am3d-gp-n* (1+ idx))))
         (return-from am3d-gfx-program #xFFFFFFFF))
       (setq flat-m 0 nop-m 0)
       (dotimes (s *am3d-fp-nv*)
@@ -6059,7 +6059,7 @@
                 (ins (am3d-gp-hash-bucket h key2 tdim)))
             (declare (type u32 idx ins))
             (loop while (/= (aref *am3d-gp-ht* ins) #xFFFFFFFF)
-                  do (setq ins (logand (+ ins 1) ht-mask)))
+                  do (setq ins (logand (1+ ins) ht-mask)))
             (setf (aref *am3d-gp-ht* ins) idx
                   (aref *am3d-gp-hash* idx) h
                   (aref *am3d-gp-key2* idx) key2
@@ -6078,7 +6078,7 @@
               (setf (aref *am3d-gp-attr* (+ (* 16 idx) s)) (aref *am3d-fp-attr-list* s)))
             (when (= base-idx #xFFFFFFFF)
               (setf (aref *am3d-gp-base-ht* bb) idx))
-            (setq *am3d-gp-n* (+ idx 1))
+            (setq *am3d-gp-n* (1+ idx))
             (if (= va 0)
                 (progn
                   (setq *am3d-progs-refused* (+ *am3d-progs-refused* 1))
@@ -6154,7 +6154,7 @@
   (declare (type u32 nv inmask))
   (let ((nin 0))
     (declare (type u32 nin))
-    (dotimes (a 16) (when (logbitp a inmask) (setq nin (+ nin 1))))
+    (dotimes (a 16) (when (logbitp a inmask) (setq nin (1+ nin))))
     (isel::grv-reset)
     (setq isel::*grv-group-log2* 5)
     (let* ((s0 (isel::grv "state0" :imm 0))
@@ -6193,12 +6193,12 @@
                   (let ((off (if (and (= ab 0) (= c 0)) vbase (isel::grv "add" vbase (am3d-c (+ ab (* 4 c)))))))
                     (declare (type u32 off))
                     (setf (aref *am3d-sp-in* (+ (* 4 a) c)) (am3d-ld 2 s2 off)))))
-              (setq slot (+ slot 1))))))
+              (setq slot (1+ slot))))))
       ;; Replay snapshotted VP graph
       (am3d-splice-region 0 0 *am3d-fp-n*)
       (setq *am3d-sp-param0* isel::+grv-none+)
       ;; Apply pass-normalised clip transform (ax, ay, bx, by) to POS0.xy and store POS0 + NV active varyings
-      (let* ((ostride (* 16 (+ 1 nv)))
+      (let* ((ostride (* 16 (1+ nv)))
              (obase (isel::grv "add" vout-byte (isel::grv "mul" tid (am3d-c ostride))))
              (px (aref *am3d-sp-out* 0))
              (py (aref *am3d-sp-out* 1))
@@ -6217,10 +6217,10 @@
         (setq ns0 (am3d-st 0 ns0 (isel::grv "add" obase (am3d-c 12)) pw))
         (dotimes (s nv)
           (let ((v (aref *am3d-vtx-attr-var* s))
-                (sb (* 16 (+ 1 s))))
+                (sb (* 16 (1+ s))))
             (declare (type u32 v sb))
             (dotimes (c 4)
-              (let ((val (if (< v 15) (aref *am3d-sp-out* (+ (* 4 (+ v 1)) c)) (am3d-c 0)))
+              (let ((val (if (< v 15) (aref *am3d-sp-out* (+ (* 4 (1+ v)) c)) (am3d-c 0)))
                     (off (isel::grv "add" obase (am3d-c (+ sb (* 4 c))))))
                 (declare (type u32 val off))
                 (setq ns0 (am3d-st 0 ns0 off val)))))))
@@ -6263,7 +6263,7 @@
           (when (= i #xFFFFFFFF) (return))
           (when (and (= (aref *am3d-vp-hash* i) h) (= (aref *am3d-vp-outsig* i) outsig))
             (return-from am3d-vp-program (if (= (aref *am3d-vp-va* i) 0) #xFFFFFFFF i)))
-          (setq b (logand (+ b 1) ht-mask))))
+          (setq b (logand (1+ b) ht-mask))))
       (when (>= *am3d-vp-n* +am3d-vp-max+)
         (am3d-reset-shader-pool)
         (setq b (am3d-vp-hash-bucket h outsig)))
@@ -6271,7 +6271,7 @@
         (declare (type u32 ndw vgprs inmask nin cbmax gen0) (type u64 va))
         (when (and (= (present-grv-vp-graph) 1) (= (am3d-snapshot-vp) 1))
           (setq inmask *am3d-vp-cur-inmask* cbmax *am3d-vp-cur-cbmax*)
-          (dotimes (a 16) (when (logbitp a inmask) (setq nin (+ nin 1))))
+          (dotimes (a 16) (when (logbitp a inmask) (setq nin (1+ nin))))
           (setq ndw (am3d-compile-vp nv inmask))
           (when (> ndw 0)
             (setq va (am3d-upload-dynamic-shader ndw) vgprs isel::*grvrdna-vgprs*)
@@ -6290,7 +6290,7 @@
                 (aref *am3d-vp-nin* idx) nin
                 (aref *am3d-vp-nv* idx) nv
                 (aref *am3d-vp-cbmax* idx) cbmax
-                *am3d-vp-n* (+ idx 1))
+                *am3d-vp-n* (1+ idx))
           (if (= va 0)
               (progn (setq *am3d-vp-refused* (+ *am3d-vp-refused* 1)) #xFFFFFFFF)
               (progn (setq *am3d-vp-compiled* (+ *am3d-vp-compiled* 1)) idx)))))))
@@ -6480,7 +6480,7 @@
                   (declare (type u8 tk))
                   (setq nverts (+ nverts (cond ((= tk 0) 3) ((= tk 1) 1) (t 2))))))
               (when (= nverts 0) (return-from am3d-gfx-draw-core 1))))
-        (let* ((vtx-words (* nverts (* 4 (+ 1 nv))))
+        (let* ((vtx-words (* nverts (* 4 (1+ nv))))
                (vtx-bytes (* vtx-words 4))
                (vin-words (if (= gpu-vp 1) (* nverts (* 4 vp-nin)) 0))
                (vin-bytes (* vin-words 4))
@@ -6513,14 +6513,14 @@
                 (when (= (am3d-upload-color sl) 0)
                   (setq *am3d-gfx-fail-why* +am3d-r-room+)
                   (return-from am3d-gfx-draw-core 0)))
-              (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 sl) +gm-use-render-target+)))
+              (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (1+ sl) +gm-use-render-target+)))
           (when (= db-on 1)
             (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 +sw-surfaces+ zslot) +gm-use-render-target+))
           ;; Flush pending deferred clears (fusing MRT0 + Z + S8 into 1 draw; MRT1..3 if pending)
           (when (= (am3d-flush-pending-clears (if (> nmrt 0) 1 0) cslot0 db-on zslot son) 0)
             (setq *am3d-gfx-fail-why* +am3d-r-room+)
             (return-from am3d-gfx-draw-core 0))
-          (do ((m 1 (+ m 1))) ((>= m nmrt))
+          (do ((m 1 (1+ m))) ((>= m nmrt))
             (declare (type u32 m))
             (let ((sl (aref *sw-cslot* m)))
               (declare (type u32 sl))
@@ -6572,7 +6572,7 @@
                            (b (* 8 u)))
                       (declare (type u32 on w0 w1 w2 w3 w4 lin unn is-f32 tpitch tswiz w5 w6 w7 b) (type u64 dva tva) (type u8 tfmt))
                       (when (or (/= w0 (aref *am3d-last-tex-words* (+ b 0)))
-                                (/= w1 (aref *am3d-last-tex-words* (+ b 1)))
+                                (/= w1 (aref *am3d-last-tex-words* (1+ b)))
                                 (/= w2 (aref *am3d-last-tex-words* (+ b 2)))
                                 (/= w3 (aref *am3d-last-tex-words* (+ b 3)))
                                 (/= w4 (aref *am3d-last-tex-words* (+ b 4)))
@@ -6619,12 +6619,12 @@
                                      (r0 (wrap 32 (ash tva -8)))
                                      (r1 (logior (logand (wrap 32 (ash tva -40)) #xFF)
                                                  (ash img-fmt 20)
-                                                 (ash (logand (- tw 1) 3) 30)))
-                                     (r2 (logior (logand (ash (- tw 1) -2) #xFFF)
-                                                 (ash (logand (- th 1) #x3FFF) 14)
+                                                 (ash (logand (1- tw) 3) 30)))
+                                     (r2 (logior (logand (ash (1- tw) -2) #xFFF)
+                                                 (ash (logand (1- th) #x3FFF) 14)
                                                  (am3d-if-gfx11 0 #x80000000))) ; RESOURCE_LEVEL=1 on GFX10 only
                                      (r3 (logior (logand tswiz #xFFF) sw-mode (ash 9 28))) ; DST_SEL | SW_MODE | 2D
-                                     (r4 (if (= tfmt 1) 0 (logand (- tpitch 1) #x3FFF)))
+                                     (r4 (if (= tfmt 1) 0 (logand (1- tpitch) #x3FFF)))
                                      (r5 (ash 4 20)) ; PERF_MOD=4
                                      (s0 (logior (am3d-gfx-clamp au)
                                                  (ash (am3d-gfx-clamp av) 3)
@@ -6661,7 +6661,7 @@
                                 (block-write32 +am-card+ up-m (+ d 24) td)
                                 (block-write32 +am-card+ up-m (+ d 28) aw)))
                           (setf (aref *am3d-last-tex-words* (+ b 0)) w0
-                                (aref *am3d-last-tex-words* (+ b 1)) tw
+                                (aref *am3d-last-tex-words* (1+ b)) tw
                                 (aref *am3d-last-tex-words* (+ b 2)) th
                                 (aref *am3d-last-tex-words* (+ b 3)) au
                                 (aref *am3d-last-tex-words* (+ b 4)) av
@@ -6745,7 +6745,7 @@
                       (dotimes (a 16)
                         (when (logbitp a vp-inmask)
                           (setf (aref *am3d-vp-act-attrs* na) a)
-                          (setq na (+ na 1)))))
+                          (setq na (1+ na)))))
                     (let ((use-bulk (if (<= vin-words 262144) 1 0))
                           (is-idx *sw-vp-indexed*)
                           (vbase (wrap 32 (+ (gs draw vertex-offset) (gs draw first))))
@@ -6766,7 +6766,7 @@
                                               (wo (+ wp (* 4 s))))
                                           (declare (type u32 ab wo))
                                           (setf (aref *am3d-vtx-buf* (+ wo 0)) (aref (sh-in sh) (+ ab 0))
-                                                (aref *am3d-vtx-buf* (+ wo 1)) (aref (sh-in sh) (+ ab 1))
+                                                (aref *am3d-vtx-buf* (1+ wo)) (aref (sh-in sh) (1+ ab))
                                                 (aref *am3d-vtx-buf* (+ wo 2)) (aref (sh-in sh) (+ ab 2))
                                                 (aref *am3d-vtx-buf* (+ wo 3)) (aref (sh-in sh) (+ ab 3))))))))
                                 (dotimes (i nverts)
@@ -6781,7 +6781,7 @@
                                             (wo (+ wp (* 4 s))))
                                         (declare (type u32 ab wo))
                                         (setf (aref *am3d-vtx-buf* (+ wo 0)) (aref (sh-in sh) (+ ab 0))
-                                              (aref *am3d-vtx-buf* (+ wo 1)) (aref (sh-in sh) (+ ab 1))
+                                              (aref *am3d-vtx-buf* (1+ wo)) (aref (sh-in sh) (1+ ab))
                                               (aref *am3d-vtx-buf* (+ wo 2)) (aref (sh-in sh) (+ ab 2))
                                               (aref *am3d-vtx-buf* (+ wo 3)) (aref (sh-in sh) (+ ab 3))))))))
                             (host-amdgpu-map-put-span (am-map up-m) vin-at *am3d-vtx-buf* 0 vin-words))
@@ -6816,7 +6816,7 @@
                   ;; Pack interleaved CPU-assembled vertices (pos0 + nv varyings per vertex) in bulk
                   (setq cur (am3d-align cur 16)
                         vtx-at (+ slot-up-base cur))
-                  (let ((vstride (* 4 (+ 1 nv)))
+                  (let ((vstride (* 4 (1+ nv)))
                         (use-bulk (if (<= vtx-words 262144) 1 0))
                         (wp 0)
                         (vidx 0))
@@ -6837,7 +6837,7 @@
                             (if (= use-bulk 1)
                                 (progn
                                   (setf (aref *am3d-vtx-buf* (+ wp 0)) (f32-bits (sw-v vr 0))
-                                        (aref *am3d-vtx-buf* (+ wp 1)) (f32-bits (sw-v vr 1))
+                                        (aref *am3d-vtx-buf* (1+ wp)) (f32-bits (sw-v vr 1))
                                         (aref *am3d-vtx-buf* (+ wp 2)) (f32-bits (sw-v vr 2))
                                         (aref *am3d-vtx-buf* (+ wp 3)) (f32-bits (sw-v vr 3)))
                                   (setq wp (+ wp 4))
@@ -6849,11 +6849,11 @@
                                           (let ((vo (+ 4 (* 4 v))))
                                             (declare (type u32 vo))
                                             (setf (aref *am3d-vtx-buf* (+ wp 0)) (f32-bits (sw-v sr (+ vo 0)))
-                                                  (aref *am3d-vtx-buf* (+ wp 1)) (f32-bits (sw-v sr (+ vo 1)))
+                                                  (aref *am3d-vtx-buf* (1+ wp)) (f32-bits (sw-v sr (1+ vo)))
                                                   (aref *am3d-vtx-buf* (+ wp 2)) (f32-bits (sw-v sr (+ vo 2)))
                                                   (aref *am3d-vtx-buf* (+ wp 3)) (f32-bits (sw-v sr (+ vo 3)))))
                                           (setf (aref *am3d-vtx-buf* (+ wp 0)) 0
-                                                (aref *am3d-vtx-buf* (+ wp 1)) 0
+                                                (aref *am3d-vtx-buf* (1+ wp)) 0
                                                 (aref *am3d-vtx-buf* (+ wp 2)) 0
                                                 (aref *am3d-vtx-buf* (+ wp 3)) 0)))
                                     (setq wp (+ wp 4))))
@@ -6863,7 +6863,7 @@
                                   (dotimes (s nv)
                                     (let* ((v (aref *am3d-vtx-attr-var* (+ vbase s)))
                                            (sr (if (and (= vi 0) (logbitp s flat-m)) tp vr))
-                                           (ao (+ boff (* 16 (+ 1 s)))))
+                                           (ao (+ boff (* 16 (1+ s)))))
                                       (declare (type u32 v sr ao))
                                       (if (< v 16)
                                           (let ((vo (+ 4 (* 4 v))))
@@ -6871,7 +6871,7 @@
                                             (dotimes (c 4)
                                               (block-write32 +am-card+ up-m (+ ao (* 4 c)) (f32-bits (sw-v sr (+ vo c))))))
                                           (dotimes (c 4) (block-write32 +am-card+ up-m (+ ao (* 4 c)) 0)))))))
-                            (setq vidx (+ vidx 1))))))
+                            (setq vidx (1+ vidx))))))
                     (when (= use-bulk 1)
                       (host-amdgpu-map-put-span (am-map up-m) vtx-at *am3d-vtx-buf* 0 vtx-words)))
                   (setq *am3d-up-pos* (am3d-align (+ cur vtx-bytes) 16))))
@@ -6953,7 +6953,7 @@
                      (db-sh-ctrl (logior #x00000810 ; EARLY_Z_THEN_LATE_Z | ALPHA_TO_MASK_DISABLE
                                          (if (/= has-kill 0) (ash 1 6) 0)
                                          (if (/= writes-z 0) 1 0)))
-                     (vs-out-cfg (if (= nv 0) #x80 (ash (- nv 1) 1)))
+                     (vs-out-cfg (if (= nv 0) #x80 (ash (1- nv) 1)))
                      (ps-in-ctrl (logior #x8000 (logand nv #x3F)))
                      (ps-ena (aref *am3d-gp-ena* prog))
                      (first-tk (if (= gpu-vp 1) vp-tk (aref *sw-tkind* 0)))
@@ -7019,7 +7019,7 @@
                                  (setq any-bl 1)
                                  (logior (am3d-gfx-blend-factor (aref *sw-blend* (+ b 0)))
                                          (ash (am3d-gfx-blend-op (aref *sw-blend* (+ b 2))) 5)
-                                         (ash (am3d-gfx-blend-factor (aref *sw-blend* (+ b 1))) 8)
+                                         (ash (am3d-gfx-blend-factor (aref *sw-blend* (1+ b))) 8)
                                          (ash (am3d-gfx-blend-factor (aref *sw-blend* (+ b 3))) 16)
                                          (ash (am3d-gfx-blend-op (aref *sw-blend* (+ b 5))) 21)
                                          (ash (am3d-gfx-blend-factor (aref *sw-blend* (+ b 4))) 24)
@@ -7050,7 +7050,7 @@
                   (declare (type u32 p0 k0 rt4 rt5 rt6 rt7))
                   (gpustate-set-group4 *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+
                                        (wrap 32 cva0) (wrap 32 (ash cva0 -32))
-                                       (logior (- h 1) (ash (- p0 1) 14))
+                                       (logior (1- h) (ash (- p0 1) 14))
                                        (logior wm0 (ash nmrt 8) (ash k0 12) (ash w 16)))
                   (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+ 4 rt4)
                   (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+ 5 rt5)
@@ -7058,7 +7058,7 @@
                   (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-rt+ 7 rt7))
                 (gpustate-set-group4 *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-depth+
                                      (wrap 32 zva) (logxor (wrap 32 (ash zva -32)) (wrap 32 sva))
-                                     db-ctrl (logior (- zh 1) (ash (- zw 1) 16)))
+                                     db-ctrl (logior (1- zh) (ash (1- zw) 16)))
                 (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-depth+ 4 db-sctrl)
                 (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-depth+ 5 (logxor sref-f (wrap 32 (ash sref-b 1))))
                 (gpustate-set-group4 *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-blend+
@@ -7177,7 +7177,7 @@
                           (rdna-ib-draw-index-auto ib nverts))
                       (setq *am3d-vp-draws* (+ *am3d-vp-draws* 1)))
                     ;; CPU-assembled primitives grouped by contiguous kind (triangles / points / lines)
-                    (let ((ri 0) (rv-off 0) (vstride-b (* 16 (+ 1 nv))))
+                    (let ((ri 0) (rv-off 0) (vstride-b (* 16 (1+ nv))))
                       (declare (type u32 ri rv-off vstride-b))
                       (loop
                         (when (>= ri *sw-ntri*) (return))
@@ -7188,7 +7188,7 @@
                           (declare (type u8 rk) (type u32 pv want-pt run-verts))
                           (loop
                             (when (or (>= ri *sw-ntri*) (/= (aref *sw-tkind* ri) rk)) (return))
-                            (setq run-verts (+ run-verts pv) ri (+ ri 1)))
+                            (setq run-verts (+ run-verts pv) ri (1+ ri)))
                           (when (/= *am3d-gfx-cur-prim* want-pt)
                             (rdna-ib-set-ucfg-idx ib +reg-vgt-primitive-type+ 1 want-pt)
                             (setq *am3d-gfx-cur-prim* want-pt))
@@ -7449,7 +7449,7 @@
         (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 +sw-surfaces+ zslot) +gm-use-render-target+))
       (when (= (am3d-flush-pending-clears has-c cslot zon zslot son) 0)
         (present-sw-gpu-sync) (return-from present-sw-gpu-draw (am3d-why +am3d-r-room+)))
-      (do ((m 1 (+ m 1))) ((>= m nmrt))
+      (do ((m 1 (1+ m))) ((>= m nmrt))
         (declare (type u32 m))
         (when (= (am3d-flush-pending-clears 1 (aref *sw-cslot* m) 0 +sw-surfaces+ 0) 0)
           (present-sw-gpu-sync) (return-from present-sw-gpu-draw (am3d-why +am3d-r-room+))))
@@ -7480,7 +7480,7 @@
             (present-sw-gpu-sync) (return-from present-sw-gpu-draw (am3d-why +am3d-r-off+)))
           ;; Check cross-draw bounding-box hazard: elide CS_PARTIAL_FLUSH + ACQUIRE_MEM on disjoint draws
           (am3d-prepare-hazard dx0 dy0 dx1 dy1 act-c act-z)
-          (do ((m 1 (+ m 1))) ((>= m nmrt))
+          (do ((m 1 (1+ m))) ((>= m nmrt))
             (declare (type u32 m))
             (am3d-prepare-hazard dx0 dy0 dx1 dy1 (aref *sw-cslot* m) +sw-surfaces+))
           (if (and (> *sw-ntri* 32) (or (> dw +am3d-tile+) (> dh +am3d-tile+)))
@@ -7495,7 +7495,7 @@
             (present-sw-gpu-sync)
             (return-from present-sw-gpu-draw (am3d-why +am3d-r-room+)))
           (am3d-record-rect dx0 dy0 dx1 dy1 act-c act-z)
-          (do ((m 1 (+ m 1))) ((>= m nmrt))
+          (do ((m 1 (1+ m))) ((>= m nmrt))
             (declare (type u32 m))
             (am3d-record-rect dx0 dy0 dx1 dy1 (aref *sw-cslot* m) +sw-surfaces+))
           (dotimes (m nmrt)

@@ -53,7 +53,7 @@
     (loop while (< i limit) do
       (setf (aref (arena-len a) i) 0
             (aref (arena-used a) i) 0)
-      (setq i (wrap 32 (+ i 1)))))
+      (setq i (wrap 32 (1+ i)))))
   nil)
 
 (defun arena-mark (a i n)
@@ -64,7 +64,7 @@
     (declare (type (unsigned-byte 32) k) (type (unsigned-byte 5) shift))
     (loop while (< k n) do
       (setf (aref (arena-used a) (wrap 32 (+ i k))) 1)
-      (setq k (wrap 32 (+ k 1))))
+      (setq k (wrap 32 (1+ k))))
     (setf (aref (arena-len a) i) (wrap 16 n))
     (setf (arena-used-bytes a) (wrap 32 (+ (arena-used-bytes a) (wrap 32 (ash n shift))))))
   nil)
@@ -77,7 +77,7 @@
     (loop while (< j n) do
       (when (/= (aref (arena-used a) (wrap 32 (+ i j))) 0)
         (return-from arena-first-used j))
-      (setq j (wrap 32 (+ j 1))))
+      (setq j (wrap 32 (1+ j))))
     n))
 
 (defun arena-run-free (a i n)
@@ -101,7 +101,7 @@
       (return-from arena-alloc 0))
     (let ((n (wrap 32 n-raw))
           (i 0)
-          (step-mask (wrap 32 (- step 1))))
+          (step-mask (wrap 32 (1- step))))
       (declare (type (unsigned-byte 32) n i step-mask))
       (loop while (<= (+ i n) cnt) do
         (let ((j (arena-first-used a i n)))
@@ -162,7 +162,7 @@
         (declare (type (unsigned-byte 5) shift) (type (unsigned-byte 32) i n bytes k))
         (loop while (< k n) do
           (setf (aref (arena-used a) (wrap 32 (+ i k))) 0)
-          (setq k (wrap 32 (+ k 1))))
+          (setq k (wrap 32 (1+ k))))
         (setf (aref (arena-len a) i) 0)
         (setf (arena-used-bytes a) (wrap 32 (- (arena-used-bytes a) bytes)))
         bytes)))
@@ -186,5 +186,5 @@
         (declare (type (unsigned-byte 5) shift) (type (unsigned-byte 32) i))
         ;; back to the nearest start: the granules between it and I are its own
         (loop while (and (> i 0) (= (aref (arena-len a) i) 0)) do
-          (setq i (wrap 32 (- i 1))))
+          (setq i (wrap 32 (1- i))))
         (wrap 32 (+ (arena-base a) (wrap 32 (ash i shift)))))))

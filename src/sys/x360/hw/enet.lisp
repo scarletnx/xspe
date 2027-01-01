@@ -83,7 +83,7 @@
               (declare (type u32 flags))
               (when (logbitp 31 flags) ; owned by controller
                 (host-wmem-write32 (+ dpa 4) (logand flags #x7FFFFFFF))
-                (setq sent (+ sent 1)
+                (setq sent (1+ sent)
                       *enet-tx-frames* (wrap 64 (+ *enet-tx-frames* 1)))))))))
     (when (> sent 0)
       (setq *enet-int-stat* (logior *enet-int-stat* #x04))

@@ -179,7 +179,7 @@
 (defun hle-native (cpu m)
   (declare (type jvm cpu) (type u32 m))
   (let* ((base (logand (- (jvm-sp cpu) (mem-read 32 (+ m +method-args+))) #xFFFF))
-         (a1 (aref (jvm-slots cpu) (logand (+ base 1) #xFFFF)))
+         (a1 (aref (jvm-slots cpu) (logand (1+ base) #xFFFF)))
          (a2 (aref (jvm-slots cpu) (logand (+ base 2) #xFFFF))))
     (declare (type u32 base a1 a2))
     (case (mem-read 32 (+ m +method-native+))

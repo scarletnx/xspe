@@ -189,7 +189,7 @@
          (spsr (logior p (ash (a64-nzcv cpu) 28))))
     (when (/= ec #xFF)
       ;; aborts and the like taken to the EL they came from have the next class
-      (let ((e (if (and (= target el) (or (= ec +ec-iabort+) (= ec +ec-dabort+))) (+ ec 1) ec)))
+      (let ((e (if (and (= target el) (or (= ec +ec-iabort+) (= ec +ec-dabort+))) (1+ ec) ec)))
         ;; IL: 1 (a 32-bit instruction); an abort's ISS with ISV 0 has IL 1 too
         (setf (sreg-el esr target) (logior (ash e 26) (ash 1 25) (logand iss #x1FFFFFF))))
       (when (= farv 1) (setf (sreg-el far target) far)))

@@ -719,7 +719,7 @@
     (cond ((<= count 0) 0)
           ((= s +wnd-max+) 0)
           ((= s 0) (mem-write 16 text 0 :le) 0)
-          (t (let ((n (min (- count 1) (aref *wn-text-len* s))))
+          (t (let ((n (min (1- count) (aref *wn-text-len* s))))
                (declare (type s32 n))
                (dotimes (i n)
                  (mem-write 16 (+ text (* 2 i)) (aref *wn-text* (+ (* s +wnd-text-max+) i)) :le))

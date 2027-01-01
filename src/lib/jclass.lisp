@@ -125,18 +125,18 @@
           (put cp 0)
           (loop (when (>= i n) (return))
                 (let ((tag (ju8 cf (take 1))))
-                  (put (+ cp (* 4 i)) (- p 1))
+                  (put (+ cp (* 4 i)) (1- p))
                   (case tag
                     (1 (need 2) (setq p (+ p 2 (ju16 cf p))) (need 0))                ; Utf8
                     ((3 4) (take 4))                                                     ; Integer Float
                     ((5 6) (take 8)                                                      ; Long Double: two indices
-                     (setq i (+ i 1))
+                     (setq i (1+ i))
                      (when (< i n) (put (+ cp (* 4 i)) 0)))
                     ((7 8 16 19 20) (take 2))                                            ; Class String MethodType Module Package
                     ((9 10 11 12 17 18) (take 4))                                        ; refs, NameAndType, Dynamic, InvokeDynamic
                     (15 (take 3))                                                        ; MethodHandle
                     (t (return-from parse fmt-e-format))))
-                (setq i (+ i 1))))
+                (setq i (1+ i))))
         (need 8)
         (put (+ ix jclass-ix-access) (ju16 cf p))
         (put (+ ix jclass-ix-this) (ju16 cf (+ p 2)))

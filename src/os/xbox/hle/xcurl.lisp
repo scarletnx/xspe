@@ -157,7 +157,7 @@
   (declare (type u64 src n))
   (if (or (= n 0) (= src 0))
       0
-      (let ((b (heap-alloc (+ n 1))))
+      (let ((b (heap-alloc (1+ n))))
         (unless (= b 0) (guest-move (wrap 32 b) (wrap 32 src) n))
         b)))
 
@@ -174,7 +174,7 @@
     (if (and (> n 0) (= b 0))
         (progn (say 0 "xcurl: the heap is full: a string is not kept") nil)
         (progn (heap-free (aref *xcurl-e* idx))
-               (setf (aref *xcurl-e* idx) b (aref *xcurl-e* (+ idx 1)) n)
+               (setf (aref *xcurl-e* idx) b (aref *xcurl-e* (1+ idx)) n)
                t))))
 
 (defun xcurl-set-lit (s f i)
@@ -274,7 +274,7 @@
       (let ((v (xcm m (+ base i))))
         (unless (= v h)
           (setf (xcm m (+ base k)) v)
-          (setq k (+ k 1)))))
+          (setq k (1+ k)))))
     (setf (xcm m cnt) k)
     nil))
 
@@ -287,7 +287,7 @@
       (unless (= (xcm m (+ +xcm-dh+ i)) h)
         (setf (xcm m (+ +xcm-dh+ k)) (xcm m (+ +xcm-dh+ i))
               (xcm m (+ +xcm-dr+ k)) (xcm m (+ +xcm-dr+ i)))
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     (setf (xcm m +xcm-ndone+) k)
     nil))
 
@@ -348,7 +348,7 @@
         (say 0 "xcurl: a DONE message is dropped: the title does not read them")
         (setf (xcm m (+ +xcm-dh+ n)) h
               (xcm m (+ +xcm-dr+ n)) result
-              (xcm m +xcm-ndone+) (+ n 1))))
+              (xcm m +xcm-ndone+) (1+ n))))
   nil)
 
 ;;; ---- mock rules -----------------------------------------------------------------------------
@@ -459,7 +459,7 @@
                         (declare (type (signed-byte 32) s mi))
                         (cond ((< mi 0) (setq rc 1))
                               ((xcurl-attached-p mi h) (xcurl-done-push mi h result)))
-                        (setq i (+ i 1))))
+                        (setq i (1+ i))))
              (let ((mi (xcurl-multi-of multi)))
                (declare (type (signed-byte 32) mi))
                (when (>= mi 0) (setf (xcm mi +xcm-busy+) 0)))
@@ -476,14 +476,14 @@
                (cur (xcm m +xcm-cur+))
                (h (xcm m +xcm-dh+))
                (res (xcm m +xcm-dr+)))
-          (dotimes (i (- n 1))
+          (dotimes (i (1- n))
             (setf (xcm m (+ +xcm-dh+ i)) (xcm m (+ +xcm-dh+ i 1))
                   (xcm m (+ +xcm-dr+ i)) (xcm m (+ +xcm-dr+ i 1))))
-          (setf (xcm m +xcm-ndone+) (- n 1))
+          (setf (xcm m +xcm-ndone+) (1- n))
           (mem-write 32 cur 1 :le)
           (mem-write 64 (+ cur 8) h :le)
           (mem-write 64 (+ cur 16) res :le)
-          (when (/= msgs 0) (mem-write 32 msgs (- n 1) :le))
+          (when (/= msgs 0) (mem-write 32 msgs (1- n) :le))
           cur))))
 
 (defun xcurl-drop-all ()
@@ -579,7 +579,7 @@
       list
       (let* ((n (xcurl-clen string))
              (node (heap-alloc 16))
-             (d (heap-alloc (+ n 1))))
+             (d (heap-alloc (1+ n))))
         (if (or (= node 0) (= d 0))
             (progn (heap-free node) (heap-free d)
                    (say 0 "xcurl: the heap is full: no slist node")
@@ -626,9 +626,9 @@
            3)
           (t (let ((n (xcm m +xcm-nat+)) (k (xcm m +xcm-npend+)))
                (setf (xcm m (+ +xcm-att+ n)) curl
-                     (xcm m +xcm-nat+) (+ n 1)
+                     (xcm m +xcm-nat+) (1+ n)
                      (xcm m (+ +xcm-pend+ k)) curl
-                     (xcm m +xcm-npend+) (+ k 1)))
+                     (xcm m +xcm-npend+) (1+ k)))
              0))))
 
 (defxhle "XCurl.dll" "curl_multi_remove_handle"

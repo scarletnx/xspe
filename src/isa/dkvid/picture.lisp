@@ -34,7 +34,7 @@
   (:sprites sprite (n 128 :last)
     (:let (off (* n 4))
           (sy (oam off))
-          (b1 (oam (+ off 1)))
+          (b1 (oam (1+ off)))
           (b2 (oam (+ off 2)))
           (sx (oam (+ off 3))))
     (:skip (or (= sy 0) (>= sy 240)))

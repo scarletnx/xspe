@@ -283,7 +283,7 @@
       (when (= (aref *vp-bkey* i) key) (return-from vp-blend-slot i)))
     (let ((slot *vp-bnext*))
       (declare (type u8 slot))
-      (setq *vp-bnext* (logand (+ slot 1) 7))
+      (setq *vp-bnext* (logand (1+ slot) 7))
       (setf (aref *vp-bkey* slot) key
             (aref *vp-bn* slot) (vp-blend-search slot a b c d))
       slot)))
@@ -432,13 +432,13 @@
             (when (>= i w) (return))
             (let ((px (+ x i)) (py (+ y j)))
               (declare (type u32 px py))
-              (if (and (= (logand px 1) 0) (< (+ i 1) w))
+              (if (and (= (logand px 1) 0) (< (1+ i) w))
                   (progn (vd-lfb-out px py
                                      (aref *vp-stage* (logand (+ row i) 524287))
                                      (aref *vp-stage* (logand (+ row i 1) 524287)))
                          (setq i (+ i 2)))
                   (progn (vd-lfb-out16 px py (aref *vp-stage* (logand (+ row i) 524287)))
-                         (setq i (+ i 1)))))
+                         (setq i (1+ i)))))
             (setq *vp-lfb-words* (+ *vp-lfb-words* 1))))))
     (vd-restore "lfbMode"))
   nil)
@@ -485,7 +485,7 @@
                (loop
                  (when (>= i w) (return))
                  (let ((c0 (vd-lfb-in16 (logand (+ x i) 1023) (logand (+ y j) 511)))
-                       (c1 (if (< (+ i 1) w) (vd-lfb-in16 (logand (+ x i 1) 1023) (logand (+ y j) 511)) 0)))
+                       (c1 (if (< (1+ i) w) (vd-lfb-in16 (logand (+ x i 1) 1023) (logand (+ y j) 511)) 0)))
                    (declare (type u32 c0 c1))
                    (vd-display-put2 i j c0 c1))
                  (setq *vp-lfb-words* (+ *vp-lfb-words* (* s s)) i (+ i 2)))))
@@ -538,7 +538,7 @@
          (let ((i (* 3 t3)))
            (declare (type u32 i))
            (vp-triangle (aref *line-x* i) (aref *line-y* i) (if (= (aref *line-end* i) 0) c0 c1)
-                        (aref *line-x* (+ i 1)) (aref *line-y* (+ i 1)) (if (= (aref *line-end* (+ i 1)) 0) c0 c1)
+                        (aref *line-x* (1+ i)) (aref *line-y* (1+ i)) (if (= (aref *line-end* (1+ i)) 0) c0 c1)
                         (aref *line-x* (+ i 2)) (aref *line-y* (+ i 2)) (if (= (aref *line-end* (+ i 2)) 0) c0 c1)
                         alpha)))))
     (t

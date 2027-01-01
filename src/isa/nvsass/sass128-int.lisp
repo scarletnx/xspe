@@ -147,7 +147,7 @@
 
                (,defalu-mac sgxt (:doc "SGXT: the low b bits of a, extended")
                  (let* ((n (min op-b 32)) (v (wrap n op-a)))
-                   (set-dst uni (if (and (= signed 1) (> n 0) (= (bit-at v (- n 1)) 1))
+                   (set-dst uni (if (and (= signed 1) (> n 0) (= (bit-at v (1- n)) 1))
                                     (wrap 32 (logior v (ash #xFFFFFFFF n)))
                                     v))))
 
@@ -170,7 +170,7 @@
 
                (,defalu-mac shf (:doc "SHF: the funnel shift of (c:a) by b")
                  (let* ((width (if (< dtype 2) 64 32))
-                        (n (if (= w 1) (logand op-b (- width 1)) (min op-b width)))
+                        (n (if (= w 1) (logand op-b (1- width)) (min op-b width)))
                         (v (logior (ash op-c 32) op-a))
                         (r (cond ((= n 64) (if (and (= right 1) (= dtype 0) (= (bit-at op-c 31) 1)) #xFFFFFFFFFFFFFFFF 0))
                                  ((= right 0) (wrap 64 (ash v n)))
@@ -195,7 +195,7 @@
                  (if (/= sr 255)
                      (raise :not-described)
                      (progn (set-reg gpr rd 0)
-                            (when (and (= wide 1) (/= rd 255)) (set-reg gpr (wrap 8 (+ rd 1)) 0))))))
+                            (when (and (= wide 1) (/= rd 255)) (set-reg gpr (wrap 8 (1+ rd)) 0))))))
 
              `((,defalu-mac iadd3 (:doc "IADD3: a + b + c, the carries out in p and q, two carries in with .X")
                  (let* ((a0 (term33-lo op-a neg-a x))
@@ -307,7 +307,7 @@
 
                (,defalu-mac shf (:doc "SHF: the funnel shift of (c:a) by b")
                  (let* ((width (if (< dtype 2) 64 32))
-                        (n (if (= w 1) (logand op-b (- width 1)) (if (< op-b width) op-b width)))
+                        (n (if (= w 1) (logand op-b (1- width)) (if (< op-b width) op-b width)))
                         (s5 (logand n 31))
                         (r5 (logand (wrap 32 (- 32 n)) 31))
                         (e5 (logand (wrap 32 (- n 32)) 31))
@@ -351,7 +351,7 @@
                  (if (/= sr 255)
                      (raise :not-described)
                      (progn (set-reg gpr rd 0)
-                            (when (and (= wide 1) (/= rd 255) (/= rd 254)) (set-reg gpr (wrap 8 (+ rd 1)) 0))))))))))
+                            (when (and (= wide 1) (/= rd 255) (/= rd 254)) (set-reg gpr (wrap 8 (1+ rd)) 0))))))))))
 
 (defmacro define-sass128-int-for-model ()
   `(define-sass128-int ,(%sass128-sym (nvsass-sem-isa))))

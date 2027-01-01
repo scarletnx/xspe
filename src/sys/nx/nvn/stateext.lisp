@@ -75,7 +75,7 @@
   "the pixels that the 16 locations cover, by the larger of the samples and the raster samples: 4x4 for one
    sample, 2x4 for two, 2x2 for four, 1x2 for eight and 1x1 for sixteen; another count writes nothing"
   (declare (type (unsigned-byte 64) s w h))
-  (let ((n (max (nr8 (+ s 1)) (nr8 (+ s +ms-raster+)))))
+  (let ((n (max (nr8 (1+ s)) (nr8 (+ s +ms-raster+)))))
     (declare (type (unsigned-byte 32) n))
     (case n
       ((0 1) (nw32 w 4) (nw32 h 4))

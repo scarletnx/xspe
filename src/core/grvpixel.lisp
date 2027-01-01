@@ -92,8 +92,8 @@
   (declare (type u32 name place use))
   (let ((p (aref *pixel-own-place* name)))
     (declare (type u32 p))
-    (cond ((= p 0) (setf (aref *pixel-own-place* name) (+ place 1)))
-          ((/= p (+ place 1)) (setf (aref *pixel-own-use* name) (logior (aref *pixel-own-use* name) 2))))
+    (cond ((= p 0) (setf (aref *pixel-own-place* name) (1+ place)))
+          ((/= p (1+ place)) (setf (aref *pixel-own-use* name) (logior (aref *pixel-own-use* name) 2))))
     (setf (aref *pixel-own-use* name) (logior (aref *pixel-own-use* name) use))
     ;; a program that stores to none of it may read wherever it likes
     (when (and (= (aref *pixel-own-use* name) 3) (= *pixel-why* 0)) (setq *pixel-why* 3)))
@@ -107,7 +107,7 @@
         (declare (type u32 i))
         (setf (aref *pixel-store-storage* i) storage (aref *pixel-store-place* i) place
               (aref *pixel-store-value* i) value (aref *pixel-store-when* i) when (aref *pixel-store-keep* i) keep)
-        (setq *pixel-store-n* (+ i 1))))
+        (setq *pixel-store-n* (1+ i))))
   nil)
 
 (defun pixel-seen (storage place word)
@@ -141,7 +141,7 @@
   (if (= *pixel-word-n* 0)
       (pixel-const value)
       (let* ((k (ash at -5)) (s (logand at 31)) (low (grv "shr" (aref *pixel-word-nodes* k) (pixel-const s)))
-             (all (if (> (+ s width) 32) (grv "or" low (grv "shl" (aref *pixel-word-nodes* (+ k 1)) (pixel-const (- 32 s)))) low)))
+             (all (if (> (+ s width) 32) (grv "or" low (grv "shl" (aref *pixel-word-nodes* (1+ k)) (pixel-const (- 32 s)))) low)))
         (declare (type u32 k s low all))
         (if (= width 32) all (grv "and" all (pixel-const (- (ash 1 width) 1)))))))
 
@@ -280,8 +280,8 @@
                                      (return-from pixel-reach-wrong (format nil "~A reads ~A, and its reach is not declared" (insn-name insn) memory)))))
                         (destructuring-bind (x y w h) (rest own)
                           (let* ((at (whole place)) (k (1- (integer-length columns)))
-                                 (inside `(b2i (and (< (logand (- (logand ,at ,(- columns 1)) ,x) ,(- columns 1)) ,w)
-                                                    (< (logand (- (ash ,at ,(- k)) ,y) ,(- rows 1)) ,h)))))
+                                 (inside `(b2i (and (< (logand (- (logand ,at ,(1- columns)) ,x) ,(1- columns)) ,w)
+                                                    (< (logand (- (ash ,at ,(- k)) ,y) ,(1- rows)) ,h)))))
                             (unless (eq (car (funcall *body-prover* inside 1 widths nil 32)) :proved)
                               (return-from pixel-reach-wrong
                                 (format nil "~A can read ~A outside of the reach declared for it: ~A" (insn-name insn) memory (rest own)))))))))))))

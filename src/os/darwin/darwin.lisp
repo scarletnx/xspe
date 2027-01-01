@@ -144,10 +144,10 @@
     (let ((n *console-len*))
       (declare (type u32 n))
       (loop while (and (> n 0)
-                       (let ((c (aref *console-buf* (- n 1))))
+                       (let ((c (aref *console-buf* (1- n))))
                          (declare (type u8 c))
                          (or (= c 10) (= c 13))))
-            do (setq n (- n 1)))
+            do (setq n (1- n)))
       (when (> n 0)
         (say 0 "ios console: " (text +console-mem+ n)))))
   nil)
@@ -161,7 +161,7 @@
         (declare (type u64 n i))
         (loop while (< i n) do
           (console-push-byte (ios-r8 (wrap 64 (+ buf i))))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
         (wrap 64 count))
       #xFFFFFFFFFFFFFFFF))
 
@@ -182,7 +182,7 @@
               (declare (type u64 i))
               (loop while (< i aligned) do
                 (ios-w8 (wrap 64 (+ p i)) 0)
-                (setq i (+ i 1)))))
+                (setq i (1+ i)))))
           p))))
 
 (defun ios-mmap-alloc (hint len flags)
@@ -319,9 +319,9 @@
            (declare (type u8 b))
            (when (or (= b 0) (>= n 512)) (return))
            (console-push-byte b)
-           (setq p (wrap 64 (+ p 1)) n (+ n 1))))
+           (setq p (wrap 64 (1+ p)) n (1+ n))))
        (console-push-byte 10)
-       (+ n 1)))
+       (1+ n)))
     ((= id +stub-write+)
      (darwin-write-guest (logand a0 #xFFFFFFFF) a1 a2))
     ((= id +stub-malloc+)
@@ -337,7 +337,7 @@
        (declare (type u64 i))
        (loop while (< i a2) do
          (ios-w8 (wrap 64 (+ a0 i)) (ios-r8 (wrap 64 (+ a1 i))))
-         (setq i (+ i 1))))
+         (setq i (1+ i))))
      a0)
     ((= id +stub-memset+)
      (let ((b (logand a1 #xFF))
@@ -345,7 +345,7 @@
        (declare (type u8 b) (type u64 i))
        (loop while (< i a2) do
          (ios-w8 (wrap 64 (+ a0 i)) b)
-         (setq i (+ i 1))))
+         (setq i (1+ i))))
      a0)
     ((= id +stub-exit+)
      (setq *exit-code* (logand a0 #xFF)

@@ -158,10 +158,10 @@
            (let* ((f (+ va (* 8 (floor k 14)))) (j (mod k 14)) (header (rd8 f)) (b (rd8 (+ f 1 (ash j -1))))
                   (pair (+ (* 16 i) (* 2 (logand (ash header -4) 7)))))
              (declare (type u32 f j header b pair))
-             (with-adpcm (dsp header ((aref *s-coeffs* pair) (aref *s-coeffs* (+ pair 1))))
+             (with-adpcm (dsp header ((aref *s-coeffs* pair) (aref *s-coeffs* (1+ pair))))
                  ((aref *s-yn1* i) (aref *s-yn2* i))
                (setq l (adpcm-next (if (= (logand j 1) 0) (ash b -4) b)) rt l)))))
-    (setf (aref *s-ring* r) l (aref *s-ring* (+ r 1)) rt))
+    (setf (aref *s-ring* r) l (aref *s-ring* (1+ r)) rt))
   nil)
 
 (defun src-sample (i k c)
@@ -196,7 +196,7 @@
         (progn
           (setf (aref *s-cur-va* i) va (aref *s-cur-format* i) fmt (aref *s-cur-mono* i) mono
                 (aref *s-cur-len* i) len (aref *s-pos* i) 0 (aref *s-dec* i) 0
-                (aref *s-size* i) (if (and (= fmt +dsp-adpcm+) (logbitp 0 len)) (+ len 1) len))
+                (aref *s-size* i) (if (and (= fmt +dsp-adpcm+) (logbitp 0 len)) (1+ len) len))
           1))))
 
 (defun cur-clear (i)
@@ -227,16 +227,16 @@
                      (let ((frac (logand fpos #xFFFFFF)))
                        (declare (type s64 frac))
                        (dotimes (c 2)
-                         (let ((x0 (hist-or-sample i inputi c)) (x1 (hist-or-sample i (+ inputi 1) c)))
+                         (let ((x0 (hist-or-sample i inputi c)) (x1 (hist-or-sample i (1+ inputi) c)))
                            (declare (type s32 x0 x1))
                            ;; a saturated difference; Azahar's unsigned product rounds down
                            (setf (aref *s-frame* (+ (* 2 out) c))
                                  (if (= linear 0)
                                      x0
                                      (sext 16 (wrap 16 (+ x0 (ash (* frac (clamp16 (- x1 x0))) -24))))))))
-                       (setq out (+ out 1) fpos (+ fpos step)))))
+                       (setq out (1+ out) fpos (+ fpos step)))))
         (let ((a0 (hist-or-sample i inputi 0)) (a1 (hist-or-sample i inputi 1))
-              (b0 (hist-or-sample i (+ inputi 1) 0)) (b1 (hist-or-sample i (+ inputi 1) 1)))
+              (b0 (hist-or-sample i (1+ inputi) 0)) (b1 (hist-or-sample i (1+ inputi) 1)))
           (declare (type s16 a0 a1 b0 b1))
           (setf (aref *s-hist* (* 4 i)) a0 (aref *s-hist* (+ (* 4 i) 1)) a1
                 (aref *s-hist* (+ (* 4 i) 2)) b0 (aref *s-hist* (+ (* 4 i) 3)) b1))
@@ -290,7 +290,7 @@
           (declare (type u32 q))
           (setf (aref *q-addr* q) addr (aref *q-len* q) len (aref *q-pos* q) pos (aref *q-yn1* q) yn1
                 (aref *q-yn2* q) yn2 (aref *q-id* q) id (aref *q-flags* q) flags (aref *q-mono* q) mono
-                (aref *q-format* q) fmt (aref *s-queued* i) (+ n 1)))))
+                (aref *q-format* q) fmt (aref *s-queued* i) (1+ n)))))
   nil)
 
 (defun dequeue (i)
@@ -312,7 +312,7 @@
                   (aref *q-pos* q) (aref *q-pos* last) (aref *q-yn1* q) (aref *q-yn1* last)
                   (aref *q-yn2* q) (aref *q-yn2* last) (aref *q-id* q) (aref *q-id* last)
                   (aref *q-flags* q) (aref *q-flags* last) (aref *q-mono* q) (aref *q-mono* last)
-                  (aref *q-format* q) (aref *q-format* last) (aref *s-queued* i) (- n 1))
+                  (aref *q-format* q) (aref *q-format* last) (aref *s-queued* i) (1- n))
             (when (logbitp 0 flags)
               (setf (aref *s-yn1* i) (sext 16 yn1) (aref *s-yn2* i) (sext 16 yn2)))
             (if (= (cur-set i addr len fmt mono) 0)
@@ -421,7 +421,7 @@
       (let ((at 0) (tries 0))
         (declare (type u32 at tries))
         (loop while (< at +dsp-samples+)
-              do (if (and (= (cur-left i) 0) (or (> tries 64) (= (progn (setq tries (+ tries 1)) (dequeue i)) 0)))
+              do (if (and (= (cur-left i) 0) (or (> tries 64) (= (progn (setq tries (1+ tries)) (dequeue i)) 0)))
                      (setq at +dsp-samples+)
                      (let ((before (cur-left i)))
                        (declare (type u32 before))

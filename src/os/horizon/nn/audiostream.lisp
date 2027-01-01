@@ -102,7 +102,7 @@
     (case fmt
       (1 (setq v (/ (float (sext 8 (wr8 p)) 1.0) 128.0)))
       (2 (setq v (/ (float (sext 16 (wr16 p)) 1.0) 32768.0)))
-      (3 (let ((raw (logior (wr8 p) (ash (wr8 (+ p 1)) 8) (ash (wr8 (+ p 2)) 16))))
+      (3 (let ((raw (logior (wr8 p) (ash (wr8 (1+ p)) 8) (ash (wr8 (+ p 2)) 16))))
            (declare (type (unsigned-byte 32) raw))
            (setq v (/ (float (sext 24 raw) 1.0) 8388608.0))))
       (4 (setq v (/ (float (sext 32 (wr32 p)) 1.0) 2147483648.0)))
@@ -134,7 +134,7 @@
                 (u (logand c #xFFFFFF)))
            (declare (type single-float f) (type (signed-byte 32) c) (type (unsigned-byte 32) u))
            (ww8 p (logand u #xFF))
-           (ww8 (+ p 1) (logand (ash u -8) #xFF))
+           (ww8 (1+ p) (logand (ash u -8) #xFF))
            (ww8 (+ p 2) (logand (ash u -16) #xFF))))
       (4 (let ((s (* (float x 1d0) (float gain 1d0) 65536.0d0)))
            (declare (type double-float s))
@@ -199,7 +199,7 @@
                   (let* ((slot (mod (+ (aref *as-head* s) k) cap))
                          (idx (+ base (* slot 2)))
                          (l (aref *as-ring* idx))
-                         (r (aref *as-ring* (+ idx 1))))
+                         (r (aref *as-ring* (1+ idx))))
                     (declare (type (unsigned-byte 32) slot idx) (type (signed-byte 16) l r))
                     (aud-rs-feed (rs l r ol or)
                       (audio-put (max -1.0 (min 1.0 (* dvol (/ (float ol 1.0) 32768.0))))
@@ -483,7 +483,7 @@
           (declare (type (unsigned-byte 32) slot dst) (type (unsigned-byte 64) src)
                    (type (signed-byte 16) l r))
           (setf (aref *as-ring* dst) l
-                (aref *as-ring* (+ dst 1)) r)))
+                (aref *as-ring* (1+ dst)) r)))
       (setf (aref *as-filled* s) (+ filled n))
       n)))
 

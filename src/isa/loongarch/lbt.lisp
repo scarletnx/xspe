@@ -197,12 +197,12 @@
                  (la-x86-result ,w r :cf c :of (if (= n 1) (logxor (bit-at r ,(1- w)) c) (undefined 1))
                                 :af (undefined 1))))
         (:shr `(let* ((r (ash ,a (- n)))
-                      (c (if (< n ,w) (logand (ash ,a (- (- n 1))) 1) (undefined 1))))
+                      (c (if (< n ,w) (logand (ash ,a (- (1- n))) 1) (undefined 1))))
                  (la-x86-result ,w r :cf c :of (if (= n 1) (bit-at ,a ,(1- w)) (undefined 1))
                                 :af (undefined 1))))
         (:sar `(let* ((s (sext ,w ,a))
                       (r (wrap ,w (ash s (- n))))
-                      (c (logand (wrap 64 (ash s (- (- n 1)))) 1)))
+                      (c (logand (wrap 64 (ash s (- (1- n)))) 1)))
                  (la-x86-result ,w r :cf c :of (if (= n 1) 0 (undefined 1)) :af (undefined 1)))))))
 
 (defmacro la-x86-rotate (kind w a count)
@@ -220,7 +220,7 @@
         ((:rcl :rcr)
          `(let* ((k ,(if (< w 32) `(mod n ,(1+ w)) 'n))
                  (old (la-x86-cf))
-                 (c (if (= k 0) old (logand (ash ,a (- ,(if (eq kind :rcl) `(- ,w k) `(- k 1)))) 1))))
+                 (c (if (= k 0) old (logand (ash ,a (- ,(if (eq kind :rcl) `(- ,w k) `(1- k)))) 1))))
             (la-x86-set :cf c
                         :of (if (= n 1)
                                 ,(if (eq kind :rcl)

@@ -339,7 +339,7 @@
           (mfc-line-note cpu ea esize 4)
           (mfc-put-told ea esize))
         (setq base (logand (+ base (logand (+ esize 15) (lognot 15))) +spu-lslr+))
-        (when (and (logbitp 31 w0) (< (+ n 1) count))
+        (when (and (logbitp 31 w0) (< (1+ n) count))
           ;; the event is of a status that had no bit yet
           (when (= (spu-mfc-stall-stat cpu) 0)
             (setf (spu-event-stat cpu) (logior (spu-event-stat cpu) +spu-event-sn+)))
@@ -347,7 +347,7 @@
                 (aref (spu-mfc-qtag cpu) q) (logior tag +mfc-stalled+)
                 (aref (spu-mfc-qlsa cpu) q) base
                 (aref (spu-mfc-qea cpu) q) (logand (+ at 8) +spu-lslr+)
-                (aref (spu-mfc-qsize cpu) q) (- size (* 8 (+ n 1))))
+                (aref (spu-mfc-qsize cpu) q) (- size (* 8 (1+ n))))
           (return-from mfc-list nil))))
     nil))
 
@@ -498,7 +498,7 @@
                 (aref (spu-mfc-qsize cpu) kept) (aref (spu-mfc-qsize cpu) n)
                 (aref (spu-mfc-qlsa cpu) kept) (aref (spu-mfc-qlsa cpu) n)
                 (aref (spu-mfc-qea cpu) kept) (aref (spu-mfc-qea cpu) n))
-          (setq kept (+ kept 1) held (logior held bit)))))
+          (setq kept (1+ kept) held (logior held bit)))))
     (setf (spu-mfc-qcount cpu) kept
           (spu-mfc-tag-busy cpu) held)
     (when (and (not was-ready) (spu-tag-stat-ready cpu))

@@ -62,7 +62,7 @@
     (let* ((w *lv1-fb-w*) (h *lv1-fb-h*) (stride *lv1-fb-stride*)
            (base (+ *lv1-fb-xdr* *lv1-fb-src-off*))
            (lim (+ sys.ps3.hw::+lv1-vram-pa+ sys.ps3.hw::+lv1-vram-size+))
-           (end (if (> h 0) (+ base (* (- h 1) stride) (* w 4)) base)))
+           (end (if (> h 0) (+ base (* (1- h) stride) (* w 4)) base)))
       (declare (type u32 w h stride) (type u64 base lim end))
       (when (and (> w 0) (> h 0) (<= w 1920) (<= h 1200) (<= end lim)
                  (= (present:present-picture w h) 1))

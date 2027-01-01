@@ -41,7 +41,7 @@
                              (nlen (aref *mod-namelen* m))
                              (b (path-name-start (wrap 32 src) nlen))
                              (blen (- nlen (- b (wrap 32 src))))
-                             (cn (if (> max-name 0) (min blen (- max-name 1)) 0)))
+                             (cn (if (> max-name 0) (min blen (1- max-name)) 0)))
                         (declare (type u64 base src) (type u32 max-name nlen b blen cn))
                         (mem-write 32 (+ sym 4) 0 :le)      ; TypeIndex
                         (mem-write 32 (+ sym 24) 0 :le)     ; Index

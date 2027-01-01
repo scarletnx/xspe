@@ -67,7 +67,7 @@
           (dotimes (i n)
             (when (< b 0)
               (when (= (tls-owner k next) 0) (setq b next))
-              (setq next (mod (+ next 1) n))))
+              (setq next (mod (1+ next) n))))
           (setf (ko-v k 1) (logior (ash next 32) n))
           (if (< b 0)
               0
@@ -114,7 +114,7 @@
                (>= n (floor #x100000000 (logand (+ bsize 3) (lognot 3)))))
            +sce-error-illegal-memsize+)
           ((< index 0) +tls-error-too-many+)
-          ((/= (logand align (wrap 32 (- align 1))) 0) +sce-error-illegal-argument+)
+          ((/= (logand align (wrap 32 (1- align))) 0) +sce-error-illegal-argument+)
           (t (let* ((al (max align 4)) (asize (logand (+ bsize al -1) (wrap 32 (- al)))))
                (if (> (* asize n) #xFFFFFFFF)
                    +sce-error-illegal-memsize+
@@ -191,7 +191,7 @@
     (cond ((< k 0) +tls-error-unknown+)
           ((or (not (guest-range-p info +tls-info-size+)) (= (mem-read 32 p :le) 0)) 0)
           (t (let ((free 0))
-               (dotimes (i (tls-count k)) (when (= (tls-owner k i) 0) (setq free (+ free 1))))
+               (dotimes (i (tls-count k)) (when (= (tls-owner k i) 0) (setq free (1+ free))))
                (put32 p +tls-info-size+) (ko-put-name k (+ p 4)) (put32 (+ p 36) (aref *ko-attr* k))
                (put32 (+ p 40) (wrap 32 (tls-index k))) (put32 (+ p 44) (wrap 32 (tls-bsize k)))
                (put32 (+ p 48) (wrap 32 (tls-count k))) (put32 (+ p 52) free)

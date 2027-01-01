@@ -98,7 +98,7 @@
                    +ok+)
             (let ((o (handle-of-kind h +o-event+)) (n 0))
               (declare (type u32 o n))
-              (dotimes (k 10) (unless (= (aref *dsp-irq* k) 0) (setq n (+ n 1))))
+              (dotimes (k 10) (unless (= (aref *dsp-irq* k) 0) (setq n (1+ n))))
               (cond ((= o 0) +r-invalid-handle+)
                     ((>= n 6) +dsp-err-too-many+)
                     (t (obj-ref o)

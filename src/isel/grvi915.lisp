@@ -193,7 +193,7 @@
                       (setf (aref *be-class* o) +be-vector+)
                       (setq again 1)))))
               (when (= again 1) (be-class-range (aref *grv-rg-first* r) (aref *grv-rg-end* r)))))))
-      (setq x (+ x 1))))
+      (setq x (1+ x))))
   nil)
 
 (defun be-classes ()
@@ -278,7 +278,7 @@
 (defun be-src-hi (o ref)
   "operand O of REF for the second SIMD8 half: a vector's next GRF"
   (declare (type u64 o ref))
-  (if (= (be-src-vector-p ref) 1) (+ o 1) o))
+  (if (= (be-src-vector-p ref) 1) (1+ o) o))
 
 (defun be-dst-slot (slot vector ty)
   (declare (type u32 slot vector ty))
@@ -448,7 +448,7 @@
             ;; SIMD8 halves: the second of quarter 2, a vector's next GRF
             (progn
               (be-emit op 3 ctl dst s0 s1)
-              (be-emit op 3 (logior ctl (ash 1 14)) (+ dst 1) (be-operand-hi s0 a) (if (>= n 2) (be-operand-hi s1 b) 0)))
+              (be-emit op 3 (logior ctl (ash 1 14)) (1+ dst) (be-operand-hi s0 a) (if (>= n 2) (be-operand-hi s1 b) 0)))
             (be-emit op (be-exec vector) ctl dst s0 s1))
         ;; binary16: the dword's high half cleared, a NaN the kit's quiet NaN (7E00h); a float: its NaN
         ;; results the kit's (exact builds only; unsafe keeps the EU's NaN payload)
@@ -548,7 +548,7 @@
                          x)))
     (declare (type u32 t0 n k desc))
     (be-mov-to t0 1 (grv-arg-of x n) 0)
-    (be-mov-to (+ t0 16) 1 (grv-arg-of x (+ n 1)) 0)
+    (be-mov-to (+ t0 16) 1 (grv-arg-of x (1+ n)) 0)
     (be-send (be-send-dst (aref *be-reg* x)) t0 desc 0)
     (be-temp-free t0 1)
     (be-temp-free (+ t0 16) 1))
@@ -593,7 +593,7 @@
 (defun be-typed-desc (write half bti)
   "the descriptor of a typed surface write (WRITE 1) or read of binding table index BTI, R only, half HALF"
   (declare (type u32 write half bti))
-  (logior (logand bti #xFF) (ash (logior #xE (ash (+ half 1) 4)) 8) (ash (if (= write 1) 13 5) 14)
+  (logior (logand bti #xFF) (ash (logior #xE (ash (1+ half) 4)) 8) (ash (if (= write 1) 13 5) 14)
           (ash (if (= write 1) 0 1) 20) (ash (if (= write 1) 3 2) 25)))
 
 (defun be-half-mov (slot ref half)
@@ -755,7 +755,7 @@
            (let ((n (- (aref *grv-nargs* x) 2)))
              (declare (type u32 n))
              (be-use (grv-arg-of x n))
-             (be-use (grv-arg-of x (+ n 1)))
+             (be-use (grv-arg-of x (1+ n)))
              (be-def x)
              (be-atomic x)))
           (t

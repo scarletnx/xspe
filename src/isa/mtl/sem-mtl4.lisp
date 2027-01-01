@@ -43,7 +43,7 @@
   (let ((n (mtlm-residency-count mtl)))
     (when (< n (mtl-residency-capacity))
       (setf (aref (mtlm-residency-sets mtl) n) rset
-            (mtlm-residency-count mtl) (+ n 1))))
+            (mtlm-residency-count mtl) (1+ n))))
   nil)
 
 (defun mtl-remove-residency (mtl rset)
@@ -54,7 +54,7 @@
       (let ((cur (aref (mtlm-residency-sets mtl) i)))
         (unless (= cur rset)
           (setf (aref (mtlm-residency-sets mtl) out) cur
-                out (+ out 1)))))
+                out (1+ out)))))
     (setf (mtlm-residency-count mtl) out))
   nil)
 

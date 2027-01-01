@@ -77,7 +77,7 @@
   (let ((acc 1) (lim (min n 34)))                           ; 34! = 0 mod 2^32
     (declare (type u32 acc lim))
     (dotimes (i lim)
-      (setq acc (wrap 32 (* acc (+ i 1)))))
+      (setq acc (wrap 32 (* acc (1+ i)))))
     (setf (edu-fact e) (if (>= n 34) 0 acc)))
   (when (logbitp 7 (edu-status e))
     (edu-raise-irq e +edu-fact-irq-bit+))

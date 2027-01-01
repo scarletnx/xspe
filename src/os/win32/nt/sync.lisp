@@ -581,7 +581,7 @@
   (declare (type u32 idx))
   (let* ((q (aref *sy-qhead* idx)) (p (+ (* idx +sy-depth+) q)))
     (declare (type u32 q p))
-    (setf (aref *sy-qhead* idx) (mod (+ q 1) +sy-depth+)
+    (setf (aref *sy-qhead* idx) (mod (1+ q) +sy-depth+)
           (aref *sy-qcount* idx) (- (aref *sy-qcount* idx) 1))
     p))
 

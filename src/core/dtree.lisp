@@ -117,7 +117,7 @@
       (setq clash 0)
       (dotimes (k nvals)
         (when (= (aref rvals (+ first k)) v) (setq clash 1)))
-      (when (= clash 1) (setq v (+ v 1))))
+      (when (= clash 1) (setq v (1+ v))))
     v))
 
 (defun dtree-cfg-falls-p (term cond)
@@ -135,9 +135,9 @@
   "Fall-through predecessor K - 1 when reachable and falling through into K, else #xFFFFFFFF."
   (declare (type u32 k))
   (if (and (> k 0)
-           (/= (logand (aref i-seen (- k 1)) 1) 0)
-           (= (dtree-cfg-falls-p (aref i-term (- k 1)) (aref i-c (- k 1))) 1))
-      (- k 1)
+           (/= (logand (aref i-seen (1- k)) 1) 0)
+           (= (dtree-cfg-falls-p (aref i-term (1- k)) (aref i-c (1- k))) 1))
+      (1- k)
       #xFFFFFFFF))
 
 (defun dtree-cfg-next-jump-pred (k start n bytes i-seen i-term i-a i-vals i-nvals i-from vals)
@@ -171,7 +171,7 @@
     (when (and (/= fp #xFFFFFFFF) (= (logand (aref i-seen fp) vis-bit) 0))
       (when (<= ptop min-top) (return-from dtree-cfg-push-all-preds #xFFFFFFFF))
       (setf (aref i-seen fp) (logior (aref i-seen fp) vis-bit)
-            ptop (- ptop 1) (aref work ptop) fp)))
+            ptop (1- ptop) (aref work ptop) fp)))
   (when (/= (logand (aref i-lead k) 2) 0)
     (let ((p 0))
       (declare (type u32 p))
@@ -181,8 +181,8 @@
         (when (= (logand (aref i-seen p) vis-bit) 0)
           (when (<= ptop min-top) (return-from dtree-cfg-push-all-preds #xFFFFFFFF))
           (setf (aref i-seen p) (logior (aref i-seen p) vis-bit)
-                ptop (- ptop 1) (aref work ptop) p))
-        (setq p (+ p 1)))))
+                ptop (1- ptop) (aref work ptop) p))
+        (setq p (1+ p)))))
   ptop)
 
 (defun dtree-cfg-number-blocks (n entry max-blocks i-seen i-lead i-term i-block b-start b-end)
@@ -194,18 +194,18 @@
     (setf (aref i-lead entry) (logior (aref i-lead entry) 1) (aref i-block entry) 0)
     (dotimes (i n)
       (when (and (/= (aref i-lead i) 0) (= (aref i-seen i) 1) (/= i entry))
-        (if (>= nb (- max-blocks 1))
+        (if (>= nb (1- max-blocks))
             (return-from dtree-cfg-number-blocks #xFFFFFFFF)
-            (progn (setf (aref i-block i) nb) (setq nb (+ nb 1))))))
+            (progn (setf (aref i-block i) nb) (setq nb (1+ nb))))))
     (dotimes (i n)
       (when (and (/= (aref i-lead i) 0) (= (aref i-seen i) 1))
         (let ((b (aref i-block i)) (j i))
           (declare (type u32 b j))
           (loop
-            (when (or (/= (aref i-term j) 0) (>= (+ j 1) n)
-                      (= (aref i-seen (+ j 1)) 0) (/= (aref i-lead (+ j 1)) 0))
+            (when (or (/= (aref i-term j) 0) (>= (1+ j) n)
+                      (= (aref i-seen (1+ j)) 0) (/= (aref i-lead (1+ j)) 0))
               (return))
-            (setq j (+ j 1)))
+            (setq j (1+ j)))
           (setf (aref b-start b) i (aref b-end b) j)
           (dotimes (k (+ (- j i) 1)) (setf (aref i-block (+ i k)) b)))))
     nb))
@@ -217,9 +217,9 @@
   (let ((have (aref i-stack i)))
     (declare (type u32 have))
     (cond ((= have 0)
-           (setf (aref i-stack i) (+ s 1) (aref work nwork) i)
-           (+ nwork 1))
-          ((/= have (+ s 1)) #xFFFFFFFF)
+           (setf (aref i-stack i) (1+ s) (aref work nwork) i)
+           (1+ nwork))
+          ((/= have (1+ s)) #xFFFFFFFF)
           (t nwork))))
 
 (defun dtree-cfg-add-target (i rv addr nvals max-vals max-switch verify-p i-vals i-nvals vals rvals)
@@ -231,7 +231,7 @@
       (when (= (aref rvals (+ first k)) rv) (return-from dtree-cfg-add-target 0)))
     (cond ((= verify-p 1) 2)
           ((or (>= nvals max-vals) (>= nv max-switch)) 3)
-          (t (setf (aref vals nvals) addr (aref rvals nvals) rv (aref i-nvals i) (+ nv 1)) 1))))
+          (t (setf (aref vals nvals) addr (aref rvals nvals) rv (aref i-nvals i) (1+ nv)) 1))))
 
 (defun dtree-cfg-reset (n i-seen i-stack i-term i-lead i-nvals i-op i-from st-depth st-parent)
   "Reset CFG discovery arrays for N words."
@@ -541,14 +541,14 @@
            (equal (dtree-unwrap32 e) (list :reg dst)))
        0)
       ((and (consp e) (eq (car e) 'if) (<= 3 (length e) 4) (dtree-static-expr-p (second e) fields))
-       (let ((a (dtree-reg-flow-form (third e) dst fields array-words (+ depth 1)))
-             (b (dtree-reg-flow-form (fourth e) dst fields array-words (+ depth 1))))
+       (let ((a (dtree-reg-flow-form (third e) dst fields array-words (1+ depth)))
+             (b (dtree-reg-flow-form (fourth e) dst fields array-words (1+ depth))))
          (dtree-if-node (second e) a b)))
       (t
        (let ((sc (dtree-find-static-if e fields)))
          (if sc
-             (let ((a (dtree-reg-flow-form (dtree-resolve-static-if e sc t) dst fields array-words (+ depth 1)))
-                   (b (dtree-reg-flow-form (dtree-resolve-static-if e sc nil) dst fields array-words (+ depth 1))))
+             (let ((a (dtree-reg-flow-form (dtree-resolve-static-if e sc t) dst fields array-words (1+ depth)))
+                   (b (dtree-reg-flow-form (dtree-resolve-static-if e sc nil) dst fields array-words (1+ depth))))
                (dtree-if-node sc a b))
              (multiple-value-bind (ra bank base sh) (dtree-match-cbuf e fields array-words)
                (if ra
@@ -641,8 +641,8 @@
       ((equal e dst-flag) 0)
       ((> depth 14) '(dtree-pack-pwrite))
       ((and (consp e) (eq (car e) 'if) (<= 3 (length e) 4) (dtree-static-expr-p (second e) fields))
-       (let ((a (dtree-pred-bound-form (third e) dst-flag fields (+ depth 1)))
-             (b (dtree-pred-bound-form (fourth e) dst-flag fields (+ depth 1))))
+       (let ((a (dtree-pred-bound-form (third e) dst-flag fields (1+ depth)))
+             (b (dtree-pred-bound-form (fourth e) dst-flag fields (1+ depth))))
          (dtree-if-node (second e) a b)))
       ((and (consp e) (member (car e) '(logand logior) :test #'eq) (= (length e) 3)
             (or (dtree-static-expr-p (second e) fields) (dtree-static-expr-p (third e) fields)))
@@ -650,7 +650,7 @@
               (st (if s2 (second e) (third e)))
               (dy (if s2 (third e) (second e)))
               (want (if (eq (car e) 'logand) 1 0))
-              (sub (dtree-pred-bound-form dy dst-flag fields (+ depth 1))))
+              (sub (dtree-pred-bound-form dy dst-flag fields (1+ depth))))
          (if (equal sub '(dtree-pack-pwrite))
              sub
              (if (integerp st)
@@ -659,8 +659,8 @@
       (t
        (let ((sc (and (dtree-nodes-within-p e 8192) (dtree-find-static-if e fields))))
          (if sc
-             (let ((a (dtree-pred-bound-form (dtree-resolve-static-if e sc t) dst-flag fields (+ depth 1)))
-                   (b (dtree-pred-bound-form (dtree-resolve-static-if e sc nil) dst-flag fields (+ depth 1))))
+             (let ((a (dtree-pred-bound-form (dtree-resolve-static-if e sc t) dst-flag fields (1+ depth)))
+                   (b (dtree-pred-bound-form (dtree-resolve-static-if e sc nil) dst-flag fields (1+ depth))))
                (dtree-if-node sc a b))
              (multiple-value-bind (ra k strict-p pol) (dtree-match-ucmp-bit e fields)
                (if ra
@@ -668,7 +668,7 @@
                       (declare (type (signed-byte 64) kv))
                       (if (or (< kv ,(if strict-p 1 0)) (> kv #xFFFFFFFF))
                           (dtree-pack-pwrite)
-                          (dtree-pack-pbound (wrap 32 ,ra) (wrap 32 ,(if strict-p '(- kv 1) 'kv)) ,pol)))
+                          (dtree-pack-pbound (wrap 32 ,ra) (wrap 32 ,(if strict-p '(1- kv) 'kv)) ,pol)))
                    '(dtree-pack-pwrite))))))))
 
   (defun dtree-guard-pred-form (e fields &optional (depth 0))
@@ -697,19 +697,19 @@
            (t (let ((sc (dtree-find-static-if e fields)))
                 (if sc
                     (dtree-if-node sc
-                                   (dtree-guard-pred-form (dtree-resolve-static-if e sc t) fields (+ depth 1))
-                                   (dtree-guard-pred-form (dtree-resolve-static-if e sc nil) fields (+ depth 1)))
+                                   (dtree-guard-pred-form (dtree-resolve-static-if e sc t) fields (1+ depth))
+                                   (dtree-guard-pred-form (dtree-resolve-static-if e sc nil) fields (1+ depth)))
                     0)))))
         ((and (consp e) (eq (car e) 'if) (<= 3 (length e) 4) (dtree-static-expr-p (second e) fields))
          (dtree-if-node (second e)
-                        (dtree-guard-pred-form (third e) fields (+ depth 1))
-                        (dtree-guard-pred-form (fourth e) fields (+ depth 1))))
+                        (dtree-guard-pred-form (third e) fields (1+ depth))
+                        (dtree-guard-pred-form (fourth e) fields (1+ depth))))
         (t
          (let ((sc (dtree-find-static-if e fields)))
            (if sc
                (dtree-if-node sc
-                              (dtree-guard-pred-form (dtree-resolve-static-if e sc t) fields (+ depth 1))
-                              (dtree-guard-pred-form (dtree-resolve-static-if e sc nil) fields (+ depth 1)))
+                              (dtree-guard-pred-form (dtree-resolve-static-if e sc t) fields (1+ depth))
+                              (dtree-guard-pred-form (dtree-resolve-static-if e sc nil) fields (1+ depth)))
                0))))))
 
   (defun dtree-guard-pred-slot (e)

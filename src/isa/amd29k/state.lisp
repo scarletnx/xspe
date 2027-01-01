@@ -111,7 +111,7 @@
   (declare (type a29k-cpu cpu) (type (unsigned-byte 8) rnum ip-sr))
   (let* ((n (a29k-resolve-regnum cpu rnum ip-sr))
          (hi (a29k-read-reg cpu n ip-sr))
-         (lo (a29k-read-reg cpu (logand (+ n 1) #xFF) ip-sr)))
+         (lo (a29k-read-reg cpu (logand (1+ n) #xFF) ip-sr)))
     (logior (ash (the (unsigned-byte 64) hi) 32) (the (unsigned-byte 64) lo))))
 
 (defun a29k-write-pair (cpu rnum val ip-sr)
@@ -119,7 +119,7 @@
   (declare (type a29k-cpu cpu) (type (unsigned-byte 8) rnum ip-sr) (type (unsigned-byte 64) val))
   (let ((n (a29k-resolve-regnum cpu rnum ip-sr)))
     (a29k-write-reg cpu n (the (unsigned-byte 32) (logand (ash val -32) #xFFFFFFFF)) ip-sr)
-    (a29k-write-reg cpu (logand (+ n 1) #xFF) (the (unsigned-byte 32) (logand val #xFFFFFFFF)) ip-sr))
+    (a29k-write-reg cpu (logand (1+ n) #xFF) (the (unsigned-byte 32) (logand val #xFFFFFFFF)) ip-sr))
   0)
 
 ;;; ---- Special-purpose registers (with BP/FC synced to ALU status) ----
@@ -180,12 +180,12 @@
 (defun a29k-r16 (cpu addr)
   (declare (type a29k-cpu cpu) (type (unsigned-byte 32) addr))
   (logior (ash (the (unsigned-byte 16) (a29k-r8 cpu addr)) 8)
-          (a29k-r8 cpu (m32 (+ addr 1)))))
+          (a29k-r8 cpu (m32 (1+ addr)))))
 
 (defun a29k-w16 (cpu addr v)
   (declare (type a29k-cpu cpu) (type (unsigned-byte 32) addr) (type (unsigned-byte 16) v))
   (a29k-w8 cpu addr (logand (ash v -8) #xFF))
-  (a29k-w8 cpu (m32 (+ addr 1)) (logand v #xFF))
+  (a29k-w8 cpu (m32 (1+ addr)) (logand v #xFF))
   v)
 
 (defun a29k-r32 (cpu addr)
@@ -223,7 +223,7 @@
   (declare (type a29k-cpu cpu) (type (unsigned-byte 8) vn))
   (let ((vab (aref (a29k-sr cpu) +sr-vab+)))
     (if (= vab 0)
-        (setf (a29k-stop cpu) 1 (a29k-trap cpu) (+ vn 1))
+        (setf (a29k-stop cpu) 1 (a29k-trap cpu) (1+ vn))
         (let ((target (a29k-r32 cpu (m32 (+ vab (m32 (ash vn 2)))))))
           (setf (aref (a29k-sr cpu) +sr-ops+) (aref (a29k-sr cpu) +sr-cps+)
                 (aref (a29k-sr cpu) +sr-pc0+) (a29k-npc cpu)

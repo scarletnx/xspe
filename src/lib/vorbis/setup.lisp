@@ -107,8 +107,8 @@ unknown until a granule position tells it"
     (when (= (br-flag br) 1)
       (setq steps (+ (br-read br 8) 1))
       (dotimes (j steps)
-        (let ((mag (br-read br (vb-ilog (- channels 1))))
-              (ang (br-read br (vb-ilog (- channels 1)))))
+        (let ((mag (br-read br (vb-ilog (1- channels))))
+              (ang (br-read br (vb-ilog (1- channels)))))
           (declare (type u32 mag ang))
           (when (or (= mag ang) (>= mag channels) (>= ang channels)) (return-from vb-mapping-setup +vorbis-e-mapping+))
           (setf (aref (mp-magnitude mp) (+ (* m 256) j)) mag

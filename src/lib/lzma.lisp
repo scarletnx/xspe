@@ -187,7 +187,7 @@
          (pos 0))
     (declare (type u32 pb-mask lp-mask nlit state rep0 rep1 rep2 rep3 pos))
     (lz-init-probs nlit)
-    (setq *lz-in* (wrap 32 (+ src 1))
+    (setq *lz-in* (wrap 32 (1+ src))
           *lz-in-end* (wrap 32 (+ src src-len))
           *lz-out* dst
           *lz-out-start* dst
@@ -206,7 +206,7 @@
             (progn
               (when (and (>= state 7) (>= rep0 pos))
                 (return-from lzma-decode fmt-e-format))
-              (let* ((prev (if (= pos 0) 0 (mem-read 8 (wrap 32 (+ dst (- pos 1))))))
+              (let* ((prev (if (= pos 0) 0 (mem-read 8 (wrap 32 (+ dst (1- pos))))))
                      (lit-idx (logior (ash (logand pos lp-mask) lc) (ash prev (- lc 8))))
                      (mbyte (if (>= state 7)
                                 (mem-read 8 (wrap 32 (+ dst (- pos (+ rep0 1)))))
@@ -214,7 +214,7 @@
                      (b (lz-decode-lit (* lit-idx 768) state mbyte)))
                 (declare (type u32 prev lit-idx mbyte b))
                 (mem-write 8 (wrap 32 (+ dst pos)) b)
-                (setq pos (wrap 32 (+ pos 1))
+                (setq pos (wrap 32 (1+ pos))
                       state (cond ((< state 4) 0)
                                   ((< state 10) (- state 3))
                                   (t (- state 6))))))
@@ -229,7 +229,7 @@
                             (when (>= rep0 pos) (return-from lzma-decode fmt-e-format))
                             (mem-write 8 (wrap 32 (+ dst pos))
                                        (mem-read 8 (wrap 32 (+ dst (- pos (+ rep0 1))))))
-                            (setq pos (wrap 32 (+ pos 1))
+                            (setq pos (wrap 32 (1+ pos))
                                   state (if (< state 7) 9 11)
                                   mlen 0))
                           (setq mlen (+ 2 (lz-decode-len *lz-len-rep* pstate))

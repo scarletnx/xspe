@@ -360,7 +360,7 @@
                         (found (nr32 (+ map funcs (* 4 (+ start mid))))))
                    (declare (type (unsigned-byte 32) mid found))
                    (if (< found fn)
-                       (setq lo (+ mid 1))
+                       (setq lo (1+ mid))
                        (setq hi mid))))
         (if (and (< lo targets) (= (nr32 (+ map funcs (* 4 (+ start lo)))) fn))
             lo
@@ -370,7 +370,7 @@
         (loop while (< k targets)
               do (when (= (nr32 (+ map funcs (* 4 (+ start k)))) fn)
                    (return-from nvn-sub-find-fn k))
-                 (setq k (+ k 1)))
+                 (setq k (1+ k)))
         targets)))
 
 (defun nvn-cmd-set-program-subroutines (cb prog stage first count values)
@@ -448,7 +448,7 @@
                       (setq sel-done t))
                     (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d load-constant-buffer-offset) (* 4 (+ table entry)))
                     (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d load-constant-buffer 0) val))))
-              (setq entry (+ entry 1))))))))
+              (setq entry (1+ entry))))))))
   nil)
 
 (defun nvn-f32-u8 (bits)
@@ -615,7 +615,7 @@
   "program Maxwell/Ampere ZCull stencil criterion (NVN compare func 1..8 -> sfunc 0..7)"
   (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) fn ref mask))
   (when (/= cb 0)
-    (let ((sfunc (if (and (>= fn 1) (<= fn 8)) (wrap 32 (- fn 1)) 7)))
+    (let ((sfunc (if (and (>= fn 1) (<= fn 8)) (wrap 32 (1- fn)) 7)))
       (declare (type (unsigned-byte 32) sfunc))
       (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-zcull-criterion)
                   (logior sfunc

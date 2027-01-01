@@ -214,7 +214,7 @@
           ((>= e 1149) sign)
           (t (let* ((i (bit-field b 37 15)) (k (* 2 (ash i -10))))
                (logior sign (ash (- #x7FD e) 52)
-                       (ash (- (aref *g750-fres* k) (floor (+ (* (aref *g750-fres* (+ k 1)) (logand i 1023)) 1) 2))
+                       (ash (- (aref *g750-fres* k) (floor (+ (* (aref *g750-fres* (1+ k)) (logand i 1023)) 1) 2))
                             29)))))))
 
 ;; the Gekko's 1/sqrt(b) for a finite b > 0 (frsqrte; [DOLPHIN]
@@ -232,7 +232,7 @@
            (i (logior (ash lsb 15) (ash m -37)))
            (k (* 2 (ash i -11))))
       (logior (ash ex 52)
-              (ash (+ (aref *g750-frsqrte* k) (* (aref *g750-frsqrte* (+ k 1)) (logand i 2047))) 26)))))
+              (ash (+ (aref *g750-frsqrte* k) (* (aref *g750-frsqrte* (1+ k)) (logand i 2047))) 26)))))
 
 ;; ps_res: each half's fres estimate; ZX for a zero, VXSNAN for a
 ;; signalling NaN, FR FI cleared for a special operand; FPRF of ps0
@@ -309,7 +309,7 @@
                 (if (= ,w 1)
                     (set-ps frt (dequantize type (if (= n 1) (mem 8 a) (mem 16 a)) scale) #x3FF0000000000000)
                     (set-ps frt (dequantize type (if (= n 1) (mem 8 a) (mem 16 a)) scale)
-                            (dequantize type (if (= n 1) (mem 8 (+ a 1)) (mem 16 (+ a 2))) scale))))))))
+                            (dequantize type (if (= n 1) (mem 8 (1+ a)) (mem 16 (+ a 2))) scale))))))))
 
 ;; the quantized store of frt's ps0 (and ps1 unless w is 1) at ea by GQR i
 (defmacro psq-store (ea w i)
@@ -320,7 +320,7 @@
             (when (= ,w 0) (set-mem 32 (+ a 4) (single-ftz (ps1 frt)))))
            ((or (= type 4) (= type 6))
             (set-mem 8 a (quantize type (reg fpr frt) scale))
-            (when (= ,w 0) (set-mem 8 (+ a 1) (quantize type (ps1 frt) scale))))
+            (when (= ,w 0) (set-mem 8 (1+ a) (quantize type (ps1 frt) scale))))
            (t
             (set-mem 16 a (quantize type (reg fpr frt) scale))
             (when (= ,w 0) (set-mem 16 (+ a 2) (quantize type (ps1 frt) scale)))))))

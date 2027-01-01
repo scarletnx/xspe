@@ -20,7 +20,7 @@
   (if (in-range-p q)
       (cm-store (cm-abs q) (logior (ash #o0400 48) (ash (wrap 18 (+ (p-word) 1)) 30)))
       (exit-condition +exit-address+))
-  (jump (+ q 1)))
+  (jump (1+ q)))
 
 ;; 4-8 (011, 012): block copies between central and extended memory: Bj + K
 ;; words, CM from A0, ECS from X0 (low 30 bits); a full copy goes on at the
@@ -234,7 +234,7 @@
        (exit-condition +exit-address+))
      (loop
        (when (or (= ll 0) (= going 0)) (return))
-       (setq ll (- ll 1))
+       (setq ll (1- ll))
        (if (not (and (cmu-ok k1) (cmu-ok k2)))
            (progn (setq going 0) (exit-condition +exit-address+))
            (let ((b1 (cmu-char k1 c1)) (b2 (cmu-char k2 c2)))
@@ -246,7 +246,7 @@
                          '((setq b1 (cmu-char (add18 (ar 0) (ash b1 -3)) (logand b1 7))
                                  b2 (cmu-char (add18 (ar 0) (ash b2 -3)) (logand b2 7)))))
                      (when (/= b1 b2)
-                       (setq res (if (< b1 b2) (logxor (+ ll 1) +m60+) (+ ll 1)) going 0))))
+                       (setq res (if (< b1 b2) (logxor (1+ ll) +m60+) (1+ ll)) going 0))))
              (setq c1 (+ c1 1) c2 (+ c2 1))
              (when (> c1 9) (setq c1 0 k1 (wrap 18 (+ k1 1))))
              (when (> c2 9) (setq c2 0 k2 (wrap 18 (+ k2 1)))))))

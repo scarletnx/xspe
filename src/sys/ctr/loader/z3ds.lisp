@@ -152,7 +152,7 @@
     (loop while (< lo hi) do
       (let ((mid (ash (+ lo hi 1) -1)))
         (declare (type u32 mid))
-        (if (<= (z3-entry k mid 8) off) (setq lo mid) (setq hi (- mid 1)))))
+        (if (<= (z3-entry k mid 8) off) (setq lo mid) (setq hi (1- mid)))))
     (if (= lo (aref *z3-cur* k))
         lo
         (let* ((cs (z3-entry k lo 16)) (us (z3-entry k lo 20)) (raw (aref *z3-raw* k)) (buf (aref *z3-buf* k))

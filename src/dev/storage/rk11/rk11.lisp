@@ -93,12 +93,12 @@
 
 (defun rk-rd16 (r pa)
   (declare (type rk11 r) (type u64 pa))
-  (logior (rk11-dma-read8 r pa) (ash (rk11-dma-read8 r (+ pa 1)) 8)))
+  (logior (rk11-dma-read8 r pa) (ash (rk11-dma-read8 r (1+ pa)) 8)))
 
 (defun rk-wr16 (r pa v)
   (declare (type rk11 r) (type u64 pa) (type u32 v))
   (rk11-dma-write8 r pa (logand v #xFF))
-  (rk11-dma-write8 r (+ pa 1) (ldb (byte 8 8) v))
+  (rk11-dma-write8 r (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun rk-unit-blk (r u)
@@ -227,7 +227,7 @@
                     (loop while (< w +rk-sec-words+) do
                       (mem-write 8 (+ ea (* w 2)) 0)
                       (mem-write 8 (+ ea (* w 2) 1) 0)
-                      (setq w (+ w 1))))
+                      (setq w (1+ w))))
                   (blk-write m lba ea))
                  ((= fn +rk-fn-wchk+)
                   (blk-read m lba ea)
@@ -244,9 +244,9 @@
                  (t ; +rk-fn-rchk+
                   (blk-read m lba ea)))
                (setq words (- words sw)
-                     lba (+ lba 1))
+                     lba (1+ lba))
                (when (/= er 0) (return))))
-           (let* ((nlba (min lba (- max-lba 1)))
+           (let* ((nlba (min lba (1- max-lba)))
                   (nsec (mod nlba +rk-spt+))
                   (ntrk (floor nlba +rk-spt+))
                   (nsurf (logand ntrk 1))
@@ -388,12 +388,12 @@
 
 (defun hk-rd16 (h pa)
   (declare (type rk611 h) (type u64 pa))
-  (logior (rk611-dma-read8 h pa) (ash (rk611-dma-read8 h (+ pa 1)) 8)))
+  (logior (rk611-dma-read8 h pa) (ash (rk611-dma-read8 h (1+ pa)) 8)))
 
 (defun hk-wr16 (h pa v)
   (declare (type rk611 h) (type u64 pa) (type u32 v))
   (rk611-dma-write8 h pa (logand v #xFF))
-  (rk611-dma-write8 h (+ pa 1) (ldb (byte 8 8) v))
+  (rk611-dma-write8 h (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun hk-unit-blk (h u)
@@ -541,7 +541,7 @@
                        (loop while (< w +rk-sec-words+) do
                          (mem-write 8 (+ ea (* w 2)) 0)
                          (mem-write 8 (+ ea (* w 2) 1) 0)
-                         (setq w (+ w 1))))
+                         (setq w (1+ w))))
                      (blk-write m lba ea))
                     ((= fn +hk-fn-wchk+)
                      (blk-read m lba ea)
@@ -553,9 +553,9 @@
                          (unless bai (setq pa (+ pa 2)))
                          (when (/= dw mw) (setq err +hker-dcmp+) (return)))))
                     (t (blk-read m lba ea)))
-                  (setq words (- words sw) lba (+ lba 1))
+                  (setq words (- words sw) lba (1+ lba))
                   (when (/= err 0) (return))))
-              (let* ((nlba (min lba (- max-lba 1)))
+              (let* ((nlba (min lba (1- max-lba)))
                      (nsec (mod nlba +hk-spt+))
                      (ntrk (floor nlba +hk-spt+))
                      (nsurf (mod ntrk +hk-surfs+))

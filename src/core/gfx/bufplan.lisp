@@ -587,11 +587,11 @@
                  (let ((out nil) (old (- f depth)))
                    ;; the GPU writes frame F into slot F mod DEPTH, after frame F - 1, within IN-FLIGHT, once the
                    ;; slot's older frame retired (and was let go, under :release-before-reuse)
-                   (when (and (not (has s f 0)) (or (= f 0) (has s (- f 1) 0)) (< (busy s) in-flight)
+                   (when (and (not (has s f 0)) (or (= f 0) (has s (1- f) 0)) (< (busy s) in-flight)
                               (or (< old 0) (and (has s old 1) (or (not release) (has s old 3)))))
                      (push (cons 0 (and (>= old 0) (not (has s old 3)) "a write into a slot a consumer still holds"))
                            out))
-                   (when (and (has s f 0) (not (has s f 1)) (or (= f 0) (has s (- f 1) 1)))
+                   (when (and (has s f 0) (not (has s f 1)) (or (= f 0) (has s (1- f) 1)))
                      (push (cons 1 nil) out))
                    (when (and (has s f 0) (not (has s f 2)) (or (not fence) (has s f 1)))
                      (push (cons 2 (and (not (has s f 1)) "a read before the GPU's write retired")) out))
@@ -758,7 +758,7 @@
      or, under :older-pages-only, the pages older on the CPU then. Under :wait-before-cpu-write a W waits until
      every queued run has run. -> (:ok states) or (:violation what events)"
     (let ((wait (member :wait-before-cpu-write obligations)) (older (member :older-pages-only obligations))
-          (k (+ depth 1)) (seen (make-hash-table :test 'equal)) (bad nil))
+          (k (1+ depth)) (seen (make-hash-table :test 'equal)) (bad nil))
       ;; a state: (queued run writes page pending); page is a's owner (:gpu :cpu :both); pending: each queued and
       ;; not yet run copy's snapshot (:read) or pages (:write), the oldest first. Breadth first: a failure is
       ;; reported with its shortest interleaving
@@ -771,7 +771,7 @@
                 (let ((path (cdr item)) (succ nil))
                   ;; Q
                   (when (and (< nq k) (< (- nq nx) depth))
-                    (push (cons (list (+ nq 1) nx nw page
+                    (push (cons (list (1+ nq) nx nw page
                                       (append pending
                                               (list (if (eq mode :read)
                                                         nw
@@ -789,13 +789,13 @@
                             ((and (eq mode :write) (member :a e) (eq page :cpu))
                              (setq bad (list :violation "a run overwrote a page the CPU wrote after it was queued"
                                              (reverse p))))
-                            (t (push (cons (list nq (+ nx 1) nw (if (and (eq mode :write) (member :a e)) :both page)
+                            (t (push (cons (list nq (1+ nx) nw (if (and (eq mode :write) (member :a e)) :both page)
                                                  (cdr pending))
                                            p)
                                      succ)))))
                   ;; W
                   (when (and (< nw k) (or (not wait) (= nq nx)))
-                    (push (cons (list nq nx (+ nw 1) (if (eq mode :write) :cpu page) pending) (cons :w path)) succ))
+                    (push (cons (list nq nx (1+ nw) (if (eq mode :write) :cpu page) pending) (cons :w path)) succ))
                   (dolist (n (reverse succ))
                     (unless (gethash (car n) seen)
                       (setf (gethash (car n) seen) t)
@@ -1100,7 +1100,7 @@
     (let ((c 0) (i 0))
       (dolist (f (getf (bufplan-host host) :classes) c)
         (when (member f facts) (setq c (logior c (ash 1 i))))
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
 
   (defun bufplan-placed-memory (host bufname facts)
     "the name of buffer BUFNAME's memory under FACTS: the plan's placement for (:any-of ...), else its memory"
@@ -1267,10 +1267,10 @@
                            (max (- s (floor size take)) (- s table)))))
             (when (>= need r)
               (if wrap-wait
-                  (progn (setq waits (+ waits 1) r (+ need 1))
+                  (progn (setq waits (1+ waits) r (1+ need))
                          (unless at (setq at (cons f j))))
                   (unless over (setq over (cons f j)))))
-            (setq most (max most (- (+ s 1) r))))))
+            (setq most (max most (- (1+ s) r))))))
       (list :waits waits :at at :overwrite over :peak-in-flight most)))
 
   (defun bufplan-ring-solve (host name)
@@ -1453,8 +1453,8 @@
       (dolist (a passes)
         (dolist (b passes)
           (let ((k (bufplan-barrier-key host a b)))
-            (cond ((eq (first k) :none) (setq none (+ none 1)))
-                  ((not (eq (first k) (getf (bufplan-host host) :barrier-today))) (setq weaker (+ weaker 1))))
+            (cond ((eq (first k) :none) (setq none (1+ none)))
+                  ((not (eq (first k) (getf (bufplan-host host) :barrier-today))) (setq weaker (1+ weaker))))
             (format t "  ~(~A~) then ~(~A~): ~(~A~) (~A)~%" a b (first k) (second k)))))
       (format t "  ~D of ~D pairs need no barrier, ~D a weaker one~%" none (* (length passes) (length passes)) weaker)))
 
@@ -1501,7 +1501,7 @@
         (dolist (k keys)
           (let ((g (assoc k groups :test #'equal)))
             (if g (setf (cdr g) (append (cdr g) (list c))) (setq groups (append groups (list (list k c))))))
-          (setq c (+ c 1))))
+          (setq c (1+ c))))
       (when (= (length groups) 2)
         (dotimes (b (integer-length (- (length keys) 1)))
           (when (and (null bit)
@@ -1661,7 +1661,7 @@
     (setf (aref *bufplan-counts* (* 2 i)) (wrap 64 (+ (aref *bufplan-counts* (* 2 i)) bytes)))
     (setf (aref *bufplan-counts* (+ 1 (* 2 i))) (wrap 64 (+ (aref *bufplan-counts* (+ 1 (* 2 i))) 1)))
     (setf (aref s k) (+ (aref s k) 1d0)
-          (aref s (+ k 1)) (+ (aref s (+ k 1)) b)
+          (aref s (1+ k)) (+ (aref s (1+ k)) b)
           (aref s (+ k 2)) (+ (aref s (+ k 2)) tt)
           (aref s (+ k 3)) (+ (aref s (+ k 3)) (* b b))
           (aref s (+ k 4)) (+ (aref s (+ k 4)) (* b tt)))
@@ -1678,7 +1678,7 @@
 
 (defun bufplan-measured (i)
   "counter I's fitted line -> launch and rate a byte in femtoseconds, and the samples; nil under two sizes"
-  (let* ((s *bufplan-sums*) (k (* 5 i)) (n (aref s k)) (sb (aref s (+ k 1))) (st (aref s (+ k 2)))
+  (let* ((s *bufplan-sums*) (k (* 5 i)) (n (aref s k)) (sb (aref s (1+ k))) (st (aref s (+ k 2)))
          (d (- (* n (aref s (+ k 3))) (* sb sb))))
     (when (and (>= n 2d0) (> d 0d0))
       (let* ((rate (/ (- (* n (aref s (+ k 4))) (* sb st)) d)) (launch (/ (- st (* rate sb)) n)))
@@ -1726,7 +1726,7 @@
                 (when tied
                   (format t "  measures together:~{ ~A~}~%"
                           (mapcar (lambda (k) (format nil "~(~{~A~^-~}~)" k)) tied))))))))
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 (defmacro bufplan-read-case ((host buffer read) &body clauses)
   "the clause of the way the plan chose for READ of BUFFER: :in-place, :shadow, :inline or :drop (the file's header)"

@@ -114,7 +114,7 @@
          (float32 (ldb (byte 1 31) setup)))
     (declare (type (unsigned-byte 8) n))
     (setf (aref q n) value)
-    (setq n (+ n 1))
+    (setq n (1+ n))
     (if (< n (if (= float32 1) 4 3))
         (progn (if vs (setf (pg-vs-queued g) n) (setf (pg-gs-queued g) n)) -1)
         (let ((index (ldb (byte 7 0) setup)))
@@ -124,7 +124,7 @@
               (progn
                 (pica-set-unif (if vs (pg-vs g) (pg-gs g)) index (pica-unpack q float32))
                 (setf (pg-reg g (+ block +sh-uniform-setup+))
-                      (logior (logand setup (lognot #x7F)) (ldb (byte 7 0) (+ index 1))))
+                      (logior (logand setup (lognot #x7F)) (ldb (byte 7 0) (1+ index))))
                 index))))))
 
 ;;; ---- jumps and interrupts -----------------------------------------------------------------------
@@ -181,12 +181,12 @@
   :write ((let* ((config (pg-reg g +r-lighting-lut-config+)) (index (ldb (byte 8 0) config))
                  (table (ldb (byte 5 8) config)))
             (when (< table 24) (setf (aref (pg-lut-light g) (+ (* 256 table) index)) value))
-            (setf (pg-reg g +r-lighting-lut-config+) (logior (logand config (lognot #xFF)) (ldb (byte 8 0) (+ index 1))))
+            (setf (pg-reg g +r-lighting-lut-config+) (logior (logand config (lognot #xFF)) (ldb (byte 8 0) (1+ index))))
             (setf (pg-lut-writes g) (wrap 32 (+ (pg-lut-writes g) 1))))))
 (defdevreg pica fog-lut-data (#x3A0 :count 8 :stride 4) :place (pg-reg g (+ +r-fog-lut-data+ i))
   :write ((let ((offset (pg-reg g +r-fog-lut-offset+)))
             (setf (aref (pg-lut-fog g) (ldb (byte 7 0) offset)) value
-                  (pg-reg g +r-fog-lut-offset+) (logior (logand offset (lognot #xFFFF)) (ldb (byte 16 0) (+ offset 1)))
+                  (pg-reg g +r-fog-lut-offset+) (logior (logand offset (lognot #xFFFF)) (ldb (byte 16 0) (1+ offset)))
                   (pg-lut-writes g) (wrap 32 (+ (pg-lut-writes g) 1))))))
 (defdevreg pica proctex-lut-data (#x2C0 :count 8 :stride 4) :place (pg-reg g (+ +r-proctex-lut-data+ i))
   :write ((let* ((config (pg-reg g +r-proctex-lut-config+)) (index (ldb (byte 8 0) config)))
@@ -197,7 +197,7 @@
               (4 (setf (aref (pg-lut-proctex g) (+ 384 index)) value))
               (5 (setf (aref (pg-lut-proctex g) (+ 640 index)) value))
               (otherwise nil))
-            (setf (pg-reg g +r-proctex-lut-config+) (logior (logand config (lognot #xFF)) (ldb (byte 8 0) (+ index 1)))
+            (setf (pg-reg g +r-proctex-lut-config+) (logior (logand config (lognot #xFF)) (ldb (byte 8 0) (1+ index)))
                   (pg-lut-writes g) (wrap 32 (+ (pg-lut-writes g) 1))))))
 
 ;;; the shader units' blocks; a vertex unit's write goes to the geometry unit too while they share
@@ -226,7 +226,7 @@
   :write ((let ((offset (pg-reg g (+ +r-gs+ +sh-program-offset+))))
             (when (< offset +pica-code-words+)
               (setf (aref (pica-code (pg-gs g)) offset) value
-                    (pg-reg g (+ +r-gs+ +sh-program-offset+)) (+ offset 1))))))
+                    (pg-reg g (+ +r-gs+ +sh-program-offset+)) (1+ offset))))))
 ;; the vertex units hold 512 words [SCARLETNX]
 (defdevreg pica vs-program (#xB30 :count 8 :stride 4) :place (pg-reg g (+ +r-vs+ +sh-program-word+ i))
   :write ((let ((offset (pg-reg g (+ +r-vs+ +sh-program-offset+))))
@@ -234,19 +234,19 @@
             (when (< offset 512)
               (setf (aref (pica-code (pg-vs g)) offset) value)
               (when (pica-shared-gs-p g) (setf (aref (pica-code (pg-gs g)) offset) value))
-              (setf (pg-reg g (+ +r-vs+ +sh-program-offset+)) (+ offset 1))))))
+              (setf (pg-reg g (+ +r-vs+ +sh-program-offset+)) (1+ offset))))))
 (defdevreg pica gs-opdesc (#xA98 :count 8 :stride 4) :place (pg-reg g (+ +r-gs+ +sh-opdesc-word+ i))
   :write ((let ((offset (pg-reg g (+ +r-gs+ +sh-opdesc-offset+))))
             (when (< offset +pica-opdescs+)
               (setf (aref (pica-opdesc (pg-gs g)) offset) value))
-            (setf (pg-reg g (+ +r-gs+ +sh-opdesc-offset+)) (wrap 32 (+ offset 1))))))
+            (setf (pg-reg g (+ +r-gs+ +sh-opdesc-offset+)) (wrap 32 (1+ offset))))))
 (defdevreg pica vs-opdesc (#xB58 :count 8 :stride 4) :place (pg-reg g (+ +r-vs+ +sh-opdesc-word+ i))
   :write ((let ((offset (pg-reg g (+ +r-vs+ +sh-opdesc-offset+))))
             (setf (pg-vs-version g) (wrap 32 (+ (pg-vs-version g) 1)))
             (when (< offset +pica-opdescs+)
               (setf (aref (pica-opdesc (pg-vs g)) offset) value)
               (when (pica-shared-gs-p g) (setf (aref (pica-opdesc (pg-gs g)) offset) value)))
-            (setf (pg-reg g (+ +r-vs+ +sh-opdesc-offset+)) (wrap 32 (+ offset 1))))))
+            (setf (pg-reg g (+ +r-vs+ +sh-opdesc-offset+)) (wrap 32 (1+ offset))))))
 (define-device-access pica :read pica-dev-read :write pica-dev-write :reset pica-dev-reset)
 
 (defun pica-byte-mask (mask)
@@ -285,7 +285,7 @@
     (let ((n (min count (- (pg-list-words g) (pg-list-index g)))))
       (dotimes (i n)
         (when (and (= (pg-stop g) 0) (= (pg-jumped g) 0))
-          (pica-reg-write g (+ register (if (= group 1) (+ i 1) 0)) (pica-list-word g) mask)))))
+          (pica-reg-write g (+ register (if (= group 1) (1+ i) 0)) (pica-list-word g) mask)))))
   (when (/= (pg-result g) +pica-ok+)
     (setf (pg-stop-register g) register)))
 (define-commands pica-header :run pica-command)

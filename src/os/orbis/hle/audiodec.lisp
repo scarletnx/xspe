@@ -242,7 +242,7 @@
                                 (dotimes (i (logand n 3)) (mem-write 8 (+ out pcm-done (logand n (lognot 3)) i) 0))
                                 (setq au-used (+ au-used u) au-rem (- au-rem u)
                                       pcm-done (+ pcm-done n) pcm-rem (- pcm-rem n)
-                                      done (+ done 1))))
+                                      done (1+ done))))
                      (mem-write 32 (+ au 16) au-used :le)
                      (mem-write 32 (+ pcm 16) pcm-done :le)
                      (adec-info ctrl h)

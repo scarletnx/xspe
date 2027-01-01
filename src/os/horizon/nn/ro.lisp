@@ -160,7 +160,7 @@
                                          (aref *nnro-nro-bss* slot) buffer
                                          (aref *nnro-nro-bss-size* slot) size
                                          (aref *nnro-nro-obj* slot) obj
-                                         (aref *nnro-nro-row* slot) (if (< row 0) 0 (wrap 32 (+ row 1))))
+                                         (aref *nnro-nro-row* slot) (if (< row 0) 0 (wrap 32 (1+ row))))
                                    (ww64 (+ module +ro-mod-object+) obj)
                                    (ww32 (+ module +ro-mod-state+) 1)
                                    (ww64 (+ module +ro-mod-image+) image)
@@ -180,7 +180,7 @@
 (defhook nnro-initialize-with-port-name "_ZN2nn2ro22InitializeWithPortNameEPKc"
   :family nn-ro :ret :void :args ((port :addr))
   (setq *nnro-kind*
-        (if (and (= (wr8 port) 114) (= (wr8 (+ port 1)) 111) (= (wr8 (+ port 2)) 58)
+        (if (and (= (wr8 port) 114) (= (wr8 (1+ port)) 111) (= (wr8 (+ port 2)) 58)
                  (= (wr8 (+ port 3)) 49) (= (wr8 (+ port 4)) 0))
             1
             0))

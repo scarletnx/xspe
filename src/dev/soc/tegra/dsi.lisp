@@ -112,7 +112,7 @@
   (dsi-panel-write s (logior (ash command 8) parameter)))
 (definsn dsi-packet dcs-long "-------- length:16 -- 111001" (:doc "39h: the command and its parameters are the payload")
   (:takes (floor (+ length 3) 4))
-  (when (and (> length 0) (< (+ at 1) (tdsi-txn s)))
+  (when (and (> length 0) (< (1+ at) (tdsi-txn s)))
     (dsi-panel-write s (logior (ash (ldb (byte 8 0) (item 1)) 8) (ldb (byte 8 8) (item 1))))))
 ;; the other long packets (data types x9h, xCh-xEh: MIPI DSI *unverified*): their payload skipped
 (definsn dsi-packet long-9 "-------- length:16 -- --1001" (:takes (floor (+ length 3) 4)))
@@ -140,7 +140,7 @@
       (setf (aref (tdsi-rx s) 0) #x87 (aref (tdsi-rx s) 1) (logior #x1C (ash n 8)) (tdsi-rxn s) 2)
       (dotimes (k n)
         (setq w (logior w (ash (dsi-panel-reply s cmd k 0) (* 8 (mod k 4)))))
-        (when (or (= (mod k 4) 3) (= k (- n 1)))
+        (when (or (= (mod k 4) 3) (= k (1- n)))
           (when (< (tdsi-rxn s) 32)
             (setf (aref (tdsi-rx s) (tdsi-rxn s)) w (tdsi-rxn s) (+ (tdsi-rxn s) 1)))
           (setq w 0)))

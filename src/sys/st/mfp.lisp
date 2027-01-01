@@ -146,7 +146,7 @@
         (progn
           (setf (aref *mfp-tcnt* idx) (aref *mfp-tlatch* idx))
           (mfp-raise-channel (mfp-timer-channel idx)))
-        (setf (aref *mfp-tcnt* idx) (wrap 8 (- c 1)))))
+        (setf (aref *mfp-tcnt* idx) (wrap 8 (1- c)))))
   nil)
 
 (defun mfp-timer-b-pulse ()

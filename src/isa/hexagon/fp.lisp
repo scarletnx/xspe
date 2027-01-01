@@ -302,7 +302,7 @@
           ((and (or (fzero-p :f32 a) (fzero-p :f32 b)) (not infp)) x)
           (t (let ((r (sf-dn (ffma :f32 0 a b x))))
                ;; an infinity no operand was: the overflow, the largest finite value
-               (if (and (finf-p :f32 r) (not infp) (not (finf-p :f32 x))) (- r 1) r))))))
+               (if (and (finf-p :f32 r) (not infp) (not (finf-p :f32 x))) (1- r) r))))))
 
 ;; sffma :scale: (Rs * Rt + Rx) * 2^Pu (Pu signed) with one rounding in USR's; a product that is a
 ;; true zero leaves a zero accumulator (the PRM; QEMU's float32_muladd_scalbn with

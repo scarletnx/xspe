@@ -49,19 +49,19 @@
 (defun gba-gpu-io-read (byte)
   "the display's register halfword at BYTE (000h-05Eh) as the engine holds it"
   (declare (type u32 byte))
-  (logior (isa.nds2d:e2d-io-read *gba-2d* 8 byte) (ash (isa.nds2d:e2d-io-read *gba-2d* 8 (+ byte 1)) 8)))
+  (logior (isa.nds2d:e2d-io-read *gba-2d* 8 byte) (ash (isa.nds2d:e2d-io-read *gba-2d* 8 (1+ byte)) 8)))
 
 (defun gba-gpu-io-write (byte v mask)
   "the bits MASK selects of V written to the display's register halfword at BYTE"
   (declare (type u32 byte) (type u16 v mask))
   (when (/= (logand mask #xFF) 0) (isa.nds2d:e2d-io-write *gba-2d* 8 byte (logand v #xFF)))
-  (when (/= (logand mask #xFF00) 0) (isa.nds2d:e2d-io-write *gba-2d* 8 (+ byte 1) (ash v -8)))
+  (when (/= (logand mask #xFF00) 0) (isa.nds2d:e2d-io-write *gba-2d* 8 (1+ byte) (ash v -8)))
   nil)
 
 (defun gba-gpu-written (byte)
   "the display's register halfword at BYTE as written, all of it (the write-only ones too)"
   (declare (type u32 byte))
-  (logior (aref (isa.nds2d:e2d-regs *gba-2d*) byte) (ash (aref (isa.nds2d:e2d-regs *gba-2d*) (+ byte 1)) 8)))
+  (logior (aref (isa.nds2d:e2d-regs *gba-2d*) byte) (ash (aref (isa.nds2d:e2d-regs *gba-2d*) (1+ byte)) 8)))
 
 ;;; ---- lines and frames ----
 

@@ -358,7 +358,7 @@
                                   :reg-base rbase :clobber-on-ib cib :volatile vol :doc doc))
                 norm-groups)
           (setq next-slot (+ next-slot slots)
-                next-id (+ gid 1))))
+                next-id (1+ gid))))
       (setq *gpu-state-profiles*
             (cons (cons name (list :architecture arch
                                    :context-roll-depth roll-depth
@@ -428,8 +428,8 @@
                      (runs 1)
                      (prev nil))
                  (dolist (o sorted runs)
-                   (when (and prev (/= o (+ prev 1)))
-                     (setq runs (+ runs 1)))
+                   (when (and prev (/= o (1+ prev)))
+                     (setq runs (1+ runs)))
                    (setq prev o)))))))
 
   (defun gpu-state-diff (profile prev-state next-state)
@@ -624,7 +624,7 @@
             (return-from gpu-state-verify-reorder (list :fail :missing-draw (getf d :id)))))
         (let ((vec (coerce orig 'vector)))
           (dotimes (i n)
-            (loop for j from (+ i 1) below n do
+            (loop for j from (1+ i) below n do
               (let ((di (aref vec i)) (dj (aref vec j)))
                 (when (gpustate-draws-hazard-p di dj)
                   (when (> (gethash di pos-map) (gethash dj pos-map))
@@ -1050,7 +1050,7 @@
           (aref (gsb-barrier b) i) barrier
           (aref (gsb-order b) i) i
           (aref (gsb-scheduled b) i) 0
-          (gsb-ndraws b) (+ i 1))
+          (gsb-ndraws b) (1+ i))
     i))
 
 (defun gpustate-batch-order (b)
@@ -1065,8 +1065,8 @@
     (declare (type u32 n t-before t-after cur-key) (type u8 has-cur))
     (dotimes (i n)
       (setf (aref (gsb-scheduled b) i) 0)
-      (when (and (> i 0) (/= (aref (gsb-state-key b) i) (aref (gsb-state-key b) (- i 1))))
-        (setq t-before (+ t-before 1))))
+      (when (and (> i 0) (/= (aref (gsb-state-key b) i) (aref (gsb-state-key b) (1- i))))
+        (setq t-before (1+ t-before))))
     (setf (gsb-transitions-before b) t-before)
     (dotimes (step n)
       (let ((best #xFFFFFFFF)
@@ -1099,7 +1099,7 @@
           (setf (aref (gsb-scheduled b) best) 1
                 (aref (gsb-order b) step) best)
           (when (and (/= has-cur 0) (/= (aref (gsb-state-key b) best) cur-key))
-            (setq t-after (+ t-after 1)))
+            (setq t-after (1+ t-after)))
           (setq cur-key (aref (gsb-state-key b) best)
                 has-cur 1))))
     (setf (gsb-transitions-after b) t-after)
@@ -1332,11 +1332,11 @@
           (dotimes (i cnt)
             (when (= (aref (gmt-zbc-depth-val tbl) i) r)
               (setf (gmt-zbc-hits tbl) (+ (gmt-zbc-hits tbl) 1))
-              (return-from gpumeta-zbc-lookup-or-alloc (+ i 1))))
+              (return-from gpumeta-zbc-lookup-or-alloc (1+ i))))
           (when (< cnt lim)
             (setf (aref (gmt-zbc-depth-val tbl) cnt) r
-                  (gmt-zbc-depth-count tbl) (+ cnt 1))
-            (return-from gpumeta-zbc-lookup-or-alloc (+ cnt 1)))
+                  (gmt-zbc-depth-count tbl) (1+ cnt))
+            (return-from gpumeta-zbc-lookup-or-alloc (1+ cnt)))
           (setf (gmt-zbc-misses tbl) (+ (gmt-zbc-misses tbl) 1))
           0)
         (let ((cnt (gmt-zbc-count tbl)))
@@ -1347,14 +1347,14 @@
                        (= (aref (gmt-zbc-b tbl) i) b)
                        (= (aref (gmt-zbc-a tbl) i) a))
               (setf (gmt-zbc-hits tbl) (+ (gmt-zbc-hits tbl) 1))
-              (return-from gpumeta-zbc-lookup-or-alloc (+ i 1))))
+              (return-from gpumeta-zbc-lookup-or-alloc (1+ i))))
           (when (< cnt lim)
             (setf (aref (gmt-zbc-r tbl) cnt) r
                   (aref (gmt-zbc-g tbl) cnt) g
                   (aref (gmt-zbc-b tbl) cnt) b
                   (aref (gmt-zbc-a tbl) cnt) a
-                  (gmt-zbc-count tbl) (+ cnt 1))
-            (return-from gpumeta-zbc-lookup-or-alloc (+ cnt 1)))
+                  (gmt-zbc-count tbl) (1+ cnt))
+            (return-from gpumeta-zbc-lookup-or-alloc (1+ cnt)))
           (setf (gmt-zbc-misses tbl) (+ (gmt-zbc-misses tbl) 1))
           0))))
 
@@ -1688,14 +1688,14 @@
                      (cd (second item))
                      (d  (third item)))
                 (when (null qhead) (setq qtail nil))
-              (setq states-checked (+ states-checked 1))
+              (setq states-checked (1+ states-checked))
               (dolist (op ops)
                 (let ((tbl (make-gpumeta-table)))
                   (gpumeta-table-init tbl)
                   (gpumeta-register tbl 1 flags)
                   (setf (aref (gmt-state tbl) 1) st
                         (aref (gmt-clear-dirty tbl) 1) cd)
-                  (setq transitions-checked (+ transitions-checked 1))
+                  (setq transitions-checked (1+ transitions-checked))
                   (cond
                     ((member op '(:clear-01 :clear-arb :clear-partial))
                      (let* ((r (if (eq op :clear-01) #x3F800000 #x3E800000))
@@ -1716,8 +1716,8 @@
                          (return-from gpumeta-verify
                            (list :fail :illegal-fast-clear-on-noncomp profile flags op)))
                        (when (and (< d depth) (not (gethash (cons ns ncd) visited)))
-                         (setf (gethash (cons ns ncd) visited) (+ d 1))
-                         (enq (list ns ncd (+ d 1))))))
+                         (setf (gethash (cons ns ncd) visited) (1+ d))
+                         (enq (list ns ncd (1+ d))))))
                     (t
                      (let* ((use (gpumeta-consumer-code op))
                             (act (gpumeta-on-use tbl pro 1 use))
@@ -1738,6 +1738,6 @@
                              (return-from gpumeta-verify
                                (list :fail :non-idempotent-readonly-use profile flags op st act act2)))))
                        (when (and (< d depth) (not (gethash (cons ns ncd) visited)))
-                         (setf (gethash (cons ns ncd) visited) (+ d 1))
-                         (enq (list ns ncd (+ d 1))))))))))))))
+                         (setf (gethash (cons ns ncd) visited) (1+ d))
+                         (enq (list ns ncd (1+ d))))))))))))))
       (list :ok :profile profile :states-checked states-checked :transitions-checked transitions-checked))))

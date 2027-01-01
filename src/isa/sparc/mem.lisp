@@ -58,7 +58,7 @@
         (t (sparc-ld-guard 32 ea hi
              (sparc-ld-guard 32 (sparc-mask-addr (+ ea 4)) lo
                (rset rd hi)
-               (rset (+ rd 1) lo))))))
+               (rset (1+ rd) lo))))))
 
 (defsparc-mem2 ldsw "ldsw" "ldswi" rd "Load Signed Word (v9)"
   (if (/= (logand ea 3) 0) (raise :mem-not-aligned) (sparc-ld-guard 32 ea v (rset rd (wrap 64 (sext 32 v))))))
@@ -86,7 +86,7 @@
         ((/= (logand rd 1) 0) (raise :illegal))
         (t (sparc-sys-store cpu 32 ea (wrap 32 (rget rd)))
            (when (= (sparc-exc cpu) 0)
-             (sparc-sys-store cpu 32 (sparc-mask-addr (+ ea 4)) (wrap 32 (rget (+ rd 1))))))))
+             (sparc-sys-store cpu 32 (sparc-mask-addr (+ ea 4)) (wrap 32 (rget (1+ rd))))))))
 
 (defsparc-mem2 stx "stx" "stxi" rd "Store Extended Word 64-bit (v9)"
   (if (/= (logand ea 7) 0) (raise :mem-not-aligned) (sparc-sys-store cpu 64 ea (rget rd))))
@@ -190,7 +190,7 @@
         (t (sparc-asild-guard 32 ea eff-asi hi
              (sparc-asild-guard 32 (sparc-mask-addr (+ ea 4)) eff-asi lo
                (rset rd hi)
-               (rset (+ rd 1) lo))))))
+               (rset (1+ rd) lo))))))
 
 (defsparc-asia2 stwa "stwa" "stwai" rd "Store Word to Alternate Space"
   (if (/= (logand ea 3) 0) (raise :mem-not-aligned) (sparc-sys-asi-store cpu 32 ea (wrap 32 (rget rd)) eff-asi)))
@@ -206,7 +206,7 @@
         ((/= (logand rd 1) 0) (raise :illegal))
         (t (sparc-sys-asi-store cpu 32 ea (wrap 32 (rget rd)) eff-asi)
            (when (= (sparc-exc cpu) 0)
-             (sparc-sys-asi-store cpu 32 (sparc-mask-addr (+ ea 4)) (wrap 32 (rget (+ rd 1))) eff-asi)))))
+             (sparc-sys-asi-store cpu 32 (sparc-mask-addr (+ ea 4)) (wrap 32 (rget (1+ rd))) eff-asi)))))
 
 (defsparc-asia2 ldswa "ldswa" "ldswai" rd "Load Signed Word from Alternate Space (v9)"
   (if (/= (logand ea 3) 0) (raise :mem-not-aligned) (sparc-asild-guard 32 ea eff-asi v (rset rd (wrap 64 (sext 32 v))))))

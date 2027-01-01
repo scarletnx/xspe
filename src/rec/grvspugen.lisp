@@ -836,7 +836,7 @@
       (gspu-rt-load-word 'h4 (+ +gspu-ls-job+ +gspu-job-cmd+))
       (spu-let 'h5 '(vmap 32 (lambda (c) (wrap 32 (- c 2))) (:reg h4)))
       (spu-do :branch-if-zero 'h5 :rt-leave)
-      (spu-let 'h5 '(vmap 32 (lambda (c) (wrap 32 (- c 1))) (:reg h4)))
+      (spu-let 'h5 '(vmap 32 (lambda (c) (wrap 32 (1- c))) (:reg h4)))
       (spu-do :branch-if-nonzero 'h5 :rt-mark-done)
 
       ;; ---- Dispatch job (cmd == 1) ----
@@ -914,19 +914,19 @@
       (spu-do :call 't0 'link)
       ;; Next strip
       (gspu-rt-load-word 'h0 +gspu-st-strip+)
-      (spu-let 'h0 '(vmap 32 (lambda (n) (wrap 32 (+ n 1))) (:reg h0)))
+      (spu-let 'h0 '(vmap 32 (lambda (n) (wrap 32 (1+ n))) (:reg h0)))
       (gspu-rt-store-word 'h0 +gspu-st-strip+)
       (spu-do :branch :rt-s-loop)
 
       (push '(:rt-gx-next) *spu-code*)
       (gspu-rt-load-word 'h0 +gspu-st-gx+)
-      (spu-let 'h0 '(vmap 32 (lambda (n) (wrap 32 (+ n 1))) (:reg h0)))
+      (spu-let 'h0 '(vmap 32 (lambda (n) (wrap 32 (1+ n))) (:reg h0)))
       (gspu-rt-store-word 'h0 +gspu-st-gx+)
       (spu-do :branch :rt-gx-loop)
 
       (push '(:rt-gy-next) *spu-code*)
       (gspu-rt-load-word 'h0 +gspu-st-gy+)
-      (spu-let 'h0 '(vmap 32 (lambda (n) (wrap 32 (+ n 1))) (:reg h0)))
+      (spu-let 'h0 '(vmap 32 (lambda (n) (wrap 32 (1+ n))) (:reg h0)))
       (gspu-rt-store-word 'h0 +gspu-st-gy+)
       (spu-do :branch :rt-gy-loop)
 

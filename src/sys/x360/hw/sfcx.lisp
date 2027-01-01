@@ -196,7 +196,7 @@
 (defun sfcx-data-read ()
   (let* ((a (min (logand *sfcx-addr* #x3FC) 524))
          (w (logior (wrap 32 (aref *sfcx-pbuf* a))
-                    (ash (wrap 32 (aref *sfcx-pbuf* (+ a 1))) 8)
+                    (ash (wrap 32 (aref *sfcx-pbuf* (1+ a))) 8)
                     (ash (wrap 32 (aref *sfcx-pbuf* (+ a 2))) 16)
                     (ash (wrap 32 (aref *sfcx-pbuf* (+ a 3))) 24))))
     (declare (type u32 a w))
@@ -208,7 +208,7 @@
   (let ((a (min (logand *sfcx-addr* #x3FC) 524)))
     (declare (type u32 a))
     (setf (aref *sfcx-pbuf* a)       (wrap 8 v)
-          (aref *sfcx-pbuf* (+ a 1)) (wrap 8 (ash v -8))
+          (aref *sfcx-pbuf* (1+ a)) (wrap 8 (ash v -8))
           (aref *sfcx-pbuf* (+ a 2)) (wrap 8 (ash v -16))
           (aref *sfcx-pbuf* (+ a 3)) (wrap 8 (ash v -24)))
     (setq *sfcx-addr* (if (< (+ a 4) +sfcx-page-raw+) (+ a 4) 0)))
@@ -281,11 +281,11 @@
 
 (defun sfcx-be16 (buf off)
   (declare (type (simple-array u8 (528)) buf) (type u32 off))
-  (logior (ash (aref buf off) 8) (aref buf (+ off 1))))
+  (logior (ash (aref buf off) 8) (aref buf (1+ off))))
 
 (defun sfcx-be32 (buf off)
   (declare (type (simple-array u8 (528)) buf) (type u32 off))
-  (logior (ash (aref buf off) 24) (ash (aref buf (+ off 1)) 16)
+  (logior (ash (aref buf off) 24) (ash (aref buf (1+ off)) 16)
           (ash (aref buf (+ off 2)) 8) (aref buf (+ off 3))))
 
 (defun sfcx-load-nand (path-arg)

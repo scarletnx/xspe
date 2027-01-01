@@ -103,7 +103,7 @@
 
        (defun ,align-up-fn (v align)
          (declare (type u32 v align))
-         (logand (+ v (- align 1)) (lognot (- align 1))))
+         (logand (+ v (1- align)) (lognot (1- align))))
 
        (defun ,slot-slice-fn (total n-slots)
          "4 KiB-aligned per-slot slice partitioning TOTAL evenly across N-SLOTS (0 if < 4 KiB per slot)"
@@ -576,10 +576,10 @@
                                (declare (type u32 q))
                                (loop while (and (<= q hi) (= (aref want q) 1) (= (aref older q) 1)) do
                                  (setf (aref older q) 0)
-                                 (setq q (+ q 1)))
+                                 (setq q (1+ q)))
                                (present-raster-get-span (* (- p lo) 8192) words (* p 2048) (* (- q p) 2048))
                                (setq p q))
-                             (setq p (+ p 1))))
+                             (setq p (1+ p))))
                        0)))))))))
 
 ;;; ---- 4. Shared 4 KiB dirty-chunk upload tracking & coalescing ----------------------------------
@@ -676,7 +676,7 @@
                                         cursor (+ first run))))))))
                ;; General sub-rectangle upload: track bounding VRAM chunks without hashing partial chunks
                (let* ((vram-addr (wrap 64 (* (+ (* y ,mem-w) x) 4)))
-                      (vram-end (wrap 64 (* (+ (* (+ y (- h 1)) ,mem-w) x w) 4)))
+                      (vram-end (wrap 64 (* (+ (* (+ y (1- h)) ,mem-w) x w) 4)))
                       (vram-bytes (if (> vram-end vram-addr) (- vram-end vram-addr) 0)))
                  (declare (type u64 vram-addr vram-end vram-bytes))
                  (when (> vram-bytes 0)

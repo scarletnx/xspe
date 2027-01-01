@@ -132,7 +132,7 @@
     (loop
       (when (or (>= n 4096) (= (wmem-read 8 (+ va n)) 0))
         (return n))
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))
 
 (defun wmem-fnv32-cstr (va)
   "32-bit FNV-1a hash of NUL-terminated ASCII string in wide guest memory at VA."
@@ -146,7 +146,7 @@
         (declare (type u8 b))
         (when (= b 0) (return h))
         (setq h (wrap 32 (* (logxor h b) #x01000193))
-              i (+ i 1))))))
+              i (1+ i))))))
 
 (defmacro define-name-lookup (name (&key default null) doc &rest hooks)
   "NAME a function that gives the hook ID of the symbol whose name is the C string at a guest VA. A hook is (ID
@@ -355,7 +355,7 @@ SYMBOL...); DEFAULT for no symbol of HOOKS, and with NULL for VA 0 too."
         (declare (type u8 b))
         (when (= b 0) (return i))
         (log-push-byte b)
-        (setq i (+ i 1))))))
+        (setq i (1+ i))))))
 
 ;; Declarative bionic HLE hooks at +HLE-THUNK-BASE+ (src/core/hook.lisp, ABI from build)
 (define-swi-hook-macro defandroid-bionic
@@ -421,7 +421,7 @@ SYMBOL...); DEFAULT for no symbol of HOOKS, and with NULL for VA 0 too."
           (declare (type u32 i))
           (loop
             (when (= i 0) (return))
-            (setq i (- i 1))
+            (setq i (1- i))
             (wmem-write 8 (+ dst i) (wmem-read 8 (+ src i)))))))
   dst)
 
@@ -444,7 +444,7 @@ SYMBOL...); DEFAULT for no symbol of HOOKS, and with NULL for VA 0 too."
     (dotimes (i (wrap 32 n))
       (stdout-push-byte (wmem-read 8 (+ s i))))
     (stdout-push-byte 10)
-    (+ n 1)))
+    (1+ n)))
 
 (defandroid-bionic +hook-exit+ "bionic::exit" :ret :u64 :args ((code :u64))
   :outcomes (:go :ended)

@@ -249,7 +249,7 @@ all: a loop around it would only burn the CPU, so it ends the program"
         (loop while (/= m 0) do
           (let ((who (+ (* w 64) (- (integer-length (logand m (wrap 64 (- m)))) 1))))
             (declare (type (integer 0 280) who))
-            (setq m (logand m (wrap 64 (- m 1))))
+            (setq m (logand m (wrap 64 (1- m))))
             (ww-steps (word-wake-steps (rest *ww-wait*) t)
                       (:only-if-waiters nil) ; the mask's bit said so
                       (:count-word (ww-count who))

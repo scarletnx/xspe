@@ -184,4 +184,4 @@ exceptions enter the guest vectors when enabled. FAULT handles any left over."
     (loop
       (when (or (= (arm-pc cpu) stop) (/= (arm-exc cpu) 0) (>= n max)) (return n))
       (arm-step cpu)
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))

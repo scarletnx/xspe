@@ -259,7 +259,7 @@
   (let* ((n (nvn-window-active w))
          (i (if (= n 0) 0 (mod (nr32 (+ w +win-next+)) n))))
     (declare (type (unsigned-byte 32) n i))
-    (nw32 (+ w +win-next+) (if (= n 0) 0 (mod (+ i 1) n)))
+    (nw32 (+ w +win-next+) (if (= n 0) 0 (mod (1+ i) n)))
     (unless (= index 0) (nw32 index i))
     i))
 

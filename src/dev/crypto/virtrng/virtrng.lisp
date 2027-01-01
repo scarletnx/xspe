@@ -115,7 +115,7 @@
              (loop while (and (> left 0) (vio-pop r ev))
                    do (let* ((chain (vio-chain r)) (len (virtrng-req r ev)))
                         (declare (type u64 chain) (type u32 len))
-                        (setq left (- left 1))
+                        (setq left (1- left))
                         (unless (= len +vio-later+) (vio-push r ev chain len))))
              (vio-flush r ev)
              (when (and (= left 0) (vio-more-p r ev)) (setq again ev))))

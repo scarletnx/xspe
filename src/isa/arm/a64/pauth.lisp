@@ -76,7 +76,7 @@
         (unless (and (= (length keys) 10) (every (lambda (k) (typep k '(unsigned-byte 64))) keys))
           (error "a64: :a64-pac-keys ~S: ten 64-bit values, APIAKeyHi_EL1 .. APGAKeyLo_EL1" keys))
         (let ((i (ecase key (:ia 0) (:ib 2) (:da 4) (:db 6) (:ga 8))))
-          (list (nth i keys) (nth (+ i 1) keys))))))
+          (list (nth i keys) (nth (1+ i) keys))))))
 
   ;; is KEY (:ia :ib :da :db) enabled? SCTLR_EL1.EnIA .. EnDB as the system set them
   (defun pac-enabled-p (key)

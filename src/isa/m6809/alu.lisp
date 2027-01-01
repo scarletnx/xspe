@@ -30,7 +30,7 @@
   "big-endian 16-bit read at A"
   (declare (type u16 a))
   (let ((hi (m6809-rd8 a))
-        (lo (m6809-rd8 (wrap 16 (+ a 1)))))
+        (lo (m6809-rd8 (wrap 16 (1+ a)))))
     (declare (type u8 hi lo))
     (logior (ash hi 8) lo)))
 
@@ -38,13 +38,13 @@
   "big-endian 16-bit write at A"
   (declare (type u16 a) (type u16 v))
   (m6809-wr8 a (logand (ash v -8) #xFF))
-  (m6809-wr8 (wrap 16 (+ a 1)) (logand v #xFF))
+  (m6809-wr8 (wrap 16 (1+ a)) (logand v #xFF))
   nil)
 
 (defsemantics m6809 m6809-fetch8 ()
   (let ((pc (m6809-pc cpu)))
     (declare (type u16 pc))
-    (setf (m6809-pc cpu) (wrap 16 (+ pc 1)))
+    (setf (m6809-pc cpu) (wrap 16 (1+ pc)))
     (m6809-rd8 pc)))
 
 (defsemantics m6809 m6809-fetch16 ()
@@ -81,7 +81,7 @@
   (let* ((sp (reg s))
          (v (m6809-rd8 sp)))
     (declare (type u16 sp) (type u8 v))
-    (set-reg s (wrap 16 (+ sp 1)))
+    (set-reg s (wrap 16 (1+ sp)))
     v))
 
 (defsemantics m6809 m6809-pulls16 ()
@@ -106,7 +106,7 @@
   (let* ((up (reg u))
          (v (m6809-rd8 up)))
     (declare (type u16 up) (type u8 v))
-    (set-reg u (wrap 16 (+ up 1)))
+    (set-reg u (wrap 16 (1+ up)))
     v))
 
 (defsemantics m6809 m6809-pullu16 ()
@@ -122,20 +122,20 @@
     (when (logbitp 6 mask) (m6809-pushs16 cpu (reg u))  (setq c (+ c 2)))
     (when (logbitp 5 mask) (m6809-pushs16 cpu (reg y))  (setq c (+ c 2)))
     (when (logbitp 4 mask) (m6809-pushs16 cpu (reg x))  (setq c (+ c 2)))
-    (when (logbitp 3 mask) (m6809-pushs8  cpu (reg dp)) (setq c (+ c 1)))
-    (when (logbitp 2 mask) (m6809-pushs8  cpu (reg b))  (setq c (+ c 1)))
-    (when (logbitp 1 mask) (m6809-pushs8  cpu (reg a))  (setq c (+ c 1)))
-    (when (logbitp 0 mask) (m6809-pushs8  cpu (reg cc)) (setq c (+ c 1)))
+    (when (logbitp 3 mask) (m6809-pushs8  cpu (reg dp)) (setq c (1+ c)))
+    (when (logbitp 2 mask) (m6809-pushs8  cpu (reg b))  (setq c (1+ c)))
+    (when (logbitp 1 mask) (m6809-pushs8  cpu (reg a))  (setq c (1+ c)))
+    (when (logbitp 0 mask) (m6809-pushs8  cpu (reg cc)) (setq c (1+ c)))
     (m6809-add-cycles cpu c))
   nil)
 
 (defsemantics m6809 m6809-puls ((mask u8))
   (let ((c 5))
     (declare (type u32 c))
-    (when (logbitp 0 mask) (set-reg cc (m6809-pulls8 cpu))  (setq c (+ c 1)))
-    (when (logbitp 1 mask) (set-reg a (m6809-pulls8 cpu))  (setq c (+ c 1)))
-    (when (logbitp 2 mask) (set-reg b (m6809-pulls8 cpu))  (setq c (+ c 1)))
-    (when (logbitp 3 mask) (set-reg dp (m6809-pulls8 cpu))  (setq c (+ c 1)))
+    (when (logbitp 0 mask) (set-reg cc (m6809-pulls8 cpu))  (setq c (1+ c)))
+    (when (logbitp 1 mask) (set-reg a (m6809-pulls8 cpu))  (setq c (1+ c)))
+    (when (logbitp 2 mask) (set-reg b (m6809-pulls8 cpu))  (setq c (1+ c)))
+    (when (logbitp 3 mask) (set-reg dp (m6809-pulls8 cpu))  (setq c (1+ c)))
     (when (logbitp 4 mask) (set-reg x (m6809-pulls16 cpu)) (setq c (+ c 2)))
     (when (logbitp 5 mask) (set-reg y (m6809-pulls16 cpu)) (setq c (+ c 2)))
     (when (logbitp 6 mask) (set-reg u (m6809-pulls16 cpu)) (setq c (+ c 2)))
@@ -150,20 +150,20 @@
     (when (logbitp 6 mask) (m6809-pushu16 cpu (reg s))  (setq c (+ c 2)))
     (when (logbitp 5 mask) (m6809-pushu16 cpu (reg y))  (setq c (+ c 2)))
     (when (logbitp 4 mask) (m6809-pushu16 cpu (reg x))  (setq c (+ c 2)))
-    (when (logbitp 3 mask) (m6809-pushu8  cpu (reg dp)) (setq c (+ c 1)))
-    (when (logbitp 2 mask) (m6809-pushu8  cpu (reg b))  (setq c (+ c 1)))
-    (when (logbitp 1 mask) (m6809-pushu8  cpu (reg a))  (setq c (+ c 1)))
-    (when (logbitp 0 mask) (m6809-pushu8  cpu (reg cc)) (setq c (+ c 1)))
+    (when (logbitp 3 mask) (m6809-pushu8  cpu (reg dp)) (setq c (1+ c)))
+    (when (logbitp 2 mask) (m6809-pushu8  cpu (reg b))  (setq c (1+ c)))
+    (when (logbitp 1 mask) (m6809-pushu8  cpu (reg a))  (setq c (1+ c)))
+    (when (logbitp 0 mask) (m6809-pushu8  cpu (reg cc)) (setq c (1+ c)))
     (m6809-add-cycles cpu c))
   nil)
 
 (defsemantics m6809 m6809-pulu ((mask u8))
   (let ((c 5))
     (declare (type u32 c))
-    (when (logbitp 0 mask) (set-reg cc (m6809-pullu8 cpu))  (setq c (+ c 1)))
-    (when (logbitp 1 mask) (set-reg a (m6809-pullu8 cpu))  (setq c (+ c 1)))
-    (when (logbitp 2 mask) (set-reg b (m6809-pullu8 cpu))  (setq c (+ c 1)))
-    (when (logbitp 3 mask) (set-reg dp (m6809-pullu8 cpu))  (setq c (+ c 1)))
+    (when (logbitp 0 mask) (set-reg cc (m6809-pullu8 cpu))  (setq c (1+ c)))
+    (when (logbitp 1 mask) (set-reg a (m6809-pullu8 cpu))  (setq c (1+ c)))
+    (when (logbitp 2 mask) (set-reg b (m6809-pullu8 cpu))  (setq c (1+ c)))
+    (when (logbitp 3 mask) (set-reg dp (m6809-pullu8 cpu))  (setq c (1+ c)))
     (when (logbitp 4 mask) (set-reg x (m6809-pullu16 cpu)) (setq c (+ c 2)))
     (when (logbitp 5 mask) (set-reg y (m6809-pullu16 cpu)) (setq c (+ c 2)))
     (when (logbitp 6 mask) (set-reg s (m6809-pullu16 cpu)) (setq c (+ c 2)))
@@ -216,12 +216,12 @@
           (case mode
             (0 ; ,R+
              (setq ea base extra 2)
-             (m6809-idx-reg-set cpu r (wrap 16 (+ base 1))))
+             (m6809-idx-reg-set cpu r (wrap 16 (1+ base))))
             (1 ; ,R++
              (setq ea base extra 3)
              (m6809-idx-reg-set cpu r (wrap 16 (+ base 2))))
             (2 ; ,-R
-             (setq ea (wrap 16 (- base 1)) extra 2)
+             (setq ea (wrap 16 (1- base)) extra 2)
              (m6809-idx-reg-set cpu r ea))
             (3 ; ,--R
              (setq ea (wrap 16 (- base 2)) extra 3)
@@ -403,7 +403,7 @@
     r))
 
 (defsemantics m6809 m6809-dec8 ((v u8))
-  (let* ((r (logand (- v 1) #xFF))
+  (let* ((r (logand (1- v) #xFF))
          (cc (logand (reg cc) #xF1))) ; keep C
     (declare (type u8 r cc))
     (when (logbitp 7 r) (setq cc (logior cc +cc-n+)))
@@ -413,7 +413,7 @@
     r))
 
 (defsemantics m6809 m6809-inc8 ((v u8))
-  (let* ((r (logand (+ v 1) #xFF))
+  (let* ((r (logand (1+ v) #xFF))
          (cc (logand (reg cc) #xF1))) ; keep C
     (declare (type u8 r cc))
     (when (logbitp 7 r) (setq cc (logior cc +cc-n+)))

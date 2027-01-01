@@ -362,7 +362,7 @@
          (if (> nbytes +lcode-addr-mask+)
              #xFFFFFFFFFFFFFFFF
              (let ((p0 (ash (logand addr +lcode-addr-mask+) (- +lcode-page-shift+)))
-                   (p1 (ash (logand (+ addr (- nbytes 1)) +lcode-addr-mask+) (- +lcode-page-shift+))))
+                   (p1 (ash (logand (+ addr (1- nbytes)) +lcode-addr-mask+) (- +lcode-page-shift+))))
                (declare (type u8 p0 p1))
                (let ((from (wrap 64 (ash #xFFFFFFFFFFFFFFFF p0)))     ; pages p0 .. 63
                      (to (ash #xFFFFFFFFFFFFFFFF (- p1 63))))          ; pages 0 .. p1
@@ -380,7 +380,7 @@
              (when (= g end) (setq m (logand m (ash #xFFFFFFFFFFFFFFFF (- (logand w1 63) 63)))))
              (setq code (logior code (logand m (aref *lcode-image-bits* (+ at g)))))
              (when (or (>= g end) (/= code 0)) (return))
-             (setq g (+ g 1) m #xFFFFFFFFFFFFFFFF))
+             (setq g (1+ g) m #xFFFFFFFFFFFFFFFF))
            (/= code 0)))
 
        (defun lcode-wrote (inst addr nbytes)
@@ -390,7 +390,7 @@
          (if (= nbytes 0)
              nil
              (let* ((start (logand addr +lcode-addr-mask+))
-                    (end (logand (+ start (- nbytes 1)) +lcode-addr-mask+))
+                    (end (logand (+ start (1- nbytes)) +lcode-addr-mask+))
                     (p0 (ash start (- +lcode-page-shift+)))
                     (p1 (ash end (- +lcode-page-shift+)))
                     ;; round the memory's end back into its first page, or all of it: no page is only partly written
@@ -437,7 +437,7 @@
                         (,fetch mem (logand (+ pc (* +lcode-insn-bytes+ i)) +lcode-addr-mask+)))
                (setq same nil)
                (return))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            same))
 
        (defun lcode-home (pc w0)
@@ -453,7 +453,7 @@
          "the block whose words MEM holds at PC, or none"
          (declare (type ,mem-type mem) (type u32 pc))
          (let* ((w0 (,fetch mem (logand pc +lcode-addr-mask+)))
-                (s (lcode-home pc w0)) (key (+ pc 1)))
+                (s (lcode-home pc w0)) (key (1+ pc)))
            (declare (type ,word w0) (type u32 s key))
            (loop
              (let ((tag (host-lcode-tag *lcode-tag* s)))
@@ -462,7 +462,7 @@
                           (= (aref *lcode-pool* (aref *lcode-at* s)) w0)
                           (lcode-same-p s mem pc 1))
                  (return s)))
-             (setq s (logand (+ s 1) (- +lcode-slots+ 1))))))
+             (setq s (logand (1+ s) (- +lcode-slots+ 1))))))
 
        (defun lcode-fast (inst pc)
          "INST's fast entry for PC"
@@ -497,7 +497,7 @@
          (let* ((base (* inst +lcode-names+)) (n (aref *lcode-images* inst)) (v (+ 64 n)))
            (declare (type u32 base n v))
            (if (< n +lcode-images+)
-               (setf (aref *lcode-images* inst) (+ n 1))
+               (setf (aref *lcode-images* inst) (1+ n))
                (let ((least #xFFFFFFFFFFFFFFFF) (x 0))
                  (declare (type u64 least) (type u32 x))
                  ;; at most 64 are held, one a page: one that is not is found
@@ -585,7 +585,7 @@
                      first nil from (+ from n) left (- left n)
                      a (logand (+ a (* +lcode-insn-bytes+ n)) +lcode-addr-mask+)))
              (when (= left 0) (return)))
-           (setf (aref *lcode-ftag* f) (+ pc 1)
+           (setf (aref *lcode-ftag* f) (1+ pc)
                  (aref *lcode-fepoch* f) (aref *lcode-epoch* inst)
                  (aref *lcode-fnames* f) names
                  (aref *lcode-fslot* f) slot))
@@ -642,7 +642,7 @@
           to be translated (lcode-commit)"
          (declare (type u32 inst pc) (type ,mem-type mem))
          (let* ((f (lcode-fast inst pc))
-                (hit (and (= (aref *lcode-ftag* f) (+ pc 1)) (lcode-fresh-p inst mem f pc))))
+                (hit (and (= (aref *lcode-ftag* f) (1+ pc)) (lcode-fresh-p inst mem f pc))))
            (when (and hit (= *lcode-check* 1) (not (lcode-same-p (aref *lcode-fslot* f) mem pc)))
              (lcode-stale inst pc)
              (lcode-bump-pages inst (lcode-range-pages pc (* +lcode-insn-bytes+ (aref *lcode-len* (aref *lcode-fslot* f)))))
@@ -663,7 +663,7 @@
          (let* ((mpc (logand pc +lcode-addr-mask+))
                 (f (lcode-fast inst mpc)))
            (declare (type u32 mpc f))
-           (if (/= (aref *lcode-ftag* f) (+ mpc 1))
+           (if (/= (aref *lcode-ftag* f) (1+ mpc))
                +lcode-none+
                (let* ((slot (aref *lcode-fslot* f))
                       (e (aref *lcode-fepoch* f))
@@ -692,7 +692,7 @@
                 (s (lcode-home pc w0)) (at *lcode-used*))
            (declare (type ,word w0) (type u32 s at))
            (loop (when (= (aref *lcode-tag* s) 0) (return))
-                 (setq s (logand (+ s 1) (- +lcode-slots+ 1))))
+                 (setq s (logand (1+ s) (- +lcode-slots+ 1))))
            (dotimes (i n)
              (setf (aref *lcode-pool* (+ at i)) (,fetch mem (logand (+ pc (* +lcode-insn-bytes+ i)) +lcode-addr-mask+))))
            (setf (aref *lcode-held-at* *lcode-held*) s
@@ -703,7 +703,7 @@
                  (aref *lcode-mask* s) mask
                  (aref *lcode-cell* s) cell
                  (aref *lcode-known* s) *rec-blk-known*)
-           (host-lcode-tag-set *lcode-tag* s (+ pc 1))
+           (host-lcode-tag-set *lcode-tag* s (1+ pc))
            (setq *lcode-used* (+ at n)
                  *lcode-held* (+ *lcode-held* 1)
                  *lcode-blocks* (wrap 64 (+ *lcode-blocks* 1)))

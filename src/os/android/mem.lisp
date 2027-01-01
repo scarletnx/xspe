@@ -36,8 +36,8 @@
 
 (defmacro define-ids (first &rest names)
   "Each of NAMES a constant: FIRST, FIRST + 1, ..."
-  (let ((id (- first 1)))
-    `(progn ,@(mapcar (lambda (n) (setq id (+ id 1)) `(defconstant ,n ,id)) names))))
+  (let ((id (1- first)))
+    `(progn ,@(mapcar (lambda (n) (setq id (1+ id)) `(defconstant ,n ,id)) names))))
 
 (declaim (type u8 *android-stop* *frame-done*)
          (type u32 *exit-code*)
@@ -198,7 +198,7 @@
   (declare (type u64 v align))
   (let ((a (if (= align 0) 4096 align)))
     (declare (type u64 a))
-    (logand (wrap 64 (+ v (- a 1))) (wrap 64 (lognot (- a 1))))))
+    (logand (wrap 64 (+ v (1- a))) (wrap 64 (lognot (1- a))))))
 
 (defun android-brk (new-brk)
   "Adjust or query the program break within [+brk-base+, +brk-end+]."

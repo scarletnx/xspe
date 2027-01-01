@@ -61,18 +61,18 @@
     (if (or (= a 0) (= size 0))
         rc-fs-directory-unobtainable
         (progn
-          (loop while (and (< n lim) (/= (wr8 (+ a n)) 0)) do (setq n (+ n 1)))
+          (loop while (and (< n lim) (/= (wr8 (+ a n)) 0)) do (setq n (1+ n)))
           (if (= n lim)
               rc-fs-too-long-path
               (progn
                 (loop while (and (< i n) (= r 0)) do
-                  (loop while (and (< i n) (path-sep-p (wr8 (+ a i)))) do (setq i (+ i 1)))
+                  (loop while (and (< i n) (path-sep-p (wr8 (+ a i)))) do (setq i (1+ i)))
                   (when (< i n)
                     (let ((e i) (colon 0))
                       (declare (type u64 e) (type u32 colon))
                       (loop while (and (< e n) (not (path-sep-p (wr8 (+ a e))))) do
                         (when (= (wr8 (+ a e)) 58) (setq colon 1))
-                        (setq e (+ e 1)))
+                        (setq e (1+ e)))
                       (let ((len (- e i)))
                         (declare (type u64 len))
                         (unless (and (= len 1) (= (wr8 (+ a i)) 46))                      ; "."
@@ -80,15 +80,15 @@
                               (if (= used 0)
                                   (setq r rc-fs-directory-unobtainable)
                                   (progn
-                                    (loop while (and (> used 0) (/= (aref *fs-norm* (+ base (- used 1))) 47))
-                                          do (setq used (- used 1)))
-                                    (when (> used 0) (setq used (- used 1)))))
+                                    (loop while (and (> used 0) (/= (aref *fs-norm* (+ base (1- used))) 47))
+                                          do (setq used (1- used)))
+                                    (when (> used 0) (setq used (1- used)))))
                               (if (= colon 1)
                                   (setq r rc-fs-directory-unobtainable)
                                   (progn
                                     (when (> used 0)
                                       (setf (aref *fs-norm* (+ base used)) 47)
-                                      (setq used (+ used 1)))
+                                      (setq used (1+ used)))
                                     (dotimes (k len) (setf (aref *fs-norm* (+ base used k)) (wr8 (+ a i k))))
                                     (setq used (+ used len)))))))
                       (setq i e))))

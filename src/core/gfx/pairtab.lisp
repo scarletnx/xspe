@@ -158,7 +158,7 @@
       (unless (= s 0)
         (if (< (pc-smp-count c) (pair-samplers))
             (setf (pc-smp-count c) (+ (pc-smp-count c) 1))
-            (setf (pc-smp-next c) (mod (+ slot 1) (pair-samplers))))
+            (setf (pc-smp-next c) (mod (1+ slot) (pair-samplers))))
         (setf (aref (pc-smp-key c) slot) key (aref (pc-smp-handle c) slot) s))
       s)))
 
@@ -210,7 +210,7 @@
         (when (or (= cur (pair-views)) (= cur slot))
           (setf (aref ht b) slot)
           (return-from pair-view-ht-insert nil)))
-      (setq b (logand (+ b 1) (pair-view-ht-mask)))))
+      (setq b (logand (1+ b) (pair-view-ht-mask)))))
   nil)
 
 (defun pair-view-ht-remove (c slot image key)
@@ -228,10 +228,10 @@
         (declare (type u32 cur))
         (when (= cur (pair-views)) (return-from pair-view-ht-remove nil))
         (when (= cur slot) (setq hole b) (return)))
-      (setq b (logand (+ b 1) (pair-view-ht-mask))))
+      (setq b (logand (1+ b) (pair-view-ht-mask))))
     (when (< hole (pair-view-ht-cap))
       (setf (aref ht hole) (pair-views))
-      (let ((cur-b (logand (+ hole 1) (pair-view-ht-mask))))
+      (let ((cur-b (logand (1+ hole) (pair-view-ht-mask))))
         (declare (type u32 cur-b))
         (dotimes (step (pair-view-ht-cap))
           (declare (ignore step))
@@ -246,7 +246,7 @@
                 (setf (aref ht hole) e
                       (aref ht cur-b) (pair-views)
                       hole cur-b))))
-          (setq cur-b (logand (+ cur-b 1) (pair-view-ht-mask)))))))
+          (setq cur-b (logand (1+ cur-b) (pair-view-ht-mask)))))))
   nil)
 
 (defun pair-forget-views (c p image)
@@ -290,7 +290,7 @@
                      (= (aref (pc-view-key c) i) key))
             (setf (pc-view-last c) i)
             (return-from pair-view-of (aref (pc-view-handle c) i))))
-        (setq b (logand (+ b 1) (pair-view-ht-mask)))))
+        (setq b (logand (1+ b) (pair-view-ht-mask)))))
     (let* ((limit (pair-view-limit))
            (slot (if (< (pc-view-count c) limit) (pc-view-count c) (pc-view-next c))))
       (declare (type u32 limit slot))
@@ -302,7 +302,7 @@
         (unless (= v 0)
           (if (< (pc-view-count c) limit)
               (setf (pc-view-count c) (+ (pc-view-count c) 1))
-              (setf (pc-view-next c) (mod (+ slot 1) limit)))
+              (setf (pc-view-next c) (mod (1+ slot) limit)))
           (setf (aref (pc-view-image c) slot) image (aref (pc-view-key c) slot) key
                 (aref (pc-view-handle c) slot) v)
           (pair-view-ht-insert c slot image key)
@@ -333,7 +333,7 @@
         (when (or (= cur (pair-textures)) (= cur slot))
           (setf (aref ht b) slot)
           (return-from pair-tex-ht-insert nil)))
-      (setq b (logand (+ b 1) (pair-tex-ht-mask)))))
+      (setq b (logand (1+ b) (pair-tex-ht-mask)))))
   nil)
 
 (defun pair-tex-ht-remove (c slot address key)
@@ -351,10 +351,10 @@
         (declare (type u32 cur))
         (when (= cur (pair-textures)) (return-from pair-tex-ht-remove nil))
         (when (= cur slot) (setq hole b) (return)))
-      (setq b (logand (+ b 1) (pair-tex-ht-mask))))
+      (setq b (logand (1+ b) (pair-tex-ht-mask))))
     (when (< hole (pair-tex-ht-cap))
       (setf (aref ht hole) (pair-textures))
-      (let ((cur-b (logand (+ hole 1) (pair-tex-ht-mask))))
+      (let ((cur-b (logand (1+ hole) (pair-tex-ht-mask))))
         (declare (type u32 cur-b))
         (dotimes (step (pair-tex-ht-cap))
           (declare (ignore step))
@@ -369,7 +369,7 @@
                 (setf (aref ht hole) e
                       (aref ht cur-b) (pair-textures)
                       hole cur-b))))
-          (setq cur-b (logand (+ cur-b 1) (pair-tex-ht-mask)))))))
+          (setq cur-b (logand (1+ cur-b) (pair-tex-ht-mask)))))))
   nil)
 
 (defun pair-texture-find (c address key)
@@ -395,7 +395,7 @@
                    (= (aref (pc-tex-key c) i) key))
           (setf (pc-tex-last c) i)
           (return-from pair-texture-find i)))
-      (setq b (logand (+ b 1) (pair-tex-ht-mask))))))
+      (setq b (logand (1+ b) (pair-tex-ht-mask))))))
 
 (defun pair-texture-check (c slot frame)
   "1 when SLOT's texture is to be checked against its bytes (not yet this FRAME, or not since PAIR-TEXTURES-STALE: now
@@ -424,7 +424,7 @@
           (let ((i (mod (+ (pc-tex-next c) k) (pair-textures))))
             (when (and (= slot #xFFFFFFFF) (/= (aref (pc-tex-checked c) i) frame)) (setq slot i)))))
     (unless (= slot #xFFFFFFFF)
-      (setf (pc-tex-next c) (mod (+ slot 1) (pair-textures)))
+      (setf (pc-tex-next c) (mod (1+ slot) (pair-textures)))
       (unless (= (aref (pc-tex-image c) slot) 0)
         (pair-tex-ht-remove c slot (aref (pc-tex-address c) slot) (aref (pc-tex-key c) slot))
         (pair-forget-views c p (aref (pc-tex-image c) slot))
@@ -593,7 +593,7 @@
   "find KEY in stage-cache SC -> slot + 1, or 0 on miss"
   (declare (type stage-cache sc) (type u64 key))
   (dotimes (i (sc-count sc) 0)
-    (when (= (aref (sc-key sc) i) key) (return (+ i 1)))))
+    (when (= (aref (sc-key sc) i) key) (return (1+ i)))))
 
 (defun stage-cache-store (sc p key handle inputs samplers aux)
   "insert (KEY, HANDLE, INPUTS, SAMPLERS, AUX) into stage-cache SC with round-robin eviction -> slot"
@@ -603,7 +603,7 @@
     (if (< (sc-count sc) 512)
         (setf (sc-count sc) (+ (sc-count sc) 1))
         (progn (rh-module-free (pr-device p) (aref (sc-handle sc) slot))
-               (setf (sc-next sc) (mod (+ slot 1) 512))))
+               (setf (sc-next sc) (mod (1+ slot) 512))))
     (setf (aref (sc-key sc) slot) key (aref (sc-handle sc) slot) handle
           (aref (sc-inputs sc) slot) inputs (aref (sc-samplers sc) slot) samplers (aref (sc-aux sc) slot) aux)
     slot))

@@ -30,8 +30,8 @@
              (last (+ (pv-sof p) (* (- (pv-y1 p) 1) (pv-stride p)) (* (pv-x1 p) pixel))))
         (declare (type u32 tcw from end pack pixel first last))
         ;; whatever goes around the end of video memory, or over the middle of the 32-bit bus's order, is taken for one that meets
-        (and (<= end 8388608) (<= last 8388608) (= (ash first -22) (ash (- last 1) -22))
-             (let ((low (* 2 (logand first #x3FFFF8))) (high (+ (* 2 (logand (- last 1) #x3FFFF8)) 16)))
+        (and (<= end 8388608) (<= last 8388608) (= (ash first -22) (ash (1- last) -22))
+             (let ((low (* 2 (logand first #x3FFFF8))) (high (+ (* 2 (logand (1- last) #x3FFFF8)) 16)))
                (declare (type u32 low high))
                (or (<= end low) (<= high from)))))))
 
@@ -59,7 +59,7 @@
                 (declare (type (integer 0 64) to))
                 (loop for i from held below to do
                   (setf (pv-loops-at i x) x (pv-loops-at i y) y (pv-loops-at i ry 0) (aref (pv-ry p) 0) (pv-loops-at i ry 1) (aref (pv-ry p) 1))
-                  (setq x (+ x 1)))
+                  (setq x (1+ x)))
                 (setq held to)
                 (when (= held 64) (pv-loops-run p 64) (setq held 0)))))
           (when (and (= on 0) (> held 0)) (pv-loops-run p held) (setq held 0)))

@@ -99,8 +99,8 @@
                (let ((best +apu-end+))
                  (declare (type u64 best))
                  (dotimes (k (+ *apu-n* 1))
-                   (let* ((from (if (= k 0) +apu-base+ (+ (aref *apu-dev* (- k 1)) (aref *apu-size* (- k 1)))))
-                          (s (* (floor (+ from (- pow 1)) pow) pow)))
+                   (let* ((from (if (= k 0) +apu-base+ (+ (aref *apu-dev* (1- k)) (aref *apu-size* (1- k)))))
+                          (s (* (floor (+ from (1- pow)) pow) pow)))
                      (declare (type u64 from s))
                      (when (and (< s best) (= (apu-fits s size-in-bytes) 1)) (setq best s found 1))))
                  (setq start best))
@@ -110,7 +110,7 @@
                      (declare (type u64 raw))
                      (if (= raw 0)
                          +e-outofmemory+
-                         (let ((va (* (floor (+ raw (- pow 1)) pow) pow)) (i *apu-n*))
+                         (let ((va (* (floor (+ raw (1- pow)) pow) pow)) (i *apu-n*))
                            (declare (type u64 va) (type u32 i))
                            (setf (aref *apu-dev* i) start (aref *apu-va* i) va (aref *apu-raw* i) raw
                                  (aref *apu-size* i) size-in-bytes)

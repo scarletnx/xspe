@@ -18,12 +18,12 @@
     (let ((ps nil) (k 2))
       (loop while (< (length ps) n) do
         (when (loop for p in ps never (= 0 (mod k p))) (setq ps (append ps (list k))))
-        (setq k (+ k 1)))
+        (setq k (1+ k)))
       ps))
   (defun sha256-iroot (x r)
     "the integer R-th root of X, rounded down"
-    (let ((lo 0) (hi (+ x 1)))
-      (loop while (< (+ lo 1) hi) do
+    (let ((lo 0) (hi (1+ x)))
+      (loop while (< (1+ lo) hi) do
         (let ((mid (floor (+ lo hi) 2)))
           (if (<= (expt mid r) x) (setq lo mid) (setq hi mid))))
       lo))

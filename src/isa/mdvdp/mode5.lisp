@@ -32,7 +32,7 @@
           (vs (logand (vsram (if (logbitp 2 (r 11)) (+ (* 2 (ash x -4)) 1) 1)) #x3FF)))
     (:at (logand (- (+ x 1024) hs) (- (* pw 8) 1)) (logand (+ y vs) (- (* ph 8) 1)))
     (:let (place (+ base (* 2 (+ (* (ash py -3) pw) (ash px -3)))))
-          (entry (logior (ash (vram place) 8) (vram (+ place 1)))))
+          (entry (logior (ash (vram place) 8) (vram (1+ place)))))
     (:cell tile (logand entry #x7FF) :flip-x (logbitp 11 entry) :flip-y (logbitp 12 entry))
     (:shows (and on (/= dot 0)))
     (:colour (+ (* 16 (logand (ash entry -13) 3)) dot))
@@ -54,7 +54,7 @@
           (vs (logand (vsram (if (logbitp 2 (r 11)) (* 2 (ash x -4)) 0)) #x3FF)))
     (:at (if inwin x (logand (- (+ x 1024) hs) (- (* pw 8) 1))) (if inwin y (logand (+ y vs) (- (* ph 8) 1))))
     (:let (place (+ base (* 2 (+ (* (ash py -3) row-cells) (ash px -3)))))
-          (entry (logior (ash (vram place) 8) (vram (+ place 1)))))
+          (entry (logior (ash (vram place) 8) (vram (1+ place)))))
     (:cell tile (logand entry #x7FF) :flip-x (logbitp 11 entry) :flip-y (logbitp 12 entry))
     (:shows (and on (/= dot 0)))
     (:colour (+ (* 16 (logand (ash entry -13) 3)) dot))
@@ -64,7 +64,7 @@
     (:when on)
     ;; the table's 8 bytes of a sprite: Y, size and link, name table entry, X
     (:let (e (+ (ash (logand (r 5) (if h40 #x7E #x7F)) 9) (* n 8)))
-          (top (logand (logior (ash (vram e) 8) (vram (+ e 1))) #x3FF))
+          (top (logand (logior (ash (vram e) 8) (vram (1+ e))) #x3FF))
           (size (vram (+ e 2)))
           (link (logand (vram (+ e 3)) #x7F))
           (attr (logior (ash (vram (+ e 4)) 8) (vram (+ e 5))))
@@ -77,7 +77,7 @@
     (:row (- (+ y 128) top))
     ;; 20 sprites a line, 16 in H32, and as many dots as the line is wide
     (:most 20 overflow)
-    (:carry count 20 (min 20 (+ count 1)))
+    (:carry count 20 (min 20 (1+ count)))
     (:tell overflow (and (not h40) (>= count 16)))
     ;; a sprite at X 0 after one at another X hides itself and the line's later ones
     (:carry seen 1 (if (/= xf 0) 1 seen))

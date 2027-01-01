@@ -170,7 +170,7 @@
                  (let ((cur (pc-rel -16)))
                    (set-reg gpr rd (wrap 32 cur))
                    (unless (= rd 255)
-                     (set-reg gpr (wrap 8 (+ rd 1)) (bit-field cur 32 32)))))
+                     (set-reg gpr (wrap 8 (1+ rd)) (bit-field cur 32 32)))))
 
                (,def-mac exit (:doc "EXIT: end lane execution")
                  (cond
@@ -207,7 +207,7 @@
                  (let ((pc (,pc-slot cpu)))
                    (set-reg gpr rd (wrap 32 pc))
                    (when (< rd 254)
-                     (set-reg gpr (wrap 8 (+ rd 1)) (wrap 32 (ash pc -32))))))
+                     (set-reg gpr (wrap 8 (1+ rd)) (wrap 32 (ash pc -32))))))
 
                (,def-mac membar (:doc "MEMBAR: device memory ordering barrier") nil))))))
 

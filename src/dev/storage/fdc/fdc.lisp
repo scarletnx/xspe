@@ -211,7 +211,7 @@
     (declare (type u32 d cyls heads spt))
     (if (or (= (aref (fdc-present f) d) 0) (= r 0) (> r spt) (>= h heads) (>= c cyls))
         #xFFFFFFFF
-        (+ (* (+ (* c heads) h) spt) (- r 1)))))
+        (+ (* (+ (* c heads) h) spt) (1- r)))))
 
 (defun fdc-load-sector (f)
   "Load current CHS sector from BLK into SEC-BUF -> 1 on success, 0 on error."
@@ -284,7 +284,7 @@
   (let ((d (fdc-cur-drv f)) (r (fdc-cur-r f)) (h (fdc-cur-h f)) (c (fdc-cur-c f)))
     (declare (type u32 d r h c))
     (cond ((< r (fdc-cur-eot f))
-           (setf (fdc-cur-r f) (wrap 8 (+ r 1)))
+           (setf (fdc-cur-r f) (wrap 8 (1+ r)))
            1)
           ((and (/= (fdc-cur-mt f) 0) (= h 0) (> (aref (fdc-heads f) d) 1))
            (setf (fdc-cur-h f) 1 (fdc-cur-r f) 1)
@@ -292,7 +292,7 @@
           (t
            (setf (fdc-cur-r f) 1
                  (fdc-cur-h f) (if (/= (fdc-cur-mt f) 0) 0 h)
-                 (fdc-cur-c f) (wrap 8 (+ c 1))
+                 (fdc-cur-c f) (wrap 8 (1+ c))
                  (aref (fdc-pcn f) d) (fdc-cur-c f)
                  (fdc-st0 f) (logior (ash (fdc-cur-h f) 2) d)
                  (fdc-st1 f) #x80                                   ; End of Cylinder
@@ -310,7 +310,7 @@
         (declare (type u32 pos))
         (loop while (< pos 512) do
           (setf (aref (fdc-sec-buf f) pos) 0
-                pos (+ pos 1))))
+                pos (1+ pos))))
       (fdc-store-sector f))
     (setf (fdc-st0 f) (logior (ash (fdc-cur-h f) 2) (fdc-cur-drv f))
           (fdc-st1 f) 0
@@ -348,7 +348,7 @@
                (1 (setf (fdc-cur-h f) (logand b 1)))
                (2 (setf (fdc-cur-r f) b))
                (t (setf (fdc-cur-n f) b)))
-             (setf (fdc-fmt-idx f) (+ idx 1))
+             (setf (fdc-fmt-idx f) (1+ idx))
              (when (>= (fdc-fmt-idx f) 4)
                (setf (fdc-fmt-idx f) 0)
                (dotimes (k 512) (setf (aref (fdc-sec-buf f) k) (fdc-fmt-fill f)))
@@ -654,7 +654,7 @@
              (setf (fdc-cmd-want f) (fdc-cmd-params v)))
            (when (< pos 16)
              (setf (aref (fdc-cmd-buf f) pos) v
-                   (fdc-cmd-len f) (+ pos 1)))
+                   (fdc-cmd-len f) (1+ pos)))
            (when (>= (fdc-cmd-len f) (fdc-cmd-want f))
              (fdc-exec-cmd f))))
         ((and (= (fdc-phase f) +fdc-phase-exec+) (fdc-nondma-p f) (= (fdc-cur-dir f) 0))

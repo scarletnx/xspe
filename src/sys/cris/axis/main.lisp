@@ -85,7 +85,7 @@
     (declare (type u32 k))
     (loop while (and (< k +ax-slice+) (= *ax-stop* 0)) do
       (ax-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (cond
     ((= *ax-stop* 0) +run-go+)
     ((= *ax-stop* 1) +run-exit+)

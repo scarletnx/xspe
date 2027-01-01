@@ -36,7 +36,7 @@
   (declare (type (simple-array u8 (64)) pals) (type u8 pal c))
   (let ((i (+ (* pal 8) (* c 2))))
     (declare (type u8 i))
-    (logior (aref pals i) (ash (logand (aref pals (+ i 1)) #x7F) 8))))
+    (logior (aref pals i) (ash (logand (aref pals (1+ i)) #x7F) 8))))
 
 (defun colour-rgb (n)
   "colour number N of the picture as #xRRGGBB"

@@ -193,7 +193,7 @@
             (setf (tcx-now c) now))
           (setf (aref (tcx-asked c) b) 0
                 (aref (tcx-bucket c) b) now
-                bumped (+ bumped 1)))))
+                bumped (1+ bumped)))))
     (setf (tcx-bumped c) (+ (tcx-bumped c) bumped)
           (tcx-skipped c) (+ (tcx-skipped c) (- n bumped))))
   nil)
@@ -314,7 +314,7 @@
     (declare (type (unsigned-byte 32) k))
     (when (= k 4)
       (setq k (tcx-pitch-next c))
-      (setf (tcx-pitch-next c) (mod (+ k 1) 4)))
+      (setf (tcx-pitch-next c) (mod (1+ k) 4)))
     (setf (aref (tcx-pitch-slot c) k) slot
           (aref (tcx-pitch-nbands c) k) nbands)
     (dotimes (b 64)
@@ -435,7 +435,7 @@
         (when (or (= cur (+texcache-entries+)) (= cur idx))
           (setf (aref ht b) idx)
           (return-from texcache-ht-insert nil)))
-      (setq b (logand (+ b 1) (+texcache-ht-mask+)))))
+      (setq b (logand (1+ b) (+texcache-ht-mask+)))))
   nil)
 
 (defun texcache-ht-remove (c idx address format size lt pitch bytes)
@@ -451,10 +451,10 @@
         (declare (type (unsigned-byte 32) cur))
         (when (= cur (+texcache-entries+)) (return-from texcache-ht-remove nil))
         (when (= cur idx) (setq hole b) (return)))
-      (setq b (logand (+ b 1) (+texcache-ht-mask+))))
+      (setq b (logand (1+ b) (+texcache-ht-mask+))))
     (when (< hole (+texcache-ht-cap+))
       (setf (aref ht hole) (+texcache-entries+))
-      (let ((cur-b (logand (+ hole 1) (+texcache-ht-mask+))))
+      (let ((cur-b (logand (1+ hole) (+texcache-ht-mask+))))
         (declare (type (unsigned-byte 32) cur-b))
         (dotimes (step (+texcache-ht-cap+))
           (declare (ignore step))
@@ -471,7 +471,7 @@
                 (setf (aref ht hole) e
                       (aref ht cur-b) (+texcache-entries+)
                       hole cur-b))))
-          (setq cur-b (logand (+ cur-b 1) (+texcache-ht-mask+)))))))
+          (setq cur-b (logand (1+ cur-b) (+texcache-ht-mask+)))))))
   nil)
 
 (defun texcache-probe (address format width height depth levels layout tile pitch bytes)
@@ -495,7 +495,7 @@
                    (= (aref (tcx-size c) i) size) (= (aref (tcx-layout c) i) lt)
                    (= (aref (tcx-pitch c) i) pitch) (= (aref (tcx-bytes c) i) bytes))
           (return-from texcache-probe i)))
-      (setq b (logand (+ b 1) (+texcache-ht-mask+)))))
+      (setq b (logand (1+ b) (+texcache-ht-mask+)))))
   (+texcache-entries+))
 
 (defun texcache-find (address format width height depth levels layout tile pitch bytes)
@@ -523,7 +523,7 @@
                      (= (aref (tcx-pitch c) i) pitch) (= (aref (tcx-bytes c) i) bytes))
             (setq found i)
             (return)))
-        (setq b (logand (+ b 1) (+texcache-ht-mask+)))))
+        (setq b (logand (1+ b) (+texcache-ht-mask+)))))
     (cond
       ((< found (+texcache-entries+))
        (setf (aref (tcx-used c) found) 1)
@@ -541,9 +541,9 @@
                          (declare (ignore step))
                          (if (/= (aref (tcx-used c) cur) 0)
                              (setf (aref (tcx-used c) cur) 0
-                                   cur (mod (+ cur 1) (+texcache-entries+)))
+                                   cur (mod (1+ cur) (+texcache-entries+)))
                              (return)))
-                       (setf (tcx-next c) (mod (+ cur 1) (+texcache-entries+)))
+                       (setf (tcx-next c) (mod (1+ cur) (+texcache-entries+)))
                        (when (/= (aref (tcx-image c) cur) 0)
                          (setf (tcx-evicted c) (+ (tcx-evicted c) 1)))
                        cur))))
@@ -625,7 +625,7 @@
               (if (/= (aref (tcx-used c) cur) 0)
                   (setf (aref (tcx-used c) cur) 0)
                   (progn (setq victim cur) (return)))))
-          (setq cur (mod (+ cur 1) n)))
+          (setq cur (mod (1+ cur) n)))
         (when (< victim (+texcache-entries+)) (return)))
       (when (= victim (+texcache-entries+))
         (return-from texcache-evict-lru (values (+texcache-entries+) 0)))
@@ -653,7 +653,7 @@
               (aref (tcx-cwb-gen c) victim) 0
               (aref (tcx-nonrt-hash c) victim) 0
               (aref (tcx-used c) victim) 0
-              (tcx-next c) (mod (+ victim 1) n)
+              (tcx-next c) (mod (1+ victim) n)
               (tcx-evicted c) (+ (tcx-evicted c) 1))
         (present-tmemo-invalidate)
         (values victim eimg)))))
@@ -908,7 +908,7 @@
     (setf (aref (tcx-clean c) i) n
           (aref (tcx-check-serial c) i)
           (if (< n 4)
-              (+ gen 1)
+              (1+ gen)
               (ash (+ (ash gen -32) (min +texcache-recheck-most+ (ash 1 (min 8 (- n 3))))) 32))))
   nil)
 
@@ -917,7 +917,7 @@
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
   (let ((c *texcache*))
     (setf (aref (tcx-clean c) i) 0
-          (aref (tcx-check-serial c) i) (+ gen 1)))
+          (aref (tcx-check-serial c) i) (1+ gen)))
   nil)
 
 (defun texcache-invalidate (i)
@@ -1024,7 +1024,7 @@
         (declare (type (unsigned-byte 64) sbase))
         (dotimes (lv levels)
           (let* ((moff (if (= lv 0) 0 (aref mip-offs lv)))
-                 (mend (if (< (+ lv 1) levels) (aref mip-offs (+ lv 1)) layer-stride)))
+                 (mend (if (< (1+ lv) levels) (aref mip-offs (1+ lv)) layer-stride)))
             (declare (type (unsigned-byte 64) moff mend))
             (when (or (>= moff layer-stride) (<= mend moff))
               (return-from texcache-seed-nonrt-hash 0))
@@ -1037,12 +1037,12 @@
                     (sub (logior lv (ash sl 8))))
                 (declare (type (unsigned-byte 32) rtm sub))
                 (if (/= rtm 0)
-                    (setq matched (+ matched 1))
+                    (setq matched (1+ matched))
                     (progn
                       (setq nh (texcache-rt-nonrt-hash-step nh sub mbase (- mstop mbase)))
                       (when (= nh 0)
                         (return-from texcache-seed-nonrt-hash 0))
-                      (setq nonrt (+ nonrt 1))))))))))
+                      (setq nonrt (1+ nonrt))))))))))
     (when (and (> matched 0) (> nonrt 0))
       (let ((fin (if (= nh 0) 1 nh)))
         (declare (type (unsigned-byte 64) fin))
@@ -1105,7 +1105,7 @@
         (declare (type (unsigned-byte 64) sbase))
         (dotimes (lv levels)
           (let* ((moff (if (= lv 0) 0 (aref mip-offs lv)))
-                 (mend (if (< (+ lv 1) levels) (aref mip-offs (+ lv 1)) layer-stride)))
+                 (mend (if (< (1+ lv) levels) (aref mip-offs (1+ lv)) layer-stride)))
             (declare (type (unsigned-byte 64) moff mend))
             (when (or (>= moff layer-stride) (<= mend moff))
               (return-from texcache-rt-overlay-plan (values 0 0 0)))
@@ -1138,7 +1138,7 @@
                                 (aref *texcache-rt-ov-alias* matched) (if is-alias 1 0)
                                 (aref *texcache-rt-ov-addr* matched) mbase
                                 (aref *texcache-rt-ov-end* matched) mstop)
-                          (setq matched (+ matched 1)))
+                          (setq matched (1+ matched)))
                         (rtcache-touch-slot *rtcache* rslot)
                         (when (rtcache-attached-p gfx rtm nil)
                           (setq any-attached 1))
@@ -1157,7 +1157,7 @@
                             (progn
                               (setq nh (texcache-rt-nonrt-hash-step nh sub mbase mlen))
                               (when (= nh 0) (setq nh-ok 0)))))
-                      (setq nonrt (+ nonrt 1))))))))))
+                      (setq nonrt (1+ nonrt))))))))))
     (when (= matched 0)
       (return-from texcache-rt-overlay-plan (values 0 0 0)))
     (let ((rc *rtcache*))
@@ -1250,8 +1250,8 @@
       (let* ((tw (max 1 (ash w (- lv))))
              (th (max 1 (ash h (- lv))))
              (td (max 1 (ash d (- lv))))
-             (blk-w (floor (+ tw (- bw 1)) bw))
-             (blk-h (floor (+ th (- bh 1)) bh))
+             (blk-w (floor (+ tw (1- bw)) bw))
+             (blk-h (floor (+ th (1- bh)) bh))
              (lbh (core:gfx-bl-level-bh blk-h bl-bh))
              (lbd (core:gfx-bl-level-bd td bl-bd 0)))
         (declare (type (unsigned-byte 32) tw th td blk-w blk-h lbh lbd))
@@ -1324,7 +1324,7 @@
                             (aref *texcache-rt-ov-alias* matched) 2
                             (aref *texcache-rt-ov-addr* matched) sbase
                             (aref *texcache-rt-ov-end* matched) rstop)
-                      (setq matched (+ matched 1)))
+                      (setq matched (1+ matched)))
                     (rtcache-touch-slot *rtcache* rslot)
                     (when (rtcache-attached-p gfx rtm nil)
                       (setq any-attached 1))
@@ -1341,7 +1341,7 @@
                     (setf (aref *texcache-rt-nonrt-sub* nonrt) sub
                           (aref *texcache-rt-nonrt-addr* nonrt) sbase
                           (aref *texcache-rt-nonrt-len* nonrt) slen)
-                    (setq nonrt (+ nonrt 1))))))
+                    (setq nonrt (1+ nonrt))))))
           (setq level-off (wrap 64 (+ level-off level-size))))))
     (when (= matched 0)
       (return-from texcache-rt-3d-comp-plan (values 0 0 0)))
@@ -1546,7 +1546,7 @@
                 (setf (aref *rtcache-evict-slots* n) j
                       (aref *rtcache-evict-imgs* n) jimg
                       (aref *rtcache-evict-addrs* n) tg)
-                (setq n (+ n 1))))))
+                (setq n (1+ n))))))
         (dotimes (k n)
           (rtcache-clear-slot rc (aref *rtcache-evict-slots* k)))
         (setq total n))

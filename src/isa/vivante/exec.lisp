@@ -125,7 +125,7 @@
            (type u8 op cond-code sat dst-use dst-amode dst-reg dst-comps))
   (when (/= dst-use 0)
     (let* ((base (* (viv-gpu-pc gpu) 4))
-           (w1 (aref (viv-gpu-code gpu) (+ base 1)))
+           (w1 (aref (viv-gpu-code gpu) (1+ base)))
            (w2 (aref (viv-gpu-code gpu) (+ base 2)))
            (w3 (aref (viv-gpu-code gpu) (+ base 3)))
            (tp (logior (logand (ash w2 -30) 3) (ash (logand (ash w1 -21) 1) 2)))
@@ -168,7 +168,7 @@
   (declare (type viv-gpu gpu) (type u8 cond-code))
   (let* ((pc (viv-gpu-pc gpu))
          (base (* pc 4))
-         (w1 (aref (viv-gpu-code gpu) (+ base 1)))
+         (w1 (aref (viv-gpu-code gpu) (1+ base)))
          (w2 (aref (viv-gpu-code gpu) (+ base 2)))
          (w3 (aref (viv-gpu-code gpu) (+ base 3)))
          (tp (logior (logand (ash w2 -30) 3) (ash (logand (ash w1 -21) 1) 2)))
@@ -205,7 +205,7 @@
   "Execute DP2/DP3/DP4 dot product across LANES components."
   (declare (type viv-gpu gpu) (type u8 lanes sat dst-use dst-amode dst-reg dst-comps))
   (let* ((base (* (viv-gpu-pc gpu) 4))
-         (w1 (aref (viv-gpu-code gpu) (+ base 1)))
+         (w1 (aref (viv-gpu-code gpu) (1+ base)))
          (w2 (aref (viv-gpu-code gpu) (+ base 2)))
          (w3 (aref (viv-gpu-code gpu) (+ base 3)))
          (s0-reg (logand (ash w1 -12) #x1FF))
@@ -237,7 +237,7 @@
   "Execute MOVAR (mode=0), MOVAF (mode=1), or MOVAI (mode=2) into address register a0."
   (declare (type viv-gpu gpu) (type u8 mode dst-comps))
   (let* ((base (* (viv-gpu-pc gpu) 4))
-         (w1 (aref (viv-gpu-code gpu) (+ base 1)))
+         (w1 (aref (viv-gpu-code gpu) (1+ base)))
          (w2 (aref (viv-gpu-code gpu) (+ base 2)))
          (w3 (aref (viv-gpu-code gpu) (+ base 3)))
          (tp (logior (logand (ash w2 -30) 3) (ash (logand (ash w1 -21) 1) 2)))
@@ -263,7 +263,7 @@
   "Execute 32-bit atomic memory operation OP."
   (declare (type viv-gpu gpu) (type u8 op dst-use dst-amode dst-reg dst-comps))
   (let* ((base (* (viv-gpu-pc gpu) 4))
-         (w1 (aref (viv-gpu-code gpu) (+ base 1)))
+         (w1 (aref (viv-gpu-code gpu) (1+ base)))
          (w2 (aref (viv-gpu-code gpu) (+ base 2)))
          (w3 (aref (viv-gpu-code gpu) (+ base 3)))
          (tp (logior (logand (ash w2 -30) 3) (ash (logand (ash w1 -21) 1) 2)))
@@ -349,7 +349,7 @@
 (definsn vivante dst "0 .... dcomps:4 dreg:7 dam:3 du:1 sat:1 cc:5 000100"
   (:asm "dst")
   (let* ((base (* (viv-gpu-pc cpu) 4))
-         (w1 (aref (viv-gpu-code cpu) (+ base 1)))
+         (w1 (aref (viv-gpu-code cpu) (1+ base)))
          (w2 (aref (viv-gpu-code cpu) (+ base 2)))
          (w3 (aref (viv-gpu-code cpu) (+ base 3)))
          (s0-reg (logand (ash w1 -12) #x1FF))
@@ -393,7 +393,7 @@
 (definsn vivante load "0 .... dcomps:4 dreg:7 dam:3 du:1 sat:1 cc:5 110010"
   (:asm "load")
   (let* ((base (* (viv-gpu-pc cpu) 4))
-         (w1 (aref (viv-gpu-code cpu) (+ base 1)))
+         (w1 (aref (viv-gpu-code cpu) (1+ base)))
          (w2 (aref (viv-gpu-code cpu) (+ base 2)))
          (s0-reg (logand (ash w1 -12) #x1FF))
          (s0-swiz (logand (ash w1 -22) #xFF))
@@ -410,7 +410,7 @@
 (definsn vivante store "0 .... dcomps:4 dreg:7 dam:3 du:1 sat:1 cc:5 110011"
   (:asm "store")
   (let* ((base (* (viv-gpu-pc cpu) 4))
-         (w1 (aref (viv-gpu-code cpu) (+ base 1)))
+         (w1 (aref (viv-gpu-code cpu) (1+ base)))
          (w2 (aref (viv-gpu-code cpu) (+ base 2)))
          (w3 (aref (viv-gpu-code cpu) (+ base 3)))
          (s0-reg (logand (ash w1 -12) #x1FF))

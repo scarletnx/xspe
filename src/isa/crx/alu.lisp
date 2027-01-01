@@ -371,7 +371,7 @@
              (b (crx-sign32 (crx-read-gpr-w rs ,width) ,width)))
          (declare (type (signed-byte 64) a b))
          (when (> b a) (crx-write-gpr-w rd ,width (crx-read-gpr-w rs ,width)))))
-     (defcrx ,(intern (format nil "~:@(~A-MINS~)" prefix)) ,(format nil "00110000 00001000 ~8,'0B rs:4 rd:4" (+ base 1))
+     (defcrx ,(intern (format nil "~:@(~A-MINS~)" prefix)) ,(format nil "00110000 00001000 ~8,'0B rs:4 rd:4" (1+ base))
        (:asm "mins" rs rd)
        (let ((a (crx-sign32 (crx-read-gpr-w rd ,width) ,width))
              (b (crx-sign32 (crx-read-gpr-w rs ,width) ,width)))

@@ -48,7 +48,7 @@
                   (aac :cpu 7339 :p99 10960))      ; a 48 kHz stereo LC frame
   :on-mode ((:one-thread :never-waits t)
             (:slice-threads :never-waits t)
-            (:frame-threads :issue t :gives frame-done :delay-packets (- threads 1))))
+            (:frame-threads :issue t :gives frame-done :delay-packets (1- threads))))
 
 (defhostcmd ffmpeg receive-frame
   :kind :sync :on :cpu :takes decoded :reads (decoder) :writes (picture)

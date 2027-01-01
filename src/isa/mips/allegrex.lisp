@@ -88,9 +88,9 @@
 ;; assembler takes the fields, not GNU as's size). An INS whose msb is below its lsb is UNPREDICTABLE
 ;; [MIPS32R2]; the Allegrex's mask is then the msb's, shifted down and up by lsb ([PPSSPP] ins).
 (defmips ext (:only :allegrex) (:asm "ext" rt rs sa rd) (:doc "Extract Bit Field")
-  (set-reg gpr rt (logand (ash (wrap 32 (reg gpr rs)) (- sa)) (- (ash 1 (+ rd 1)) 1))))
+  (set-reg gpr rt (logand (ash (wrap 32 (reg gpr rs)) (- sa)) (- (ash 1 (1+ rd)) 1))))
 (defmips ins (:only :allegrex) (:asm "ins" rt rs sa rd) (:doc "Insert Bit Field")
-  (let* ((src (ash (- (ash 1 (+ rd 1)) 1) (- sa)))
+  (let* ((src (ash (- (ash 1 (1+ rd)) 1) (- sa)))
          (dst (wrap 32 (ash src sa))))
     (set-reg gpr rt (logior (logand (wrap 32 (reg gpr rt)) (logxor dst #xFFFFFFFF))
                             (wrap 32 (ash (logand (wrap 32 (reg gpr rs)) src) sa))))))

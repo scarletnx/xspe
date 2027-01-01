@@ -20,7 +20,7 @@
                 (declare (type (integer 0 64) to))
                 (loop for i from held below to do
                   (setf (vdp1-loops-at i x) x (vdp1-loops-at i y) y (vdp1-loops-at i before) (vdp1-before p))
-                  (setq x (+ x 1)))
+                  (setq x (1+ x)))
                 (setq held to)
                 (when (= held 64) (vdp1-loops-run p 64) (setq held 0))))))
         (when (> held 0) (vdp1-loops-run p held))))

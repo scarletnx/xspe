@@ -131,7 +131,7 @@
   (declare (type u32 off base count stride miss))
   (if (and (>= off base)
            (< off (+ base (* stride count)))
-           (= (logand (- off base) (- stride 1)) 0))
+           (= (logand (- off base) (1- stride)) 0))
       (floor (- off base) stride)
       miss))
 

@@ -154,7 +154,7 @@
     ;; Priced out when host has no threads (handoff >= 100ms) or only 1 core
     (when (or (<= cores 1) (>= handoff 100000000))
       (return-from cc-rt-thread-cost #xFFFFFFFFFFFFFFFF))
-    (let* ((waves (floor (+ n (- cores 1)) cores))
+    (let* ((waves (floor (+ n (1- cores)) cores))
            (par-work (cc-rt-sat-mul waves work-ns))
            (sw-cost (cc-rt-sat-mul switches handoff))
            (oversub (if (> n cores)
@@ -164,7 +164,7 @@
            ;; Contention cost scales with contend-permille and active thread count
            (cont-base (cc-rt-sat-mul (cc-rt-sat-mul switches contend-permille)
                                      (cc-rt-sat-add (ccrt-kernel-wait-ns tbl) handoff)))
-           (cont-cost (floor (cc-rt-sat-mul cont-base (if (> n 1) (- n 1) 0)) 1000)))
+           (cont-cost (floor (cc-rt-sat-mul cont-base (if (> n 1) (1- n) 0)) 1000)))
       (declare (type u32 waves) (type u64 par-work sw-cost oversub cont-base cont-cost))
       (cc-rt-sat-add (cc-rt-sat-add par-work sw-cost)
                      (cc-rt-sat-add oversub cont-cost)))))
@@ -179,18 +179,18 @@
       (return-from cc-rt-hybrid-cost #xFFFFFFFFFFFFFFFF))
     ;; Fibers per worker execute cooperatively with cheap user-space switches; only cross-worker
     ;; wakeups (~switches / fpw, at least 1 if switches > 0) pay kernel handoff.
-    (let* ((fpw (floor (+ tasks (- workers 1)) workers))
+    (let* ((fpw (floor (+ tasks (1- workers)) workers))
            (par-work (cc-rt-sat-mul fpw work-ns))
            ;; Intra-worker switches stay in user space; cross-worker switches scale with (workers-1)/tasks
            (xsw (if (= switches 0) 0
-                    (max 1 (floor (* switches (- workers 1)) (max 1 tasks)))))
+                    (max 1 (floor (* switches (1- workers)) (max 1 tasks)))))
            (isw (if (>= switches xsw) (- switches xsw) 0))
            (sw-cost (cc-rt-sat-add (cc-rt-sat-mul isw (ccrt-fiber-switch-ns tbl))
                                    (cc-rt-sat-mul xsw handoff)))
            ;; Contention only among the W active OS workers (not all M fibers!)
            (cont-base (cc-rt-sat-mul (cc-rt-sat-mul xsw contend-permille)
                                      (cc-rt-sat-add (ccrt-kernel-wait-ns tbl) handoff)))
-           (cont-cost (floor (cc-rt-sat-mul cont-base (- workers 1)) 1000)))
+           (cont-cost (floor (cc-rt-sat-mul cont-base (1- workers)) 1000)))
       (declare (type u32 fpw xsw isw) (type u64 par-work sw-cost cont-base cont-cost))
       (cc-rt-sat-add (cc-rt-sat-add par-work sw-cost) cont-cost))))
 
@@ -213,7 +213,7 @@
       (when (< tcost best-cost)
         (setq best-mode +cc-exec-thread+ best-w n best-fpw 1 best-cost tcost))
       ;; Search all legal M:N hybrid worker counts W in [2 .. min(n-1, cores)]
-      (let ((w-max (min (- n 1) cores)))
+      (let ((w-max (min (1- n) cores)))
         (declare (type u32 w-max))
         (when (>= w-max 2)
           (let ((w 2))
@@ -224,9 +224,9 @@
                 (when (< hcost best-cost)
                   (setq best-mode +cc-exec-hybrid+
                         best-w w
-                        best-fpw (floor (+ n (- w 1)) w)
+                        best-fpw (floor (+ n (1- w)) w)
                         best-cost hcost)))
-              (setq w (+ w 1))))))
+              (setq w (1+ w))))))
       (cc-rt-pack-exec best-mode best-w best-fpw))))
 
 (defun cc-rt-pick-cluster (tbl role)
@@ -238,7 +238,7 @@
       (return-from cc-rt-pick-cluster 0))
     (cond
       ((= role +cc-role-latency+) (aref (ccrt-cl-id tbl) 0))
-      ((= role +cc-role-io-wait+) (aref (ccrt-cl-id tbl) (- nc 1)))
+      ((= role +cc-role-io-wait+) (aref (ccrt-cl-id tbl) (1- nc)))
       ;; Compute workers prefer performance cluster (cluster 1 if 3+ heterogeneous tiers with a 1-core prime,
       ;; else cluster 0)
       ((and (>= nc 3) (<= (aref (ccrt-cl-cores tbl) 0) 1))
@@ -368,7 +368,7 @@
         (declare (type u64 c))
         (when (< c best-cost)
           (setq best m best-cost c)))
-      (setq m (+ m 1)))
+      (setq m (1+ m)))
     best))
 
 (defun cc-rt-lock-cost (tbl mech contend-permille waiters fiber-only-p)
@@ -447,7 +447,7 @@
                        (floor (cc-rt-sat-add (cc-rt-sat-mul 15 old-p) obs-wait-ns) 16)))))
     (setf (aref (ccrs-ewma-wait-ns st) s) ew
           (aref (ccrs-ewma-p99-ns st) s) ep
-          (aref (ccrs-samples st) s) (if (< cnt #xFFFFFFFF) (+ cnt 1) cnt))
+          (aref (ccrs-samples st) s) (if (< cnt #xFFFFFFFF) (1+ cnt) cnt))
     (let ((pick (cc-rt-pick-sync tbl ew ep ready-fibers waiters late-weight fd-mux-p))
           (prev (aref (ccrs-last-sync st) s)))
       (declare (type u32 pick prev))
@@ -467,7 +467,7 @@
                  (floor (+ (* 3 (aref (ccrs-ewma-contend st) s)) sample) 4))))
     (declare (type u32 s sample cnt ec))
     (setf (aref (ccrs-ewma-contend st) s) ec
-          (aref (ccrs-samples st) s) (if (< cnt #xFFFFFFFF) (+ cnt 1) cnt))
+          (aref (ccrs-samples st) s) (if (< cnt #xFFFFFFFF) (1+ cnt) cnt))
     (let ((pick (cc-rt-pick-lock tbl ec waiters fiber-only-p))
           (prev (aref (ccrs-last-lock st) s)))
       (declare (type u32 pick prev))

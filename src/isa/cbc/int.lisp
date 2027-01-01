@@ -47,11 +47,11 @@
   (dst w (logxor (src w ra) (src w rb))))
 ;; the count modulo W, where C leaves a count of W or more undefined
 (defcbcw shl #x0B :dab (:asm "shl" rd ra rb) (:doc "Shift left")
-  (dst w (ash (src w ra) (logand (reg gpr rb) (- w 1)))))
+  (dst w (ash (src w ra) (logand (reg gpr rb) (1- w)))))
 (defcbcw shru #x0C :dab (:asm "shru" rd ra rb) (:doc "Shift right, zeros in")
-  (dst w (ash (src w ra) (- (logand (reg gpr rb) (- w 1))))))
+  (dst w (ash (src w ra) (- (logand (reg gpr rb) (1- w))))))
 (defcbcw shrs #x0D :dab (:asm "shrs" rd ra rb) (:doc "Shift right, the sign in")
-  (dst w (ash (ssrc w ra) (- (logand (reg gpr rb) (- w 1))))))
+  (dst w (ash (ssrc w ra) (- (logand (reg gpr rb) (1- w))))))
 
 ;;; ---- comparisons ([C23] 6.5.8, 6.5.9): 1 or 0 ---------------------------------------------
 

@@ -124,7 +124,7 @@
 (defmacro mx-mme-group (ch)
   `(let ((g (aref *mx-mme-group* ,ch)))
      (declare (type (unsigned-byte 32) g))
-     (if (= g 0) ,ch (- g 1))))
+     (if (= g 0) ,ch (1- g))))
 (defmacro mx-mme-code (ch pc) `(aref *mx-mme-code* (+ (* (mx-mme-group ,ch) +mme-code-words+) (logand ,pc +mme-code-mask+))))
 (defmacro mx-mme-start (ch i)
   `(aref *mx-mme-start* (+ (* (mx-mme-group ,ch) +mme-starts+) (logand ,i +mme-starts-mask+))))

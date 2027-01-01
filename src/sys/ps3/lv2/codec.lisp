@@ -183,7 +183,7 @@
   (declare (type (unsigned-byte 32) slot code) (ignore code))
   (let* ((in (spu-reg-word slot 3)) (consumed (spu-reg-word slot 4)) (out-bytes (spu-reg-word slot 5))
          (pcm (spu-reg-word slot 6)) (h (codec-decoder slot (spu-reg-word slot 9)))
-         (len (codec-mp3-length (codec-ls-byte slot (+ in 1)) (codec-ls-byte slot (+ in 2)))))
+         (len (codec-mp3-length (codec-ls-byte slot (1+ in)) (codec-ls-byte slot (+ in 2)))))
     (declare (type (unsigned-byte 32) len))
     (cond ((< h 0) (codec-refuse slot 0 h))
           ((or (/= (codec-ls-byte slot in) #xFF) (= len 0)) (codec-refuse slot 1 0))

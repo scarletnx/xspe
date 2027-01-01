@@ -170,7 +170,7 @@ integer; or a u32 form, of which the field takes its low bits."
          (stride-a (- (nvrm-3d-b197-index '(set-color-target-a 1)) base-a))
          (base-cc (nvrm-3d-b197-index '(set-color-compression 0)))
          (stride-cc (- (nvrm-3d-b197-index '(set-color-compression 1)) base-cc)))
-    (unless (and (= (nvrm-3d-b197-index '(set-color-target-b 0)) (+ base-a 1))
+    (unless (and (= (nvrm-3d-b197-index '(set-color-target-b 0)) (1+ base-a))
                  (= (nvrm-3d-b197-index '(set-color-target-width 0)) (+ base-a 2))
                  (= (nvrm-3d-b197-index '(set-color-target-height 0)) (+ base-a 3))
                  (= (nvrm-3d-b197-index '(set-color-target-format 0)) (+ base-a 4))

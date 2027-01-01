@@ -146,7 +146,7 @@
         (t (mem-write 32 out #xFFFFFFFF :le)
            (let ((used 0) (free +a3d-objects+))
              (dotimes (i +a3d-objects+)
-               (if (/= (aref *a3d-ids* i) 0) (setq used (+ used 1)) (when (= free +a3d-objects+) (setq free i))))
+               (if (/= (aref *a3d-ids* i) 0) (setq used (1+ used)) (when (= free +a3d-objects+) (setq free i))))
              (if (or (>= used *a3d-max*) (= free +a3d-objects+))
                  +a3d-resources+
                  (progn (setq *a3d-next* (wrap 32 (+ *a3d-next* 1)))
@@ -401,7 +401,7 @@
   (cond ((not (a3d-port-p id)) +a3d-port+)
         (t (when (/= status 0) (mem-write 32 status 1 :le))
            (when (and (/= desc 0) (/= size 0))
-             (let ((tmp (+ (a3d-texts) 224)) (n (min (- size 1) 10)))
+             (let ((tmp (+ (a3d-texts) 224)) (n (min (1- size) 10)))
                (dotimes (i n) (mem-write 8 (+ desc i) (mem-read 8 (+ tmp i))))
                (mem-write 8 (+ desc n) 0)))
            0)))
@@ -431,12 +431,12 @@
                  (progn (when (/= out 0) (mem-write 64 out #xFFFFFFFF :le)) #xFFFFFFFD)
                  (let ((k (+ (* 8 (wrap 32 type)) s)))
                    (setf (aref *a3d-reports* k) fn)
-                   (when (/= out 0) (mem-write 64 out (+ k 1) :le))
+                   (when (/= out 0) (mem-write 64 out (1+ k) :le))
                    0))))))
 (defhle "libSceAudio3d" "sceAudio3dReportUnregisterHandler" :ret :i32 :args ((h :u64))
-  (if (or (< h 1) (> h 32) (= (aref *a3d-reports* (- h 1)) 0))
+  (if (or (< h 1) (> h 32) (= (aref *a3d-reports* (1- h)) 0))
       #xFFFFFFFF
-      (progn (setf (aref *a3d-reports* (- h 1)) 0) 0)))
+      (progn (setf (aref *a3d-reports* (1- h)) 0) 0)))
 
 ;;; ---- AudioOut ports through the library ------------------------------------------------------------------
 ;;; (port user type index len freq param): the port open, a type >= 0, LEN the port's grain; then an

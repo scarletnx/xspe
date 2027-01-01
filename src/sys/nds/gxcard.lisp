@@ -136,7 +136,7 @@
       (unless (and (= (aref *gx-card-col* i) (aref (gx-col p) i)) (= (aref *gx-card-dep* i) (aref (gx-dep p) i))
                    (= (aref *gx-card-att* i) (aref (gx-att p) i)))
         (when (= n 0) (setq first i))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     (host-write-string "nds: raster check, picture ") (host-write-udec *gx-card-frames*)
     (if (= n 0)
         (host-write-string ": equal")

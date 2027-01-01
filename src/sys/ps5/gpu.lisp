@@ -65,7 +65,7 @@
   (declare (type u32 what lo hi ud))
   (let ((a (wrap 32 (logior (ash lo 8) (ash (logand hi #xFF) 40)))) (g *lvp*))
     (say-on 3 "gpu:   ") (case what (0 (say-on 3 "GS")) (1 (say-on 3 "PS")) (otherwise (say-on 3 "CS")))
-    (say 3 " at " (hex a 8) " user data " (hex (pm4-reg g ud) 8) " " (hex (pm4-reg g (+ ud 1)) 8)
+    (say 3 " at " (hex a 8) " user data " (hex (pm4-reg g ud) 8) " " (hex (pm4-reg g (1+ ud)) 8)
          " " (hex (pm4-reg g (+ ud 2)) 8) " " (hex (pm4-reg g (+ ud 3)) 8))
     (unless (or (= a 0) (dotimes (i *gpu-said-n* nil) (when (= (aref *gpu-said* i) a) (return t))))
       (when (< *gpu-said-n* 32) (setf (aref *gpu-said* *gpu-said-n*) a) (setq *gpu-said-n* (+ *gpu-said-n* 1)))
@@ -97,7 +97,7 @@
 (defun gpu-rdna-derive-image (g u img base)
   "gfx10 T#/S# at IMG[BASE..BASE+11] into texture/sampler U of G -> SW_MODE + 1 or 0"
   (declare (type gfx g) (type u8 u) (type (simple-array u32 (192)) img) (type u32 base))
-  (let* ((t1 (aref img (+ base 1))) (sw (ldb (byte 5 20) (aref img (+ base 3))))
+  (let* ((t1 (aref img (1+ base))) (sw (ldb (byte 5 20) (aref img (+ base 3))))
          (sw-ok (if (or (= sw 0) (= sw isa.rdna:+tile-mode-render-target+) (= sw isa.rdna:+tile-mode-std-256b+)
                         (= sw isa.rdna:+tile-mode-std-4kb+) (= sw isa.rdna:+tile-mode-std-64kb+))
                     1 0)))
@@ -107,7 +107,7 @@
 (defun gpu-walk (lvp w pgm user n ngg)
   "walk the RDNA program at PGM with N user SGPRs from USER (NGG 1 for ES/GS vertex stage) -> 1 or 0"
   (declare (type lvp lvp) (type isel:gcn-walk w) (type u32 pgm user n ngg))
-  (let ((address (wrap 32 (ash (logior (pm4-reg lvp pgm) (ash (ldb (byte 8 0) (pm4-reg lvp (+ pgm 1))) 32)) 8))))
+  (let ((address (wrap 32 (ash (logior (pm4-reg lvp pgm) (ash (ldb (byte 8 0) (pm4-reg lvp (1+ pgm))) 32)) 8))))
     (declare (type u32 address))
     (when (= address 0) (return-from gpu-walk 0))
     (dotimes (i 128) (setf (aref (isel:gw-sgpr w) i) 0))

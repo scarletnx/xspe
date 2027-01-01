@@ -129,7 +129,7 @@
             (declare (type (unsigned-byte 32) idx))
             (setf (aref (pcov-bit-keys c) idx) key
                   (aref (pcov-bit-mods c) idx) h
-                  (pcov-bit-count c) (+ idx 1))))
+                  (pcov-bit-count c) (1+ idx))))
         h))))
 
 (defun present-cov-resolve-fs (p n-ct ct-kinds cov-to-col cov-ct)
@@ -163,7 +163,7 @@
             (declare (type (unsigned-byte 32) idx))
             (setf (aref (pcov-res-keys c) idx) key
                   (aref (pcov-res-mods c) idx) h
-                  (pcov-res-count c) (+ idx 1))))
+                  (pcov-res-count c) (1+ idx))))
         h))))
 
 (defun present-cov-set-sample-pos (s q pos-byte)
@@ -387,8 +387,8 @@
                                               (vk-value VK_IMAGE_ASPECT_COLOR_BIT) 1 1)))
                 (declare (type (unsigned-byte 64) tv))
                 (when (= tv 0) (return-from present-cov-draw 0))
-                (present-vkcache-set-unit (+ i 1) tv smp (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
-                (setq bind-mask (logior bind-mask (ash 1 (+ i 1)))))))
+                (present-vkcache-set-unit (1+ i) tv smp (vk-value VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
+                (setq bind-mask (logior bind-mask (ash 1 (1+ i)))))))
           ;; Stage 22-word params block for set 1 binding 2 (active GCN/uniform binding window)
           (let ((pbytes (present-gcn-data-bytes)))
             (declare (type (unsigned-byte 32) pbytes))

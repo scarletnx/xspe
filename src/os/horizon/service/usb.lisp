@@ -181,7 +181,7 @@
     (declare (type (unsigned-byte 32) idx))
     (if (= idx usb-str-max)
         (progn (out-put out-raw 1 0) rc-out-of-resource)
-        (progn (setf (aref *usb-str-used* idx) 1) (out-put out-raw 1 (+ idx 1)) rc-ok))))
+        (progn (setf (aref *usb-str-used* idx) 1) (out-put out-raw 1 (1+ idx)) rc-ok))))
 
 (defun usb-ds-del-string (idx)
   (declare (type (signed-byte 32) idx))

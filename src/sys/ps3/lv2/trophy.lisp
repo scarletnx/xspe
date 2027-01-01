@@ -99,11 +99,11 @@
 
 (defun trophy-context-ok (id)
   (declare (type (unsigned-byte 32) id))
-  (and (>= id 1) (<= id trophy-max) (/= (aref *trophy-context* (- id 1)) 0)))
+  (and (>= id 1) (<= id trophy-max) (/= (aref *trophy-context* (1- id)) 0)))
 
 (defun trophy-handle-ok (id)
   (declare (type (unsigned-byte 32) id))
-  (and (>= id 1) (<= id trophy-max) (/= (aref *trophy-handle* (- id 1)) 0)))
+  (and (>= id 1) (<= id trophy-max) (/= (aref *trophy-handle* (1- id)) 0)))
 
 (defun trophy-check (context handle)
   "CELL_OK when CONTEXT and HANDLE are known to an initialised library"
@@ -150,13 +150,13 @@
                     (setf (aref *trophy-comm* (+ (* slot 16) 9)) 95
                           (aref *trophy-comm* (+ (* slot 16) 10)) (+ 48 (floor num 10))
                           (aref *trophy-comm* (+ (* slot 16) 11)) (+ 48 (mod num 10))))
-                  (mem-write 32 context (+ slot 1))
+                  (mem-write 32 context (1+ slot))
                   cell_ok))))))
 
 (defhle "sceNpTrophy" "sceNpTrophyDestroyContext" ((context u32))
   (cond ((= *trophy-init* 0) sce_np_trophy_error_not_initialized)
         ((not (trophy-context-ok context)) sce_np_trophy_error_unknown_context)
-        (t (setf (aref *trophy-context* (- context 1)) 0) cell_ok)))
+        (t (setf (aref *trophy-context* (1- context)) 0) cell_ok)))
 
 (defhle "sceNpTrophy" "sceNpTrophyCreateHandle" ((handle u32))
   (cond
@@ -169,13 +169,13 @@
        (if (= slot trophy-max)
            sce_np_trophy_error_exceeds_max
            (progn (setf (aref *trophy-handle* slot) 1)
-                  (mem-write 32 handle (+ slot 1))
+                  (mem-write 32 handle (1+ slot))
                   cell_ok))))))
 
 (defhle "sceNpTrophy" "sceNpTrophyDestroyHandle" ((handle u32))
   (cond ((= *trophy-init* 0) sce_np_trophy_error_not_initialized)
         ((not (trophy-handle-ok handle)) sce_np_trophy_error_unknown_handle)
-        (t (setf (aref *trophy-handle* (- handle 1)) 0) cell_ok)))
+        (t (setf (aref *trophy-handle* (1- handle)) 0) cell_ok)))
 
 (defhle "sceNpTrophy" "sceNpTrophyAbortHandle" ((handle u32))
   (cond ((= *trophy-init* 0) sce_np_trophy_error_not_initialized)
@@ -191,7 +191,7 @@
      (declare (type (unsigned-byte 32) i r))
      (loop while (and (= r 0) (<= (+ i ,(length lit)) ,end)) do
        (when (guest-bytes= (+ *trophy-sfm* i) ,lit) (setq r (+ i ,(length lit))))
-       (setq i (+ i 1)))
+       (setq i (1+ i)))
      r))
 
 (defun trophy-byte (i)
@@ -203,9 +203,9 @@
   (declare (type (unsigned-byte 32) at end))
   (let ((i at) (neg 0) (v 0) (k 0))
     (declare (type (unsigned-byte 32) i neg k) (type (signed-byte 32) v))
-    (when (and (< i end) (= (trophy-byte i) 45)) (setq neg 1 i (+ i 1)))
+    (when (and (< i end) (= (trophy-byte i) 45)) (setq neg 1 i (1+ i)))
     (loop while (and (< i end) (< k 6) (>= (trophy-byte i) 48) (<= (trophy-byte i) 57)) do
-      (setq v (+ (* v 10) (- (trophy-byte i) 48)) i (+ i 1) k (+ k 1)))
+      (setq v (+ (* v 10) (- (trophy-byte i) 48)) i (1+ i) k (1+ k)))
     (if (= neg 1) (- 0 v) v)))
 
 (defun trophy-grade-of (c)
@@ -233,8 +233,8 @@
                 (declare (type (signed-byte 32) pid))
                 (setf (aref *trophy-grade* id) (if (= ta 0) 0 (trophy-grade-of (trophy-byte ta)))
                       (aref *trophy-hidden* id) (if (and (/= ha 0) (= (trophy-byte ha) 121)) 1 0)
-                      (aref *trophy-pid* id) (if (or (< pid 0) (>= pid trophy-id-max)) 0 (+ pid 1)))
-                (setq n (max n (+ id 1)))))
+                      (aref *trophy-pid* id) (if (or (< pid 0) (>= pid trophy-id-max)) 0 (1+ pid)))
+                (setq n (max n (1+ id)))))
           (setq p end))))
     (if (= bad 1) -1 n)))
 
@@ -258,7 +258,7 @@
   (declare (type (unsigned-byte 32) from end dst max))
   (let ((i from) (o 0))
     (declare (type (unsigned-byte 32) i o))
-    (loop while (and (< i end) (< (+ o 1) max)) do
+    (loop while (and (< i end) (< (1+ o) max)) do
       (let ((c (trophy-byte i)) (a (+ *trophy-sfm* i)))
         (declare (type (unsigned-byte 32) c a))
         (cond ((and (= c 38) (guest-bytes= a "&amp;")) (mem-write 8 (+ dst o) 38) (setq i (+ i 5)))
@@ -266,8 +266,8 @@
               ((and (= c 38) (guest-bytes= a "&gt;")) (mem-write 8 (+ dst o) 62) (setq i (+ i 4)))
               ((and (= c 38) (guest-bytes= a "&quot;")) (mem-write 8 (+ dst o) 34) (setq i (+ i 6)))
               ((and (= c 38) (guest-bytes= a "&apos;")) (mem-write 8 (+ dst o) 39) (setq i (+ i 6)))
-              (t (mem-write 8 (+ dst o) c) (setq i (+ i 1))))
-        (setq o (+ o 1))))
+              (t (mem-write 8 (+ dst o) c) (setq i (1+ i))))
+        (setq o (1+ o))))
     (mem-write 8 (+ dst o) 0)))
 
 ;; (trophy-copy-child from end open close dst max): the text between the first OPEN and CLOSE (string
@@ -294,7 +294,7 @@
                  (guest-copy (+ dst k) *boot-dir* *boot-dir-len*)
                  (fs-put-literal dst (+ k *boot-dir-len*) "/TROPDIR/")))))
     (declare (type (unsigned-byte 32) n))
-    (dotimes (i 12) (mem-write 8 (+ dst n i) (aref *trophy-comm* (+ (* (- context 1) 16) i))))
+    (dotimes (i 12) (mem-write 8 (+ dst n i) (aref *trophy-comm* (+ (* (1- context) 16) i))))
     (let ((m (fs-put-literal dst (+ n 12) "/TROPHY.TRP")))
       (declare (type (unsigned-byte 32) m))
       (mem-write 8 (+ dst m) 0)
@@ -319,9 +319,9 @@
         (declare (type (unsigned-byte 32) e))
         (cond ((and (guest-bytes= e "TROP_") (= (mem-read 8 (+ e 5)) d1) (= (mem-read 8 (+ e 6)) d2)
                     (guest-bytes= (+ e 7) ".SFM") (= (mem-read 8 (+ e 11)) 0))
-               (setq lang (+ i 1)))
-              ((and (guest-bytes= e "TROP.SFM") (= (mem-read 8 (+ e 8)) 0)) (setq trop (+ i 1)))
-              ((and (guest-bytes= e "TROPCONF.SFM") (= (mem-read 8 (+ e 12)) 0)) (setq conf (+ i 1))))))
+               (setq lang (1+ i)))
+              ((and (guest-bytes= e "TROP.SFM") (= (mem-read 8 (+ e 8)) 0)) (setq trop (1+ i)))
+              ((and (guest-bytes= e "TROPCONF.SFM") (= (mem-read 8 (+ e 12)) 0)) (setq conf (1+ i))))))
     (cond ((/= lang 0) lang) ((/= trop 0) trop) (t conf))))
 
 (defun trophy-load (cpu fd w path len)
@@ -347,7 +347,7 @@
           (lib:say 1 "trophy: " (text path len) " has none of TROP_XX.SFM, TROP.SFM and TROPCONF.SFM: "
                    "SCE_NP_TROPHY_ERROR_ILLEGAL_UPDATE")
           (return-from trophy-load sce_np_trophy_error_illegal_update))
-        (let* ((ent (+ b (* (- k 1) trp-entry-size)))
+        (let* ((ent (+ b (* (1- k) trp-entry-size)))
                (off (mem-read 64 (+ ent 32))) (size (mem-read 64 (+ ent 40))))
           (declare (type (unsigned-byte 32) ent) (type (unsigned-byte 64) off size))
           (unless (and (<= size trophy-sfm-max) (trophy-read cpu fd off b size w))
@@ -416,7 +416,7 @@
     (declare (type (unsigned-byte 32) n k))
     (cond ((< step 4) (logior sce_np_trophy_status_processing_setup (ash step 8) (ash 3 32)))
           ((< step (+ 4 n))
-           (logior sce_np_trophy_status_processing_progress (ash (- step 4) 8) (ash (- n 1) 32)))
+           (logior sce_np_trophy_status_processing_progress (ash (- step 4) 8) (ash (1- n) 32)))
           ((< step (+ 4 n k 1))
            (logior sce_np_trophy_status_processing_finalize (ash (- step 4 n) 8) (ash k 32)))
           (t sce_np_trophy_status_processing_complete))))
@@ -449,7 +449,7 @@
               (setq *trophy-step* 0 code cell_ok))
              (t
               (let ((s *trophy-step*))
-                (setq *trophy-step* (+ s 1))
+                (setq *trophy-step* (1+ s))
                 (trophy-call-step cpu thunk s)
                 (return-from hle nil)))))
        (when (= *trophy-step* 0)
@@ -488,7 +488,7 @@
   (declare (type (unsigned-byte 32) id))
   (let ((link (aref *trophy-pid* id)) (all 1))
     (declare (type (unsigned-byte 32) link all))
-    (if (or (= link 0) (/= (aref *trophy-unlocked* (- link 1)) 0))
+    (if (or (= link 0) (/= (aref *trophy-unlocked* (1- link)) 0))
         0
         (progn
           (dotimes (j *trophy-n*)
@@ -502,7 +502,7 @@
 
 (defun trophy-registered (context)
   (declare (type (unsigned-byte 32) context))
-  (= (aref *trophy-context* (- context 1)) 2))
+  (= (aref *trophy-context* (1- context)) 2))
 
 ;; PLATINUM-ID gets the platinum the unlock completes, else SCE_NP_TROPHY_INVALID_TROPHY_ID
 (defhle "sceNpTrophy" "sceNpTrophyUnlockTrophy" ((context u32) (handle u32) (trophy-id s32) (platinum-id u32))
@@ -516,9 +516,9 @@
           (t (trophy-unlock trophy-id)
              (let ((plat (trophy-platinum-earned trophy-id)))
                (declare (type (unsigned-byte 32) plat))
-               (when (/= plat 0) (trophy-unlock (- plat 1)))
+               (when (/= plat 0) (trophy-unlock (1- plat)))
                (when (/= platinum-id 0)
-                 (mem-write 32 platinum-id (if (= plat 0) sce_np_trophy_invalid_trophy_id (- plat 1))))
+                 (mem-write 32 platinum-id (if (= plat 0) sce_np_trophy_invalid_trophy_id (1- plat))))
                cell_ok)))))
 
 ;; SceNpTrophyGameDetails: five counts, title[128], description[1024], reserved[4]; SceNpTrophyGameData:
@@ -618,7 +618,7 @@
           (t (let ((unlocked 0))
                (declare (type (unsigned-byte 32) unlocked))
                (dotimes (i *trophy-n*)
-                 (when (/= (aref *trophy-unlocked* i) 0) (setq unlocked (+ unlocked 1))))
+                 (when (/= (aref *trophy-unlocked* i) 0) (setq unlocked (1+ unlocked))))
                (mem-write 32 percentage (if (= *trophy-n* 0) 0 (floor (* unlocked 100) *trophy-n*)))
                cell_ok)))))
 

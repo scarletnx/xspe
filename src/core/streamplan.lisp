@@ -229,18 +229,18 @@
     ;; Also handles partial VRAM pressure where full batch exceeds vram-free but a slice fits!
     (when (and (= splittable 1) (> items 1) (= cpu-ok 1)
                (= (sp-rt-domain-legal-p tbl gpu-dom op-kind 0 0 0 0) 1))
-      (let* ((max-gpu-items (cond ((= vram-bytes 0) (- items 1))
-                                  ((>= vram-free vram-bytes) (- items 1))
+      (let* ((max-gpu-items (cond ((= vram-bytes 0) (1- items))
+                                  ((>= vram-free vram-bytes) (1- items))
                                   (t (let ((cap-n (floor (pp-rt-sat-mul items vram-free) vram-bytes)))
                                        (declare (type u64 cap-n))
-                                       (if (>= cap-n items) (- items 1) cap-n))))))
+                                       (if (>= cap-n items) (1- items) cap-n))))))
         (declare (type u64 max-gpu-items))
         (when (>= max-gpu-items 1)
           ;; Sample 7 split ratios (1/8 .. 7/8 of max-gpu-items) plus exact VRAM cap boundary: O(1) bounded!
           (dotimes (s 8)
             (let* ((g-items (if (= s 7)
                                 max-gpu-items
-                                (floor (* (+ s 1) max-gpu-items) 8)))
+                                (floor (* (1+ s) max-gpu-items) 8)))
                    (g-n (if (< g-items 1) 1 (if (> g-items max-gpu-items) max-gpu-items g-items)))
                    (c-n (- items g-n))
                    (c-bytes (floor (pp-rt-sat-mul bytes c-n) items))
@@ -327,7 +327,7 @@
                     (val (or (getf op :sync-value) 0))
                     (q   (or (getf op :queue) 0))
                     (observed nil))
-                (loop for j from (+ i 1) below n
+                (loop for j from (1+ i) below n
                       for nxt = (aref vec j)
                       do (cond
                            ((and (eq (getf nxt :op) :sync-wait)
@@ -423,7 +423,7 @@
             (dotimes (i n)
               (let ((wop (aref vec i)))
                 (when (eq (getf wop :op) :sync-wait)
-                  (loop for j from (+ i 1) below n
+                  (loop for j from (1+ i) below n
                         for cand = (aref vec j)
                         do (when (and (not (sp-sync-op-p cand))
                                       (not (eq (getf cand :stall-scope) :wide-system))
@@ -549,12 +549,12 @@
         ;; Pair-split multiplexing (including partial-VRAM spill when full batch exceeds vram-rem)
         (when (and splittable (> items 1) cpu-ok
                    (sp-aot-domain-supports-p host-name gpu-dom kind 0 0 0 nil))
-          (let ((max-g (cond ((= vram-req 0) (- items 1))
-                             ((>= vram-rem vram-req) (- items 1))
-                             (t (min (- items 1) (floor (* items vram-rem) vram-req))))))
+          (let ((max-g (cond ((= vram-req 0) (1- items))
+                             ((>= vram-rem vram-req) (1- items))
+                             (t (min (1- items) (floor (* items vram-rem) vram-req))))))
             (when (>= max-g 1)
               (dotimes (s 8)
-                (let* ((g-n (max 1 (min max-g (if (= s 7) max-g (floor (* (+ s 1) max-g) 8)))))
+                (let* ((g-n (max 1 (min max-g (if (= s 7) max-g (floor (* (1+ s) max-g) 8)))))
                        (c-n (- items g-n))
                        (c-b (floor (* bytes c-n) items))
                        (g-b (- bytes c-b))
@@ -641,7 +641,7 @@
         (dotimes (i n)
           (let* ((a (aref vec i)) (pa (gethash (getf a :id) new-pos)))
             (when pa
-              (loop for j from (+ i 1) below n
+              (loop for j from (1+ i) below n
                     for b = (aref vec j)
                     for pb = (gethash (getf b :id) new-pos)
                     when (and pb

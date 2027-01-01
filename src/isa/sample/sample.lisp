@@ -99,5 +99,5 @@
     (declare (type u64 n))
     (loop while (and (< n max-steps) (= (sample-cpu-exc cpu) +exc-none+)) do
       (sample-step cpu)
-      (setq n (+ n 1)))
+      (setq n (1+ n)))
     n))

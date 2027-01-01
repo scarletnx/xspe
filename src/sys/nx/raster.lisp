@@ -40,7 +40,7 @@
 
 (defun nxsw-read16 (ea)
   (declare (type u64 ea))
-  (logior (mx-read8 ea) (ash (mx-read8 (+ ea 1)) 8)))
+  (logior (mx-read8 ea) (ash (mx-read8 (1+ ea)) 8)))
 
 (defun nxsw-read64 (ea)
   (declare (type u64 ea))
@@ -107,7 +107,7 @@
        (case code
          ,@entries
          (otherwise
-           (setf (aref ain base) 0 (aref ain (+ base 1)) 0
+           (setf (aref ain base) 0 (aref ain (1+ base)) 0
                  (aref ain (+ base 2)) 0 (aref ain (+ base 3)) #x3F800000)))
        nil)))
 
@@ -159,7 +159,7 @@
                       (insn (logior (mx-read32 pc) (ash (mx-read32 (+ pc 4)) 32))))
                  (declare (type u64 pc insn))
                  (isa.nvsass::sm53-lane-step lane insn)
-                 (setq steps (+ steps 1))))))
+                 (setq steps (1+ steps))))))
   nil)
 
 ;;; ---- Textures ---------------------------------------------------------------------------------------
@@ -229,7 +229,7 @@
          (w (gs texture u width)) (h (gs texture u height)) (d (max 1 (gs texture u depth)))
          (bl (if (= (gs texture u layout) (gfx-code texture-layout block-linear)) 1 0))
          ;; a texture of rows has one level, and only one with depth has blocks more than a slice deep
-         (n (if (= bl 1) (min 16 (max 1 (gs texture u levels))) 1)) (base (min (gs texture u base-level) (- n 1)))
+         (n (if (= bl 1) (min 16 (max 1 (gs texture u levels))) 1)) (base (min (gs texture u base-level) (1- n)))
          (bh (logand (gs texture u tile-mode) 15))
          (bd (if (= (gs texture u kind) (gfx-code texture-kind d3)) (ash (gs texture u tile-mode) -4) 0))
          (codec (aref present::*sw-tx-codec* u)) (at (gs texture u address)) (start at))
@@ -292,7 +292,7 @@
           (when (nxsw-tex-insn-p w "TEX" "TEXS" "TLD" "TLDS" "TLD4" "TLD4S" "TXD" "TXQ" "TMML")
             (let ((tid (ldb (byte 13 36) w)))
               (declare (type u32 tid))
-              (if (> (* 4 (+ tid 1)) (gs constant-buffer idx size))
+              (if (> (* 4 (1+ tid)) (gs constant-buffer idx size))
                   (setq present::*sw-tx-unremapped* 1)
                   (let ((handle (mx-read32 (+ (gs constant-buffer idx address) (* 4 tid)))) (seen 0))
                     (declare (type u32 handle) (type u8 seen))
@@ -312,7 +312,7 @@
                       (let ((u (+ first n)))
                         (declare (type u32 u))
                         (setf (aref *nxsw-tx-handle* u) handle)
-                        (setq n (+ n 1))
+                        (setq n (1+ n))
                         (if (= (mx-derive-texture *nxsw-ch* u handle) 1)
                             (progn
                               (setf (aref present::*sw-tx-hbank* u) bank
@@ -399,7 +399,7 @@
            (need-64 (wrap 64 (* (wrap 64 nslices) slice-stride-64)))
            (bbytes (present::sw-codec-bytes codec))
            (addr (aref *nxsw-tx-level* (* 16 u)))
-           (last-sl (if (> nslices 0) (- nslices 1) 0))
+           (last-sl (if (> nslices 0) (1- nslices) 0))
            (z-last (if (= cube 1) 0 last-sl))
            (fc-last (if (= cube 1) last-sl 0))
            (fp #xCBF29CE484222325))
@@ -409,9 +409,9 @@
         (return-from nxsw-bc-prepare-unit nil))
       (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u 0 0 0 0) bbytes))
       (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u (ash bw -1) (ash bh -1) 0 0) bbytes))
-      (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u (- bw 1) (- bh 1) 0 0) bbytes))
-      (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u 0 (- bh 1) z-last fc-last) bbytes))
-      (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u (- bw 1) 0 z-last fc-last) bbytes))
+      (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u (1- bw) (1- bh) 0 0) bbytes))
+      (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u 0 (1- bh) z-last fc-last) bbytes))
+      (setq fp (nxsw-bc-fnv-block fp (nxsw-bc-block-ea u (1- bw) 0 z-last fc-last) bbytes))
       (when (= fp 0) (setq fp 1))
       (let ((slice-stride (wrap 32 slice-stride-64))
             (need (wrap 32 need-64))
@@ -513,7 +513,7 @@
   (when (/= flags 0) (present::sw-note (par-worker) present::+sw-r-tex-op+) (return-from core::shade-tex-sample 0))
   (let ((m (* 12 (par-worker))) (u 32))
     (declare (type u32 m u))
-    (unless (and (= (aref *nxsw-memo* (+ m 7)) 1) (= (aref *nxsw-memo* m) handle) (= (aref *nxsw-memo* (+ m 1)) x)
+    (unless (and (= (aref *nxsw-memo* (+ m 7)) 1) (= (aref *nxsw-memo* m) handle) (= (aref *nxsw-memo* (1+ m)) x)
                  (= (aref *nxsw-memo* (+ m 2)) y) (= (aref *nxsw-memo* (+ m 3)) z) (= (aref *nxsw-memo* (+ m 4)) lod)
                  (= (aref *nxsw-memo* (+ m 5)) lod-kind) (= (aref *nxsw-memo* (+ m 6)) dim))
       (dotimes (i 32)
@@ -523,7 +523,7 @@
                                              (bits-f32 z)
                                              lod-kind lod (vec4-bits 0 0 0 0) (vec4-bits 0 0 0 0))))
         (declare (type (unsigned-byte 128) v))
-        (setf (aref *nxsw-memo* m) handle (aref *nxsw-memo* (+ m 1)) x (aref *nxsw-memo* (+ m 2)) y (aref *nxsw-memo* (+ m 3)) z
+        (setf (aref *nxsw-memo* m) handle (aref *nxsw-memo* (1+ m)) x (aref *nxsw-memo* (+ m 2)) y (aref *nxsw-memo* (+ m 3)) z
               (aref *nxsw-memo* (+ m 4)) lod (aref *nxsw-memo* (+ m 5)) lod-kind (aref *nxsw-memo* (+ m 6)) dim
               (aref *nxsw-memo* (+ m 7)) 1)
         (dotimes (c 4) (setf (aref *nxsw-memo* (+ m 8 c)) (vec4-ref v c)))))
@@ -619,7 +619,7 @@
     ;; Generic varyings at aout[#x80..] (words 32..91) -> sw-vs-out slots 1..15
     (dotimes (k 15)
       (dotimes (c 4)
-        (setf (present:sw-vs-out w (+ k 1) c) (bits-f32 (aref aout (+ 32 (* 4 k) c)))))))
+        (setf (present:sw-vs-out w (1+ k) c) (bits-f32 (aref aout (+ 32 (* 4 k) c)))))))
   nil)
 
 (defun present:present-sw-fragment (w)

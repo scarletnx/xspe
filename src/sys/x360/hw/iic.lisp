@@ -111,7 +111,7 @@
             (when (logbitp idx pend)
               (setq best p)
               (return)))
-          (setq idx (- idx 1)))))
+          (setq idx (1- idx)))))
     best))
 
 (defun iic-signal (tid)
@@ -125,7 +125,7 @@
     (declare (type u32 sp))
     (when (< sp 16)
       (setf (aref *iic-pri-stack* (+ (* tid 16) sp)) (wrap 8 (aref *iic-task-pri* tid)))
-      (setf (aref *iic-sp* tid) (+ sp 1))))
+      (setf (aref *iic-sp* tid) (1+ sp))))
   (setf (aref *iic-task-pri* tid) (logand prio #x7C))
   nil)
 
@@ -134,7 +134,7 @@
   (let ((sp (aref *iic-sp* tid)))
     (declare (type u32 sp))
     (if (> sp 0)
-        (let ((nsp (- sp 1)))
+        (let ((nsp (1- sp)))
           (declare (type u32 nsp))
           (setf (aref *iic-sp* tid) nsp
                 (aref *iic-task-pri* tid) (aref *iic-pri-stack* (+ (* tid 16) nsp))))

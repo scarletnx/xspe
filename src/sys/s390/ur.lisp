@@ -111,7 +111,7 @@
               (setf (aref *ur-addr* u) addr (aref *ur-type* u) type (aref *ur-file* u) file
                     (aref *ur-flags* u) flags (aref *ur-sense* u) 0 (aref *ur-off* u) 0
                     (aref *ur-size* u) (if (>= file 0) (max 0 (host-file-size (wrap 32 file))) 0))
-              (setq *ur-count* (+ u 1))
+              (setq *ur-count* (1+ u))
               u)))))
 
 (defun ur-reject (u)
@@ -171,7 +171,7 @@
           (dotimes (i n) (setf (aref *con-pool* (+ at i)) (mem-read 8 (+ p i))))
           (setf (aref *rule-at* r) at (aref *rule-len* r) eq
                 (aref *reply-at* r) (+ at eq 1) (aref *reply-len* r) (- n eq 1))
-          (setq *con-rule-n* (+ r 1) *con-pool-n* (+ at n))
+          (setq *con-rule-n* (1+ r) *con-pool-n* (+ at n))
           1))))
 
 (defun con-console-addr ()
@@ -303,7 +303,7 @@
                (declare (type u8 c))
                (when (or (< c 32) (and (>= c 127) (< c 160))) (setq c 32))
                (mem-write 8 (+ *ur-buf* i) c)
-               (unless (= c 32) (setq end (+ i 1)))))
+               (unless (= c 32) (setq end (1+ i)))))
            (ur-out u end)
            (prt-move u cmd)
            +ok+))
@@ -346,14 +346,14 @@
                          (len n) (col 0))
                     (declare (type u32 n len col))
                     (dotimes (i n) (when (and (= len n) (= (mem-read 8 (+ *ur-buf* i)) 10)) (setq len i)))
-                    (setf (aref *ur-off* u) (+ off (min n (+ len 1))))
+                    (setf (aref *ur-off* u) (+ off (min n (1+ len))))
                     (dotimes (i 80) (setf (aref *css-buf* i) #x40))
                     (dotimes (i len)
                       (let ((c (mem-read 8 (+ *ur-buf* i))))
                         (declare (type u8 c))
                         (when (and (/= c 13) (< col 80))
                           (setf (aref *css-buf* col) (card-in u c))
-                          (setq col (+ col 1)))))
+                          (setq col (1+ col)))))
                     (ur-give 80 count))))))
         ((= cmd #x04) (ur-sense u count))
         ;; with no deck every other command ends as a read would ([HYPERION] cardrdr.c)
@@ -375,7 +375,7 @@
              (let ((c (card-out u (aref *css-buf* i))))
                (declare (type u8 c))
                (mem-write 8 (+ *ur-buf* i) c)
-               (unless (= c 32) (setq end (+ i 1)))))
+               (unless (= c 32) (setq end (1+ i)))))
            (ur-out u end)
            (ur-newline u)
            +ok+))

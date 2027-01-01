@@ -185,7 +185,7 @@
     (let ((base (if (= copy 0) #x0016 #x0020)))
       (declare (type u32 base))
       (setf (aref *wm-eeprom* (+ base 0)) #x80
-            (aref *wm-eeprom* (+ base 1)) #x80
+            (aref *wm-eeprom* (1+ base)) #x80
             (aref *wm-eeprom* (+ base 2)) #x80
             (aref *wm-eeprom* (+ base 3)) #x00
             (aref *wm-eeprom* (+ base 4)) #x9A
@@ -310,7 +310,7 @@
   "execute an HCI command from guest RAM CMD-PA and enqueue its HCI event(s)"
   (declare (type u32 cmd-pa cmd-len))
   (when (and (/= cmd-pa 0) (>= cmd-len 3))
-    (let ((opcode (logior (pa-read8 cmd-pa) (ash (pa-read8 (+ cmd-pa 1)) 8))))
+    (let ((opcode (logior (pa-read8 cmd-pa) (ash (pa-read8 (1+ cmd-pa)) 8))))
       (declare (type u16 opcode))
       (cond
         ((= opcode #x0C03)              ; HCI_Reset
@@ -602,7 +602,7 @@
   "write 6-byte unencrypted Nunchuk payload into *BT-ACL-TMP* at OFF"
   (declare (type u32 off))
   (setf (aref *bt-acl-tmp* (+ off 0)) *wm-ext-sx*
-        (aref *bt-acl-tmp* (+ off 1)) *wm-ext-sy*
+        (aref *bt-acl-tmp* (1+ off)) *wm-ext-sy*
         (aref *bt-acl-tmp* (+ off 2)) #x80
         (aref *bt-acl-tmp* (+ off 3)) #x80
         (aref *bt-acl-tmp* (+ off 4)) #xB3
@@ -636,7 +636,7 @@
   (setf (aref *bt-acl-tmp* (+ off 0))
         (logior (logand *wm-cc-lx* #x3F)
                 (ash (logand (ash *wm-cc-rx* -3) #x03) 6))
-        (aref *bt-acl-tmp* (+ off 1))
+        (aref *bt-acl-tmp* (1+ off))
         (logior (logand *wm-cc-ly* #x3F)
                 (ash (logand (ash *wm-cc-rx* -1) #x03) 6))
         (aref *bt-acl-tmp* (+ off 2))
@@ -673,7 +673,7 @@
   "write 6-byte MotionPlus gyro payload into *BT-ACL-TMP* at OFF (slow-mode bits set; UNVERIFIED live)"
   (declare (type u32 off))
   (setf (aref *bt-acl-tmp* (+ off 0)) (logand *wm-mp-yaw* #xFF)
-        (aref *bt-acl-tmp* (+ off 1)) (logand *wm-mp-roll* #xFF)
+        (aref *bt-acl-tmp* (1+ off)) (logand *wm-mp-roll* #xFF)
         (aref *bt-acl-tmp* (+ off 2)) (logand *wm-mp-pitch* #xFF)
         (aref *bt-acl-tmp* (+ off 3)) (logior (ash (logand (ash *wm-mp-yaw* -8) #x3F) 2) #x03)
         (aref *bt-acl-tmp* (+ off 4)) (logior (ash (logand (ash *wm-mp-roll* -8) #x3F) 2) #x02)
@@ -701,7 +701,7 @@
   (let ((n (if (> avail 8) 8 avail)))
     (declare (type u32 n))
     (when (>= n 1) (setf (aref *bt-acl-tmp* (+ off 0)) (logand (ash *wm-bb-tr* -8) #xFF)))
-    (when (>= n 2) (setf (aref *bt-acl-tmp* (+ off 1)) (logand *wm-bb-tr* #xFF)))
+    (when (>= n 2) (setf (aref *bt-acl-tmp* (1+ off)) (logand *wm-bb-tr* #xFF)))
     (when (>= n 3) (setf (aref *bt-acl-tmp* (+ off 2)) (logand (ash *wm-bb-br* -8) #xFF)))
     (when (>= n 4) (setf (aref *bt-acl-tmp* (+ off 3)) (logand *wm-bb-br* #xFF)))
     (when (>= n 5) (setf (aref *bt-acl-tmp* (+ off 4)) (logand (ash *wm-bb-tl* -8) #xFF)))
@@ -741,7 +741,7 @@
   "write 6-byte unencrypted Guitar Hero 3 Guitar payload into *BT-ACL-TMP* at OFF (UNVERIFIED live)"
   (declare (type u32 off))
   (setf (aref *bt-acl-tmp* (+ off 0)) (logior #xC0 (logand *wm-gt-sx* #x3F))
-        (aref *bt-acl-tmp* (+ off 1)) (logior #xC0 (logand *wm-gt-sy* #x3F))
+        (aref *bt-acl-tmp* (1+ off)) (logior #xC0 (logand *wm-gt-sy* #x3F))
         (aref *bt-acl-tmp* (+ off 2)) #x00
         (aref *bt-acl-tmp* (+ off 3)) (logior #xE0 (logand *wm-gt-whammy* #x1F))
         (aref *bt-acl-tmp* (+ off 4)) (logand (ash *wm-gt-btns* -8) #xFF)
@@ -821,7 +821,7 @@
                   (aref *bt-acl-tmp* 9) #x21
                   (aref *bt-acl-tmp* 10) (logand (ash *wm-buttons* -8) #xFF)
                   (aref *bt-acl-tmp* 11) (logand *wm-buttons* #xFF)
-                  (aref *bt-acl-tmp* 12) (logior (ash (- chunk 1) 4) 7)
+                  (aref *bt-acl-tmp* 12) (logior (ash (1- chunk) 4) 7)
                   (aref *bt-acl-tmp* 13) (logand (ash cur -8) #xFF)
                   (aref *bt-acl-tmp* 14) (logand cur #xFF))
             (dotimes (i chunk)
@@ -838,7 +838,7 @@
                       (aref *bt-acl-tmp* 9) #x21
                       (aref *bt-acl-tmp* 10) (logand (ash *wm-buttons* -8) #xFF)
                       (aref *bt-acl-tmp* 11) (logand *wm-buttons* #xFF)
-                      (aref *bt-acl-tmp* 12) (logand (ash (- chunk 1) 4) #xF0)
+                      (aref *bt-acl-tmp* 12) (logand (ash (1- chunk) 4) #xF0)
                       (aref *bt-acl-tmp* 13) (logand (ash cur -8) #xFF)
                       (aref *bt-acl-tmp* 14) (logand cur #xFF))
                 (dotimes (i chunk)
@@ -881,7 +881,7 @@
   (declare (type u32 pay-pa pay-len))
   (when (>= pay-len 2)
     (let ((hdr (pa-read8 pay-pa))
-          (rpt (pa-read8 (+ pay-pa 1))))
+          (rpt (pa-read8 (1+ pay-pa))))
       (declare (type u8 hdr rpt))
       (when (or (= hdr #x52) (= hdr #xA2))
         (let ((b2 (if (>= pay-len 3) (pa-read8 (+ pay-pa 2)) 0)))
@@ -973,7 +973,7 @@
   (declare (type u32 pay-pa pay-len))
   (when (>= pay-len 4)
     (let ((code (pa-read8 pay-pa))
-          (ident (pa-read8 (+ pay-pa 1))))
+          (ident (pa-read8 (1+ pay-pa))))
       (declare (type u8 code ident))
       (cond
         ((= code #x02)                  ; Connection Request
@@ -1062,7 +1062,7 @@
   "parse an outbound HCI ACL + L2CAP packet from guest RAM DATA-PA and return ACL TX credit"
   (declare (type u32 data-pa data-len))
   (when (and (/= data-pa 0) (>= data-len 8))
-    (let* ((handle (logand (logior (pa-read8 data-pa) (ash (pa-read8 (+ data-pa 1)) 8)) #x0FFF))
+    (let* ((handle (logand (logior (pa-read8 data-pa) (ash (pa-read8 (1+ data-pa)) 8)) #x0FFF))
            (l2cap-len (logior (pa-read8 (+ data-pa 4)) (ash (pa-read8 (+ data-pa 5)) 8)))
            (dcid (logior (pa-read8 (+ data-pa 6)) (ash (pa-read8 (+ data-pa 7)) 8)))
            (avail (- data-len 8))
@@ -1121,7 +1121,7 @@
                                         (aref *bt-acl-pend-cmd* slot) (pa-read32 req-pa)
                                         (aref *bt-acl-pend-pa* slot) data-pa
                                         (aref *bt-acl-pend-max* slot) data-len)
-                                  (setq *bt-acl-pend-tail* (logand (+ slot 1) 7)
+                                  (setq *bt-acl-pend-tail* (logand (1+ slot) 7)
                                         *bt-acl-pend-count* (+ *bt-acl-pend-count* 1))))
                               +ipc-pending+)))
                        ((= ep #x02)
@@ -1146,7 +1146,7 @@
                                    (aref *bt-intr-pend-cmd* slot) (pa-read32 req-pa)
                                    (aref *bt-intr-pend-pa* slot) out-pa
                                    (aref *bt-intr-pend-len* slot) out-len)
-                             (setq *bt-intr-pend-tail* (logand (+ slot 1) 7)
+                             (setq *bt-intr-pend-tail* (logand (1+ slot) 7)
                                    *bt-intr-pend-count* (+ *bt-intr-pend-count* 1))))
                          +ipc-pending+))))))
         (t +ios-einval+))))
@@ -1164,7 +1164,7 @@
          (out-len (aref *bt-intr-pend-len* slot))
          (n (bt-evt-pop-to-guest out-pa out-len)))
     (declare (type u32 slot req-pa cmd out-pa out-len n))
-    (setq *bt-intr-pend-head* (logand (+ slot 1) 7)
+    (setq *bt-intr-pend-head* (logand (1+ slot) 7)
           *bt-intr-pend-count* (- *bt-intr-pend-count* 1))
     (ipc-write-reply req-pa cmd n)
     req-pa))
@@ -1182,7 +1182,7 @@
          (data-max (aref *bt-acl-pend-max* slot))
          (n (bt-acl-pop-to-guest data-pa data-max)))
     (declare (type u32 slot req-pa cmd data-pa data-max n))
-    (setq *bt-acl-pend-head* (logand (+ slot 1) 7)
+    (setq *bt-acl-pend-head* (logand (1+ slot) 7)
           *bt-acl-pend-count* (- *bt-acl-pend-count* 1))
     (ipc-write-reply req-pa cmd n)
     req-pa))

@@ -201,7 +201,7 @@
   (let ((n 1))
     (declare (type u32 n))
     (loop (when (or (>= n levels) (< (ash w (- n)) 8) (< (ash h (- n)) 8)) (return))
-          (setq n (+ n 1)))
+          (setq n (1+ n)))
     n))
 
 (defun pica-level-offset (n w h k)

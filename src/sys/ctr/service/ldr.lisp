@@ -48,7 +48,7 @@
   "T when the request's translated words after its NORMAL ones are one copied handle to this process; else the
    reply refuses it (InvalidHandle)"
   (declare (type u32 normal))
-  (if (and (= (in (+ normal 1)) 0) (= (handle-obj (in (+ normal 2))) *process-obj*))
+  (if (and (= (in (1+ normal)) 0) (= (handle-obj (in (+ normal 2))) *process-obj*))
       t
       (progn (ldr-reply +r-invalid-handle+ 0) nil)))
 
@@ -158,7 +158,7 @@
                          (setf (aref *ldr-address* i) address (aref *ldr-buf* i) buffer (aref *ldr-size* i) fixed
                                (aref *ldr-data* i) data (aref *ldr-data-size* i) data-size (aref *ldr-bss* i) bss
                                (aref *ldr-bss-size* i) bss-size)
-                         (setq *ldr-count* (+ i 1)))
+                         (setq *ldr-count* (1+ i)))
                        (ldr-reply +ok+ fixed))
                      (progn (ldr-unmap address size)
                             (say 0 "ctr: ldr:ro: the CRO at " (hex address 8) " does not rebase or link: refused")
@@ -186,12 +186,12 @@
             (if (cro-finish (and (cro-unlink address *ldr-crs*) (cro-unrebase address 0)))
                 (progn (ctr-protect buffer size (logior +perm-r+ +perm-w+))
                        (ldr-unmap address size)
-                       (loop while (< (+ i 1) *ldr-count*)
-                             do (setf (aref *ldr-address* i) (aref *ldr-address* (+ i 1)) (aref *ldr-buf* i) (aref *ldr-buf* (+ i 1))
-                                      (aref *ldr-size* i) (aref *ldr-size* (+ i 1)) (aref *ldr-data* i) (aref *ldr-data* (+ i 1))
-                                      (aref *ldr-data-size* i) (aref *ldr-data-size* (+ i 1)) (aref *ldr-bss* i) (aref *ldr-bss* (+ i 1))
-                                      (aref *ldr-bss-size* i) (aref *ldr-bss-size* (+ i 1)))
-                                (setq i (+ i 1)))
+                       (loop while (< (1+ i) *ldr-count*)
+                             do (setf (aref *ldr-address* i) (aref *ldr-address* (1+ i)) (aref *ldr-buf* i) (aref *ldr-buf* (1+ i))
+                                      (aref *ldr-size* i) (aref *ldr-size* (1+ i)) (aref *ldr-data* i) (aref *ldr-data* (1+ i))
+                                      (aref *ldr-data-size* i) (aref *ldr-data-size* (1+ i)) (aref *ldr-bss* i) (aref *ldr-bss* (1+ i))
+                                      (aref *ldr-bss-size* i) (aref *ldr-bss-size* (1+ i)))
+                                (setq i (1+ i)))
                        (setq *ldr-count* (- *ldr-count* 1))
                        (ldr-reply +ok+ 0))
                 (ldr-reply +ro-invalid-image+ 0))))))

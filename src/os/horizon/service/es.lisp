@@ -68,7 +68,7 @@
     (declare (type (unsigned-byte 32) n))
     (dotimes (i es-tkt-max n)
       (when (and (= (aref *es-tkt-used* i) 1) (or (< pers 0) (= (aref *es-tkt-pers* i) pers)))
-        (setq n (+ n 1))))))
+        (setq n (1+ n))))))
 
 (defun es-list-tkt (pers buf buf-size out-raw)
   (declare (type (signed-byte 32) pers) (type (unsigned-byte 64) buf buf-size) (type (unsigned-byte 32) out-raw))
@@ -81,7 +81,7 @@
                  (< written cap))
         (let ((base (* i 16)) (dst (+ buf (* written 16))))
           (dotimes (j 16) (ww8 (+ dst j) (aref *es-tkt-rights* (+ base j)))))
-        (setq written (+ written 1))))
+        (setq written (1+ written))))
     (out-put out-raw 4 written))
   rc-ok)
 
@@ -427,7 +427,7 @@
 (defipc-command "nn::es::IETicketService" 27 "CountPrepurchaseRecord"
   :outs ((out-raw (bytes #x4 4)))
   (let ((n 0))
-    (dotimes (i es-pp-max) (when (= (aref *es-pp-used* i) 1) (setq n (+ n 1))))
+    (dotimes (i es-pp-max) (when (= (aref *es-pp-used* i) 1) (setq n (1+ n))))
     (out-put out-raw 4 n))
   rc-ok)
 
@@ -441,7 +441,7 @@
       (when (and (= (aref *es-pp-used* i) 1) (< written cap))
         (let ((base (* i 16)) (dst (+ buf0 (* written 16))))
           (dotimes (j 16) (ww8 (+ dst j) (aref *es-pp-rights* (+ base j)))))
-        (setq written (+ written 1))))
+        (setq written (1+ written))))
     (out-put out-raw 4 written))
   rc-ok)
 
@@ -466,7 +466,7 @@
   :args ((in-raw (bytes #x8 8)))
   :outs ((out-raw (bytes #x4 4)))
   (let ((n 0))
-    (dotimes (i es-pp-max) (when (= (aref *es-pp-used* i) 1) (setq n (+ n 1))))
+    (dotimes (i es-pp-max) (when (= (aref *es-pp-used* i) 1) (setq n (1+ n))))
     (out-put out-raw 4 n))
   rc-ok)
 

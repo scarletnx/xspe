@@ -39,7 +39,7 @@
     (align-or-spec a 7)
     (probe-store a (* 8 m))
     (dotimes (i m) (set-mem 64 (ea+ a (* 8 i)) (facility-dw i)))
-    (set-g64 0 (logior (logand (g64 0) #xFFFFFFFFFFFFFF00) (- have 1)))
+    (set-g64 0 (logior (logand (g64 0) #xFFFFFFFFFFFFFF00) (1- have)))
     (set-cc (if (< n have) 3 0))))
 
 (defs390 ectg (:since :zarch) (:doc "Extract CPU Time")

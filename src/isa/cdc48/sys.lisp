@@ -78,10 +78,10 @@ enters Monitor mode (mon=1, ib=0, ob=0, int-en=0) and jumps to vector + 1. Retur
               (cdc48-ob cpu) 0
               (cdc48-stop cpu) +stop-run+)
         (if (/= word24-p 0)
-            (setf (cdc48-pc cpu) (logand (+ vec 1) #x7FFF)
-                  (cdc48-npc cpu) (logand (+ vec 1) #x7FFF))
-            (setf (cdc48-pc cpu) (ash (logand (+ vec 1) #x7FFF) 1)
-                  (cdc48-npc cpu) (ash (logand (+ vec 1) #x7FFF) 1)))
+            (setf (cdc48-pc cpu) (logand (1+ vec) #x7FFF)
+                  (cdc48-npc cpu) (logand (1+ vec) #x7FFF))
+            (setf (cdc48-pc cpu) (ash (logand (1+ vec) #x7FFF) 1)
+                  (cdc48-npc cpu) (ash (logand (1+ vec) #x7FFF) 1)))
         (the (unsigned-byte 8) 1)))))
 
 (defun cdc48-return-monitor (cpu word24-p)
@@ -167,8 +167,8 @@ enters Monitor mode (mon=1, ib=0, ob=0, int-en=0) and jumps to vector + 1. Retur
                (mem-write 32 (* 4 addr) (wrap 24 (aref (cdc48-ch-data cpu) ch)) :be)
                (mem-write 64 (* 8 addr) (wrap 48 (aref (cdc48-ch-data cpu) ch)) :be))
            (setf (aref (cdc48-ch-ready cpu) ch) 0
-                 (aref (cdc48-ch-addr cpu) ch) (logand (+ addr 1) #x3FFFF)
-                 (aref (cdc48-ch-rem cpu) ch) (- rem 1))
+                 (aref (cdc48-ch-addr cpu) ch) (logand (1+ addr) #x3FFFF)
+                 (aref (cdc48-ch-rem cpu) ch) (1- rem))
            (when (= (aref (cdc48-ch-rem cpu) ch) 0)
              (setf (aref (cdc48-ch-active cpu) ch) 0
                    (aref (cdc48-ch-dir cpu) ch) +ch-idle+)
@@ -179,8 +179,8 @@ enters Monitor mode (mon=1, ib=0, ob=0, int-en=0) and jumps to vector + 1. Retur
                         (wrap 48 (mem-read 64 (* 8 addr) :be)))))
              (setf (aref (cdc48-ch-data cpu) ch) w
                    (aref (cdc48-ch-ready cpu) ch) 1
-                   (aref (cdc48-ch-addr cpu) ch) (logand (+ addr 1) #x3FFFF)
-                   (aref (cdc48-ch-rem cpu) ch) (- rem 1))
+                   (aref (cdc48-ch-addr cpu) ch) (logand (1+ addr) #x3FFFF)
+                   (aref (cdc48-ch-rem cpu) ch) (1- rem))
              (when (= (aref (cdc48-ch-rem cpu) ch) 0)
                (setf (aref (cdc48-ch-active cpu) ch) 0
                      (aref (cdc48-ch-dir cpu) ch) +ch-idle+)

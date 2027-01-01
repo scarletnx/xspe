@@ -272,14 +272,14 @@
   (declare (type (unsigned-byte 32) bits h))
   (let ((pkg (logand bits +nvn-tex-block-h+)))
     (declare (type (unsigned-byte 32) pkg))
-    (if (> pkg 0) (- pkg 1) (nvn-tex-block-height-log2 h))))
+    (if (> pkg 0) (1- pkg) (nvn-tex-block-height-log2 h))))
 
 (defun nvn-tex-level-bh (bits h lh)
   "the block height (log2 of GOBs) of a level LH rows high inside a texture of height H"
   (declare (type (unsigned-byte 32) bits h lh))
   (let ((bh (nvn-tex-bh bits (max 1 h))))
     (declare (type (unsigned-byte 32) bh))
-    (loop while (and (> bh 0) (<= lh (ash 8 (- bh 1)))) do (setq bh (- bh 1)))
+    (loop while (and (> bh 0) (<= lh (ash 8 (1- bh)))) do (setq bh (1- bh)))
     bh))
 
 (defun nvn-tex-block-depth-log2 (d)
@@ -306,7 +306,7 @@
   (declare (type (unsigned-byte 32) flags d ld))
   (let ((bd (nvn-tex-bd flags d)))
     (declare (type (unsigned-byte 32) bd))
-    (loop while (and (> bd 0) (<= ld (ash 1 (- bd 1)))) do (setq bd (- bd 1)))
+    (loop while (and (> bd 0) (<= ld (ash 1 (1- bd)))) do (setq bd (1- bd)))
     bd))
 
 (defun nvn-tex-sample-xy (target samples)
@@ -449,7 +449,7 @@
              (* stride uh (if is-3d d0 layers))))
           (t
            (let* ((pkg (logand (nr8 (+ b +texb-bits+)) +nvn-tex-block-h+))
-                  (bh (if (> pkg 0) (- pkg 1) (nvn-tex-block-height-log2 uh)))
+                  (bh (if (> pkg 0) (1- pkg) (nvn-tex-block-height-log2 uh)))
                   (layer-sz 0))
              (declare (type (unsigned-byte 32) pkg bh) (type (unsigned-byte 64) layer-sz))
              (dotimes (i levels)
@@ -462,7 +462,7 @@
                       (lbd (if is-3d (nvn-tex-level-bd flags d0 ld) 0)))
                  (declare (type (unsigned-byte 32) lw lh ulw ulh ld lbh lbd))
                  (unless is-3d
-                   (loop while (and (> lbh 0) (<= ulh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1))))
+                   (loop while (and (> lbh 0) (<= ulh (ash 8 (1- lbh)))) do (setq lbh (1- lbh))))
                  (setq layer-sz (+ layer-sz (mx-bl-size (* ulw bpb) ulh ld lbh lbd)))))
              (when (and (not is-3d) (> layers 1) (> levels 1))
                (let ((al (ash 512 (nvn-tex-bh (nr8 (+ b +texb-bits+)) uh))))

@@ -77,7 +77,7 @@
         (when (= slot-pa #xFFFFFFFF) (return-from ultra-send-mesg-raw #xFFFFFFFF))
         (ultra-wr32 slot-pa msg)
         (when (= jam 1) (set-osmq-first mpa (wrap 32 idx)))
-        (set-osmq-validcount mpa (wrap 32 (+ vc 1)))
+        (set-osmq-validcount mpa (wrap 32 (1+ vc)))
         ;; Wake one thread waiting on empty queue (mtqueue)
         (when (/= (osmq-mtqueue mpa) 0)
           (let ((woke (ultra-q-pop cpu (wrap 32 (+ mq-va +osmq-mtqueue+)))))
@@ -158,8 +158,8 @@
                        (let ((out-pa (ultra-vtop-ram cpu msg-ptr 4)))
                          (declare (type u32 out-pa))
                          (unless (= out-pa #xFFFFFFFF) (ultra-wr32 out-pa val))))
-                     (set-osmq-first mpa (wrap 32 (if (> mc 0) (mod (+ first 1) mc) 0)))
-                     (set-osmq-validcount mpa (wrap 32 (- vc 1)))
+                     (set-osmq-first mpa (wrap 32 (if (> mc 0) (mod (1+ first) mc) 0)))
+                     (set-osmq-validcount mpa (wrap 32 (1- vc)))
                      ;; Wake one thread blocked on fullqueue
                      (when (/= (osmq-fullqueue mpa) 0)
                        (let ((woke (ultra-q-pop cpu (wrap 32 (+ mq-va +osmq-fullqueue+)))))
@@ -219,7 +219,7 @@
             (set-ostimer-next cpa 0)
             (set-ostimer-prev cpa 0)
             (return-from ultra-timer-unlink 0)))
-        (setq cur (ostimer-next cpa) guard (+ guard 1)))))
+        (setq cur (ostimer-next cpa) guard (1+ guard)))))
   #xFFFFFFFF)
 
 (defultra "osSetTimer" :ret :i32

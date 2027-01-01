@@ -18,7 +18,7 @@
   (declare (type u64 ea) (type u32 len))
   (if (and (>= len 7)
            (= (wmem-read 8 ea) 1)
-           (= (wmem-read 8 (+ ea 1)) 118) (= (wmem-read 8 (+ ea 2)) 111) (= (wmem-read 8 (+ ea 3)) 114)
+           (= (wmem-read 8 (1+ ea)) 118) (= (wmem-read 8 (+ ea 2)) 111) (= (wmem-read 8 (+ ea 3)) 114)
            (= (wmem-read 8 (+ ea 4)) 98) (= (wmem-read 8 (+ ea 5)) 105) (= (wmem-read 8 (+ ea 6)) 115))
       1 0))
 

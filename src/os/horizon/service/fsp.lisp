@@ -165,7 +165,7 @@
     (ipc-say 1 "fsp-srv: the game has no RomFS: its storage is empty"))
   (let ((o (obj-new (iface-of "nn::fssrv::sf::IStorage") 0)))
     (declare (type u32 o))
-    (if (= o obj-max) 0 (+ o 1))))
+    (if (= o obj-max) 0 (1+ o))))
 
 (defmacro fsp-give-storage (var)
   (let ((s (gensym "S")))
@@ -182,7 +182,7 @@
         #xFFFFFFFF
         (let ((o (obj-new (iface-of "nn::fssrv::sf::IStorage") 0)))
           (declare (type u32 o))
-          (if (= o obj-max) 0 (progn (setf (aref *obj-data* o) which) (+ o 1)))))))
+          (if (= o obj-max) 0 (progn (setf (aref *obj-data* o) which) (1+ o)))))))
 
 (defun fsp-check-transfer (offset size buffer-size)
   "a transfer of SIZE bytes at OFFSET (signed) through a buffer of
@@ -751,15 +751,15 @@
 (defipc-command "nn::fssrv::sf::IMultiCommitManager" 1 "Add"
   :objects ((filesystem "nn::fssrv::sf::IFileSystem"))
   (if (or (= filesystem 0)
-          (/= (aref *obj-iface* (- filesystem 1)) (iface-of "nn::fssrv::sf::IFileSystem")))
+          (/= (aref *obj-iface* (1- filesystem)) (iface-of "nn::fssrv::sf::IFileSystem")))
       rc-fs-invalid-argument
-      (let* ((slot (aref *obj-data* (- filesystem 1)))
+      (let* ((slot (aref *obj-data* (1- filesystem)))
              (bit (ash 1 slot))
              (added (aref *obj-data* self))
              (n 0))
         (declare (type u32 slot bit added n))
         (dotimes (i fss-max)
-          (when (/= (logand added (ash 1 i)) 0) (setq n (+ n 1))))
+          (when (/= (logand added (ash 1 i)) 0) (setq n (1+ n))))
         (cond ((/= (logand added bit) 0) rc-fs-multi-commit-has-overlapping-targets)
               ((>= n +fs-multi-commit-max+) rc-fs-multi-commit-file-system-limit)
               (t (setf (aref *obj-data* self) (logior added bit)) rc-ok)))))

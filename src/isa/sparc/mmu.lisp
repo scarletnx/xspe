@@ -124,7 +124,7 @@
     (declare (type u8 idx) (type u32 mask) (type u64 lvl64 ctx64 tag))
     (setf (aref (sparc-srmmu-tlb-tag cpu) idx) tag
           (aref (sparc-srmmu-tlb-pte cpu) idx) pte
-          (sparc-srmmu-tlb-ptr cpu) (logand (+ idx 1) 63)))
+          (sparc-srmmu-tlb-ptr cpu) (logand (1+ idx) 63)))
   nil)
 
 (defun sparc-srmmu-flush (cpu va)
@@ -168,7 +168,7 @@ bits[63:40] = pte physical address >> 2 (for R/M updates)."
       ((/= et +srmmu-et-ptd+) (setq ft +srmmu-ft-inv+ done 1)))
     ;; Levels 1 (VA[31:24]), 2 (VA[23:18]), 3 (VA[17:12])
     (loop while (and (= done 0) (< lvl 3))
-          do (setq lvl (+ lvl 1))
+          do (setq lvl (1+ lvl))
              (let* ((idx (case lvl
                            (1 (bit-field va 24 8))
                            (2 (bit-field va 18 6))
@@ -269,7 +269,7 @@ bits[63:40] = pte physical address >> 2 (for R/M updates)."
          (let ((idx (logand (,ptr-acc cpu) 63)))
            (setf (aref (,tag-acc cpu) idx) tag
                  (aref (,tte-acc cpu) idx) tte
-                 (,ptr-acc cpu) (logand (+ idx 1) 63)))
+                 (,ptr-acc cpu) (logand (1+ idx) 63)))
          nil)
 
        (defun ,dmap-fn (cpu va)

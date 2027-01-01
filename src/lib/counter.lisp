@@ -297,7 +297,7 @@
         (declare (type s32 b))
         (when (< b 0) (return))
         (host-write-char (wrap 8 b)))
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   nil)
 
 (defun prof-parse-stats-setting ()
@@ -315,8 +315,8 @@
             (let ((d (logand (wrap 32 (- b 48)) 15)))
               (declare (type u32 d))
               (setq val (wrap 32 (+ (wrap 32 (* val 10)) d))
-                    digits (wrap 32 (+ digits 1))
-                    k (wrap 32 (+ k 1))))))
+                    digits (wrap 32 (1+ digits))
+                    k (wrap 32 (1+ k))))))
         (if (> digits 0) val 0))))
 
 ;;; ============================================================================
@@ -420,14 +420,14 @@
                   (declare (type s32 b0))
                   (when (< b0 0) (return))
                   (if (= b0 44)
-                      (setq pos (+ pos 1))
+                      (setq pos (1+ pos))
                       (let ((end pos))
                         (declare (type u32 end))
                         (loop
                           (let ((bk (host-setting-byte "COUNTERS" end)))
                             (declare (type s32 bk))
                             (when (or (< bk 0) (= bk 44)) (return))
-                            (setq end (+ end 1))))
+                            (setq end (1+ end))))
                         (cond
                           ((or (= (counter-setting-token-eq "COUNTERS" pos end "off") 1)
                                (= (counter-setting-token-eq "COUNTERS" pos end "0") 1))

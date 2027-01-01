@@ -302,11 +302,11 @@
                     (ma (+ mm (ash i 1))))
                 (declare (type u16 w) (type u32 ma))
                 (gc-write8 ma (logand (ash w -8) #xFF))
-                (gc-write8 (+ ma 1) (logand w #xFF))))
+                (gc-write8 (1+ ma) (logand w #xFF))))
             (dotimes (i n)
               (let* ((ma (+ mm (ash i 1)))
                      (hi (gc-read8 ma))
-                     (lo (gc-read8 (+ ma 1))))
+                     (lo (gc-read8 (1+ ma))))
                 (declare (type u32 ma) (type u16 hi lo))
                 (setf (aref mem (logand (+ dspa i) #x0FFF)) (logior (ash hi 8) lo)))))))
   nil)
@@ -335,7 +335,7 @@
   "raw 16-bit big-endian read from ARAM at ACCA (IFX #xFFCA ACDAT2)"
   (let* ((ba (ash *dsp-acca* -1))
          (hi (dsp-aram-read8 ba))
-         (lo (dsp-aram-read8 (+ ba 1))))
+         (lo (dsp-aram-read8 (1+ ba))))
     (declare (type u32 ba) (type u16 hi lo))
     (dsp-ac-advance 4)
     (logior (ash hi 8) lo)))
@@ -352,7 +352,7 @@
             (yn1 (sext 16 *dsp-acyn1*)) (yn2 (sext 16 *dsp-acyn2*)))
        (declare (type u8 b code) (type u32 pair) (type s32 yn1 yn2))
        (dsp-ac-advance 1)
-       (with-adpcm (dsp *dsp-acpds* ((sext 16 (aref *dsp-ac-coef* pair)) (sext 16 (aref *dsp-ac-coef* (+ pair 1)))))
+       (with-adpcm (dsp *dsp-acpds* ((sext 16 (aref *dsp-ac-coef* pair)) (sext 16 (aref *dsp-ac-coef* (1+ pair)))))
            (yn1 yn2)
          (adpcm-next code))
        (setq *dsp-acyn2* (wrap 16 yn2) *dsp-acyn1* (wrap 16 yn1))))
@@ -364,7 +364,7 @@
     ((#x0006 #x000A)
      (let* ((ba (ash *dsp-acca* -1))
             (hi (dsp-aram-read8 ba))
-            (lo (dsp-aram-read8 (+ ba 1))))
+            (lo (dsp-aram-read8 (1+ ba))))
        (declare (type u32 ba) (type u16 hi lo))
        (dsp-ac-advance 4)
        (logior (ash hi 8) lo)))
@@ -376,7 +376,7 @@
   (let ((ba (ash *dsp-acca* -1)))
     (declare (type u32 ba))
     (dsp-aram-write8 ba (logand (ash v -8) #xFF))
-    (dsp-aram-write8 (+ ba 1) (logand v #xFF))
+    (dsp-aram-write8 (1+ ba) (logand v #xFF))
     (dsp-ac-advance 4))
   nil)
 
@@ -393,7 +393,7 @@
       (declare (type u32 i))
       (loop while (< i 4096) do
         (setf (aref irom i) 0)
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   nil)
 
 (defun dsp-load-coef (buf bytes)
@@ -409,7 +409,7 @@
       (declare (type u32 i))
       (loop while (< i 2048) do
         (setf (aref coef i) 0)
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   nil)
 
 (defun dsp-cpu-mail-take ()

@@ -236,10 +236,10 @@
 ;;; the flags of a W-bit result r of a + b + cin (AddWithCarry, Arm ARM J1.1.3),
 ;;; and of a logical result (C and V 0)
 (defmacro set-nzcv-add (w r a b cin)
-  `(set-reg-fields nzcv n (bit-at ,r ,(- w 1)) z (b2i (= ,r 0))
+  `(set-reg-fields nzcv n (bit-at ,r ,(1- w)) z (b2i (= ,r 0))
                         c (carry-out ,w ,a ,b ,cin) v (add-overflow ,w ,a ,b ,cin)))
 (defmacro set-nzcv-logic (w r)
-  `(set-reg-fields nzcv n (bit-at ,r ,(- w 1)) z (b2i (= ,r 0)) c 0 v 0))
+  `(set-reg-fields nzcv n (bit-at ,r ,(1- w)) z (b2i (= ,r 0)) c 0 v 0))
 
 ;;; ---- Linux/Android AT_HWCAP / AT_HWCAP2 feature decoding (matches cmake/hostcpu.c & cpuidrt.h) ----------
 

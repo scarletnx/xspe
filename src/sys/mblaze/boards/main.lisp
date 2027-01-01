@@ -85,7 +85,7 @@
     (declare (type u32 k))
     (loop while (and (< k +mbz-slice+) (= *mbz-stop* 0)) do
       (mbz-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (cond
     ((= *mbz-stop* 0) +run-go+)
     ((= *mbz-stop* 1) +run-exit+)

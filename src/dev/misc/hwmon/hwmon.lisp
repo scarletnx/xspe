@@ -109,7 +109,7 @@
   (let ((i (hwmon-index h)))
     (declare (type u32 i))
     (when (and (= (bank h) 0) (or (= i #x41) (= i #x43) (= i #x45) (= i #x56) (>= i #x60)))
-      (setf (hwmon-index h) (logand (+ i 1) #x7F))))
+      (setf (hwmon-index h) (logand (1+ i) #x7F))))
   nil)
 
 (defun hwmon-port-read (h a)

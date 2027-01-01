@@ -180,7 +180,7 @@
                      (declare (type u32 prev-stage prev-mx-njobs prev-owner) (type u64 prev-mx-words))
                      (setq *maxwell-ticks* (gpu-ticks))
                      (nv-gpu-run-unlocked (clock-now))
-                     (setq *nv-gpu-wait-idle-owner* (+ me 1))
+                     (setq *nv-gpu-wait-idle-owner* (1+ me))
                      (nv-events-check)
                      (setq *nv-gpu-wait-idle-owner* prev-owner)
                      (when (and (or (/= *nv-stage-njobs* 0) (/= *mx-njobs* 0))

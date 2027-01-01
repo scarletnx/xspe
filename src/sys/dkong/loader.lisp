@@ -36,7 +36,7 @@
   (dk-pal-init)
   (if (and (>= n 24)
            (= (mem-read 8 buf) #x44)
-           (= (mem-read 8 (+ buf 1)) #x4B)
+           (= (mem-read 8 (1+ buf)) #x4B)
            (= (mem-read 8 (+ buf 2)) #x47)
            (= (mem-read 8 (+ buf 3)) #x34))
       (let* ((zsz (min #x4000 (dk-rd-le32 buf 4)))

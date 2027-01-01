@@ -97,19 +97,19 @@
                (set-g32 at (logior (logand w #xFC000000) (ash target -2)))))
           (5 (let ((lo 0) (found 0))
                ;; the LO16 that follows pairs with it (its low half makes the address)
-               (loop for j from (+ i 1) below n
+               (loop for j from (1+ i) below n
                      do (when (and (= found 0) (= (ldb (byte 8 0) (img32 (+ off (* j 8) 4))) 6))
                           (setq found 1
                                 lo (sext 16 (ldb (byte 16 0)
                                                  (g32 (wrap 32 (+ (aref *seg-addr* (ldb (byte 3 8) (img32 (+ off (* j 8) 4))))
                                                                   (img32 (+ off (* j 8)))))))))))
                (if (= found 0)
-                   (setq bad (+ bad 1))
+                   (setq bad (1+ bad))
                    (let ((v (wrap 32 (+ (ash (ldb (byte 16 0) w) 16) lo rel))))
                      (set-g32 at (logior (logand w #xFFFF0000) (ldb (byte 16 16) (+ v #x8000))))))))
           (6 (set-g32 at (logior (logand w #xFFFF0000) (ldb (byte 16 0) (+ (sext 16 (ldb (byte 16 0) w)) rel)))))
           (7 nil)                         ; GPREL16: gp moves with the module, the offset does not change
-          (t (setq bad (+ bad 1))
+          (t (setq bad (1+ bad))
              (say 0 "psp: relocation type " (udec type) " at " (hex at 8) " is not described")))))
     bad))
 
@@ -171,7 +171,7 @@
               (let ((ph (+ phoff (* i phent))))
                 (when (= (img32 ph) 1)
                   (let ((va (wrap 32 (+ base (img32 (+ ph 8))))) (filesz (img32 (+ ph 16))) (memsz (img32 (+ ph 20))))
-                    (when (< segs 8) (setf (aref *seg-addr* segs) va) (setq segs (+ segs 1)))
+                    (when (< segs 8) (setf (aref *seg-addr* segs) va) (setq segs (1+ segs)))
                     (guest-zero va memsz)
                     (guest-move va (+ *elf* (img32 (+ ph 4))) filesz)
                     (setq *mod-end* (max *mod-end* (+ va memsz)))))))
@@ -181,7 +181,7 @@
                   (let ((sh (+ shoff (* i shent))))
                     (case (img32 (+ sh 4))
                       (#x700000A0 (setq bad (+ bad (prx-relocate (img32 (+ sh 16)) (img32 (+ sh 20))))))
-                      (#x700000A1 (setq bad (+ bad 1))
+                      (#x700000A1 (setq bad (1+ bad))
                        (say 0 "psp: a PRX with compressed relocations (type 7000_00A1h) is not described")))))))
             ;; the module info
             (setq *mod-info*

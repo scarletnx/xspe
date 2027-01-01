@@ -49,7 +49,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (rx-stop cpu) 0) (= (rx-exc cpu) 0))
-                 do (,step cpu) (setq k (+ k 1)))
+                 do (,step cpu) (setq k (1+ k)))
            k))
        (defun ,start (cpu pc sp)
          "start CPU at PC with stack pointer SP in R0/ISP and clean state"

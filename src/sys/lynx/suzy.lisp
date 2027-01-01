@@ -41,12 +41,12 @@
 (defun suzy-reg16 (off)
   (declare (type u8 off))
   (logior (aref *suzy-regs* off)
-          (ash (aref *suzy-regs* (wrap 8 (+ off 1))) 8)))
+          (ash (aref *suzy-regs* (wrap 8 (1+ off))) 8)))
 
 (defun suzy-set-reg16 (off v)
   (declare (type u8 off) (type u16 v))
   (setf (aref *suzy-regs* off) (wrap 8 v)
-        (aref *suzy-regs* (wrap 8 (+ off 1))) (wrap 8 (ash v -8)))
+        (aref *suzy-regs* (wrap 8 (1+ off))) (wrap 8 (ash v -8)))
   nil)
 
 (defun ram-rd8 (a)
@@ -60,7 +60,7 @@
 
 (defun ram-rd16 (a)
   (declare (type u16 a))
-  (logior (ram-rd8 a) (ash (ram-rd8 (wrap 16 (+ a 1))) 8)))
+  (logior (ram-rd8 a) (ash (ram-rd8 (wrap 16 (1+ a))) 8)))
 
 (defun suzy-reset ()
   (dotimes (i 256) (setf (aref *suzy-regs* i) 0))
@@ -199,7 +199,7 @@
   "Decode and rasterize one Suzy Sprite Control Block at SCB-ADDR; return next SCB pointer."
   (declare (type u16 scb-addr))
   (let* ((ctl0 (ram-rd8 scb-addr))
-         (ctl1 (ram-rd8 (wrap 16 (+ scb-addr 1))))
+         (ctl1 (ram-rd8 (wrap 16 (1+ scb-addr))))
          (coll (ram-rd8 (wrap 16 (+ scb-addr 2))))
          (next (ram-rd16 (wrap 16 (+ scb-addr 3))))
          (data (ram-rd16 (wrap 16 (+ scb-addr 5))))
@@ -257,14 +257,14 @@
           (cond
             ((= off 0) (return))        ; End of sprite data
             ((= off 1)                  ; Quadrant switch
-             (setq line-ptr (wrap 16 (+ line-ptr 1))
-                   quad (logand (+ quad 1) 3)
+             (setq line-ptr (wrap 16 (1+ line-ptr))
+                   quad (logand (1+ quad) 3)
                    hdir (if (= (logxor (logand (ash quad -1) 1) hflip) 0) 1 -1)
                    vdir (if (= (logxor (logand quad 1) vflip) 0) 1 -1)
                    cur-y (+ start-y (if (< vdir 0) -1 0))
                    tilt-acc 0
                    v-acc (suzy-reg16 #x2A)
-                   quads-left (- quads-left 1)))
+                   quads-left (1- quads-left)))
             (t
              ;; Render one scanline packet replicated vertically by VSIZ (8.8 fixed point)
              (let* ((next-line (wrap 16 (+ line-ptr off)))
@@ -276,12 +276,12 @@
                  (let ((cur-x (+ start-x (ash tilt-acc -8)))
                        (h-acc (suzy-reg16 #x28)))
                    (declare (type s32 cur-x) (type u16 h-acc))
-                   (setq *spr-data-ptr* (wrap 16 (+ line-ptr 1))
+                   (setq *spr-data-ptr* (wrap 16 (1+ line-ptr))
                          *spr-line-end* next-line
                          *spr-bitbuf* 0 *spr-bitcnt* 0)
                    (if literal-p
                        ;; Literal packet: raw stream of bpp-bit pen indices until end of line
-                       (let ((total-bits (* (- off 1) 8)))
+                       (let ((total-bits (* (1- off) 8)))
                          (declare (type u32 total-bits))
                          (loop while (>= total-bits bpp) do
                            (let* ((idx (spr-get-bits bpp))
@@ -350,7 +350,7 @@
       (loop while (and (/= scb 0) (> guard 0)) do
         (suzy-set-reg16 #x2C scb)
         (setq scb (suzy-draw-one-sprite scb)
-              guard (- guard 1)))
+              guard (1- guard)))
       (suzy-set-reg16 #x10 scb)))
   (setq *suzy-sprgo* (logandc2 *suzy-sprgo* #x01))
   nil)

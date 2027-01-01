@@ -144,7 +144,7 @@
                     (let ((idx (aref *psg-widx* ch)))
                       (declare (type u8 idx))
                       (setf (aref *psg-wave* (+ (* ch 32) idx)) s
-                            (aref *psg-widx* ch) (logand (+ idx 1) #x1F))))
+                            (aref *psg-widx* ch) (logand (1+ idx) #x1F))))
                    (t nil)))))
       (7 (when (or (= ch 4) (= ch 5)) (setf (aref *psg-noise* ch) v)))
       (8 (setq *psg-lfo-freq* v))

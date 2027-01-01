@@ -203,7 +203,7 @@
   (let ((free vi-layers) (found 0))
     (declare (type (unsigned-byte 32) free found))
     (dotimes (i vi-layers)
-      (when (and (= found 0) (= (aref *vi-layer-id* i) layer-id)) (setq found (+ i 1)))
+      (when (and (= found 0) (= (aref *vi-layer-id* i) layer-id)) (setq found (1+ i)))
       (when (and (= (aref *vi-layer-id* i) 0) (= free vi-layers) (>= i first)) (setq free i)))
     (cond ((/= found 0) found)
           ((= free vi-layers) 0)
@@ -215,7 +215,7 @@
                    (aref *vi-lformat* free) 1                 ; RGBA8888
                    (aref *vi-maxbuf* free) 2                  ; SetBufferCount's answer for a window that never asks
                    (aref *vi-weak-ref* free) 0 (aref *vi-strong-ref* free) 1)
-             (+ free 1)))))
+             (1+ free)))))
 
 (defun vi-wake ()
   "each parked DEQUEUE comes again"
@@ -246,7 +246,7 @@
 (defun vi-offscreen-layer-open (layer-id)
   "open an offscreen layer for grc (never in place VI-SHOWN) -> binder id, or 0 when full"
   (declare (type (unsigned-byte 64) layer-id))
-  (vi-layer-open layer-id (+ vi-shown 1)))
+  (vi-layer-open layer-id (1+ vi-shown)))
 
 (defun vi-offscreen-layer-close (layer-id)
   "close an offscreen layer opened by grc"
@@ -266,8 +266,8 @@
 (defun vi-binder (binder-id)
   "the place of binder BINDER-ID (signed) -> it, or VI-LAYERS when no open layer has it"
   (declare (type (signed-byte 64) binder-id))
-  (if (and (>= binder-id 1) (<= binder-id vi-layers) (/= (aref *vi-layer-id* (- binder-id 1)) 0))
-      (- binder-id 1)
+  (if (and (>= binder-id 1) (<= binder-id vi-layers) (/= (aref *vi-layer-id* (1- binder-id)) 0))
+      (1- binder-id)
       vi-layers))
 
 (defun vi-native-window (out size binder)
@@ -299,7 +299,7 @@
         (let ((len (wr32 (+ at *vi-in-pos* 4))))
           (declare (type (unsigned-byte 32) len))
           (setq *vi-in-pos* (+ *vi-in-pos* 8))
-          (when (< len n) (setq *vi-in-pos* (+ *vi-in-pos* (logand (+ (* (+ len 1) 2) 3) (lognot 3)))))
+          (when (< len n) (setq *vi-in-pos* (+ *vi-in-pos* (logand (+ (* (1+ len) 2) 3) (lognot 3)))))
           (when (> *vi-in-pos* n) (setq *vi-in-pos* n)))))
     nil))
 
@@ -362,7 +362,7 @@
   "the word at OFF of slot K's NvGraphicBuffer"
   (declare (type (unsigned-byte 32) k off))
   (let ((b (+ (* k vi-gbuf) off)))
-    (logior (aref *vi-gbuf* b) (ash (aref *vi-gbuf* (+ b 1)) 8) (ash (aref *vi-gbuf* (+ b 2)) 16)
+    (logior (aref *vi-gbuf* b) (ash (aref *vi-gbuf* (1+ b)) 8) (ash (aref *vi-gbuf* (+ b 2)) 16)
             (ash (aref *vi-gbuf* (+ b 3)) 24))))
 
 ;;; ---- frames ----------------------------------------------------------------------------------------
@@ -488,7 +488,7 @@
     (cond ((/= best vi-slots) best)
           ((= buffers 1) vi-slots)                  ; the program's buffers are all in use: wait for one
           ((/= any vi-slots) any)
-          (t (+ vi-slots 1)))))
+          (t (1+ vi-slots)))))
 
 (defun vi-queue (l s q)
   "QUEUE of slot S of layer L, its QueueBufferInput at Q (0: too short): its crop, transform, interval, fences"
@@ -507,12 +507,12 @@
           (let ((id (wr32 (+ q bq-qbi-head-fences-at (* 8 i)))))
             (when (/= id #xFFFFFFFF)
               (setf (aref *vi-fence-id* (+ (* k 4) n)) id (aref *vi-fence-val* (+ (* k 4) n)) (wr32 (+ q bq-qbi-head-fences-at 4 (* 8 i))))
-              (setq n (+ n 1)))))
+              (setq n (1+ n)))))
         (setf (aref *vi-nfences* k) n)))
     ;; the SDK's intervals are 0 to 4; less is a frame rate mod's (ScarletNX's vi_queue)
     (setf (aref *vi-interval* l) (wrap 32 (max vi-interval-min (min 4 swap))))
     (setf (aref *vi-state* k) slot-queued)
-    (dotimes (i vi-slots) (when (= (aref *vi-state* (vi-slot l i)) slot-queued) (setq pending (+ pending 1))))
+    (dotimes (i vi-slots) (when (= (aref *vi-state* (vi-slot l i)) slot-queued) (setq pending (1+ pending))))
     (parcel-w32 (aref *vi-lwidth* l))
     (parcel-w32 (aref *vi-lheight* l))
     (parcel-w32 0)                              ; transform hint
@@ -875,7 +875,7 @@
                          (setq i (+ i 8)))
                 (loop while (< i total-bytes)
                       do (ww8 (+ image i) 0)
-                         (setq i (+ i 1))))
+                         (setq i (1+ i))))
               (values total-bytes row-stride rc-ok))))))
 
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 2450 "GetIndirectLayerImageMap"

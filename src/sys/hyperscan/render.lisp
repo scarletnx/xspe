@@ -34,7 +34,7 @@
           ((= fmt +spg-fmt-yuv422+)
            (let ((x 0))
              (declare (type u32 x))
-             (loop while (< (+ x 1) w) do
+             (loop while (< (1+ x) w) do
                (let* ((word (hs-bus-read32 (wrap 32 (+ row-addr (* x 2)))))
                       (y0 (ldb (byte 8 0) word))
                       (u  (ldb (byte 8 8) word))
@@ -58,7 +58,7 @@
          (sy (sppu-bg-scroll-y p idx))
          (bpp8 (if (logbitp 0 ctrl) 1 0))    ; bit 0: 0=4bpp (16-col), 1=8bpp (256-col)
          (map-w (if (logbitp 1 ctrl) 64 32)) ; tiles wide (32 or 64)
-         (map-mask (- map-w 1))
+         (map-mask (1- map-w))
          (pal (sppu-palette p))
          (out (sppu-frame-buf p)))
     (declare (type u32 w h ctrl map-base tile-base sx sy bpp8 map-w map-mask)

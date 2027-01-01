@@ -59,14 +59,14 @@
   (declare (type ia64 cpu) (type (unsigned-byte 16) tag))
   (let ((k 64))
     (dotimes (i 64)
-      (when (= (aref (ia64-alat-tag cpu) i) (+ tag 1)) (setq k i)))
+      (when (= (aref (ia64-alat-tag cpu) i) (1+ tag)) (setq k i)))
     k))
 
 (defun ia64-alat-inval (cpu tag)
   "TAG's entry dropped; 0"
   (declare (type ia64 cpu) (type (unsigned-byte 16) tag))
   (dotimes (i 64)
-    (when (= (aref (ia64-alat-tag cpu) i) (+ tag 1)) (setf (aref (ia64-alat-tag cpu) i) 0)))
+    (when (= (aref (ia64-alat-tag cpu) i) (1+ tag)) (setf (aref (ia64-alat-tag cpu) i) 0)))
   0)
 
 (defun ia64-alat-write (cpu tag addr size)
@@ -76,10 +76,10 @@
   (with-isa (ia64)
     (ia64-alat-inval cpu tag)
     (let ((k (ia64-alat-next cpu)))
-      (setf (aref (ia64-alat-tag cpu) k) (+ tag 1)
+      (setf (aref (ia64-alat-tag cpu) k) (1+ tag)
             (aref (ia64-alat-addr cpu) k) addr
             (aref (ia64-alat-size cpu) k) size
-            (ia64-alat-next cpu) (mod (+ k 1) (model-value :alat-entries)))
+            (ia64-alat-next cpu) (mod (1+ k) (model-value :alat-entries)))
       0)))
 
 (defun ia64-alat-store (cpu addr size)
@@ -118,9 +118,9 @@
   (let ((blk (and (eq (ia64-option :unaligned) :hardware)
                   (getf (static-value '(model-value :unaligned-hardware) env) kind))))
     (if blk
-        `(and (/= (logand ,a ,(- align 1)) 0)
-              (or (= (reg-field psr ac) 1) (> (+ (logand ,a ,(- blk 1)) ,size) ,blk)))
-        `(/= (logand ,a ,(- align 1)) 0))))
+        `(and (/= (logand ,a ,(1- align)) 0)
+              (or (= (reg-field psr ac) 1) (> (+ (logand ,a ,(1- blk)) ,size) ,blk)))
+        `(/= (logand ,a ,(1- align)) 0))))
 
 ;; an n-byte read, zero-extended (n 1-8)
 (defmacro mem-n (n a)
@@ -209,7 +209,7 @@
   `(progn
      (check-gr-target r1)
      (when (= (gnat r3) 1) (raise :nat-consumption))
-     (when (/= (logand (gr r3) ,(- size 1)) 0)
+     (when (/= (logand (gr r3) ,(1- size)) 0)
        (setf (ia64-ifa cpu) (gr r3))
        (raise :alignment :access :store))))
 

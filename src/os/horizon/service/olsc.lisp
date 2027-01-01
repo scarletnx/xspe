@@ -716,7 +716,7 @@
             (ipc-say 1 "olsc: the game checks the license for save data backups, which no online service gives here: it ends with 2124-5113, membership required"))
           (setq r (misc-give result "nn::olsc::srv::IAsyncResult"))
           (when (= r rc-ok)
-            (setf (aref *obj-data* (- result 1)) rc-account-membership-required))
+            (setf (aref *obj-data* (1- result)) rc-account-membership-required))
           r))))
 
 (defipc-command "nn::olsc::srv::IOlscServiceForApplication" 13 "GetSaveDataBackupSetting"

@@ -86,7 +86,7 @@
 
 (defun obj-id (slot)
   (declare (type (unsigned-byte 32) slot))
-  (logior (ash (obj-tag (aref *obj-kind* slot)) 24) (+ slot 1)))
+  (logior (ash (obj-tag (aref *obj-kind* slot)) 24) (1+ slot)))
 
 (defun obj-find (id kind)
   "the slot of the live object of KIND whose id is ID, or OBJ-MAX"
@@ -193,7 +193,7 @@
   (declare (type (unsigned-byte 32) ctl))
   (loop
     (let* ((word (mem-read 64 ctl)) (n (lwmutex-word-waiter word)))
-      (when (or (= n 0) (lwmutex-swap ctl word (lwmutex-word (lwmutex-word-owner word) (- n 1))))
+      (when (or (= n 0) (lwmutex-swap ctl word (lwmutex-word (lwmutex-word-owner word) (1- n))))
         (return)))))
 
 (defun lwmutex-granted-word (w word)
@@ -203,7 +203,7 @@
   (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) word))
   (let ((n (lwmutex-word-waiter word)))
     (if (= (aref *thr-warg0* w) 1)
-        (lwmutex-word (ppu-thread-id w) (if (> n 0) (- n 1) 0))
+        (lwmutex-word (ppu-thread-id w) (if (> n 0) (1- n) 0))
         (lwmutex-word lwmutex-reserved n))))
 
 (defun lwmutex-granted (w ctl)
@@ -251,7 +251,7 @@
                    (when (lwmutex-swap ctl word (lwmutex-word (ppu-thread-id slot) n))
                      (guest-set sys-lwmutex recursive-count ctl count)
                      (return result)))
-                  ((lwmutex-swap ctl word (lwmutex-word owner (wrap 32 (+ n 1))))
+                  ((lwmutex-swap ctl word (lwmutex-word owner (wrap 32 (1+ n))))
                    (sched-block slot wait-lwmutex s timeout)
                    (setf (aref *thr-warg0* slot) 1 (aref *thr-warg1* slot) count (aref *thr-warg2* slot) result)
                    (return cell_ok))))))))
@@ -409,7 +409,7 @@
                    (declare (type (unsigned-byte 32) w))
                    (when (>= w ppu-thread-max) (return))
                    (lwcond-signal-raw w m mode)
-                   (setq n (+ n 1))))
+                   (setq n (1+ n))))
                (if (= mode 1) n cell_ok))))))
 
 (defun lwcond-requeue (w)
@@ -427,7 +427,7 @@
                  (lwmutex-granted w ctl)
                  (return)))
               ((= m obj-max) (sched-wake w cell_esrch) (return))
-              ((lwmutex-swap ctl word (lwmutex-word owner (wrap 32 (+ n 1))))
+              ((lwmutex-swap ctl word (lwmutex-word owner (wrap 32 (1+ n))))
                (sched-requeue w wait-lwmutex m)
                (return)))))))
 
@@ -632,7 +632,7 @@
                  (let ((w (sched-waiter wait-sema s (aref *obj-proto* s))))
                    (when (>= w ppu-thread-max) (return))
                    (sched-wake w cell_ok)
-                   (setq left (- left 1))))
+                   (setq left (1- left))))
                (setf (sema-value s) (+ (sema-value s) left))
                cell_ok)))))
 
@@ -860,7 +860,7 @@
                  (when (>= w ppu-thread-max) (return))
                  (when (/= (aref *thr-warg2* w) 0) (mem-write 64 (aref *thr-warg2* w) (eflag-pattern s)))
                  (sched-wake w cell_ecanceled)
-                 (setq n (+ n 1))))
+                 (setq n (1+ n))))
              (when (/= num 0) (mem-write 32 num n))
              cell_ok))))
 

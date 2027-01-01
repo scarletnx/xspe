@@ -721,7 +721,7 @@
                                        (t (< (getf a :id) (getf b :id))))))))
           (let* ((all-root-dwords (reduce #'+ candidates :key (lambda (c) (getf c :dwords)) :initial-value 0))
                  (needs-table (or (not (null table-only)) (> all-root-dwords avail-budget)))
-                 (root-budget (if needs-table (max 0 (- avail-budget 1)) avail-budget))
+                 (root-budget (if needs-table (max 0 (1- avail-budget)) avail-budget))
                  (used-root 0)
                  (promoted nil)
                  (spilled (nreverse table-only))

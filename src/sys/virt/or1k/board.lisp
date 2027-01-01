@@ -68,7 +68,7 @@
       (when (> rirq 0) (or1k-set-pic rirq (if (goldfish-rtc-irq-p *rtc*) 1 0)))
       (when (> virq 0)
         (or1k-set-pic virq (if (/= (vo-irq *vblk*) 0) 1 0))
-        (or1k-set-pic (+ virq 1) (if (/= (vo-irq *vrng*) 0) 1 0)))))
+        (or1k-set-pic (1+ virq) (if (/= (vo-irq *vrng*) 0) 1 0)))))
   nil)
 
 ;;; ---- VirtIO DMA & signal hooks -----------------------------------------------------------------

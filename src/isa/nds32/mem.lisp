@@ -124,7 +124,7 @@
   (let ((a (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (reg gpr rb) sv)))))
         (even (logand rt 30)))
     (set-reg gpr even (nds-r32 cpu a))
-    (set-reg gpr (+ even 1) (nds-r32 cpu (wrap 32 (+ a 4))))))
+    (set-reg gpr (1+ even) (nds-r32 cpu (wrap 32 (+ a 4))))))
 
 (defnds lbs (:doc "Load Byte Signed Indexed")
   (set-reg gpr rt (wrap 32 (sext 8 (nds-r8 cpu (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (reg gpr rb) sv)))))))))
@@ -151,7 +151,7 @@
   (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))) (even (logand rt 30)))
     (set-reg gpr ra (wrap 32 (+ a off)))
     (set-reg gpr even (nds-r32 cpu a))
-    (set-reg gpr (+ even 1) (nds-r32 cpu (wrap 32 (+ a 4))))))
+    (set-reg gpr (1+ even) (nds-r32 cpu (wrap 32 (+ a 4))))))
 
 (defnds lbs.bi (:doc "Load Byte Signed Indexed Post-Increment")
   (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))))
@@ -176,7 +176,7 @@
   (let ((a (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (reg gpr rb) sv)))))
         (even (logand rt 30)))
     (nds-w32 cpu a (reg gpr even))
-    (nds-w32 cpu (wrap 32 (+ a 4)) (reg gpr (+ even 1)))))
+    (nds-w32 cpu (wrap 32 (+ a 4)) (reg gpr (1+ even)))))
 
 (defnds sb.bi (:doc "Store Byte Indexed Post-Increment")
   (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))))
@@ -196,7 +196,7 @@
 (defnds sd.bi (:doc "Store Doubleword Indexed Post-Increment")
   (let ((a (reg gpr ra)) (off (wrap 32 (ash (reg gpr rb) sv))) (even (logand rt 30)))
     (nds-w32 cpu a (reg gpr even))
-    (nds-w32 cpu (wrap 32 (+ a 4)) (reg gpr (+ even 1)))
+    (nds-w32 cpu (wrap 32 (+ a 4)) (reg gpr (1+ even)))
     (set-reg gpr ra (wrap 32 (+ a off)))))
 
 ;;; ---- User-privilege loads/stores and LLW/SCW atomics ----------------------

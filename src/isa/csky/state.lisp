@@ -155,12 +155,12 @@
 (defun csky-mem-r16 (cpu addr)
   (declare (type csky-cpu cpu) (type (unsigned-byte 32) addr))
   (logior (csky-mem-r8 cpu addr)
-          (ash (csky-mem-r8 cpu (wrap 32 (+ addr 1))) 8)))
+          (ash (csky-mem-r8 cpu (wrap 32 (1+ addr))) 8)))
 
 (defun csky-mem-w16 (cpu addr val)
   (declare (type csky-cpu cpu) (type (unsigned-byte 32) addr val))
   (csky-mem-w8 cpu addr (logand val #xff))
-  (csky-mem-w8 cpu (wrap 32 (+ addr 1)) (logand (ash val -8) #xff))
+  (csky-mem-w8 cpu (wrap 32 (1+ addr)) (logand (ash val -8) #xff))
   0)
 
 (defun csky-mem-r32 (cpu addr)

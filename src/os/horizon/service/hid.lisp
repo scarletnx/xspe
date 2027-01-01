@@ -323,12 +323,12 @@
   (declare (type (unsigned-byte 32) p))
   (let ((m (aref *hid-merged* p)))
     (declare (type (unsigned-byte 32) m))
-    (if (= m 0) hid-pads (- m 1))))
+    (if (= m 0) hid-pads (1- m))))
 
 (defun hid-merged-into (p)
   (declare (type (unsigned-byte 32) p))
   (dotimes (q hid-pads hid-pads)
-    (when (= (aref *hid-merged* q) (+ p 1)) (return q))))
+    (when (= (aref *hid-merged* q) (1+ p)) (return q))))
 
 (defun hid-attached-p ()
   (and (= *am-docked* 0) (= *hid-detached* 0)))
@@ -367,7 +367,7 @@
     (let ((sp (aref *hid-split* p)))
       (declare (type (unsigned-byte 32) sp))
       (when (/= sp 0)
-        (let ((d (- sp 1)))
+        (let ((d (1- sp)))
           (declare (type (unsigned-byte 32) d))
           (when (or (not (hid-pad-connected-p p))
                     (/= (aref *hid-pad-kind* p) hid-pad-joy-dual)
@@ -399,7 +399,7 @@
                        (aref *hid-src-p* p) (if p-left p q)
                        (aref *hid-src-q* p) (if p-left q p))))
               ((/= sp 0)
-               (let ((d (- sp 1))
+               (let ((d (1- sp))
                      (kr (/= (aref *hid-keep-right* p) 0)))
                  (declare (type (unsigned-byte 32) d))
                  (setf (aref *hid-src-kind* p) (if kr hid-src-right-half hid-src-left-half)
@@ -583,7 +583,7 @@
   (ww64 (+ lifo ho-lifo-buffer-count) hid-lifo-entries)
   (let ((count (wr64 (+ lifo ho-lifo-count))))
     (declare (type (unsigned-byte 64) count))
-    (when (< count (- hid-lifo-entries 1)) (ww64 (+ lifo ho-lifo-count) (+ count 1))))
+    (when (< count (1- hid-lifo-entries)) (ww64 (+ lifo ho-lifo-count) (1+ count))))
   (ww64 (+ lifo ho-lifo-tail) *hid-tail*)
   nil)
 
@@ -689,10 +689,10 @@
         1
         (let* ((b (* si 3))
                (ax (aref *hid-motion-acc* b))
-               (ay (aref *hid-motion-acc* (+ b 1)))
+               (ay (aref *hid-motion-acc* (1+ b)))
                (az (aref *hid-motion-acc* (+ b 2)))
                (gx (aref *hid-motion-gyro* b))
-               (gy (aref *hid-motion-gyro* (+ b 1)))
+               (gy (aref *hid-motion-gyro* (1+ b)))
                (gz (aref *hid-motion-gyro* (+ b 2)))
                (mag (+ (* ax ax) (* ay ay) (* az az)))
                (rate (+ (* gx gx) (* gy gy) (* gz gz))))
@@ -702,7 +702,7 @@
 (defun hid-quat-mul (qbase dw dx dy dz)
   (declare (type (unsigned-byte 32) qbase) (type single-float dw dx dy dz))
   (let* ((qw (aref *hid-quat* qbase))
-         (qx (aref *hid-quat* (+ qbase 1)))
+         (qx (aref *hid-quat* (1+ qbase)))
          (qy (aref *hid-quat* (+ qbase 2)))
          (qz (aref *hid-quat* (+ qbase 3)))
          (w (- (* qw dw) (* qx dx) (* qy dy) (* qz dz)))
@@ -713,7 +713,7 @@
     (declare (type single-float qw qx qy qz w x y z norm))
     (when (> norm 0.0f0)
       (setf (aref *hid-quat* qbase) (/ w norm)
-            (aref *hid-quat* (+ qbase 1)) (/ x norm)
+            (aref *hid-quat* (1+ qbase)) (/ x norm)
             (aref *hid-quat* (+ qbase 2)) (/ y norm)
             (aref *hid-quat* (+ qbase 3)) (/ z norm))))
   nil)
@@ -723,7 +723,7 @@
            (type (unsigned-byte 32) qbase abase)
            (type single-float ax ay az gx gy gz))
   (let ((w (aref *hid-quat* qbase))
-        (x (aref *hid-quat* (+ qbase 1)))
+        (x (aref *hid-quat* (1+ qbase)))
         (y (aref *hid-quat* (+ qbase 2)))
         (z (aref *hid-quat* (+ qbase 3))))
     (declare (type single-float w x y z))
@@ -736,7 +736,7 @@
     (ww32 (+ st ho-six-axis-gyro 4) (f32-bits gy))
     (ww32 (+ st ho-six-axis-gyro 8) (f32-bits gz))
     (ww32 (+ st ho-six-axis-angle) (f32-bits (aref *hid-angle* abase)))
-    (ww32 (+ st ho-six-axis-angle 4) (f32-bits (aref *hid-angle* (+ abase 1))))
+    (ww32 (+ st ho-six-axis-angle 4) (f32-bits (aref *hid-angle* (1+ abase))))
     (ww32 (+ st ho-six-axis-angle 8) (f32-bits (aref *hid-angle* (+ abase 2))))
     (ww32 (+ st ho-six-axis-direction) (f32-bits (- 1.0f0 (* 2.0f0 (+ (* y y) (* z z))))))
     (ww32 (+ st ho-six-axis-direction 4) (f32-bits (* 2.0f0 (+ (* x y) (* z w)))))
@@ -766,15 +766,15 @@
       (declare (type (unsigned-byte 32) si qbase abase)
                (type (unsigned-byte 64) cdt)
                (type single-float ax ay az gx gy gz cx cy cz dt-s))
-      (when (and (= (aref *hid-quat* qbase) 0.0f0) (= (aref *hid-quat* (+ qbase 1)) 0.0f0)
+      (when (and (= (aref *hid-quat* qbase) 0.0f0) (= (aref *hid-quat* (1+ qbase)) 0.0f0)
                  (= (aref *hid-quat* (+ qbase 2)) 0.0f0) (= (aref *hid-quat* (+ qbase 3)) 0.0f0))
         (setf (aref *hid-quat* qbase) 1.0f0))
       (cond (valid
              (setq ax (aref *hid-motion-acc* abase)
-                   ay (aref *hid-motion-acc* (+ abase 1))
+                   ay (aref *hid-motion-acc* (1+ abase))
                    az (aref *hid-motion-acc* (+ abase 2))
                    gx (aref *hid-motion-gyro* abase)
-                   gy (aref *hid-motion-gyro* (+ abase 1))
+                   gy (aref *hid-motion-gyro* (1+ abase))
                    gz (aref *hid-motion-gyro* (+ abase 2))
                    cx gx cy gy cz gz)
              (let ((gnorm (float (sqrt (max 0.0f0 (+ (* ax ax) (* ay ay) (* az az)))) 1.0f0)))
@@ -786,15 +786,15 @@
                        (let ((w (- 1.0f0 mz)))
                          (declare (type single-float w))
                          (if (< w 0.0001f0)
-                             (setf (aref *hid-quat* qbase) 0.0f0 (aref *hid-quat* (+ qbase 1)) 1.0f0
+                             (setf (aref *hid-quat* qbase) 0.0f0 (aref *hid-quat* (1+ qbase)) 1.0f0
                                    (aref *hid-quat* (+ qbase 2)) 0.0f0 (aref *hid-quat* (+ qbase 3)) 0.0f0)
                              (let ((n (float (sqrt (+ (* w w) (* mx mx) (* my my))) 1.0f0)))
                                (declare (type single-float n))
                                (setf (aref *hid-quat* qbase) (/ w n)
-                                     (aref *hid-quat* (+ qbase 1)) (/ (- my) n)
+                                     (aref *hid-quat* (1+ qbase)) (/ (- my) n)
                                      (aref *hid-quat* (+ qbase 2)) (/ mx n)
                                      (aref *hid-quat* (+ qbase 3)) 0.0f0))))
-                       (let* ((qw (aref *hid-quat* qbase)) (qx (aref *hid-quat* (+ qbase 1)))
+                       (let* ((qw (aref *hid-quat* qbase)) (qx (aref *hid-quat* (1+ qbase)))
                               (qy (aref *hid-quat* (+ qbase 2))) (qz (aref *hid-quat* (+ qbase 3)))
                               (px (* -2.0f0 (- (* qx qz) (* qy qw))))
                               (py (* -2.0f0 (+ (* qy qz) (* qx qw))))
@@ -807,7 +807,7 @@
              (setf (aref *hid-motion-was-valid* si) 1))
             ((/= (aref *hid-motion-was-valid* si) 0)
              (setf (aref *hid-motion-was-valid* si) 0
-                   (aref *hid-quat* qbase) 1.0f0 (aref *hid-quat* (+ qbase 1)) 0.0f0
+                   (aref *hid-quat* qbase) 1.0f0 (aref *hid-quat* (1+ qbase)) 0.0f0
                    (aref *hid-quat* (+ qbase 2)) 0.0f0 (aref *hid-quat* (+ qbase 3)) 0.0f0)
              (dotimes (k 3) (setf (aref *hid-angle* (+ abase k)) 0.0f0))))
       (let* ((rate (float (sqrt (max 0.0f0 (+ (* cx cx) (* cy cy) (* cz cz)))) 1.0f0))
@@ -822,7 +822,7 @@
         (declare (type single-float scale))
         (setq gx (* gx scale) gy (* gy scale) gz (* gz scale))
         (setf (aref *hid-angle* abase) (+ (aref *hid-angle* abase) (* gx dt-s))
-              (aref *hid-angle* (+ abase 1)) (+ (aref *hid-angle* (+ abase 1)) (* gy dt-s))
+              (aref *hid-angle* (1+ abase)) (+ (aref *hid-angle* (1+ abase)) (* gy dt-s))
               (aref *hid-angle* (+ abase 2)) (+ (aref *hid-angle* (+ abase 2)) (* gz dt-s))))
       (let* ((lifo (+ (hid-npad e) lifo-off))
              (st (hid-lifo-begin lifo hs-six-axis-storage)))
@@ -875,7 +875,7 @@
             (ww32 (+ taddr ho-touch-y) (aref *hid-touch-y* i))
             (ww32 (+ taddr ho-touch-diameter-x) hid-touch-diameter)
             (ww32 (+ taddr ho-touch-diameter-y) hid-touch-diameter)
-            (setq cnt (+ cnt 1)))))
+            (setq cnt (1+ cnt)))))
       (ww32 (+ st ho-touch-count) cnt)
       (hid-lifo-end lifo st)))
   nil)
@@ -919,7 +919,7 @@
 (defun hid-nmouse-handle (i)
   "fixed synthetic handle for Nmouse slot I"
   (declare (type (unsigned-byte 32) i))
-  (logior #x4E4D000000000000 (+ i 1)))
+  (logior #x4E4D000000000000 (1+ i)))
 
 (defun hid-mouse-update ()
   "push one sample to active Jcms and Nmouse transfer-memory rings"
@@ -942,12 +942,12 @@
                        (not (logbitp sen (aref *hid-pad-mouse-surface* p))))
                   (setq ox 0 oy 0 flags 0)
                   (let* ((fx (aref *hid-pad-mouse* mbase))
-                         (fy (aref *hid-pad-mouse* (+ mbase 1))))
+                         (fy (aref *hid-pad-mouse* (1+ mbase))))
                     (declare (type single-float fx fy))
                     (setq ox (cond ((not (> fx -1000000.0f0)) -1000000) ((> fx 1000000.0f0) 1000000) (t (truncate fx)))
                           oy (cond ((not (> fy -1000000.0f0)) -1000000) ((> fy 1000000.0f0) 1000000) (t (truncate fy))))
                     (setf (aref *hid-pad-mouse* mbase) (- fx (float ox 1.0f0))
-                          (aref *hid-pad-mouse* (+ mbase 1)) (- fy (float oy 1.0f0)))))))
+                          (aref *hid-pad-mouse* (1+ mbase)) (- fy (float oy 1.0f0)))))))
           (ww64 st 0)
           (ww64 (+ st 8) *hid-samp*)
           (ww32 (+ st #x10) (wrap 32 ox))
@@ -960,12 +960,12 @@
       (declare (type (signed-byte 32) pdx pdy))
       (when (/= (hid-device 0 1) 0)
         (let* ((p *hid-dev-p*) (sen *hid-dev-m*) (mbase (* (+ (* p 2) sen) 2))
-               (fx (aref *hid-pad-mouse* mbase)) (fy (aref *hid-pad-mouse* (+ mbase 1))))
+               (fx (aref *hid-pad-mouse* mbase)) (fy (aref *hid-pad-mouse* (1+ mbase))))
           (declare (type (unsigned-byte 32) p sen mbase) (type single-float fx fy))
           (setq pdx (cond ((not (> fx -1000000.0f0)) -1000000) ((> fx 1000000.0f0) 1000000) (t (truncate fx)))
                 pdy (cond ((not (> fy -1000000.0f0)) -1000000) ((> fy 1000000.0f0) 1000000) (t (truncate fy))))
           (setf (aref *hid-pad-mouse* mbase) (- fx (float pdx 1.0f0))
-                (aref *hid-pad-mouse* (+ mbase 1)) (- fy (float pdy 1.0f0)))))
+                (aref *hid-pad-mouse* (1+ mbase)) (- fy (float pdy 1.0f0)))))
       (setq *hid-mouse-x* (+ *hid-mouse-x* pdx)
             *hid-mouse-y* (+ *hid-mouse-y* pdy)))
     (when (< *hid-mouse-x* 0) (setq *hid-mouse-x* 0))
@@ -1132,16 +1132,16 @@
                      (when (and (/= d e) (not (hid-pad-connected-p d)) (logbitp d *hid-ids*))
                        (let ((taken nil))
                          (dotimes (q hid-pads)
-                           (when (= (aref *hid-split* q) (+ d 1)) (setq taken t)))
+                           (when (= (aref *hid-split* q) (1+ d)) (setq taken t)))
                          (unless taken
-                           (setf (aref *hid-split* p) (+ d 1)
+                           (setf (aref *hid-split* p) (1+ d)
                                  (aref *hid-keep-right* p) (if (/= keep-right 0) 1 0))
                            (return d)))))))))))
 
 (defun hid-palma-slot (handle)
   "the slot index 0..HID-ENTRIES-1 of PalmaConnectionHandle HANDLE, or HID-ENTRIES when invalid"
   (declare (type (unsigned-byte 64) handle))
-  (if (and (>= handle 1) (<= handle hid-entries)) (wrap 32 (- handle 1)) hid-entries))
+  (if (and (>= handle 1) (<= handle hid-entries)) (wrap 32 (1- handle)) hid-entries))
 
 (defun hid-palma-ensure-event (slot)
   "kernel operation-complete event for Palma SLOT, allocated from the dynamic request pool on first use"
@@ -1171,7 +1171,7 @@
   :out-objects ((resource "nn::hid::IAppletResource"))
   (let ((o (obj-new (iface-of "nn::hid::IAppletResource") (aref *obj-name* self))))
     (declare (type (unsigned-byte 32) o))
-    (if (= o obj-max) rc-out-of-handles (progn (setq resource (+ o 1)) rc-ok))))
+    (if (= o obj-max) rc-out-of-handles (progn (setq resource (1+ o)) rc-ok))))
 
 (defipc-command "nn::hid::IHidServer" 1 "ActivateDebugPad"
   :args ((aruid aruid))
@@ -1206,7 +1206,7 @@
 (defipc-command "nn::hid::IHidServer" 55 "GetXpadIds"
   :buffers ((ids #xA (bytes 4)))
   :outs ((count i64))
-  (dotimes (i 4) (when (<= (* (+ i 1) 4) ids-size) (ww32 (+ ids (* 4 i)) i)))
+  (dotimes (i 4) (when (<= (* (1+ i) 4) ids-size) (ww32 (+ ids (* 4 i)) i)))
   (setq count 4)
   rc-ok)
 
@@ -1515,7 +1515,7 @@
             (when (and (hid-pad-connected-p a) (hid-pad-connected-p b)
                        (hid-single-p a) (hid-single-p b)
                        (/= (aref *hid-pad-kind* a) (aref *hid-pad-kind* b)))
-              (setf (aref *hid-merged* a) (+ b 1))))
+              (setf (aref *hid-merged* a) (1+ b))))
           (hid-layout)
           rc-ok))))
 
@@ -1613,7 +1613,7 @@
   :out-objects ((list "nn::hid::IActiveVibrationDeviceList"))
   (let ((o (obj-new (iface-of "nn::hid::IActiveVibrationDeviceList") (aref *obj-name* self))))
     (declare (type (unsigned-byte 32) o))
-    (if (= o obj-max) rc-out-of-handles (progn (setq list (+ o 1)) rc-ok))))
+    (if (= o obj-max) rc-out-of-handles (progn (setq list (1+ o)) rc-ok))))
 
 (defipc-command "nn::hid::IHidServer" 204 "PermitVibration"
   :args ((permitted b8))
@@ -1728,7 +1728,7 @@
     (declare (type (unsigned-byte 32) e))
     (if (>= e hid-entries)
         rc-hid-invalid-npad-id
-        (progn (setq handle (+ e 1)) rc-ok))))
+        (progn (setq handle (1+ e)) rc-ok))))
 
 (defipc-command "nn::hid::IHidServer" 501 "InitializePalma"
   :args ((handle "nn::hid::PalmaConnectionHandle"))
@@ -1950,7 +1950,7 @@
   "initialize Nmouse transfer memory TMEM with screen bounds WIDTH x HEIGHT -> result"
   (declare (type (signed-byte 32) width height) (type (unsigned-byte 64) size) (type (unsigned-byte 32) tmem))
   (hid-nmouse-release)
-  (let ((r (hid-mouse-memory tmem size (+ nmouse-cursor 1) 1)))
+  (let ((r (hid-mouse-memory tmem size (1+ nmouse-cursor) 1)))
     (declare (type (unsigned-byte 32) r))
     (when (= r rc-ok)
       (setq *hid-nmouse-tmem* *hid-mouse-tmp*
@@ -3271,7 +3271,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 317 "GetNpadLeftRightInterfaceType"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x2 2)))
-  (out-put out-raw 1 2) (out-put (+ out-raw 1) 1 2) rc-ok)
+  (out-put out-raw 1 2) (out-put (1+ out-raw) 1 2) rc-ok)
 
 (defipc-command "nn::hid::IHidSystemServer" 318 "HasBattery"
   :args ((in-raw (bytes #x4 4)))
@@ -3281,7 +3281,7 @@
 (defipc-command "nn::hid::IHidSystemServer" 319 "HasLeftRightBattery"
   :args ((in-raw (bytes #x4 4)))
   :outs ((out-raw (bytes #x2 2)))
-  (out-put out-raw 1 1) (out-put (+ out-raw 1) 1 1) rc-ok)
+  (out-put out-raw 1 1) (out-put (1+ out-raw) 1 1) rc-ok)
 
 (defipc-command "nn::hid::IHidSystemServer" 321 "GetUniquePadsFromNpad"
   :args ((in-raw (bytes #x4 4)))

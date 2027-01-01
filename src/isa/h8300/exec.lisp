@@ -62,7 +62,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (< (h8-stop cpu) 2))
-                 do (,(h8-sym m 'step) cpu) (setq k (+ k 1)))
+                 do (,(h8-sym m 'step) cpu) (setq k (1+ k)))
            k)))))
 
 (defmacro define-h8300-cpus ()

@@ -92,4 +92,4 @@
     (let ((at origin))
       (dolist (b (m6502-assemble model program origin) at)
         (mem-write 8 at b)
-        (setq at (+ at 1))))))
+        (setq at (1+ at))))))

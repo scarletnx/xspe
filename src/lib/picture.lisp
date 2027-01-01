@@ -117,7 +117,7 @@
             (setq p (wrap 64 (+ p 16)) i (+ i 4)))
           (loop while (< i total) do
             (setq hash (wrap 64 (* (logxor hash (mem-read 32 p :le)) #x100000001B3)))
-            (setq p (wrap 64 (+ p 4)) i (+ i 1))))
+            (setq p (wrap 64 (+ p 4)) i (1+ i))))
         (dotimes (y h)
           (let ((p (wrap 64 (+ ea (* (the u64 y) pitch)))) (x 0))
             (declare (type u64 p) (type u32 x))
@@ -134,7 +134,7 @@
               (setq p (wrap 64 (+ p 16)) x (+ x 4)))
             (loop while (< x w) do
               (setq hash (wrap 64 (* (logxor hash (mem-read 32 p :le)) #x100000001B3)))
-              (setq p (wrap 64 (+ p 4)) x (+ x 1))))))
+              (setq p (wrap 64 (+ p 4)) x (1+ x))))))
     hash))
 
 (defun picture-blit-rgba8 (dst-ea src-ea w h dst-pitch src-pitch)
@@ -153,7 +153,7 @@
               (setq s (wrap 64 (+ s 16)) d (wrap 64 (+ d 16)) i (+ i 4)))
             (loop while (< i total) do
               (mem-write 32 d (mem-read 32 s))
-              (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) i (+ i 1)))))
+              (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) i (1+ i)))))
         (let ((w4 (logand w #xFFFFFFFC)))
           (declare (type u32 w4))
           (dotimes (y h)
@@ -167,7 +167,7 @@
                 (setq s (wrap 64 (+ s 16)) d (wrap 64 (+ d 16)) x (+ x 4)))
               (loop while (< x w) do
                 (mem-write 32 d (mem-read 32 s))
-                (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) x (+ x 1))))))))
+                (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) x (1+ x))))))))
   nil)
 
 (defun picture-blit-rgb565-rgba8 (dst-ea src-ea w h dst-pitch src-pitch)

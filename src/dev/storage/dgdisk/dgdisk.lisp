@@ -103,7 +103,7 @@
   (declare (type u32 pa))
   (let ((ba (ash (logand pa #x7FFF) 1)))
     (declare (type u64 ba))
-    (logior (ash (dev-dma-read8 ba) 8) (dev-dma-read8 (+ ba 1)))))
+    (logior (ash (dev-dma-read8 ba) 8) (dev-dma-read8 (1+ ba)))))
 
 (defun dg-dma-w16 (pa w)
   "Write 16-bit big-endian Nova word W to byte address PA*2."
@@ -111,7 +111,7 @@
   (let ((ba (ash (logand pa #x7FFF) 1)))
     (declare (type u64 ba))
     (dev-dma-write8 ba (wrap 8 (ash w -8)))
-    (dev-dma-write8 (+ ba 1) (wrap 8 w)))
+    (dev-dma-write8 (1+ ba) (wrap 8 w)))
   nil)
 
 (defun dg-disk-slot (d)
@@ -169,9 +169,9 @@
          (cond
            ((>= pos tlen) (setf (dgdisk-tape-eof d) 1))
            ((= (aref (dgdisk-tape-mem d) pos) +dg-tape-tm+)
-            (setf (dgdisk-tape-pos d) (+ pos 1) (dgdisk-tape-eof d) 1))
-           ((and (= (aref (dgdisk-tape-mem d) pos) +dg-tape-hdr+) (< (+ pos 1) tlen))
-            (let* ((rlen (aref (dgdisk-tape-mem d) (+ pos 1)))
+            (setf (dgdisk-tape-pos d) (1+ pos) (dgdisk-tape-eof d) 1))
+           ((and (= (aref (dgdisk-tape-mem d) pos) +dg-tape-hdr+) (< (1+ pos) tlen))
+            (let* ((rlen (aref (dgdisk-tape-mem d) (1+ pos)))
                    (take (min rlen wc)))
               (declare (type u32 rlen take))
               (dotimes (i take)
@@ -191,7 +191,7 @@
              (setf (dgdisk-tape-err d) 1)
              (progn
                (setf (aref (dgdisk-tape-mem d) pos) +dg-tape-hdr+
-                     (aref (dgdisk-tape-mem d) (+ pos 1)) (wrap 16 wc))
+                     (aref (dgdisk-tape-mem d) (1+ pos)) (wrap 16 wc))
                (dotimes (i wc)
                  (let ((w (if dma (dg-dma-r16 (logand (+ ma i) #x7FFF)) (aref (dgdisk-sec-buf d) i))))
                    (declare (type u32 w))
@@ -207,8 +207,8 @@
          (declare (type u32 pos))
          (when (and (= (dgdisk-tape-wl d) 0) (< pos +dg-tape-cap+))
            (setf (aref (dgdisk-tape-mem d) pos) +dg-tape-tm+
-                 (dgdisk-tape-pos d) (+ pos 1)
-                 (dgdisk-tape-len d) (+ pos 1)
+                 (dgdisk-tape-pos d) (1+ pos)
+                 (dgdisk-tape-len d) (1+ pos)
                  (dgdisk-tape-eof d) 1))))
       ((= cmd +mta-cmd-fsr+)
        (let ((pos (dgdisk-tape-pos d))
@@ -217,19 +217,19 @@
          (cond
            ((>= pos tlen) (setf (dgdisk-tape-eof d) 1))
            ((= (aref (dgdisk-tape-mem d) pos) +dg-tape-tm+)
-            (setf (dgdisk-tape-pos d) (+ pos 1) (dgdisk-tape-eof d) 1))
-           ((and (= (aref (dgdisk-tape-mem d) pos) +dg-tape-hdr+) (< (+ pos 1) tlen))
-            (let ((rlen (aref (dgdisk-tape-mem d) (+ pos 1))))
+            (setf (dgdisk-tape-pos d) (1+ pos) (dgdisk-tape-eof d) 1))
+           ((and (= (aref (dgdisk-tape-mem d) pos) +dg-tape-hdr+) (< (1+ pos) tlen))
+            (let ((rlen (aref (dgdisk-tape-mem d) (1+ pos))))
               (declare (type u32 rlen))
               (setf (dgdisk-tape-pos d) (min tlen (+ pos 3 rlen))))))))
       ((= cmd +mta-cmd-bsr+)
        (let ((pos (dgdisk-tape-pos d)))
          (declare (type u32 pos))
          (when (> pos 0)
-           (let ((prev (aref (dgdisk-tape-mem d) (- pos 1))))
+           (let ((prev (aref (dgdisk-tape-mem d) (1- pos))))
              (declare (type u32 prev))
              (if (= prev +dg-tape-tm+)
-                 (setf (dgdisk-tape-pos d) (- pos 1) (dgdisk-tape-eof d) 1)
+                 (setf (dgdisk-tape-pos d) (1- pos) (dgdisk-tape-eof d) 1)
                  (let ((need (+ prev 3)))
                    (declare (type u32 need))
                    (setf (dgdisk-tape-pos d) (if (>= pos need) (- pos need) 0))))))))
@@ -356,7 +356,7 @@
   (let* ((idx (logand (dgdisk-buf-idx d) 255))
          (w (aref (dgdisk-sec-buf d) idx)))
     (declare (type u32 idx w))
-    (setf (dgdisk-buf-idx d) (wrap 16 (logand (+ idx 1) 255)))
+    (setf (dgdisk-buf-idx d) (wrap 16 (logand (1+ idx) 255)))
     w))
 
 (defun dg-buf-push (d v)
@@ -364,7 +364,7 @@
   (let ((idx (logand (dgdisk-buf-idx d) 255)))
     (declare (type u32 idx))
     (setf (aref (dgdisk-sec-buf d) idx) (wrap 16 v)
-          (dgdisk-buf-idx d) (wrap 16 (logand (+ idx 1) 255))))
+          (dgdisk-buf-idx d) (wrap 16 (logand (1+ idx) 255))))
   nil)
 
 (defdevice dgdisk :size 32 :width 16 :state (dgdisk d :declared t))

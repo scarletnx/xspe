@@ -69,7 +69,7 @@
         (let ((col (* 4 (floor i 4))) (row (mod i 4)))
           (apply #'mix (loop for k below 4 collect `(lane-le 8 ,s ,(+ col (mod (+ row k) 4))))))
         `(let* ((col (* 4 (floor ,i 4))) (row (mod ,i 4))
-                (a0 (lane-le 8 ,s (+ col row))) (a1 (lane-le 8 ,s (+ col (mod (+ row 1) 4))))
+                (a0 (lane-le 8 ,s (+ col row))) (a1 (lane-le 8 ,s (+ col (mod (1+ row) 4))))
                 (a2 (lane-le 8 ,s (+ col (mod (+ row 2) 4)))) (a3 (lane-le 8 ,s (+ col (mod (+ row 3) 4)))))
            ,(mix 'a0 'a1 'a2 'a3)))))
 

@@ -191,7 +191,7 @@
 (defun time-from-calendar (cal offset)
   "the posix time of the CalendarTime at guest address CAL; *TIME-RANGE* 1 for a field out of its range"
   (declare (type (unsigned-byte 64) cal) (type (signed-byte 64) offset))
-  (let ((y (sext 16 (logior (wr8 cal) (ash (wr8 (+ cal 1)) 8))))
+  (let ((y (sext 16 (logior (wr8 cal) (ash (wr8 (1+ cal)) 8))))
         (m (s8 (+ cal 2))) (d (s8 (+ cal 3))) (h (s8 (+ cal 4))) (mi (s8 (+ cal 5))) (s (s8 (+ cal 6))))
     (declare (type (signed-byte 64) y m d h mi s))
     (if (or (< m 1) (> m 12) (< d 1) (> d (time-days-in-month y m))
@@ -233,7 +233,7 @@
   (cond ((or (time-name-is a "UTC") (time-name-is a "Etc/UTC") (time-name-is a "GMT") (time-name-is a "Etc/GMT"))
          0)
         ((time-name-is a "Local") +time-local-rule+)
-        ((and (= (wr8 a) 69) (= (wr8 (+ a 1)) 116) (= (wr8 (+ a 2)) 99) (= (wr8 (+ a 3)) 47) ; "Etc/"
+        ((and (= (wr8 a) 69) (= (wr8 (1+ a)) 116) (= (wr8 (+ a 2)) 99) (= (wr8 (+ a 3)) 47) ; "Etc/"
               (= (wr8 (+ a 4)) 71) (= (wr8 (+ a 5)) 77) (= (wr8 (+ a 6)) 84))                ; "GMT"
          (let ((sgn (wr8 (+ a 7))) (d0 (wr8 (+ a 8))) (d1 (wr8 (+ a 9))))
            (declare (type (unsigned-byte 8) sgn d0 d1))
@@ -366,7 +366,7 @@
     (time-shm-bump #xC8))
   ;; the continuous adjustment (0x38 bytes): the uptime it was set at, no drift, the base as both bounds, the source
   (time-shm-word #xD0 8 #x38 0 (time-uptime-ns))
-  (dotimes (i 4) (time-shm-word #xD0 8 #x38 (+ i 1) 0))
+  (dotimes (i 4) (time-shm-word #xD0 8 #x38 (1+ i) 0))
   (time-shm-word #xD0 8 #x38 5 +time-source-lo+)
   (time-shm-word #xD0 8 #x38 6 +time-source-hi+)
   (time-shm-bump #xD0)
@@ -547,7 +547,7 @@
   (cond ((< index 0) rc-time-invalid-pointer)
         ((or (> index 0) (< names-size #x24)) (setq count 0) rc-ok)
         (t (dotimes (i #x24) (ww8 (+ names i) 0))
-           (ww8 names 85) (ww8 (+ names 1) 84) (ww8 (+ names 2) 67)   ; "UTC"
+           (ww8 names 85) (ww8 (1+ names) 84) (ww8 (+ names 2) 67)   ; "UTC"
            (setq count 1)
            rc-ok)))
 

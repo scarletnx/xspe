@@ -225,7 +225,7 @@
     ;; wait for the copy to retire before the source buffer is overwritten
     (when (= (isa.adreno::kmd-wait k 2000) 0)
       (return-from a8-present-src (progn (a8-off "the copy did not retire in 2 s, buffer" i) -1)))
-    (setq *a8-next* (mod (+ i 1) 3) *a8-shown* (+ *a8-shown* 1))
+    (setq *a8-next* (mod (1+ i) 3) *a8-shown* (+ *a8-shown* 1))
     (when (= argb 1) (setq *a8-shown-direct* (+ *a8-shown-direct* 1)))
     0))
 

@@ -84,8 +84,8 @@
      (if (or (= rt 15) (= rt2 15) (= mm 31) (and (= op 1) (= rt rt2)))
          (raise :unpredictable)
          (if (= op 1)
-             (progn (set-r rt (sreg mm)) (set-r rt2 (sreg (+ mm 1))))
-             (progn (set-sreg mm (r rt)) (set-sreg (+ mm 1) (r rt2)))))))
+             (progn (set-r rt (sreg mm)) (set-r rt2 (sreg (1+ mm))))
+             (progn (set-sreg mm (r rt)) (set-sreg (1+ mm) (r rt2)))))))
 
 ;; VMOV between two core registers and D[M:Vm] ([instrs32] VMOV_d_Op_A): Rt the low word
 ;; (D16-D31 UNDEFINED without :d32)

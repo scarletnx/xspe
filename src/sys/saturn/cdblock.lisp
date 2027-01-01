@@ -233,7 +233,7 @@
   (let ((cnt (aref *cdb-part-cnt* part)))
     (declare (type u16 cnt))
     (when (= cnt 0) (return-from cdb-delete-sectors nil))
-    (let* ((s0 (if (= off #xFFFF) (- cnt 1) off))
+    (let* ((s0 (if (= off #xFFFF) (1- cnt) off))
            (n (if (= num #xFFFF) (if (< s0 cnt) (- cnt s0) 0) num)))
       (declare (type u32 s0 n))
       (when (>= s0 cnt) (return-from cdb-delete-sectors nil))
@@ -436,7 +436,7 @@
                 (aref *cdb-blk-sm* blk) sm
                 (aref *cdb-blk-ci* blk) ci
                 (aref *cdb-part-blks* (cdb-part-idx dst cnt)) blk
-                (aref *cdb-part-cnt* dst) (+ cnt 1))
+                (aref *cdb-part-cnt* dst) (1+ cnt))
           (cdb-set-hirq (logior +hirq-csct+ (if (= *cdb-free-blocks* 0) +hirq-bful+ 0)))
           1))))
   0)
@@ -524,7 +524,7 @@
              (ctrl (cdisc-track-ctrl tr))
              (entry (logior (ash ctrl 28) (ash 1 24) (logand fad #x00FFFFFF))))
         (declare (type u32 fad ctrl entry))
-        (mem-write 32 (+ +cdb-xfer-buf+ (* (- tr 1) 4)) entry)))
+        (mem-write 32 (+ +cdb-xfer-buf+ (* (1- tr) 4)) entry)))
     (let* ((first-ctrl (if (> ntr 0) (cdisc-track-ctrl 1) 4))
            (last-ctrl (if (> ntr 0) (cdisc-track-ctrl ntr) 4))
            (leadout (if (= *cdisc-open* 1) *cdisc-end* 150)))
@@ -584,7 +584,7 @@
                                    (aref *cdb-fs-flags* slot) flags)
                              (setq *cdb-fs-count* (+ *cdb-fs-count* 1)))
                            (setq *cdb-fs-end* 0))))
-                    (setq idx (+ idx 1) off (+ off rlen))))))))
+                    (setq idx (1+ idx) off (+ off rlen))))))))
       (when (= *cdb-fs-count* 0)
         (setq *cdb-fs-base-fid* 0 *cdb-fs-end* 1))))
   nil)
@@ -703,7 +703,7 @@
              (if (= is-end 1)
                  (let ((end (cdisc-track-end tr)))
                    (declare (type u32 end))
-                   (if (> end 0) (- end 1) 0))
+                   (if (> end 0) (1- end) 0))
                  (cdisc-track-start tr))))))))
 
 ;;; ---- Declarative CD Block command ISA (CR1[15:8]) ----------------------------------------
@@ -995,7 +995,7 @@
     (declare (type u8 part) (type u16 off num) (type u32 bytes))
     (when (< part +cdb-max-parts+)
       (let* ((cnt (aref *cdb-part-cnt* part))
-             (s0 (if (= off #xFFFF) (if (> cnt 0) (- cnt 1) 0) off))
+             (s0 (if (= off #xFFFF) (if (> cnt 0) (1- cnt) 0) off))
              (n (if (= num #xFFFF) (if (< s0 cnt) (- cnt s0) 0) num))
              (take (if (< s0 cnt) (min n (- cnt s0)) 0)))
         (declare (type u16 cnt) (type u32 s0 n take))
@@ -1074,7 +1074,7 @@
     (declare (type u8 part) (type u16 off num) (type u32 bytes))
     (when (< part +cdb-max-parts+)
       (let* ((cnt (aref *cdb-part-cnt* part))
-             (s0 (if (= off #xFFFF) (if (> cnt 0) (- cnt 1) 0) off))
+             (s0 (if (= off #xFFFF) (if (> cnt 0) (1- cnt) 0) off))
              (n (if (= num #xFFFF) (if (< s0 cnt) (- cnt s0) 0) num))
              (take (if (< s0 cnt) (min n (- cnt s0)) 0)))
         (declare (type u16 cnt) (type u32 s0 n take))
@@ -1119,7 +1119,7 @@
           (when (= blk #xFF) (return))
           (setf (aref *cdb-blk-size* blk) *cdb-put-sec-len*
                 (aref *cdb-part-blks* (cdb-part-idx part (+ base-cnt made))) blk
-                made (+ made 1))))
+                made (1+ made))))
       (setf (aref *cdb-part-cnt* part) (+ base-cnt made))
       (setq *cdb-xfer-mode* +cdb-xfer-put+
             *cdb-xfer-part* part
@@ -1141,7 +1141,7 @@
     (setq *cdb-copy-err* 0)
     (when (and (< src-part +cdb-max-parts+) (< dst-flt +cdb-max-parts+))
       (let* ((cnt (aref *cdb-part-cnt* src-part))
-             (s0 (if (= off #xFFFF) (if (> cnt 0) (- cnt 1) 0) off))
+             (s0 (if (= off #xFFFF) (if (> cnt 0) (1- cnt) 0) off))
              (n (if (= num #xFFFF) (if (< s0 cnt) (- cnt s0) 0) num))
              (take (if (< s0 cnt) (min n (- cnt s0)) 0)))
         (declare (type u16 cnt) (type u32 s0 n take))
@@ -1159,12 +1159,12 @@
                   (cond
                     ((= dst src-part)
                      (setf (aref *cdb-part-blks* (cdb-part-idx src-part keep)) sblk)
-                     (setq keep (+ keep 1)))
+                     (setq keep (1+ keep)))
                     ((< dst +cdb-max-parts+)
                      (let ((dcnt (aref *cdb-part-cnt* dst)))
                        (declare (type u16 dcnt))
                        (setf (aref *cdb-part-blks* (cdb-part-idx dst dcnt)) sblk
-                             (aref *cdb-part-cnt* dst) (+ dcnt 1))))
+                             (aref *cdb-part-cnt* dst) (1+ dcnt))))
                     (t
                      (cdb-free-block sblk)))))
               (dotimes (i tail)
@@ -1196,7 +1196,7 @@
                                 (aref *cdb-blk-sm* dblk) (aref *cdb-blk-sm* sblk)
                                 (aref *cdb-blk-ci* dblk) (aref *cdb-blk-ci* sblk)
                                 (aref *cdb-part-blks* (cdb-part-idx dst dcnt)) dblk
-                                (aref *cdb-part-cnt* dst) (+ dcnt 1))))))))))))
+                                (aref *cdb-part-cnt* dst) (1+ dcnt))))))))))))
   (cdb-reply-status)
   (cdb-set-hirq (logior +hirq-cmok+ +hirq-ecpy+))
   nil)

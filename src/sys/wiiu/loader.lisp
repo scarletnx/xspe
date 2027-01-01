@@ -117,7 +117,7 @@
                   (b1 (ram-backing-addr (wrap 32 (- end64 1)))))
               (declare (type u32 b0 b1))
               (cond ((or (= b0 #xFFFFFFFF) (= b1 #xFFFFFFFF)) #xFFFFFFFF)
-                    ((/= (wrap 32 (- b1 b0)) (wrap 32 (- len 1))) #xFFFFFFFF)
+                    ((/= (wrap 32 (- b1 b0)) (wrap 32 (1- len))) #xFFFFFFFF)
                     ((and (>= va +code-base+) (< va (+ +code-base+ +code-size+))
                           (> end64 (+ (the u64 +code-base+) +code-size+)))
                      #xFFFFFFFF)

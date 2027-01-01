@@ -141,7 +141,7 @@
     (declare (type u32 k))
     (loop while (and (< k +mb-slice+) (= *mb-stop* 0)) do
       (mb-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (when (with-machine-model (m68kb) (model-has :nextcube))
     (setf (fb-frames *next-fb*) *mb-frames*)
     (next-vram-hash))

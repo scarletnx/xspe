@@ -296,7 +296,7 @@
   "SYSTEM_PROCESS_INFORMATION with one thread (the process's record is 100h bytes, its thread 50h bytes),
    the image name's buffer after them"
   (declare (type u64 info size retp))
-  (let* ((n (si-image-name-len)) (need (+ #x150 (* 2 (+ n 1)))))
+  (let* ((n (si-image-name-len)) (need (+ #x150 (* 2 (1+ n)))))
     (declare (type u64 n need))
     (cond ((< size need) (si-mismatch retp need))
           ((= info 0) +status-access-violation+)
@@ -332,7 +332,7 @@
   "the number of handles the object table holds"
   (let ((n 0))
     (declare (type u32 n))
-    (dotimes (s +obj-max+) (when (/= (aref *obj-kind* s) 0) (setq n (+ n 1))))
+    (dotimes (s +obj-max+) (when (/= (aref *obj-kind* s) 0) (setq n (1+ n))))
     n))
 
 ;; [WINESRC] dlls/ntdll/unix/system.c, SystemProcessorPerformanceInformation (8): one processor, zero times
@@ -417,7 +417,7 @@
   (cond ((< size 2) (si-mismatch retp 2))
         ((= info 0) +status-access-violation+)
         (t (mem-write 8 info 0)
-           (mem-write 8 (+ info 1) 1)
+           (mem-write 8 (1+ info) 1)
            (put-u32 retp 2)
            +status-success+)))
 
@@ -458,7 +458,7 @@
   (declare (type u64 info size retp))
   (cond ((< size 3) (si-mismatch retp 3))
         ((= info 0) +status-access-violation+)
-        (t (mem-write 8 info 0) (mem-write 8 (+ info 1) 0) (mem-write 8 (+ info 2) 0)
+        (t (mem-write 8 info 0) (mem-write 8 (1+ info) 0) (mem-write 8 (+ info 2) 0)
            (put-u32 retp 3)
            +status-success+)))
 
@@ -618,7 +618,7 @@
 (defun si-image-win32 (info size retp)
   "UNICODE_STRING (C:\\ and the file name) with its characters after it"
   (declare (type u64 info size retp))
-  (let* ((n (+ (si-image-name-len) 3)) (need (+ 16 (* 2 (+ n 1)))))
+  (let* ((n (+ (si-image-name-len) 3)) (need (+ 16 (* 2 (1+ n)))))
     (declare (type u64 n need))
     (cond ((< size need) (si-mismatch retp need))
           ((= info 0) +status-access-violation+)
@@ -688,7 +688,7 @@
         ((= class 18)
          (cond ((/= size 2) (si-mismatch retp 2))
                ((= info 0) +status-access-violation+)
-               (t (mem-write 8 info 0) (mem-write 8 (+ info 1) *si-proc-class*)
+               (t (mem-write 8 info 0) (mem-write 8 (1+ info) *si-proc-class*)
                   (put-u32 retp 2) +status-success+)))
         ((= class 20)
          (cond ((/= size 4) (si-mismatch retp 4))
@@ -735,7 +735,7 @@
              (progn (setq *si-proc-hard* (mem-read 32 info :le)) +status-success+)))
         ((= class 18)
          (if (or (/= size 2) (= info 0)) +status-info-length-mismatch+
-             (progn (setq *si-proc-class* (mem-read 8 (+ info 1))) +status-success+)))
+             (progn (setq *si-proc-class* (mem-read 8 (1+ info))) +status-success+)))
         ((= class 21)
          (cond ((or (/= size 8) (= info 0)) +status-info-length-mismatch+)
                ((= (logand (mem-read 64 info :le) 1) 0) +status-invalid-parameter+)
@@ -935,7 +935,7 @@
 (defun si-sid-user (at)
   "S-1-5-21-0-0-0-1000 (the user) written at AT: 28 bytes"
   (declare (type u64 at))
-  (mem-write 8 at 1) (mem-write 8 (+ at 1) 5)
+  (mem-write 8 at 1) (mem-write 8 (1+ at) 5)
   (guest-zero (+ at 2) 6) (mem-write 8 (+ at 7) 5)
   (put-u32 (+ at 8) 21) (put-u32 (+ at 12) 0) (put-u32 (+ at 16) 0)
   (put-u32 (+ at 20) 0) (put-u32 (+ at 24) 1000)
@@ -944,7 +944,7 @@
 (defun si-sid-one (at auth sub)
   "a one-subauthority SID (revision 1, identifier authority AUTH, subauthority SUB) written at AT: 12 bytes"
   (declare (type u64 at auth sub))
-  (mem-write 8 at 1) (mem-write 8 (+ at 1) 1)
+  (mem-write 8 at 1) (mem-write 8 (1+ at) 1)
   (guest-zero (+ at 2) 6) (mem-write 8 (+ at 7) auth)
   (put-u32 (+ at 8) sub)
   nil)
@@ -1038,7 +1038,7 @@
           ((= src +si-tok-max+) +status-invalid-handle+)
           ((and (/= ty 1) (/= ty 2)) +status-invalid-parameter+)
           (t (dotimes (i 63)
-               (when (and (= dst +si-tok-max+) (= (aref *si-tok-used* (+ i 1)) 0)) (setq dst (+ i 1))))
+               (when (and (= dst +si-tok-max+) (= (aref *si-tok-used* (1+ i)) 0)) (setq dst (1+ i))))
              (if (= dst +si-tok-max+)
                  +status-insufficient-resources+
                  (let ((h 0))

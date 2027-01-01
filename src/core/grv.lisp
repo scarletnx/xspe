@@ -935,7 +935,7 @@
     (if (and (= (aref *grv-kind* x) kind) (= (aref *grv-type* x) type) (= (aref *grv-imm* x) imm)
              (= (aref *grv-nargs* x) n)
              (or (< n 1) (= (aref *grv-args* at) a))
-             (or (< n 2) (= (aref *grv-args* (+ at 1)) b))
+             (or (< n 2) (= (aref *grv-args* (1+ at)) b))
              (or (< n 3) (= (aref *grv-args* (+ at 2)) c))
              ;; made in a region that is read here (a hoisted kind's nodes are all in region 0)
              (or (= (aref *grv-region* x) *grv-cur*) (= (grv-visible-p (aref *grv-region* x)) 1)))
@@ -952,10 +952,10 @@
       (let ((e (aref *grv-table* slot)))
         (declare (type u32 e))
         (cond ((= e 0) (return))
-              ((= (grv-same-p (- e 1) kind type imm a b c n) 1)
+              ((= (grv-same-p (1- e) kind type imm a b c n) 1)
                (setq *grv-cse* (+ *grv-cse* 1))
-               (return-from grv-make (- e 1)))
-              (t (setq slot (logand (+ slot 1) (- +grv-table+ 1)))))))
+               (return-from grv-make (1- e)))
+              (t (setq slot (logand (1+ slot) (- +grv-table+ 1)))))))
     (when (or (>= *grv-n* +grv-nodes+) (> (+ *grv-nargs-used* n) +grv-args+))
       (setq *grv-full* 1)
       (return-from grv-make 0))
@@ -965,10 +965,10 @@
             (aref *grv-arg0* x) at (aref *grv-flags* x) 0
             (aref *grv-region* x) (if (= (aref *grv-kind-hoist* kind) 1) 0 *grv-cur*))
       (when (> n 0) (setf (aref *grv-args* at) a))
-      (when (> n 1) (setf (aref *grv-args* (+ at 1)) b))
+      (when (> n 1) (setf (aref *grv-args* (1+ at)) b))
       (when (> n 2) (setf (aref *grv-args* (+ at 2)) c))
-      (setq *grv-n* (+ x 1) *grv-nargs-used* (+ at n))
-      (setf (aref *grv-table* slot) (+ x 1))
+      (setq *grv-n* (1+ x) *grv-nargs-used* (+ at n))
+      (setf (aref *grv-table* slot) (1+ x))
       x)))
 
 (defun grv-made (kind type a b c n r)
@@ -981,8 +981,8 @@
       (let ((e (aref *grv-table* slot)))
         (declare (type u32 e))
         (when (= e 0) (return))
-        (when (= (grv-same-p (- e 1) kind type 0 a b c n) 1) (setq out e) (return))
-        (setq slot (logand (+ slot 1) (- +grv-table+ 1)))))
+        (when (= (grv-same-p (1- e) kind type 0 a b c n) 1) (setq out e) (return))
+        (setq slot (logand (1+ slot) (- +grv-table+ 1)))))
     (setq *grv-cur* cur)
     out))
 
@@ -994,7 +994,7 @@
     (declare (type u32 at))
     (setf (aref *grv-kind* x) kind (aref *grv-imm* x) 0 (aref *grv-nargs* x) n)
     (when (> n 0) (setf (aref *grv-args* at) a))
-    (when (> n 1) (setf (aref *grv-args* (+ at 1)) b))
+    (when (> n 1) (setf (aref *grv-args* (1+ at)) b))
     (when (> n 2) (setf (aref *grv-args* (+ at 2)) c)))
   1)
 
@@ -1037,7 +1037,7 @@
     (declare (type u32 r))
     (when (/= r 0)
       (setq *grv-ruled* (+ *grv-ruled* 1))
-      (return-from grv-node (- r 1))))
+      (return-from grv-node (1- r))))
   ;; a kind the back end has no exact form of: its expansion (grvexp.lisp)
   (when (or (= (aref *grv-kind-expand* kind) 1)
             (and (/= *grv-expand-slot* 0)
@@ -1070,7 +1070,7 @@
 ;;;   γ: (grv-region-open) the then arm, (grv-stage 0 v) ... (grv-region-close r n); the else arm the same
 ;;;      way, its results of the same types; then (grv-gamma p then else) and (grv-out g k type);
 ;;;   θ: r = (grv-theta-open n): its body, with (grv-arg r k type) this turn's value k; (grv-stage k next)
-;;;      for k < n and (grv-stage n p) (1: once more), (grv-region-close r (+ n 1)); then the initial
+;;;      for k < n and (grv-stage n p) (1: once more), (grv-region-close r (1+ n)); then the initial
 ;;;      values staged, (grv-theta r n), (grv-out t k type) the last turn's value k.
 ;;; Memory is ordered by a state value per binding: a load takes its binding's state, a store gives the
 ;;; next and takes the join of the state and the loads of it (GRV-JOIN); a region's results carry the
@@ -1095,7 +1095,7 @@
     (setf (aref *grv-kind* x) kind (aref *grv-type* x) type (aref *grv-imm* x) imm (aref *grv-nargs* x) n
           (aref *grv-arg0* x) at (aref *grv-flags* x) 0 (aref *grv-region* x) *grv-cur*)
     (dotimes (k n) (setf (aref *grv-args* (+ at k)) (aref *grv-stage* k)))
-    (setq *grv-n* (+ x 1) *grv-nargs-used* (+ at n))
+    (setq *grv-n* (1+ x) *grv-nargs-used* (+ at n))
     x))
 
 (defun grv-region-open ()
@@ -1107,7 +1107,7 @@
     (declare (type u32 r))
     (setf (aref *grv-rg-parent* r) *grv-cur* (aref *grv-rg-owner* r) +grv-none+ (aref *grv-rg-first* r) *grv-n*
           (aref *grv-rg-end* r) *grv-n* (aref *grv-rg-nres* r) 0 (aref *grv-rg-args* r) +grv-none+)
-    (setq *grv-nregions* (+ r 1) *grv-cur* r)
+    (setq *grv-nregions* (1+ r) *grv-cur* r)
     r))
 
 (defun grv-region-close (r n)
@@ -1139,13 +1139,13 @@
     (loop
       (when (>= x (aref *grv-rg-end* r)) (return))
       (when (= (aref *grv-region* x) r) (setf (aref *grv-region* x) to))
-      (setq x (+ x 1))))
-  (let ((q (+ r 1)))
+      (setq x (1+ x))))
+  (let ((q (1+ r)))
     (declare (type u32 q))
     (loop
       (when (>= q *grv-nregions*) (return))
       (when (= (aref *grv-rg-parent* q) r) (setf (aref *grv-rg-parent* q) to))
-      (setq q (+ q 1))))
+      (setq q (1+ q))))
   nil)
 
 (defun grv-gamma (p then else)
@@ -1296,7 +1296,7 @@
    state k)"
   (declare (type u32 binding n a v))
   (grv-stage n a)
-  (grv-stage (+ n 1) v)
+  (grv-stage (1+ n) v)
   (grv-make-n (grv-kind "atomic-add") +grv-tuple+ binding (+ n 2)))
 
 (defun grv-atomic-and (binding n a v)
@@ -1304,7 +1304,7 @@
    out k + 1 state k)"
   (declare (type u32 binding n a v))
   (grv-stage n a)
-  (grv-stage (+ n 1) v)
+  (grv-stage (1+ n) v)
   (grv-make-n (grv-kind "atomic-and") +grv-tuple+ binding (+ n 2)))
 
 (defun grv-atomic-or (binding n a v)
@@ -1312,21 +1312,21 @@
    out k + 1 state k)"
   (declare (type u32 binding n a v))
   (grv-stage n a)
-  (grv-stage (+ n 1) v)
+  (grv-stage (1+ n) v)
   (grv-make-n (grv-kind "atomic-or") +grv-tuple+ binding (+ n 2)))
 
 (defun grv-atomic-binop (binding op n a v)
   "32-bit global atomic binop OP (0..8) of V at byte address A of BINDING on N staged states -> tuple node."
   (declare (type u32 binding op n a v))
   (grv-stage n a)
-  (grv-stage (+ n 1) v)
+  (grv-stage (1+ n) v)
   (grv-make-n (grv-kind "atomic-binop") +grv-tuple+ (logior (logand binding #xFF) (ash (logand op 15) 8)) (+ n 2)))
 
 (defun grv-atomic-cas (binding n a cmp v)
   "32-bit global atomic CAS of CMP->V at byte address A of BINDING on N staged states -> tuple node."
   (declare (type u32 binding n a cmp v))
   (grv-stage n a)
-  (grv-stage (+ n 1) cmp)
+  (grv-stage (1+ n) cmp)
   (grv-stage (+ n 2) v)
   (grv-make-n (grv-kind "atomic-cas") +grv-tuple+ (logand binding #xFF) (+ n 3)))
 
@@ -1403,9 +1403,9 @@
       (declare (type u32 x))
       (loop
         (when (= x 0) (return))
-        (setq x (- x 1))
+        (setq x (1- x))
         (when (/= (logand (aref *grv-flags* x) +grv-live+) 0)
-          (setq live (+ live 1))
+          (setq live (1+ live))
           (let ((at (aref *grv-arg0* x)) (kind (aref *grv-kind* x)))
             (declare (type u32 at kind))
             (dotimes (k (if (= (aref *grv-kind-weak* kind) 1) (min 1 (aref *grv-nargs* x)) (aref *grv-nargs* x)))
@@ -1478,7 +1478,7 @@
                                                (grv-u (grv-result r k))))))
                        (t (grv-set-u x (grv-u y))))))
               (t (grv-set-u x 0))))
-      (setq x (+ x 1))))
+      (setq x (1+ x))))
   nil)
 
 (defun grv-uniform ()
@@ -1528,7 +1528,7 @@
                (let ((at (aref *grv-arg0* x)) (n (aref *grv-nargs* x)))
                  (declare (type u32 at n))
                  (dotimes (k n t)
-                   (unless (grv-node-uniform-p (aref *grv-args* (+ at k)) (+ depth 1))
+                   (unless (grv-node-uniform-p (aref *grv-args* (+ at k)) (1+ depth))
                      (return nil)))))
               (t nil)))))
 (defun grv-live-p (x) (declare (type u32 x)) (/= (logand (aref *grv-flags* x) +grv-live+) 0))
@@ -1760,7 +1760,7 @@
                     (aref *grv-bank-base* slot) base-off
                     (aref *grv-bank-size* slot) n
                     (aref *grv-bank-tbl* slot) is-tbl)
-              (setq *grv-bank-n* (+ slot 1))))
+              (setq *grv-bank-n* (1+ slot))))
           (setq *grv-bank-last-base* base-off
                 *grv-bank-last-size* n
                 *grv-bank-last-tbl* is-tbl)
@@ -1828,7 +1828,7 @@
             (setf (aref *grvxl-cb-tag-node* n) node
                   (aref *grvxl-cb-tag-bank* n) bank
                   (aref *grvxl-cb-tag-word* n) word)
-            (setq *grvxl-cb-tag-n* (+ n 1)))
+            (setq *grvxl-cb-tag-n* (1+ n)))
           (setq *grvxl-win-cb-dynamic* 1))))
   node)
 
@@ -1880,7 +1880,7 @@
       (let* ((x (aref wl wl-i))
              (tag (grvxl-cb-tag-find x)))
         (declare (type u32 x tag))
-        (setq wl-i (+ wl-i 1))
+        (setq wl-i (1+ wl-i))
         (cond
           ((= tag #xFFFF0000)
            (return-from grvxl-win-arm-ok-p 0))
@@ -1901,7 +1901,7 @@
                    (when (>= wl-n 32)
                      (return-from grvxl-win-arm-ok-p 0))
                    (setf (aref wl wl-n) arg)
-                   (setq wl-n (+ wl-n 1))))))))))
+                   (setq wl-n (1+ wl-n))))))))))
     found))
 
 (defun grvxl-win-walk-cb (root dst)
@@ -1917,7 +1917,7 @@
       (let* ((x (aref wl wl-i))
              (tag (grvxl-cb-tag-find x)))
         (declare (type u32 x tag))
-        (setq wl-i (+ wl-i 1))
+        (setq wl-i (1+ wl-i))
         (cond
           ((= tag #xFFFF0000)
            (return-from grvxl-win-walk-cb #xFFFFFFFF))
@@ -1930,7 +1930,7 @@
                (when (>= out-n 32)
                  (return-from grvxl-win-walk-cb #xFFFFFFFF))
                (setf (aref dst out-n) tag)
-               (setq out-n (+ out-n 1)))))
+               (setq out-n (1+ out-n)))))
           ((and (< x *grv-n*) (= (grvxl-win-arith-p (aref *grv-kind* x)) 1))
            (let* ((k (aref *grv-kind* x))
                   (na (aref *grv-nargs* x))
@@ -1951,7 +1951,7 @@
                    (when (>= wl-n 32)
                      (return-from grvxl-win-walk-cb #xFFFFFFFF))
                    (setf (aref wl wl-n) arg)
-                   (setq wl-n (+ wl-n 1))))))))))
+                   (setq wl-n (1+ wl-n))))))))))
     out-n))
 
 (defun grvxl-win-cb-record (slot)
@@ -1968,7 +1968,7 @@
         (if (< n +grvxl-win-cb-cap+)
             (progn
               (setf (aref *grvxl-win-cb-slots* n) slot)
-              (setq *grvxl-win-cb-n* (+ n 1)))
+              (setq *grvxl-win-cb-n* (1+ n)))
             (setq *grvxl-win-cb-dynamic* 1)))))
   nil)
 
@@ -1996,7 +1996,7 @@
                   (found 0))
               (declare (type u32 ls found))
               (when (< (logand ls #xFFFF) #xFFFF)
-                (let ((want (+ ls 1)))
+                (let ((want (1+ ls)))
                   (declare (type u32 want))
                   (dotimes (j hi-n)
                     (when (= (aref *grvxl-win-hi-slots* j) want)
@@ -2169,7 +2169,7 @@
             (declare (type u32 re))
             (grv-stage 0 mem)
             (grv-region-close re 1)
-            (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+))))))
+            (grv-out (grv-gamma (1- guard) rt re) 0 +grv-state+))))))
 
 (defun grvxl-local-place (addr)
   "the byte address ADDR as a word's place in an invocation's own 16 KiB, in which it wraps"
@@ -2195,7 +2195,7 @@
             (declare (type u32 re))
             (grv-stage 0 mem)
             (grv-region-close re 1)
-            (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+))))))
+            (grv-out (grv-gamma (1- guard) rt re) 0 +grv-state+))))))
 
 (defun grvxl-guarded-lds-store (mem guard addr val)
   "Emit a workgroup lds-store of VAL to byte address ADDR, predicated by 1-based GUARD (0 = unconditional) -> state node."
@@ -2210,7 +2210,7 @@
           (declare (type u32 re))
           (grv-stage 0 mem)
           (grv-region-close re 1)
-          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+          (grv-out (grv-gamma (1- guard) rt re) 0 +grv-state+)))))
 
 (defun grv-storage-fmt-kind (fmt)
   "Numeric scalar kind of storage-image format ID FMT (1..14): 0 float/norm, 1 uint, 2 sint."
@@ -2248,7 +2248,7 @@
           (declare (type u32 re))
           (grv-stage 0 mem)
           (grv-region-close re 1)
-          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+          (grv-out (grv-gamma (1- guard) rt re) 0 +grv-state+)))))
 
 (defun grvxl-image-atomic (mem imm u v w val)
   "Emit an image-atomic tuple node (out 0 = old u32, out 1 = state)."
@@ -2273,7 +2273,7 @@
           (grv-stage 0 (grv "const" :imm 0))
           (grv-stage 1 mem)
           (grv-region-close re 2)
-          (grv-gamma (- guard 1) rt re)))))
+          (grv-gamma (1- guard) rt re)))))
 
 (defun grvxl-emit-barrier (mem)
   "Emit a workgroup barrier on state MEM -> new state node."
@@ -2284,7 +2284,7 @@
 (defun grvxl-out-slot-for-word (out-word word)
   "Find encoded (4*slot + comp) whose OUT-WORD entry equals 1+WORD, or #xFFFFFFFF if unmapped."
   (declare (type (simple-array (unsigned-byte 16) (128)) out-word) (type u32 word))
-  (let ((want (+ word 1)))
+  (let ((want (1+ word)))
     (declare (type u32 want))
     (dotimes (i 128 #xFFFFFFFF)
       (when (= (aref out-word i) want) (return i)))))
@@ -2307,7 +2307,7 @@
             (declare (type u32 re))
             (grv-stage 0 mem)
             (grv-region-close re 1)
-            (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+))))))
+            (grv-out (grv-gamma (1- guard) rt re) 0 +grv-state+))))))
 
 (defun grvxl-guarded-mesh-counts (mem guard verts prims)
   "Emit mesh-set-counts predicated by 1-based GUARD -> state node."
@@ -2322,7 +2322,7 @@
           (declare (type u32 re))
           (grv-stage 0 mem)
           (grv-region-close re 1)
-          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+          (grv-out (grv-gamma (1- guard) rt re) 0 +grv-state+)))))
 
 (defun grvxl-guarded-mesh-prim (mem guard pidx v0 v1 v2 n flags)
   "Emit mesh-emit-prim predicated by 1-based GUARD -> state node."
@@ -2337,14 +2337,14 @@
           (declare (type u32 re))
           (grv-stage 0 mem)
           (grv-region-close re 1)
-          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+          (grv-out (grv-gamma (1- guard) rt re) 0 +grv-state+)))))
 
 (defun grvxl-guarded-task-emit (mem guard gx gy gz pay-bytes)
   "Emit task-emit-mesh predicated by 1-based GUARD via select(..., 0) so every path executes a single dominating emit -> state node."
   (declare (type u32 mem guard gx gy gz pay-bytes))
   (if (= guard 0)
       (grv-task-emit-mesh mem gx gy gz pay-bytes)
-      (let ((p (- guard 1)) (z (grv "const" :imm 0)))
+      (let ((p (1- guard)) (z (grv "const" :imm 0)))
         (declare (type u32 p z))
         (grv-task-emit-mesh mem (grv "select" p gx z) (grv "select" p gy z) (grv "select" p gz z) pay-bytes))))
 
@@ -2384,14 +2384,14 @@
   "Lower arch-neutral mesh/task op OP (0..5) into core:grv RVSDG -> next state node, or #xFFFFFFFF on plan/iface error."
   (declare (type u32 op mem guard a b c d e f) (type (simple-array (unsigned-byte 16) (128)) out-word))
   (case op
-    (0 (grvxl-guarded-mesh-counts mem guard (- a 1) (- b 1)))
-    (1 (if (or (= e 0) (= f 0) (not (grv-const-p (- e 1))) (not (grv-const-p (- f 1))))
+    (0 (grvxl-guarded-mesh-counts mem guard (1- a) (1- b)))
+    (1 (if (or (= e 0) (= f 0) (not (grv-const-p (1- e))) (not (grv-const-p (1- f))))
            #xFFFFFFFF
-           (grvxl-guarded-mesh-prim mem guard (- a 1) (- b 1) (- c 1) (- d 1) (grv-imm-of (- e 1)) (grv-imm-of (- f 1)))))
+           (grvxl-guarded-mesh-prim mem guard (1- a) (1- b) (1- c) (1- d) (grv-imm-of (1- e)) (grv-imm-of (1- f)))))
     ((2 3 5)
-     (if (or (= a 0) (not (grv-const-p (- a 1))))
+     (if (or (= a 0) (not (grv-const-p (1- a))))
          #xFFFFFFFE
-         (let ((sc (grvxl-out-slot-for-word out-word (grv-imm-of (- a 1)))))
+         (let ((sc (grvxl-out-slot-for-word out-word (grv-imm-of (1- a)))))
            (declare (type u32 sc))
            (cond ((= sc #xFFFFFFFF) #xFFFFFFFE)
                  ((and (= op 5) iface
@@ -2401,10 +2401,10 @@
                              (= ok (gfx-code shade-slot tess-level-inner))
                              (= ok (gfx-code shade-slot patch-varying)))))
                   #xFFFFFFFE)
-                 (t (grvxl-guarded-mesh-store mem guard (cond ((= op 5) 2) ((= op 3) 1) (t 0)) sc (- b 1) (- c 1)))))))
-    (t (if (or (= d 0) (not (grv-const-p (- d 1))))
+                 (t (grvxl-guarded-mesh-store mem guard (cond ((= op 5) 2) ((= op 3) 1) (t 0)) sc (1- b) (1- c)))))))
+    (t (if (or (= d 0) (not (grv-const-p (1- d))))
            #xFFFFFFFF
-           (grvxl-guarded-task-emit mem guard (- a 1) (- b 1) (- c 1) (grv-imm-of (- d 1)))))))
+           (grvxl-guarded-task-emit mem guard (1- a) (1- b) (1- c) (grv-imm-of (1- d)))))))
 
 (defun grvxl-compute-id (kind comp)
   "Emit compute thread/group ID node for SHADE-SLOT KIND (local-id or group-id) and component COMP (0..3)."
@@ -2436,7 +2436,7 @@
          (raw-n (grvxl-storage-at (grv "const" :imm 310)))
          (cnt (grv "select" (grv "ult" raw-n c32) raw-n c32))
          (has-any (grv "ne" cnt c0))
-         (active (if (= guard 0) has-any (grv "band" (- guard 1) has-any)))
+         (active (if (= guard 0) has-any (grv "band" (1- guard) has-any)))
          (rt (grv-region-open)))
     (declare (type u32 c0 c1 c2 c3 c31 c32 sum-lo carry off-hi alo ahi raw-n cnt has-any active rt))
     (let* ((r (grv-theta-open 3))
@@ -2511,7 +2511,7 @@
          (raw-n (grvxl-storage-at (grv "const" :imm 310)))
          (cnt (grv "select" (grv "ult" raw-n c32) raw-n c32))
          (has-any (grv "ne" cnt c0))
-         (active (if (= guard 0) has-any (grv "band" (- guard 1) has-any)))
+         (active (if (= guard 0) has-any (grv "band" (1- guard) has-any)))
          (rt (grv-region-open)))
     (declare (type u32 c0 c1 c2 c3 c31 c32 sum-lo carry off-hi alo ahi raw-n cnt has-any active rt))
     (let* ((r (grv-theta-open 4))
@@ -2592,7 +2592,7 @@
             (declare (type u32 re))
             (grv-stage 0 mem) (grv-stage 1 c0)
             (grv-region-close re 2)
-            (let ((g (grv-gamma (- guard 1) rt re)))
+            (let ((g (grv-gamma (1- guard) rt re)))
               (declare (type u32 g))
               (setq *grvxl-atomic-mem* (grv-out g 0 +grv-state+))
               (grv-out g 1 +grv-u32+)))))))
@@ -2600,14 +2600,14 @@
 (defun grvxl-atomic (mem guard lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p)
   "Validate 1-based OP-REF (const 0..8 when CAS-P=0) and emit global (LDS-P=0) or shared (LDS-P=1) atomic; returns old u32 node or +GRV-NONE+."
   (declare (type u32 mem guard lds-p op-ref a-ref hi-ref off-ref val-ref cmp-ref cas-p))
-  (if (and (= cas-p 0) (or (/= (aref *grv-kind* (- op-ref 1)) (grv-kind "const")) (>= (grv-imm-of (- op-ref 1)) 9)))
+  (if (and (= cas-p 0) (or (/= (aref *grv-kind* (1- op-ref)) (grv-kind "const")) (>= (grv-imm-of (1- op-ref)) 9)))
       +grv-none+
-      (let ((op (if (= cas-p 1) 0 (grv-imm-of (- op-ref 1))))
-            (c (if (= cas-p 1) (- cmp-ref 1) 0)))
+      (let ((op (if (= cas-p 1) 0 (grv-imm-of (1- op-ref))))
+            (c (if (= cas-p 1) (1- cmp-ref) 0)))
         (declare (type u32 op c))
         (if (= lds-p 1)
-            (grvxl-lds-atomic mem guard op (- a-ref 1) (- val-ref 1) c cas-p)
-            (grvxl-window-atomic64 mem guard op (- a-ref 1) (- hi-ref 1) (- off-ref 1) (- val-ref 1) c cas-p)))))
+            (grvxl-lds-atomic mem guard op (1- a-ref) (1- val-ref) c cas-p)
+            (grvxl-window-atomic64 mem guard op (1- a-ref) (1- hi-ref) (1- off-ref) (1- val-ref) c cas-p)))))
 
 (defun grvxl-corner-coord (slot axis v)
   "Scale normalized f32 coordinate V on AXIS (0 x, 1 y) by corner SLOT's share and clamp to edge."
@@ -3201,7 +3201,7 @@
 (defun grv-zero-handle-p (b)
   "1 when node ref B is absent (0) or statically constant 0, else 0."
   (declare (type u32 b))
-  (if (or (= b 0) (and (grv-const-p (- b 1)) (= (grv-imm-of (- b 1)) 0))) 1 0))
+  (if (or (= b 0) (and (grv-const-p (1- b)) (= (grv-imm-of (1- b)) 0))) 1 0))
 
 (defmacro grv-mark-out-words-used (out-word out-used out-wr out-count)
   "Mark all mapped output words in OUT-WORD as used and written during the dry pass -> 1."
@@ -3272,7 +3272,7 @@
     (declare (type u8 max-var nvar))
     (dotimes (loc 32)
       (when (/= (logand varying-mask (the u32 (ash 1 loc))) 0)
-        (setq nvar (+ nvar 1))))
+        (setq nvar (1+ nvar))))
     (when (> nvar max-var)
       (return-from grv-tess-passthrough-iface 0)))
   (shade-iface-reset f (gfx-code shade-stage tess-control))
@@ -3294,7 +3294,7 @@
       (when (/= (logand varying-mask (the u32 (ash 1 loc))) 0)
         (shade-iface-input f in-idx (gfx-code shade-slot varying) loc 0)
         (shade-iface-output f out-idx (gfx-code shade-slot varying) loc)
-        (setq in-idx (+ in-idx 1) out-idx (+ out-idx 1)))))
+        (setq in-idx (1+ in-idx) out-idx (1+ out-idx)))))
   1)
 
 (defun grv-tess-passthrough-graph (domain outer0 outer1 outer2 outer3 inner0 inner1 &optional (varying-mask 0))
@@ -3305,7 +3305,7 @@
     (declare (type u8 max-var nvar))
     (dotimes (loc 32)
       (when (/= (logand varying-mask (the u32 (ash 1 loc))) 0)
-        (setq nvar (+ nvar 1))))
+        (setq nvar (1+ nvar))))
     (when (> nvar max-var)
       (return-from grv-tess-passthrough-graph 0)))
   (grv-reset)
@@ -3322,7 +3322,7 @@
           (declare (type u32 ibase obase))
           (dotimes (c 4)
             (setq s (grv "tess-out-store" s iid (grv "input-v" iid :imm (+ ibase c)) :imm (+ obase c)))))
-        (setq in-idx (+ in-idx 1) out-idx (+ out-idx 1))))
+        (setq in-idx (1+ in-idx) out-idx (1+ out-idx))))
     (setq s (grv "tess-patch-store" s (grv "const" :imm outer0) :imm 4)
           s (grv "tess-patch-store" s (grv "const" :imm outer1) :imm 5))
     (when (/= domain (gfx-code tess-domain isoline))

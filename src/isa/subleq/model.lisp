@@ -73,10 +73,10 @@
   (unless (member word '(8 16 32 64)) (error "subleq model ~S: :word ~S is not 8, 16, 32 or 64" name word))
   (unless (member io '(:mk :eso)) (error "subleq model ~S: :io ~S is not :mk or :eso" name io))
   (unless (member branch '(:leq :lt)) (error "subleq model ~S: :branch ~S is not :leq or :lt" name branch))
-  (unless (and (integerp mem-words) (> mem-words 3) (<= mem-words (ash 1 (- word 1)))
+  (unless (and (integerp mem-words) (> mem-words 3) (<= mem-words (ash 1 (1- word)))
                (<= (* mem-words (floor word 8)) #x80000000))
     (error "subleq model ~S: :mem-words ~S must be above 3, at most 2^~D (the negative addresses halt) and fit in ~
-            2 GiB of the flat memory" name mem-words (- word 1)))
+            2 GiB of the flat memory" name mem-words (1- word)))
   `(progn
      (defmodel ,name :family subleq ,@props)
      (defisa ,name :width ,(* 2 word) :endian :little :state subleq

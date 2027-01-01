@@ -76,7 +76,7 @@
               (loop while (< x past) do
                 (let ((to (min 64 (+ n (- past x)))))
                   (declare (type (integer 0 64) to))
-                  (loop for i from n below to do (setf (gs-loops-at i x) (wrap 32 x) (gs-loops-at i y) (wrap 32 y)) (setq x (+ x 1)))
+                  (loop for i from n below to do (setf (gs-loops-at i x) (wrap 32 x) (gs-loops-at i y) (wrap 32 y)) (setq x (1+ x)))
                   (gs-line-row g n to values weighed)
                   (setq n to)
                   (when (= n 64) (gs-line-run g 64) (setq n 0)))))

@@ -49,7 +49,7 @@
   (when (< len 10) (return-from cart-load-bytes 1))
   (setq *bll-loaded* 0 *cart0-size* 0 *cart1-size* 0 *cart-rot* 0 *bll-entry* #x0200)
   (let ((b0 (mem-read 8 buf))
-        (b1 (mem-read 8 (+ buf 1)))
+        (b1 (mem-read 8 (1+ buf)))
         (b2 (mem-read 8 (+ buf 2)))
         (b3 (mem-read 8 (+ buf 3))))
     (declare (type u8 b0 b1 b2 b3))

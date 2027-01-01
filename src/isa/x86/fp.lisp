@@ -105,10 +105,10 @@
     "x86's reset-MXCSR conversion of A of format FROM to a W-bit integer in MODE (X86-FP-TO-INT):
      the integer indefinite on NaN or out of range, else (wrap W v)"
     (let* ((signed (eq signedness :signed))
-           (lo (if signed (- (ash 1 (- w 1))) 0))
-           (hi (if signed (- (ash 1 (- w 1)) 1) (- (ash 1 w) 1)))
-           (indefinite (if signed (ash 1 (- w 1)) (- (ash 1 w) 1)))
-           (v `(fcvt-to-int ,from ,mode ,a ,(- lo 1) ,(+ hi 1))))
+           (lo (if signed (- (ash 1 (1- w))) 0))
+           (hi (if signed (- (ash 1 (1- w)) 1) (- (ash 1 w) 1)))
+           (indefinite (if signed (ash 1 (1- w)) (- (ash 1 w) 1)))
+           (v `(fcvt-to-int ,from ,mode ,a ,(1- lo) ,(1+ hi))))
       `(if (fnan-p ,from ,a) ,indefinite
            (if (< ,v ,lo) ,indefinite
                (if (> ,v ,hi) ,indefinite (wrap ,w ,v))))))
@@ -315,16 +315,16 @@
          (trunc (member :truncate options-and-args))
          (er (second (member :er options-and-args)))
          (signed (eq signedness :signed))
-         (lo (if signed (- (ash 1 (- w 1))) 0))
-         (hi (if signed (- (ash 1 (- w 1)) 1) (- (ash 1 w) 1)))
+         (lo (if signed (- (ash 1 (1- w))) 0))
+         (hi (if signed (- (ash 1 (1- w)) 1) (- (ash 1 w) 1)))
          (s (gensym "S")) (d (gensym "D")) (rm (gensym "RM")) (v (gensym "V")))
     `(let* ((,s ,(first args)) (,d (x86-daz ,from ,s))
             ;; the mode's code: RM is a variable here, which core's primitives read as a code, not a keyword
             (,rm ,(cond (trunc 2) (er (position er *rounding-modes*)) (t '(x86-rc mxcsr))))
-            (,v (fcvt-to-int ,from ,rm ,d ,(- lo 1) ,(+ hi 1))))
+            (,v (fcvt-to-int ,from ,rm ,d ,(1- lo) ,(1+ hi))))
        ,@(unless er `((setq fpx (logior fpx (x86-mxcsr-flags (fflags fcvt-to-int ,from ,rm ,d ,lo ,hi))))))
        (if (or (fnan-p ,from ,d) (< ,v ,lo) (> ,v ,hi))
-           ,(if signed (ash 1 (- w 1)) (- (ash 1 w) 1))
+           ,(if signed (ash 1 (1- w)) (- (ash 1 w) 1))
            (wrap ,w ,v)))))
 
 ;; CMPPS's predicates (the page's CASE (COMPARISON PREDICATE) OF 0: OP3 := EQ_OQ; ... 31: OP5 := TRUE_US),
@@ -585,7 +585,7 @@
               (let ((,ue (- 1 ,bias)) (f ,frac))
                 (declare (type s32 ,ue) (type u64 f))
                 (dotimes (k ,fb)
-                  (when (= (bit-at f ,(- fb 1)) 0)
+                  (when (= (bit-at f ,(1- fb)) 0)
                     (setq f (ash f 1) ,ue (- ,ue 1))))
                 (int-to-f ,fmt :rne (- ,ue 1))))
              (t (int-to-f ,fmt :rne (- ,exp ,bias)))))))
@@ -622,15 +622,15 @@
                     ,(if (eq fmt :f16) nil `(setq fpx (logior fpx 2)))
                     (setq e 1)
                     (dotimes (k ,fb)
-                      (when (= (bit-at f ,(- fb 1)) 0)
-                        (setq f (ash f 1) e (- e 1))))
-                    (setq f (wrap ,fb (ash f 1)) e (- e 1)))
+                      (when (= (bit-at f ,(1- fb)) 0)
+                        (setq f (ash f 1) e (1- e))))
+                    (setq f (wrap ,fb (ash f 1)) e (1- e)))
                   (let* ((ue (- e ,bias))
                          (de (case ,ni
                                (0 ,bias)
-                               (1 (if (= (logand ue 1) 1) ,(- bias 1) ,bias))
-                               (2 ,(- bias 1))
-                               (otherwise (if (= (bit-at f ,(- fb 1)) 1) ,(- bias 1) ,bias)))))
+                               (1 (if (= (logand ue 1) 1) ,(1- bias) ,bias))
+                               (2 ,(1- bias))
+                               (otherwise (if (= (bit-at f ,(1- fb)) 1) ,(1- bias) ,bias)))))
                     (logior (ash ,dsgn ,(+ eb fb)) (ash de ,fb) f))))))))
 
 (defmacro x86-fp-scalef (fmt a b &key er)

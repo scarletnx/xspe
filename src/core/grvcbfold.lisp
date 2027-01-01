@@ -96,18 +96,18 @@
                   (declare (type u32 at))
                   (loop
                     (when (= at 0) (return))
-                    (let ((pb (aref banks (- at 1)))
-                          (pw (aref words (- at 1))))
+                    (let ((pb (aref banks (1- at)))
+                          (pw (aref words (1- at))))
                       (declare (type u32 pb pw))
                       (if (or (< b pb) (and (= b pb) (< w pw)))
                           (progn
                             (setf (aref banks at) pb
                                   (aref words at) pw)
-                            (setq at (- at 1)))
+                            (setq at (1- at)))
                           (return))))
                   (setf (aref banks at) b
                         (aref words at) w)
-                  (setq n (+ n 1)))))))))
+                  (setq n (1+ n)))))))))
     n))
 
 ;;; ---- 2. Priced strategy cost model & refusal gate ----------------------------------------------
@@ -257,7 +257,7 @@
               (aref dw i) w
               (aref dv i) (if (= takes 1) v 0))
         (when (= takes 1)
-          (setq fc (+ fc 1))
+          (setq fc (1+ fc))
           (setq h (grv-cbfold-fnv-mix32 h b))
           (setq h (grv-cbfold-fnv-mix32 h w))
           (setq h (grv-cbfold-fnv-mix32 h v)))))
@@ -305,7 +305,7 @@
     (dotimes (i n added)
       (when (= (aref vk i) +grv-cbfold-k-fold+)
         (when (/= (grv-cbfold-add (aref vb i) (aref vw i) (aref vv i)) 0)
-          (setq added (+ added 1)))))))
+          (setq added (1+ added)))))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (let ((syms '(+grv-cbfold-variants+ +grv-cbfold-stable+ +grv-cbfold-f32-one+

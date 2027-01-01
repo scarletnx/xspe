@@ -43,7 +43,7 @@
                      ((and (= c 70) (bytes= a "FLASH_V")) (setq kind +save-flash64+ found 1))
                      ((and (= c 83) (bytes= a "SRAM_V")) (setq kind +save-sram+ found 1))
                      ((and (= c 69) (bytes= a "EEPROM_V")) (setq kind +save-eeprom+ found 1))))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
     kind))
 
 ;;; ---- SRAM and flash ----------------------------------------------------------------------------------

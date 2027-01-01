@@ -36,7 +36,7 @@
     (declare (type u32 a))
     (if (not (isa.z80::z80-rec-code-p a))
         (progn (setq *rec-z80-fetch-ok* 0) #xFF)
-        (let* ((a1 (logand (+ a 1) #xFFFF))
+        (let* ((a1 (logand (1+ a) #xFFFF))
                (a2 (logand (+ a 2) #xFFFF))
                (a3 (logand (+ a 3) #xFFFF))
                (ok1 (isa.z80::z80-rec-code-p a1))

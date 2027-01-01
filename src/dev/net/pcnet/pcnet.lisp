@@ -84,7 +84,7 @@
 
 (defun dma-rd16 (p pa)
   (declare (type pcnet p) (type u64 pa))
-  (logior (pcnet-dma-read8 p pa) (ash (pcnet-dma-read8 p (+ pa 1)) 8)))
+  (logior (pcnet-dma-read8 p pa) (ash (pcnet-dma-read8 p (1+ pa)) 8)))
 
 (defun dma-rd32 (p pa)
   (declare (type pcnet p) (type u64 pa))
@@ -93,7 +93,7 @@
 (defun dma-wr16 (p pa v)
   (declare (type pcnet p) (type u64 pa) (type u32 v))
   (pcnet-dma-write8 p pa (logand v #xFF))
-  (pcnet-dma-write8 p (+ pa 1) (logand (ash v -8) #xFF))
+  (pcnet-dma-write8 p (1+ pa) (logand (ash v -8) #xFF))
   nil)
 
 (defun dma-wr32 (p pa v)
@@ -279,7 +279,7 @@
                              (dma-wr32 p (+ dpa 4) new-st))
                       (progn (dma-wr32 p (+ dpa 8) (if last-p (logand total #xFFF) 0))
                              (dma-wr32 p (+ dpa 4) new-st)))
-                  (setq sent (+ sent chunk) first-p nil idx (+ idx 1))
+                  (setq sent (+ sent chunk) first-p nil idx (1+ idx))
                   (when (>= idx rlen) (setq idx 0))))
               ;; 16-bit LANCE RX descriptor (8 bytes: RMD0..RMD3)
               (let* ((rmd0 (dma-rd16 p dpa))
@@ -305,7 +305,7 @@
                       (pcnet-dma-write8 p (+ baddr i) (if (< pos len) (aref buf pos) 0))))
                   (dma-wr16 p (+ dpa 6) (if last-p (logand total #xFFF) 0))
                   (dma-wr16 p (+ dpa 2) new-rmd1)
-                  (setq sent (+ sent chunk) first-p nil idx (+ idx 1))
+                  (setq sent (+ sent chunk) first-p nil idx (1+ idx))
                   (when (>= idx rlen) (setq idx 0)))))))
       (setf (pcnet-rx-idx p) idx
             (pcnet-rx-frames p) (+ (pcnet-rx-frames p) 1)
@@ -323,7 +323,7 @@
       (when (and (logbitp 11 (aref (pcnet-csr p) 4)) (< len 60)) ; CSR4.APAD_XMT
         (loop while (< len 60) do
           (setf (aref buf len) 0)
-          (setq len (+ len 1))))
+          (setq len (1+ len))))
       (setf (pcnet-tx-frames p) (+ (pcnet-tx-frames p) 1))
       (pcnet-tx-hook p len)
       (when (logbitp 2 (aref (pcnet-csr p) 15)) ; CSR15.LOOP
@@ -368,7 +368,7 @@
                       (when (logbitp 24 w1) ; ENP
                         (pcnet-finish-tx p)
                         (setq sent-any 1))
-                      (setq idx (+ idx 1) steps (+ steps 1))
+                      (setq idx (1+ idx) steps (1+ steps))
                       (when (>= idx tlen) (setq idx 0)))))
               ;; 16-bit LANCE TX descriptor
               (let* ((tmd0 (dma-rd16 p dpa))
@@ -390,7 +390,7 @@
                       (when (logbitp 8 tmd1) ; ENP
                         (pcnet-finish-tx p)
                         (setq sent-any 1))
-                      (setq idx (+ idx 1) steps (+ steps 1))
+                      (setq idx (1+ idx) steps (1+ steps))
                       (when (>= idx tlen) (setq idx 0))))))))
       (setf (pcnet-tx-idx p) idx
             (aref (pcnet-csr p) 0) (logand (aref (pcnet-csr p) 0) (lognot +csr0-tdmd+)))

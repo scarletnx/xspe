@@ -75,7 +75,7 @@
       (declare (type (unsigned-byte 8) b))
       (setf (aref (md5-w ctx) j)
             (logior (aref (md5-blk ctx) b)
-                    (ash (aref (md5-blk ctx) (+ b 1)) 8)
+                    (ash (aref (md5-blk ctx) (1+ b)) 8)
                     (ash (aref (md5-blk ctx) (+ b 2)) 16)
                     (ash (aref (md5-blk ctx) (+ b 3)) 24)))))
   (let ((a (md5-a ctx))
@@ -114,7 +114,7 @@
   (declare (type (simple-array (unsigned-byte 8) (65536)) buf)
            (type (unsigned-byte 32) off v))
   (setf (aref buf off)       (ldb (byte 8 0) v)
-        (aref buf (+ off 1)) (ldb (byte 8 8) v)
+        (aref buf (1+ off)) (ldb (byte 8 8) v)
         (aref buf (+ off 2)) (ldb (byte 8 16) v)
         (aref buf (+ off 3)) (ldb (byte 8 24) v))
   0)
@@ -123,7 +123,7 @@
   (declare (type (simple-array (unsigned-byte 8) (65536)) buf)
            (type (unsigned-byte 32) off))
   (logior (aref buf off)
-          (ash (aref buf (+ off 1)) 8)
+          (ash (aref buf (1+ off)) 8)
           (ash (aref buf (+ off 2)) 16)
           (ash (aref buf (+ off 3)) 24)))
 
@@ -252,7 +252,7 @@
              (rep0 (ldb (byte 3 22) tok))
              (rep1 (ldb (byte 3 25) tok))
              (ext (/= (logand tok #x80000000) 0))
-             (cur (wrap 32 (+ pos 1)))
+             (cur (wrap 32 (1+ pos)))
              (opmod 0)
              (reg-idx 0)
              (imm0 0))
@@ -265,7 +265,7 @@
               (when (= (ldb (byte 6 0) etok) 1)
                 (setq opmod (ldb (byte 8 6) etok)))
               (setq ext (/= (logand etok #x80000000) 0))
-              (setq cur (wrap 32 (+ cur 1))))))
+              (setq cur (wrap 32 (1+ cur))))))
         ;; Immediate values for IMM32 / IMM64
         (cond
           ((= reg-type +dxbc-reg-imm32+)
@@ -284,7 +284,7 @@
             ((= rep0 +dxbc-idx-imm32+)
              (when (< cur limit)
                (setq reg-idx (aref words cur))
-               (setq cur (wrap 32 (+ cur 1)))))
+               (setq cur (wrap 32 (1+ cur)))))
             ((= rep0 +dxbc-idx-imm64+)
              (when (< cur limit) (setq reg-idx (aref words cur)))
              (setq cur (wrap 32 (+ cur 2))))
@@ -293,24 +293,24 @@
             ((= rep0 +dxbc-idx-imm32-rel+)
              (when (< cur limit)
                (setq reg-idx (aref words cur))
-               (setq cur (wrap 32 (+ cur 1))))
+               (setq cur (wrap 32 (1+ cur))))
              (setq cur (dxbc-decode-operand words cur limit dec)))))
         (when (>= dim 2)
           (cond
             ((= rep1 +dxbc-idx-imm32+)
-             (setq cur (wrap 32 (+ cur 1))))
+             (setq cur (wrap 32 (1+ cur))))
             ((= rep1 +dxbc-idx-imm64+)
              (setq cur (wrap 32 (+ cur 2))))
             ((= rep1 +dxbc-idx-rel+)
              (setq cur (dxbc-decode-operand words cur limit dec)))
             ((= rep1 +dxbc-idx-imm32-rel+)
-             (setq cur (wrap 32 (+ cur 1)))
+             (setq cur (wrap 32 (1+ cur)))
              (setq cur (dxbc-decode-operand words cur limit dec)))))
         (when (>= dim 3)
           (let ((rep2 (ldb (byte 3 28) tok)))
             (declare (type (unsigned-byte 8) rep2))
             (when (or (= rep2 +dxbc-idx-imm32+) (= rep2 +dxbc-idx-imm32-rel+))
-              (setq cur (wrap 32 (+ cur 1))))))
+              (setq cur (wrap 32 (1+ cur))))))
         (let ((oidx (dxbcd-op-n dec)))
           (declare (type (unsigned-byte 32) oidx))
           (when (< oidx +dxbc-max-ops+)
@@ -320,7 +320,7 @@
                   (aref (dxbcd-op-sel-bits dec) oidx) sel-bits
                   (aref (dxbcd-op-mod dec) oidx) opmod
                   (aref (dxbcd-op-imm0 dec) oidx) imm0
-                  (dxbcd-op-n dec) (wrap 32 (+ oidx 1)))))
+                  (dxbcd-op-n dec) (wrap 32 (1+ oidx)))))
         (if (> cur limit) limit cur))))
 
 (defun dxbc-decode-stream (words nwords dec)
@@ -368,7 +368,7 @@
                   (aref (dxbcd-insn-len dec) idx) len
                   (aref (dxbcd-insn-flags dec) idx) (logand tok #x00FFF800)
                   (aref (dxbcd-insn-op-start dec) idx) (ldb (byte 16 0) (dxbcd-op-n dec))))
-          (let ((cur (wrap 32 (+ pos 1))))
+          (let ((cur (wrap 32 (1+ pos))))
             (declare (type (unsigned-byte 32) cur))
             (when ext
               (let ((more t))
@@ -376,7 +376,7 @@
                   (let ((et (aref words cur)))
                     (declare (type (unsigned-byte 32) et))
                     (setq more (/= (logand et #x80000000) 0))
-                    (setq cur (wrap 32 (+ cur 1)))))))
+                    (setq cur (wrap 32 (1+ cur)))))))
             (cond
               ((= op +dxbc-op-dcl-temps+)
                (when (< cur end)
@@ -402,7 +402,7 @@
                    (setf (aref (dxbcd-insn-op-count dec) idx)
                          (ldb (byte 8 0) (- (dxbcd-op-n dec) before))))))))
           (when (< idx +dxbc-max-insns+)
-            (setf (dxbcd-insn-count dec) (wrap 32 (+ idx 1))))
+            (setf (dxbcd-insn-count dec) (wrap 32 (1+ idx))))
           (setq pos end))))
     (dxbcd-insn-count dec)))
 
@@ -491,7 +491,7 @@
     (if (< i +dxbc-max-words+)
         (progn
           (setf (aref (dxbcm-body m) i) w)
-          (setf (dxbcm-body-n m) (wrap 32 (+ i 1))))
+          (setf (dxbcm-body-n m) (wrap 32 (1+ i))))
         (setf (dxbcm-overflow m) 1)))
   0)
 
@@ -502,7 +502,7 @@
     (if (< i +dxbc-max-words+)
         (progn
           (setf (aref (dxbcm-shex m) i) w)
-          (setf (dxbcm-shex-n m) (wrap 32 (+ i 1))))
+          (setf (dxbcm-shex-n m) (wrap 32 (1+ i))))
         (setf (dxbcm-overflow m) 1)))
   0)
 
@@ -513,7 +513,7 @@
     (if (< i +dxbc-buf-cap+)
         (progn
           (setf (aref (dxbcm-out m) i) b)
-          (setf (dxbcm-out-len m) (wrap 32 (+ i 1))))
+          (setf (dxbcm-out-len m) (wrap 32 (1+ i))))
         (setf (dxbcm-overflow m) 1)))
   0)
 
@@ -529,7 +529,7 @@
   (declare (type dxbc-module m))
   (let ((treg (dxbcm-next-temp m)))
     (declare (type (unsigned-byte 32) treg))
-    (setf (dxbcm-next-temp m) (wrap 32 (+ treg 1)))
+    (setf (dxbcm-next-temp m) (wrap 32 (1+ treg)))
     treg))
 
 (defun dxbc-const-u32 (m val)
@@ -542,7 +542,7 @@
     (if (< n 512)
         (progn
           (setf (aref (dxbcm-imm-vals m) n) val
-                (dxbcm-imm-n m) (wrap 32 (+ n 1)))
+                (dxbcm-imm-n m) (wrap 32 (1+ n)))
           (logior +dxbc-vref-imm-bit+ n))
         (progn (setf (dxbcm-overflow m) 1) +dxbc-vref-imm-bit+))))
 
@@ -778,7 +778,7 @@
     (dxbc-shex-word m 0) ; word count placeholder
     ;; dcl_globalFlags refactoringAllowed
     (dxbc-shex-word m (dxbc-opcode-token +dxbc-op-dcl-globalflags+ 1 +dxbc-gf-refactoring+))
-    (setq dcls (wrap 32 (+ dcls 1)))
+    (setq dcls (wrap 32 (1+ dcls)))
     ;; dcl_uav_structured u0, 4 (if UAV used)
     (when (> (dxbcm-uav-count m) 0)
       (if sm51
@@ -791,18 +791,18 @@
             (dxbc-shex-word m (dxbc-opcode-token +dxbc-op-dcl-uav-structured+ 4))
             (dxbc-shex-word m (dxbc-operand-token 0 0 0 +dxbc-reg-uav+ +dxbc-dim-1+ +dxbc-idx-imm32+))
             (dxbc-shex-word m 0) (dxbc-shex-word m 4)))
-      (setq dcls (wrap 32 (+ dcls 1))))
+      (setq dcls (wrap 32 (1+ dcls))))
     ;; dcl_temps N
     (when (> (dxbcm-next-temp m) 0)
       (dxbc-shex-word m (dxbc-opcode-token +dxbc-op-dcl-temps+ 2))
       (dxbc-shex-word m (dxbcm-next-temp m))
-      (setq dcls (wrap 32 (+ dcls 1))))
+      (setq dcls (wrap 32 (1+ dcls))))
     ;; dcl_thread_group x, y, z
     (dxbc-shex-word m (dxbc-opcode-token +dxbc-op-dcl-thread-group+ 4))
     (dxbc-shex-word m (dxbcm-num-threads-x m))
     (dxbc-shex-word m (dxbcm-num-threads-y m))
     (dxbc-shex-word m (dxbcm-num-threads-z m))
-    (setq dcls (wrap 32 (+ dcls 1)))
+    (setq dcls (wrap 32 (1+ dcls)))
     ;; Copy body words
     (dotimes (i (dxbcm-body-n m))
       (dxbc-shex-word m (aref (dxbcm-body m) i)))

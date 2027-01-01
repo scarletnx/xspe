@@ -108,7 +108,7 @@
            (declare (type "list" half) (type "iterator" mid) (type :size k n))
            (loop while (< k n) do
              (op "++" mid)
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
            (mcall half "splice" (mcall half "end") (deref this) (mcall this "begin") mid)
            (on-unwind
              (progn
@@ -263,7 +263,7 @@
            (declare (type "list" tmp) (type :size k))
            (loop while (< k n) do
              (mcall tmp "emplace_back" x)
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
            (let ((first (mcall tmp "begin")))
              (declare (type "iterator" first))
              (mcall this "splice" position tmp)
@@ -337,7 +337,7 @@
            (let ((n 0) (p (field first "at_")))
              (declare (type :size n) (type (:ptr "__list_links") p))
              (loop while (not (p= p (field last "at_"))) do
-               (setq n (+ n 1))
+               (setq n (1+ n))
                (setq p (field (deref p) "next")))
              (op "=" (field x "size_") (- (field x "size_") n))
              (op "=" (@ "size_") (+ (@ "size_") n))))

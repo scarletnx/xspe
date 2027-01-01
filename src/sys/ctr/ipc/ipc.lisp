@@ -65,7 +65,7 @@
     (loop while (< w end)
           do (let ((d (rd32 (+ *cb* (* 4 w)))))
                (cond ((= (logand d #xF) 0)
-                      (when (logbitp 5 d) (wr32 (+ *cb* (* 4 (+ w 1))) #x10))
+                      (when (logbitp 5 d) (wr32 (+ *cb* (* 4 (1+ w))) #x10))
                       (setq w (+ w 2 (if (logbitp 5 d) 0 (ash d -26)))))
                      (t (setq w (+ w 2)))))))
   nil)

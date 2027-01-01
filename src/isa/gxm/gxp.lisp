@@ -140,5 +140,5 @@
       (let ((q (gxp-param gxp i)))
         (when (= (gxp-param-category q) 0)
           (when (and (= found #xFFFFFFFF) (= (gxp-param-resource q) register)) (setq found rank))
-          (setq rank (+ rank 1)))))
+          (setq rank (1+ rank)))))
     found))

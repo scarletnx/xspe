@@ -111,7 +111,7 @@
   "System-mode big-endian load of BITS (8/16/32) from VA through DMMU when SR.DME=1."
   (declare (type or1k cpu) (type u8 bits) (type u32 va))
   (let ((bytes (ash bits -3)))
-    (when (and (> bytes 1) (/= (logand va (- bytes 1)) 0))
+    (when (and (> bytes 1) (/= (logand va (1- bytes)) 0))
       (setf (or1k-eear cpu) va)
       (with-isa (or1k) (raise :align))
       (return-from or1k-sys-load 0))
@@ -129,7 +129,7 @@
   "System-mode big-endian store of BITS (8/16/32) VAL to VA through DMMU when SR.DME=1."
   (declare (type or1k cpu) (type u8 bits) (type u32 va val))
   (let ((bytes (ash bits -3)))
-    (when (and (> bytes 1) (/= (logand va (- bytes 1)) 0))
+    (when (and (> bytes 1) (/= (logand va (1- bytes)) 0))
       (setf (or1k-eear cpu) va)
       (with-isa (or1k) (raise :align))
       (return-from or1k-sys-store nil))

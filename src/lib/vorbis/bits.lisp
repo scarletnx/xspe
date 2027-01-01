@@ -130,5 +130,5 @@
         (declare (type u32 mid))
         (if (= (vb-power-fits mid dims entries) 1)
             (setq lo mid)
-            (setq hi (- mid 1)))))
+            (setq hi (1- mid)))))
     lo))

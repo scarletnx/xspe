@@ -66,7 +66,7 @@
        (let* ((start (mem-read 64 arg :le)) (end (mem-read 64 (+ arg 8) :le))
               (align (mem-read 64 (+ arg 16) :le))
               (a (max #x4000 align))
-              (from (logand (+ (max start *dm-next*) (- a 1)) (lognot (- a 1))))
+              (from (logand (+ (max start *dm-next*) (1- a)) (lognot (1- a))))
               (top (min end +direct-memory-size+)))
          (declare (type u64 start end align a from top))
          (if (or (<= end start) (>= from top))
@@ -151,7 +151,7 @@
                            (aref *ko-shm-prot* s) (wrap 32 prot) (aref *ko-shm-ref* s) 1)
                      (let ((nl (if (= name 0) 0 (cstr-len (wrap 32 name) 31))))
                        (dotimes (k 32) (setf (aref *ko-shm-name* (+ (* s 32) k)) (if (< k nl) (mem-read 8 (+ name k)) 0))))
-                     (setf (aref *fd-host* fd) (+ s 1) (aref *fd-pos* fd) 0 (aref *fd-size* fd) mlen
+                     (setf (aref *fd-host* fd) (1+ s) (aref *fd-pos* fd) 0 (aref *fd-size* fd) mlen
                            (aref *fd-kind* fd) +fd-jitshm+)
                      fd)))))))
 
@@ -169,7 +169,7 @@
                         (setf (aref *ko-shm-shared* s) 1))
                       (setf (aref *ko-shm-ref* s) (+ (aref *ko-shm-ref* s) 1)
                             (aref *ko-shm-alias* s) 1
-                            (aref *fd-host* nfd) (+ s 1) (aref *fd-pos* nfd) 0
+                            (aref *fd-host* nfd) (1+ s) (aref *fd-pos* nfd) 0
                             (aref *fd-size* nfd) (aref *ko-shm-len* s)
                             (aref *fd-kind* nfd) +fd-jitshm+)
                       nfd))))))
@@ -184,7 +184,7 @@
                    ((and (< s +ko-shm-max+) (= (logand flags #xA00) #xA00)) (kerr -17)) ; O_CREAT|O_EXCL
                    ((< s +ko-shm-max+)
                     (setf (aref *ko-shm-ref* s) (+ (aref *ko-shm-ref* s) 1)
-                          (aref *fd-host* fd) (+ s 1) (aref *fd-pos* fd) 0
+                          (aref *fd-host* fd) (1+ s) (aref *fd-pos* fd) 0
                           (aref *fd-size* fd) (aref *ko-shm-len* s) (aref *fd-kind* fd) +fd-shm+)
                     fd)
                    ((= (logand flags #x200) 0) (kerr -2))                                ; ENOENT
@@ -203,7 +203,7 @@
                                           (aref *ko-shm-ref* ns) 1)
                                     (dotimes (k 32)
                                       (setf (aref *ko-shm-name* (+ (* ns 32) k)) (if (< k nl) (mem-read 8 (+ path k)) 0)))
-                                    (setf (aref *fd-host* fd) (+ ns 1) (aref *fd-pos* fd) 0
+                                    (setf (aref *fd-host* fd) (1+ ns) (aref *fd-pos* fd) 0
                                           (aref *fd-size* fd) #x4000 (aref *fd-kind* fd) +fd-shm+)
                                     fd)))))))))))
 
@@ -340,7 +340,7 @@
                          (prog1 (flexible-map cell len prot #x10 0)
                            (setq *stage-top* top))))
                       (t #x80020016)))
-          (when (= err 0) (setq done (+ done 1))))))
+          (when (= err 0) (setq done (1+ done))))))
     (when (/= processed 0) (mem-write 32 processed done :le))
     err))
 
@@ -375,7 +375,7 @@
                     (aref *ko-nobj-flags* slot) (wrap 32 flags))
               (dotimes (k 32)
                 (setf (aref *ko-nobj-name* (+ (* slot 32) k)) (if (< k n) (mem-read 8 (+ name k)) 0)))
-              (+ slot 1))))))
+              (1+ slot))))))
 
 (defun orbis-namedobj-delete (id flags)
   "sys_namedobj_delete (558): remove named object ID -> 0 or ESRCH"
@@ -451,7 +451,7 @@
         (mem-write 64 p init :le) (mem-write 32 (+ p 8) (wrap 32 attr) :le) (mem-write 32 (+ p 12) 0 :le)
         (evf-register-name p name)
         (setf (aref *ko-evf-obj* i) p)
-        (return (+ i 1))))))
+        (return (1+ i))))))
 
 (defun orbis-evf-delete (id)
   (declare (type u64 id))
@@ -467,7 +467,7 @@
     (if (= h 0)
         (kerr -2)
         (dotimes (i +ko-evf-max+ (kerr -2))
-          (when (= (aref *ko-evf-obj* i) h) (return (+ i 1)))))))
+          (when (= (aref *ko-evf-obj* i) h) (return (1+ i)))))))
 
 (defun orbis-evf-wait (id bits mode out tp try)
   (declare (type u64 id bits mode out tp try))
@@ -516,7 +516,7 @@
                  (when (= p 0) (return (kerr -12)))
                  (sema-register-name p name)
                  (setf (aref *ko-osem-obj* i) p)
-                 (return (+ i 1))))))))
+                 (return (1+ i))))))))
 
 (defun orbis-osem-delete (id)
   (declare (type u64 id))
@@ -532,7 +532,7 @@
     (if (= h 0)
         (kerr -2)
         (dotimes (i +ko-osem-max+ (kerr -2))
-          (when (= (aref *ko-osem-obj* i) h) (return (+ i 1)))))))
+          (when (= (aref *ko-osem-obj* i) h) (return (1+ i)))))))
 
 (defun orbis-osem-wait (id need tp try)
   (declare (type u64 id need tp try))
@@ -568,7 +568,7 @@
   (dotimes (i +ko-eport-max+ (kerr -12))
     (when (= (aref *ko-eport-used* i) 0)
       (setf (aref *ko-eport-used* i) 1 (aref *ko-eport-eq* i) eq)
-      (return (+ i 1)))))
+      (return (1+ i)))))
 
 (defun orbis-eport-delete (id)
   (declare (type u64 id))
@@ -739,7 +739,7 @@
   (declare (type u64 obj count))
   (let ((n 0) (lim (if (= (wrap 32 count) 0) 1 (wrap 32 count))))
     (declare (type u64 n lim))
-    (loop while (and (< n lim) (= (thread-wake-one +ko-wait-umtx+ obj) 1)) do (setq n (+ n 1)))
+    (loop while (and (< n lim) (= (thread-wake-one +ko-wait-umtx+ obj) 1)) do (setq n (1+ n)))
     0))
 
 (defun orbis-umtx-op (obj op val u1 u2)
@@ -916,10 +916,10 @@
              (tcb (if (/= tbase 0) tbase (thread-tcb i)))
              (susp (if (logbitp 1 flags) 1 0))
              (top (+ base size)) (sp (- (logand (- top 64) (lognot 15)) 8))
-             (tid (+ i 1)))
+             (tid (1+ i)))
         (declare (type u64 size base tcb-base tcb top sp tid) (type u8 susp))
         (when (or (= base 0) (= tcb-base 0)) (return-from orbis-thr-new (kerr -12)))
-        (when (= i *thr-count*) (setq *thr-count* (wrap 32 (+ i 1))))
+        (when (= i *thr-count*) (setq *thr-count* (wrap 32 (1+ i))))
         (dotimes (r 16)
           (setf (aref *thr-gpr* (+ (* i 16) r)) 0 (aref *thr-xmm* (+ (* i 16) r)) 0
                 (aref *thr-ymmh* (+ (* i 16) r)) 0))
@@ -986,7 +986,7 @@
           ((or (>= i *thr-count*) (= (aref *thr-state* i) +thr-free+)) (kerr -3))
           (t (let ((n (min 32 len)))
                (dotimes (k n) (mem-write 8 (+ buf k) (aref *thr-name* (+ (* i 32) k))))
-               (when (> len 0) (mem-write 8 (+ buf (- n 1)) 0))
+               (when (> len 0) (mem-write 8 (+ buf (1- n)) 0))
                0)))))
 
 (defun orbis-thr-ucontext (tid uc op)
@@ -1110,7 +1110,7 @@
   (if (or (= out 0) (= count 0))
       (kerr -14)
       (let ((k (min max *mod-count*)))
-        (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (+ i 1) :le))
+        (dotimes (i k) (mem-write 32 (+ out (* 4 i)) (1+ i) :le))
         (mem-write 64 count *mod-count* :le)
         (if (< max *mod-count*) (kerr -12) 0))))
 
@@ -1118,8 +1118,8 @@
   (declare (type u64 handle info ex))
   (cond ((= info 0) (kerr -14))
         ((or (= (wrap 32 handle) 0) (> (wrap 32 handle) *mod-count*)) (kerr -3))
-        ((= ex 1) (put-module-info-ex (wrap 32 (- handle 1)) info))
-        (t (put-module-info (wrap 32 (- handle 1)) info))))
+        ((= ex 1) (put-module-info-ex (wrap 32 (1- handle)) info))
+        (t (put-module-info (wrap 32 (1- handle)) info))))
 
 (defun orbis-dynlib-load-prx (path flags out-handle opt)
   "sys_dynlib_load_prx (594): load & link PRX into guest memory (without calling module_start) -> 0 or error"
@@ -1127,7 +1127,7 @@
   (cond ((or (= path 0) (= out-handle 0)) (kerr -14))
         (t (let ((old (module-find path)))
              (if (>= old 0)
-                 (progn (mem-write 32 out-handle (+ old 1) :le) 0)
+                 (progn (mem-write 32 out-handle (1+ old) :le) 0)
                  (let* ((top *stage-top*) (p (app-path path)) (m (module-load p *app-path-len*)))
                    (setq *stage-top* top)
                    (if (< m 0)
@@ -1135,7 +1135,7 @@
                        (let ((mm (wrap 32 m)))
                          (module-say mm)
                          (link-module mm)
-                         (mem-write 32 out-handle (+ mm 1) :le)
+                         (mem-write 32 out-handle (1+ mm) :le)
                          0))))))))
 
 (defun orbis-dynlib-unload-prx (handle)
@@ -1154,7 +1154,7 @@
   (declare (type u64 handle index out))
   (cond ((= out 0) (kerr -14))
         ((or (= (wrap 32 handle) 0) (> (wrap 32 handle) *mod-count*)) (kerr -3))
-        (t (let ((m (wrap 32 (- handle 1))))
+        (t (let ((m (wrap 32 (1- handle))))
              (case (wrap 32 index)
                (1 (mem-write 64 out (if (/= (aref *mod-init* m) 0) (+ (aref *mod-base* m) (aref *mod-init* m)) 0) :le) 0)
                (2 (mem-write 64 out (if (/= (aref *mod-fini* m) 0) (+ (aref *mod-base* m) (aref *mod-fini* m)) 0) :le) 0)
@@ -1206,7 +1206,7 @@
   (declare (type u64 buf len))
   (cond ((= buf 0) (kerr -14))
         ((< len 2) (kerr -34))
-        ((= *ko-cwd-len* 0) (mem-write 8 buf 47) (mem-write 8 (+ buf 1) 0) 0)
+        ((= *ko-cwd-len* 0) (mem-write 8 buf 47) (mem-write 8 (1+ buf) 0) 0)
         ((<= len *ko-cwd-len*) (kerr -34))
         (t (dotimes (i *ko-cwd-len*) (mem-write 8 (+ buf i) (aref *ko-cwd* i)))
            (mem-write 8 (+ buf *ko-cwd-len*) 0)

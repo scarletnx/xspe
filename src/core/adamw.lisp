@@ -86,7 +86,7 @@
               (aref g i) 0.0d0
               (aref m i) 0.0d0
               (aref v i) 0.0d0)
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     n))
 
 (defun adamw-rt-zero-grad (st)
@@ -98,7 +98,7 @@
     (declare (type u32 n i) (type (simple-array double-float (64)) g))
     (loop while (< i n) do
       (setf (aref g i) 0.0d0)
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     0))
 
 (defun adamw-rt-lr-schedule (base-lr min-lr step total-steps mode)
@@ -106,7 +106,7 @@
   (declare (type f64 base-lr min-lr) (type u32 step total-steps mode))
   (when (or (= mode +adamw-sched-const+) (<= total-steps 1))
     (return-from adamw-rt-lr-schedule base-lr))
-  (let ((denom (float (- total-steps 1) 1.0d0)))
+  (let ((denom (float (1- total-steps) 1.0d0)))
     (declare (type f64 denom))
     (cond
       ((= mode +adamw-sched-linear+)
@@ -124,7 +124,7 @@
          (declare (type u32 wu))
          (when (< wu 1) (setq wu 1))
          (if (< step wu)
-             (* base-lr (/ (float (+ step 1) 1.0d0) (float wu 1.0d0)))
+             (* base-lr (/ (float (1+ step) 1.0d0) (float wu 1.0d0)))
              (let* ((rem (if (> total-steps wu) (- total-steps wu) 1))
                     (t-frac (/ (float (- step wu) 1.0d0) (float rem 1.0d0))))
                (declare (type u32 rem) (type f64 t-frac))
@@ -145,7 +145,7 @@
       (let ((gi (aref g i)))
         (declare (type f64 gi))
         (setq sum (+ sum (* gi gi))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (sqrt sum)))
 
 (defun adamw-rt-clip-grad (st)
@@ -164,7 +164,7 @@
                  (type (simple-array double-float (64)) g))
         (loop while (< i n) do
           (setf (aref g i) (* (aref g i) scale))
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
     norm))
 
 (defun adamw-rt-step (st eff-lr)
@@ -207,7 +207,7 @@
         (setf (aref m i) mi
               (aref v i) vi
               (aref p i) (- (* wi wd-fac) (* eff-lr (/ mhat (+ (sqrt vhat) eps))))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     gnorm))
 
 (defun adamw-rt-predict-linear (st feat nfeat)
@@ -223,7 +223,7 @@
              (type (simple-array double-float (64)) p))
     (loop while (< i n) do
       (setq acc (+ acc (* (aref p i) (aref feat i))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     acc))
 
 (defun adamw-rt-accum-residual (st feat nfeat pred target loss-kind huber-delta weight)
@@ -262,7 +262,7 @@
                (type (simple-array double-float (64)) g))
       (loop while (< i n) do
         (setf (aref g i) (+ (aref g i) (* w-dpred (aref feat i))))
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     (* weight loss)))
 
 ;;; ---- Compile-time general optimizer & fitting helpers ----------------------

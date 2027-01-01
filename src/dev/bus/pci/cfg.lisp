@@ -91,15 +91,15 @@
   "BAR I (0 to 5) of KIND (+pci-bar-mem32+, +pci-bar-io+, +pci-bar-mem64+: I and I + 1) and SIZE bytes, a power of 2
    (16 at least for memory, 4 for I/O)"
   (declare (type pci-cfg c) (type u32 i kind) (type u64 size))
-  (let ((k (+ 4 i)) (lo (wrap 32 (lognot (- size 1)))))
+  (let ((k (+ 4 i)) (lo (wrap 32 (lognot (1- size)))))
     (declare (type u32 k lo))
     (setf (aref (pcf-kind c) i) kind)
     (cond ((= kind +pci-bar-io+)
            (setf (aref (pcf-w c) k) 1 (aref (pcf-rw c) k) (logand lo #xFFFFFFFC)))
           ((= kind +pci-bar-mem64+)
            (setf (aref (pcf-w c) k) 4 (aref (pcf-rw c) k) (logand lo #xFFFFFFF0)
-                 (aref (pcf-w c) (+ k 1)) 0 (aref (pcf-rw c) (+ k 1)) (wrap 32 (ash (lognot (- size 1)) -32))
-                 (aref (pcf-kind c) (+ i 1)) +pci-bar-none+))
+                 (aref (pcf-w c) (1+ k)) 0 (aref (pcf-rw c) (1+ k)) (wrap 32 (ash (lognot (1- size)) -32))
+                 (aref (pcf-kind c) (1+ i)) +pci-bar-none+))
           (t (setf (aref (pcf-w c) k) 0 (aref (pcf-rw c) k) (logand lo #xFFFFFFF0)))))
   nil)
 
@@ -107,7 +107,7 @@
   "the expansion ROM BAR (30h) for a ROM of SIZE bytes, a power of 2 of 2 KiB at least; 0: none"
   (declare (type pci-cfg c) (type u32 size))
   (setf (aref (pcf-w c) 12) 0
-        (aref (pcf-rw c) 12) (if (= size 0) 0 (logior (logand (wrap 32 (lognot (- size 1))) #xFFFFF800) 1)))
+        (aref (pcf-rw c) 12) (if (= size 0) 0 (logior (logand (wrap 32 (lognot (1- size))) #xFFFFF800) 1)))
   nil)
 
 (defun pci-cfg-read (c off)

@@ -98,7 +98,7 @@
 
   (defun rows-room (pages page lines a-line)
     "how many copies of pages of PAGE words a picture of LINES lines can want of a memory of PAGES pages, A-LINE words of which can change between two"
-    (min 65535 (+ pages (* (- lines 1) (min pages (+ 1 (ceiling a-line page)))))))
+    (min 65535 (+ pages (* (1- lines) (min pages (+ 1 (ceiling a-line page)))))))
 
   (defun rows-memory (name key lines m)
     "M of :MEMORIES -> a plist: its file, words, form, and for one that has pages their size, the elements of a packed word,
@@ -192,7 +192,7 @@
                                  :pixel ,(sym "~A-pixel") :sprites ,sprites)
                          (remove ',name *picture-rows* :key #'first))))
            (declaim (type (simple-array u32 (,(* h (max stride 1)))) ,*rows*) (type (simple-array u32 (,h)) ,*draw*)
-                    (type (simple-array u32 (,(+ h 1))) ,*first*) (type (simple-array ,wtype (,(* h nw))) ,*words*)
+                    (type (simple-array u32 (,(1+ h))) ,*first*) (type (simple-array ,wtype (,(* h nw))) ,*words*)
                     (type (simple-array u32 (,(* w h))) ,*picture*) (type u32 ,*draws* ,*next* ,*from* ,*partly* ,*said* ,*late* ,*more* ,*frozen* ,@(when now (list *wide* *high*)))
                     (type ,key ,*state*)
                     ,@(when val-arr `((type (simple-array u32 (,nv)) ,*most*)))
@@ -206,7 +206,7 @@
            (defvar ,*state* ,state)
            (defvar ,*rows* (make-array ,(* h (max stride 1)) :element-type 'u32 :initial-element 0))     ; line: its bands, its registers
            (defvar ,*draw* (make-array ,h :element-type 'u32 :initial-element 0))            ; line: its draw
-           (defvar ,*first* (make-array ,(+ h 1) :element-type 'u32 :initial-element 0))     ; draw: its first line
+           (defvar ,*first* (make-array ,(1+ h) :element-type 'u32 :initial-element 0))     ; draw: its first line
            (defvar ,*words* (make-array ,(* h nw) :element-type ',wtype :initial-element 0))    ; draw: its program
            (defvar ,*picture* (make-array ,(* w h) :element-type 'u32 :initial-element 0))
            (defparameter ,*draws* 0) (defparameter ,*next* 0)
@@ -263,8 +263,8 @@
                                           ((and (/= t0 #xFFFFFFFF) (= c (aref ,(of m "table") (+ t0 p)))) nil)
                                           (t (dotimes (j ,(/ (getf m :page) (getf m :per)))
                                                (let ((v ,(if (getf m :from)
-                                                            `(wmem-read 32 (+ (aref ,(of m "pool") (- c 1)) (* 4 (the u64 j))) :le)
-                                                            `(aref ,(of m "pool") (+ (* (- c 1) ,(/ (getf m :page) (getf m :per))) j))))
+                                                            `(wmem-read 32 (+ (aref ,(of m "pool") (1- c)) (* 4 (the u64 j))) :le)
+                                                            `(aref ,(of m "pool") (+ (* (1- c) ,(/ (getf m :page) (getf m :per))) j))))
                                                      (at (+ (* p ,(getf m :page)) (* j ,(getf m :per)))))
                                                  (declare (type u32 v at))
                                                  ,@(loop for e below (getf m :per)
@@ -311,8 +311,8 @@
                                       (declare (type u32 c))
                                       (when (= (aref ,(of m "table") (+ table p)) 0)
                                         (setf (aref ,(of m "pool") c) (let ((,(first (getf m :from)) p)) (declare (type u32 ,(first (getf m :from)))) ,(second (getf m :from)))
-                                              (aref ,(of m "table") (+ table p)) (+ c 1))
-                                        (setq ,(of m "used") (+ c 1))))
+                                              (aref ,(of m "table") (+ table p)) (1+ c))
+                                        (setq ,(of m "used") (1+ c))))
                                    `(let ((c ,(of m "used")) (old (aref ,(of m "table") (+ table p))) (all 0) (other 0))
                                      (declare (type u32 c old all other))
                                      (dotimes (j ,(/ (getf m :page) (getf m :per)))
@@ -323,7 +323,7 @@
                                                             (declare (type u32 ,(getf m :var) word))
                                                             (setq all (max all word)
                                                                   v (logior v (wrap 32 (ash (logand word ,(most m)) ,(* e (floor 32 (getf m :per)))))))))
-                                         (when (/= old 0) (setq other (logior other (logxor v (aref ,(of m "pool") (+ (* (- old 1) ,(/ (getf m :page) (getf m :per))) j))))))
+                                         (when (/= old 0) (setq other (logior other (logxor v (aref ,(of m "pool") (+ (* (1- old) ,(/ (getf m :page) (getf m :per))) j))))))
                                          (setf (aref ,(of m "pool") (+ (* c ,(/ (getf m :page) (getf m :per))) j)) v)))
                                      (when (and (> all ,(most m)) (= ,*said* 0))
                                        (setq ,*said* 1)
@@ -336,8 +336,8 @@
                                          (dotimes (q ,(getf m :pages))
                                            (setf (aref ,(of m "table") (+ table ,(getf m :pages) q)) (aref ,(of m "table") (+ table q))))
                                          (setq ,(of m "bands") (+ ,(of m "bands") 1) table (+ table ,(getf m :pages)) fresh 1))
-                                       (setf (aref ,(of m "table") (+ table p)) (+ c 1))
-                                       (setq ,(of m "used") (+ c 1))))))))
+                                       (setf (aref ,(of m "table") (+ table p)) (1+ c))
+                                       (setq ,(of m "used") (1+ c))))))))
                         (setf (aref ,*rows* (+ (* y ,stride) ,i)) ,(of m "bands"))))
              1)
 
@@ -409,8 +409,8 @@
                  (setf (aref ,*first* ,*draws*) y)
                  (setq ,*draws* (+ ,*draws* 1)))
                (setf (aref ,*draw* y) (- ,*draws* 1)))
-             (setq ,*next* (+ y 1))
-             (setf (aref ,*first* ,*draws*) (+ y 1))
+             (setq ,*next* (1+ y))
+             (setf (aref ,*first* ,*draws*) (1+ y))
              nil)
 
            (defun ,(sym "~A-finish") ()

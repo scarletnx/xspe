@@ -130,7 +130,7 @@
             (let ((ptr head) (y 0) (nodes 0))
               (declare (type u32 ptr y nodes))
               (loop while (and (/= ptr 0) (< y +screen-h+) (< nodes 64)) do
-                (setq nodes (+ nodes 1))
+                (setq nodes (1+ nodes))
                 (let* ((dma (vdl-mem-read32 ptr))
                        (cur-fb (vdl-mem-read32 (+ ptr 4)))
                        (next-vdl (vdl-mem-read32 (+ ptr 12)))
@@ -169,11 +169,11 @@
                                                   #x00300000)
                                               *vdl-bg-rgb* 0))
                           (vdl-latch-line y isa.vdlvid:+mode-fill+ 0 *vdl-bg-rgb* 0))
-                      (setq row (+ row 1) y (+ y 1))))
+                      (setq row (1+ row) y (1+ y))))
                   (setq ptr next-vdl)))
               (loop while (< y +screen-h+) do
                 (vdl-latch-line y isa.vdlvid:+mode-fill+ 0 *vdl-bg-rgb* 0)
-                (setq y (+ y 1))))
+                (setq y (1+ y))))
             ;; Direct linear 320x240 RGB555 scan-out from HEAD (or VRAM $00200000)
             (let ((fb (if (/= head 0) head #x00200000)))
               (declare (type u32 fb))

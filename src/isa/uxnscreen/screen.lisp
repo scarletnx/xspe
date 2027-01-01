@@ -116,7 +116,7 @@
           (k (logand blend 3))
           ;; [UXN11] blend_lut: value 0 takes BLEND / 4; the others turn through the colours 1 to 3, at K = 0 as they are less 1
           (v (cond ((= c 0) (ash blend -2))
-                   ((= k 0) (- c 1))
+                   ((= k 0) (1- c))
                    (t (+ 1 (mod (+ c k 1) 3))))))
      (set-reg keep (if (or (/= (mod blend 5) 0) (/= c 0)) 1 0))
      (set-reg dst (logior (logand (reg dst) ,mask) (ash v ,shift)))))

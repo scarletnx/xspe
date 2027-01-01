@@ -45,7 +45,7 @@
     (:skip (<= bot top))
     (:size (* pitch 2) (max 0 (- bot top)))
     (:row (- y top))
-    (:left (- (logand (sprram (+ base 1)) #x1FF) 189))
+    (:left (- (logand (sprram (1+ base)) #x1FF) 189))
     (:let (src-addr (* (sprram (+ base 3)) 2))
           (col-bank (logand (ash (sprram (+ base 4)) -8) #x3F))
           (b (sprrom (+ src-addr (* row pitch) (ash across -1)))))

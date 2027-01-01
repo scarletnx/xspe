@@ -16,11 +16,11 @@
           (declare (type (unsigned-byte 32) i))
           (loop (when (>= i la) (return))
                 (set-mem 8 (+ s +avm2-str-data+ i) (mem 8 (+ a +avm2-str-data+ i)))
-                (setq i (+ i 1)))
+                (setq i (1+ i)))
           (setq i 0)
           (loop (when (>= i lb) (return))
                 (set-mem 8 (+ s +avm2-str-data+ la i) (mem 8 (+ b +avm2-str-data+ i)))
-                (setq i (+ i 1))))
+                (setq i (1+ i))))
         (set-mem 8 (+ s +avm2-str-data+ la lb) 0))
       s)))
 
@@ -37,7 +37,7 @@
                   (cb (mem 8 (+ b +avm2-str-data+ i))))
               (when (< ca cb) (return 1))
               (when (> ca cb) (return 0)))
-            (setq i (+ i 1))))))
+            (setq i (1+ i))))))
 
 (defun avm2-eq (ta va tb vb)
   "abstract equality [AVM2] 5.1 / ECMA-262 11.9.3"

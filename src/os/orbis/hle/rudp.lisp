@@ -165,7 +165,7 @@
   (with-rudp (if (/= (rudp-io-thread-ctxs) 0) +rudp-not-acceptable+ (progn (setq *rudp-mss* (wrap 16 mss)) 0))))
 (defun rudp-io-thread-ctxs ()
   "the live contexts"
-  (let ((n 0)) (declare (type u64 n)) (dotimes (i +rudp-ctx-max+) (when (= (aref *rudp-state* i) 1) (setq n (+ n 1)))) n))
+  (let ((n 0)) (declare (type u64 n)) (dotimes (i +rudp-ctx-max+) (when (= (aref *rudp-state* i) 1) (setq n (1+ n)))) n))
 ;; (*status size): #xF8 bytes, the live contexts at #x64
 (defhle "libSceRudp" "sceRudpGetStatus" :ret :i32 :args ((st :addr) (size :usize))
   (with-rudp (if (or (= st 0) (= size 0) (> size #xF8))
@@ -231,7 +231,7 @@
                    (when (and (= mux +rudp-server+) (= vport 0))
                      (let ((v (aref *rudp-sock-last* k)) (tried 0))
                        (declare (type u64 v tried))
-                       (loop do (setq v (if (= v #xFFFF) #x2710 (+ v 1)) tried (+ tried 1))
+                       (loop do (setq v (if (= v #xFFFF) #x2710 (1+ v)) tried (1+ tried))
                              while (and (rudp-vport-used-p s v) (<= tried (- #x10000 #x2710))))
                        (if (rudp-vport-used-p s v) (setq bad 1) (setf vport v (aref *rudp-sock-last* k) v))))
                    (if (= bad 1)
@@ -391,7 +391,7 @@
             ((= i +rudp-ctx-max+) +rudp-invalid-context-id+)
             ((= o 1)
              (let ((n 0)) (declare (type u64 n))
-               (dotimes (k 64) (when (/= (aref *rudp-poll-ev* (+ (* p 64) k)) 0) (setq n (+ n 1))))
+               (dotimes (k 64) (when (/= (aref *rudp-poll-ev* (+ (* p 64) k)) 0) (setq n (1+ n))))
                (cond ((>= n (aref *rudp-poll-cap* p)) +rudp-too-many-contexts+)
                      ((/= (aref *rudp-poll-ev* at) 0) +rudp-invalid-context-id+)
                      (t (setf (aref *rudp-poll-ev* at) (+ (wrap 16 ev) 1)) 0))))

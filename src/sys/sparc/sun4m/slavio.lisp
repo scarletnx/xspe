@@ -45,7 +45,7 @@
         (csum 0))
     (declare (type u32 mid base) (type u8 csum))
     (setf (aref *nvram* (+ base 0)) #x01
-          (aref *nvram* (+ base 1)) (wrap 8 mid)
+          (aref *nvram* (1+ base)) (wrap 8 mid)
           (aref *nvram* (+ base 2)) #x52
           (aref *nvram* (+ base 3)) #x54
           (aref *nvram* (+ base 4)) #x00

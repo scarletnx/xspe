@@ -149,7 +149,7 @@
         (setf (aref (unibus-win-base u) n) (wrap 16 (logand io-off #x1FFF))
               (aref (unibus-ub-win-size u) n) (wrap 16 size)
               (aref (unibus-win-id u) n) (wrap 16 dev-id)
-              (unibus-win-count u) (+ n 1))
+              (unibus-win-count u) (1+ n))
         (dev-refuse u +rf-win-full+ "unibus: I/O page window table full")))
   nil)
 
@@ -285,7 +285,7 @@
     (declare (type u64 pa))
     (if (= pa #xFFFFFFFFFFFFFFFF)
         0
-        (wrap 16 (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (+ pa 1)) 8))))))
+        (wrap 16 (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (1+ pa)) 8))))))
 
 (defun unibus-dma-write8 (u bus-addr v)
   (declare (type unibus u) (type u32 bus-addr) (type u8 v))
@@ -301,7 +301,7 @@
     (declare (type u64 pa))
     (unless (= pa #xFFFFFFFFFFFFFFFF)
       (dev-dma-write8 pa (wrap 8 (logand v #xFF)))
-      (dev-dma-write8 (+ pa 1) (wrap 8 (ldb (byte 8 8) v)))))
+      (dev-dma-write8 (1+ pa) (wrap 8 (ldb (byte 8 8) v)))))
   nil)
 
 ;;; ---- Q-bus 8192-entry map accessors -------------------------------------------------------

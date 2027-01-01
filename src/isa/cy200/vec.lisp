@@ -279,7 +279,7 @@
             (let ((val (cy200-vec-read-elem cpu half-p (wrap 48 (+ base-a (* i stride))))))
               (when (= (cy200-exc cpu) 0)
                 (cy200-vec-write-elem cpu half-p (wrap 48 (+ base-c (* out stride))) val)
-                (setq out (+ out 1)))))))
+                (setq out (1+ out)))))))
       (when (and (= (cy200-exc cpu) 0) (/= y 0))
         (set-reg r y out)))))
 

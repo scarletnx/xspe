@@ -218,9 +218,9 @@
     ((< off #x3C00)
      (case bytes
        (1 (aref *cdic-ram* off))
-       (2 (logior (ash (aref *cdic-ram* off) 8) (aref *cdic-ram* (logand (+ off 1) #x3FFF))))
+       (2 (logior (ash (aref *cdic-ram* off) 8) (aref *cdic-ram* (logand (1+ off) #x3FFF))))
        (t (logior (ash (aref *cdic-ram* off) 24)
-                  (ash (aref *cdic-ram* (logand (+ off 1) #x3FFF)) 16)
+                  (ash (aref *cdic-ram* (logand (1+ off) #x3FFF)) 16)
                   (ash (aref *cdic-ram* (logand (+ off 2) #x3FFF)) 8)
                   (aref *cdic-ram* (logand (+ off 3) #x3FFF))))))
     (t
@@ -251,9 +251,9 @@
      (case bytes
        (1 (setf (aref *cdic-ram* off) (wrap 8 v)))
        (2 (setf (aref *cdic-ram* off) (ldb (byte 8 8) v)
-                (aref *cdic-ram* (logand (+ off 1) #x3FFF)) (ldb (byte 8 0) v)))
+                (aref *cdic-ram* (logand (1+ off) #x3FFF)) (ldb (byte 8 0) v)))
        (t (setf (aref *cdic-ram* off) (ldb (byte 8 24) v)
-                (aref *cdic-ram* (logand (+ off 1) #x3FFF)) (ldb (byte 8 16) v)
+                (aref *cdic-ram* (logand (1+ off) #x3FFF)) (ldb (byte 8 16) v)
                 (aref *cdic-ram* (logand (+ off 2) #x3FFF)) (ldb (byte 8 8) v)
                 (aref *cdic-ram* (logand (+ off 3) #x3FFF)) (ldb (byte 8 0) v)))))
     (t

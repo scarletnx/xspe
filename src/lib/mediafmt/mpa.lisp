@@ -60,7 +60,7 @@
   (:let layer-number (- 4 layer) :keep t)
   (:let rate (:table mpa-rate version sampling-frequency) :keep t)
   (:let channels (if (= mode 3) 1 2) :keep t)
-  (:let kbps (:table mpa-bitrate lsf (- layer-number 1) bitrate-index) :keep t)
+  (:let kbps (:table mpa-bitrate lsf (1- layer-number) bitrate-index) :keep t)
   (:let samples (if (= layer-number 1) 384 (if (and (= layer-number 3) lsf) 576 1152)) :keep t)
   (:check (/= kbps 0))                                  ; free format: its length is not in the header
   (:let frame-bytes (if (= layer-number 1)

@@ -44,7 +44,7 @@
       (let ((k 0))
         (declare (type u32 k))
         (loop while (<= (+ k 8) n) do (mem-write 64 (+ *ao-pos* k) (mem-read 64 (+ ea k))) (setq k (+ k 8)))
-        (loop while (< k n) do (mem-write 8 (+ *ao-pos* k) (mem-read 8 (+ ea k))) (setq k (+ k 1)))
+        (loop while (< k n) do (mem-write 8 (+ *ao-pos* k) (mem-read 8 (+ ea k))) (setq k (1+ k)))
         (setq *ao-pos* (+ *ao-pos* n)))
       (dotimes (k n) (ao-u8 (mem-read 8 (+ ea k)))))
   nil)
@@ -52,7 +52,7 @@
 (defun ao-align (a)
   "zero bytes to the next multiple of A (a power of 2) of the address"
   (declare (type u32 a))
-  (loop while (/= (logand *ao-pos* (- a 1)) 0) do (ao-u8 0))
+  (loop while (/= (logand *ao-pos* (1- a)) 0) do (ao-u8 0))
   nil)
 
 (defun le-read (ea n)

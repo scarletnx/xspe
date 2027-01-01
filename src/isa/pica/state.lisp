@@ -141,12 +141,12 @@
          ,(format nil "~(~A~) register I as a vec4" name)
          (declare (type pica cpu) (type u32 i))
          (let ((a (,slot cpu)) (b (* 4 i)))
-           (vec4-bits (aref a b) (aref a (+ b 1)) (aref a (+ b 2)) (aref a (+ b 3)))))
+           (vec4-bits (aref a b) (aref a (1+ b)) (aref a (+ b 2)) (aref a (+ b 3)))))
        (defun ,set (cpu i v)
          ,(format nil "~(~A~) register I := V" name)
          (declare (type pica cpu) (type u32 i) (type vec4 v))
          (let ((a (,slot cpu)) (b (* 4 i)))
-           (setf (aref a b) (lane 32 v 0) (aref a (+ b 1)) (lane 32 v 1)
+           (setf (aref a b) (lane 32 v 0) (aref a (1+ b)) (lane 32 v 1)
                  (aref a (+ b 2)) (lane 32 v 2) (aref a (+ b 3)) (lane 32 v 3)))
          nil))))
 
@@ -158,13 +158,13 @@
   "output register I of the bank in use, as a vec4"
   (declare (type pica cpu) (type u32 i))
   (let ((a (pica-out cpu)) (b (+ (* 64 (pica-bank cpu)) (* 4 i))))
-    (vec4-bits (aref a b) (aref a (+ b 1)) (aref a (+ b 2)) (aref a (+ b 3)))))
+    (vec4-bits (aref a b) (aref a (1+ b)) (aref a (+ b 2)) (aref a (+ b 3)))))
 
 (defun pica-set-out (cpu i v)
   "output register I of the bank in use := V"
   (declare (type pica cpu) (type u32 i) (type vec4 v))
   (let ((a (pica-out cpu)) (b (+ (* 64 (pica-bank cpu)) (* 4 i))))
-    (setf (aref a b) (lane 32 v 0) (aref a (+ b 1)) (lane 32 v 1)
+    (setf (aref a b) (lane 32 v 0) (aref a (1+ b)) (lane 32 v 1)
           (aref a (+ b 2)) (lane 32 v 2) (aref a (+ b 3)) (lane 32 v 3)))
   nil)
 

@@ -351,7 +351,7 @@
            (let* ((w (logior (rd32 o (+ qh #x18)) +t-xacterr+)) (cerr (ldb (byte 2 10) w)))
              (declare (type u32 w cerr))
              (when (> cerr 0)
-               (setq w (dpb (- cerr 1) (byte 2 10) w))
+               (setq w (dpb (1- cerr) (byte 2 10) w))
                (when (= cerr 1)
                  (setq w (logior (logand w (lognot +t-active+)) +t-halted+))
                  (setf (ehci-pend o) (logior (ehci-pend o) +s-err+ (if (logbitp 15 w) +s-int+ 0)))))
@@ -419,7 +419,7 @@
   "a microframe's start ([EHCI] 4.5): FRINDEX and Frame List Rollover, the async advance doorbell, the schedules,
    the interrupt threshold"
   (declare (type ehci o))
-  (let* ((was (ehci-r o +r-frindex+)) (now (logand (+ was 1) #x3FFF))
+  (let* ((was (ehci-r o +r-frindex+)) (now (logand (1+ was) #x3FFF))
          (bit (- 13 (ldb (byte 2 2) (ehci-r o +r-cmd+)))))
     (declare (type u32 was now bit))
     (setf (ehci-r o +r-frindex+) now)

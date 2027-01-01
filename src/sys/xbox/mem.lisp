@@ -62,8 +62,8 @@
   (declare (type u32 a n))
   (let ((i 0))
     (declare (type u32 i))
-    (loop while (< (+ i 8) (+ n 1)) do (wr64 (+ a i) 0) (setq i (+ i 8)))
-    (loop while (< i n) do (wr8 (+ a i) 0) (setq i (+ i 1))))
+    (loop while (< (+ i 8) (1+ n)) do (wr64 (+ a i) 0) (setq i (+ i 8)))
+    (loop while (< i n) do (wr8 (+ a i) 0) (setq i (1+ i))))
   nil)
 
 (defun mem-realias ()

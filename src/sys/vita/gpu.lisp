@@ -78,7 +78,7 @@
   "the fences whose time has come, written"
   (let ((n 0))
     (declare (type u32 n))
-    (loop while (and (< n *gpu-fence-count*) (<= (aref *gpu-fence-due* n) *cpu-insns*)) do (setq n (+ n 1)))
+    (loop while (and (< n *gpu-fence-count*) (<= (aref *gpu-fence-due* n) *cpu-insns*)) do (setq n (1+ n)))
     (unless (= n 0) (gpu-write-fences n)))
   nil)
 
@@ -317,7 +317,7 @@
          (slot (if (or (= (present:pr-open p) 0) (= address 0)) 0 (present:present-color-target-at p address))))
     (declare (type u32 slot))
     (when (/= slot 0)
-      (let* ((i (- slot 1)) (code (aref (present:pr-target-format p) i)) (image (aref (present:pr-target-image p) i))
+      (let* ((i (1- slot)) (code (aref (present:pr-target-format p) i)) (image (aref (present:pr-target-image p) i))
              (w (aref (present:pr-target-width p) i)) (h (aref (present:pr-target-height p) i))
              (bytes (gxm-format-bytes code)) (stride (* (max color-stride w) bytes))
              (layout (gxm-color-surface-layout color-type w h bytes)) (rslot (rtcache-slot-of image)))
@@ -381,13 +381,13 @@
     (present:present-vkgfx-draw-vb
       (vx gfx p pg :vp-limit 32768.0 :vp-flip t :use-pair-vbs t :read-barrier-p t
        :vs-handle (progn (setq vs (gpu-module p (sgx-vertex-gxp g) 0 (gpu-key g 0)) df (present:vgx-depth-form vx))
-                         (if (= vs 0) 0 (present:progs-handle (- vs 1))))
+                         (if (= vs 0) 0 (present:progs-handle (1- vs))))
        :fs-handle (progn (setq fs (gpu-module p (sgx-fragment-gxp g) 1 (gpu-key g 1)))
-                         (if (= fs 0) 0 (present:progs-handle (- fs 1))))
+                         (if (= fs 0) 0 (present:progs-handle (1- fs))))
        :prepare-textures
        (present:present-vkgfx-prepare-masked-textures
-         (vx p gfx (logior (logand (ldb (byte 32 0) (present:progs-extra (- fs 1))) #xFFFF)
-                           (logand (ldb (byte 32 0) (present:progs-extra (- vs 1))) #xF0000))
+         (vx p gfx (logior (logand (ldb (byte 32 0) (present:progs-extra (1- fs))) #xFFFF)
+                           (logand (ldb (byte 32 0) (present:progs-extra (1- vs))) #xF0000))
           20 u :color-only-rtt t :allow-cube t)
          (gxm-derive-texture g gfx u)
          (gpu-texture-image p gfx u))
@@ -400,15 +400,15 @@
              (aref (sgx-uniform g) (+ c (* 16 s)))))
        :index-bytes-form (* (sgx-count g) (if (= (sgx-index-format g) 0) 2 4))
        :index-addr-form (sgx-indices g) :index-u32-p (/= (sgx-index-format g) 0)
-       :want-read-form (ldb (byte 1 32) (present:progs-extra (- fs 1)))
+       :want-read-form (ldb (byte 1 32) (present:progs-extra (1- fs)))
        :vertex-input-form
        (progn
          (setq last (gxm-max-index g))
          (present:present-vkgfx-upload-vertices
-           (vx p pg (sgx-attr-count g) (ldb (byte 32 0) (present:progs-mask (- vs 1))) k
+           (vx p pg (sgx-attr-count g) (ldb (byte 32 0) (present:progs-mask (1- vs))) k
             (gxp-attribute-location (sgx-vertex-gxp g) (aref (sgx-attr-register g) k))
             (gxm-attribute-format (aref (sgx-attr-format g) k) (aref (sgx-attr-components g) k))
-            (if (logbitp 1 (aref (sgx-stream-source g) (aref (sgx-attr-stream g) k))) (max 1 (sgx-instances g)) (+ last 1))
+            (if (logbitp 1 (aref (sgx-stream-source g) (aref (sgx-attr-stream g) k))) (max 1 (sgx-instances g)) (1+ last))
             (aref (sgx-stream-stride g) (aref (sgx-attr-stream g) k))
             (gxm-format-bytes (gxm-attribute-format (aref (sgx-attr-format g) k) (aref (sgx-attr-components g) k)))
             (wrap 32 (+ (aref (sgx-stream-address g) (aref (sgx-attr-stream g) k)) (aref (sgx-attr-offset g) k)))
@@ -422,7 +422,7 @@
          (setf (gfx-ref pg raster polygon-mode-front) (gfx-code polygon-mode fill)
                (gfx-ref pg raster polygon-mode-back) (gfx-code polygon-mode fill)
                (gfx-ref pg raster depth-negative-one) (if (= df 1) 1 0)))
-       :color-view-form (if (= (ldb (byte 1 32) (present:progs-extra (- fs 1))) 1) (present:present-vkgfx-pass-color-view p) 0)
+       :color-view-form (if (= (ldb (byte 1 32) (present:progs-extra (1- fs))) 1) (present:present-vkgfx-pass-color-view p) 0)
        :vp-x (gfx-ref gfx viewport 0 x) :vp-y (gfx-ref gfx viewport 0 y)
        :vp-w (gfx-ref gfx viewport 0 width) :vp-h (gfx-ref gfx viewport 0 height)
        :vp-min-d (if (and (= df 1) (= (sgx-viewport-on g) 1)) (- (aref v 4) (aref v 5)) (min 1.0 (max 0.0 (gfx-ref gfx viewport 0 min-depth))))

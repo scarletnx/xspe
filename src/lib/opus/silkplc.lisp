@@ -32,7 +32,7 @@
   "silk_sum_sqr_shift: the energy of the LEN samples of X from AT, shifted right so that two leading bits are 0,
    into SW-NRG, and the shift into SW-NRG-SHIFT"
   (declare (type silk-work w) (type (simple-array (signed-byte 16) (1980)) x) (type (unsigned-byte 16) at len))
-  (let ((nrg 0) (shft 0) (i 0) (l (- len 1)))
+  (let ((nrg 0) (shft 0) (i 0) (l (1- len)))
     (declare (type s32 nrg) (type (integer 0 62) shft) (type (signed-byte 32) i l))
     ;; the reference leaves this loop before its increment, so the next loop adds the same pair again
     (loop
@@ -62,10 +62,10 @@
   (declare (type (simple-array (signed-byte 16) (32)) ar) (type (integer 10 16) d) (type (signed-byte 32) chirp-q16))
   (let ((chirp chirp-q16) (minus-one (- chirp-q16 65536)))
     (declare (type (signed-byte 32) chirp minus-one))
-    (dotimes (i (- d 1))
+    (dotimes (i (1- d))
       (setf (aref ar i) (fit s16 (rshift-round (fit s32 (* chirp (aref ar i))) 16)))
       (setq chirp (+ chirp (rshift-round (fit s32 (* chirp minus-one)) 16))))
-    (setf (aref ar (- d 1)) (fit s16 (rshift-round (fit s32 (* chirp (aref ar (- d 1)))) 16)))))
+    (setf (aref ar (1- d)) (fit s16 (rshift-round (fit s32 (* chirp (aref ar (1- d)))) 16)))))
 
 ;;; ---- the state kept from the good frames ----------------------------------------------------
 
@@ -89,7 +89,7 @@
           (let ((j 0))
             (declare (type (signed-byte 32) j))
             (loop
-              (unless (and (< (* j sl) (aref (sch-pitch-l c) (- nb 1))) (/= j nb)) (return))
+              (unless (and (< (* j sl) (aref (sch-pitch-l c) (1- nb))) (/= j nb)) (return))
               (let ((tmp 0))
                 (declare (type (signed-byte 32) tmp))
                 (dotimes (i ltp-order)
@@ -97,7 +97,7 @@
                 (when (> tmp ltp-gain)
                   (setq ltp-gain tmp)
                   (setf (sch-plc-pitch-l-q8 c) (fit s32 (ash (aref (sch-pitch-l c) (- nb 1 j)) 8)))))
-              (setq j (+ j 1))))
+              (setq j (1+ j))))
           (dotimes (i ltp-order) (setf (aref b i) 0))
           (setf (aref b 2) (fit s16 ltp-gain))
           ;; the gain held between V_PITCH_GAIN_START_MIN_Q14 and V_PITCH_GAIN_START_MAX_Q14 (SMULBB takes the
@@ -117,7 +117,7 @@
       (setf (aref (sch-plc-prev-lpc-q12 c) i) (aref (sch-pred-coef-q12 c) (+ 16 i))))
     (setf (sch-plc-prev-ltp-scale-q14 c) (fit s16 (sch-ltp-scale-q14 c))
           (aref (sch-plc-prev-gain-q16 c) 0) (aref (sch-gains-q16 c) (- nb 2))
-          (aref (sch-plc-prev-gain-q16 c) 1) (aref (sch-gains-q16 c) (- nb 1))
+          (aref (sch-plc-prev-gain-q16 c) 1) (aref (sch-gains-q16 c) (1- nb))
           (sch-plc-subfr-length c) sl (sch-plc-nb-subfr c) nb)))
 
 ;;; ---- the concealed frame ---------------------------------------------------------------------
@@ -147,7 +147,7 @@
     (let ((e1 (sw-nrg w)) (s1 (sw-nrg-shift w)))
       (silk-sum-sqr-shift w pcm (+ pcm-plc-exc sl) sl)
       (setq rand-at (if (< (ash e1 (- (sw-nrg-shift w))) (ash (sw-nrg w) (- s1)))
-                        (max 0 (- (* (- nb 1) sl) 128))       ; RAND_BUF_SIZE
+                        (max 0 (- (* (1- nb) sl) 128))       ; RAND_BUF_SIZE
                         (max 0 (- (* nb sl) 128)))))
     ;; BWE_COEF 0.99 in Q16
     (silk-bwexpander lpc order 64881)
@@ -180,10 +180,10 @@
             (let ((pred 2))
               (declare (type s32 pred))
               (dotimes (j ltp-order) (setq pred (smlawb pred (aref sltp-q14 (- p j)) (aref b j))))
-              (setq p (+ p 1) seed (silk-rand seed))
+              (setq p (1+ p) seed (silk-rand seed))
               (setf (aref sltp-q14 at)
                     (fit s32 (ash (smlawb pred (aref exc (+ rand-at (logand (ash seed -25) 127))) rand-scale) 2)))
-              (setq at (+ at 1)))))
+              (setq at (1+ at)))))
         (dotimes (j ltp-order) (setf (aref b j) (fit s16 (ash (smulbb harm-gain (aref b j)) -15))))
         (setq rand-scale (fit s16 (ash (smulbb rand-scale (fit s16 rand-gain)) -15)))
         (setf (sch-plc-pitch-l-q8 c) (smlawb (sch-plc-pitch-l-q8 c) (sch-plc-pitch-l-q8 c) 655))   ; PITCH_DRIFT_FAC_Q16
@@ -248,7 +248,7 @@
                   (loop
                     (unless (< i len) (return))
                     (setf (aref pcm (+ xq i)) (fit s16 (smulwb gain (aref pcm (+ xq i)))))
-                    (setq gain (+ gain slope) i (+ i 1))
+                    (setq gain (+ gain slope) i (1+ i))
                     (when (> gain 65536) (return))))))))
         (setf (sch-plc-last-frame-lost c) 0))))
 
@@ -284,7 +284,7 @@
         (dotimes (i nb)
           (when (> (aref gains i) max-gain) (setq max-gain (aref gains i) subfr i)))
         ;; the buffer moves up a subframe, and the loudest subframe's excitation goes first
-        (loop for i from (- (* (- nb 1) sl) 1) downto 0 do (setf (aref buf (+ sl i)) (aref buf i)))
+        (loop for i from (- (* (1- nb) sl) 1) downto 0 do (setf (aref buf (+ sl i)) (aref buf i)))
         (dotimes (i sl) (setf (aref buf i) (aref (sch-exc-q14 c) (+ (* subfr sl) i)))))
       (dotimes (i nb)
         (setf (sch-cng-smth-gain-q16 c)

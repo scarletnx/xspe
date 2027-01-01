@@ -69,7 +69,7 @@
     (let ((sym (ec-rem ec)))
       (setf (ec-rem ec) (ec-read-byte ec))
       (let ((sym (ash (logior (ash sym 8) (ec-rem ec)) (- ec-code-extra 8))))
-        (setf (ec-val ec) (logand (+ (ash (ec-val ec) 8) (logand #xFF (lognot sym))) (- ec-code-top 1)))))))
+        (setf (ec-val ec) (logand (+ (ash (ec-val ec) 8) (logand #xFF (lognot sym))) (1- ec-code-top)))))))
 
 (defun ec-init (ec buf storage)
   "4.1.1: start decoding the STORAGE bytes at BUF (the wide space)"
@@ -92,14 +92,14 @@
   (declare (type ec ec) (type (integer 1 #xFFFFFFFF) ft))
   (setf (ec-ext ec) (floor (ec-rng ec) ft))
   (let ((s (floor (ec-val ec) (ec-ext ec))))
-    (- ft (min (+ s 1) ft))))
+    (- ft (min (1+ s) ft))))
 
 (defun ec-decode-bin (ec bits)
   "ec_decode_bin: ec_decode of a total 2^BITS"
   (declare (type ec ec) (type (integer 0 16) bits))
   (setf (ec-ext ec) (ldb (byte 32 bits) (ec-rng ec)))
   (let ((s (floor (ec-val ec) (ec-ext ec))))
-    (- (ash 1 bits) (min (+ s 1) (ash 1 bits)))))
+    (- (ash 1 bits) (min (1+ s) (ash 1 bits)))))
 
 (defun ec-dec-update (ec fl fh ft)
   "4.1.2 ec_dec_update: the symbol of frequencies FL to FH of FT is decoded"
@@ -126,7 +126,7 @@
   (let* ((s (ec-rng ec)) (d (ec-val ec)) (r (ldb (byte 32 ftb) s)) (ret -1) (tt s))
     (declare (type (unsigned-byte 32) s d r tt) (type (signed-byte 32) ret))
     (loop
-      (setq tt s ret (+ ret 1) s (wrap 32 (* r (aref tab (+ off ret)))))
+      (setq tt s ret (1+ ret) s (wrap 32 (* r (aref tab (+ off ret)))))
       (unless (< d s) (return)))
     (setf (ec-val ec) (wrap 32 (- d s)) (ec-rng ec) (wrap 32 (- tt s)))
     (ec-normalize ec)
@@ -151,14 +151,14 @@
 (defun ec-dec-uint (ec ft)
   "4.1.5 ec_dec_uint: a value below FT (FT > 1): its top 8 bits range-coded, the rest raw"
   (declare (type ec ec) (type (integer 2 #xFFFFFFFF) ft))
-  (let* ((ft1 (- ft 1)) (ftb (ec-ilog ft1)))
+  (let* ((ft1 (1- ft)) (ftb (ec-ilog ft1)))
     (declare (type u32 ft1) (type (unsigned-byte 6) ftb))
     (if (> ftb ec-uint-bits)
         (let* ((ftb (ldb (byte 5 0) (- ftb ec-uint-bits)))
                (ft2 (+ (ldb (byte 32 ftb) ft1) 1))
                (s (ec-decode ec ft2)))
           (declare (type (unsigned-byte 5) ftb) (type u32 ft2 s))
-          (ec-dec-update ec s (+ s 1) ft2)
+          (ec-dec-update ec s (1+ s) ft2)
           (let ((tt (logior (wrap 32 (ash s ftb)) (ec-dec-bits ec ftb))))
             (declare (type u32 tt))
             (if (<= tt ft1)
@@ -166,7 +166,7 @@
                 (progn (setf (ec-error ec) 1) ft1))))
         (let ((s (ec-decode ec ft)))
           (declare (type u32 s))
-          (ec-dec-update ec s (+ s 1) ft)
+          (ec-dec-update ec s (1+ s) ft)
           s))))
 
 (defun ec-tell (ec)

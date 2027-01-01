@@ -33,7 +33,7 @@
     (let ((base (* p 4)))
       (declare (type u16 base))
       (setf (aref *pal-prom* base) 0
-            (aref *pal-prom* (+ base 1)) (logand (+ (mod p 7) 1) #x1F)
+            (aref *pal-prom* (1+ base)) (logand (+ (mod p 7) 1) #x1F)
             (aref *pal-prom* (+ base 2)) (logand (+ (mod (+ p 2) 7) 1) #x1F)
             (aref *pal-prom* (+ base 3)) (logand (+ (mod (+ p 4) 7) 1) #x1F))))
   ;; Tile 0 = blank; Tile 1 = solid colour 1; Tile 2 = solid colour 2; Tile 3 = checkerboard 3

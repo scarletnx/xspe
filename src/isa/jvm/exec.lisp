@@ -91,7 +91,7 @@
             (loop
               (when (or (/= (jvm-halt cpu) +halt-run+) (/= (jvm-exc cpu) 0) (>= n max)) (return n))
               (,(jvm-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 ;; every row of the opcode table has its DEFJVM (a row without one would
 ;; decode as illegal in silence)

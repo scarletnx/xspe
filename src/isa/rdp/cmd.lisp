@@ -184,7 +184,7 @@
 
 (defrdp set-texture-image "..111101 format:3 size:2 ......... width:10 ........ addr:24" ()
   (:doc "Set Texture Image (3Dh): the image the loads read; width - 1")
-  (setf (rdp-ti-format cpu) format (rdp-ti-size cpu) size (rdp-ti-width cpu) (+ width 1) (rdp-ti-addr cpu) addr))
+  (setf (rdp-ti-format cpu) format (rdp-ti-size cpu) size (rdp-ti-width cpu) (1+ width) (rdp-ti-addr cpu) addr))
 
 (defrdp set-z-image "..111110 ................................ addr:24" ()
   (:doc "Set Z Image (3Eh)")
@@ -192,4 +192,4 @@
 
 (defrdp set-color-image "..111111 format:3 size:2 ......... width:10 ........ addr:24" ()
   (:doc "Set Color Image (3Fh): the image drawn into; width - 1")
-  (setf (rdp-ci-format cpu) format (rdp-ci-size cpu) size (rdp-ci-width cpu) (+ width 1) (rdp-ci-addr cpu) addr))
+  (setf (rdp-ci-format cpu) format (rdp-ci-size cpu) size (rdp-ci-width cpu) (1+ width) (rdp-ci-addr cpu) addr))

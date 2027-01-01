@@ -61,9 +61,9 @@
   (if (or (<= dst src) (>= dst (+ src n)))
       (let ((i 0))
         (loop while (<= (+ i 8) n) do (mem-write 64 (+ dst i) (mem-read 64 (+ src i) :le) :le) (setq i (+ i 8)))
-        (loop while (< i n) do (mem-write 8 (+ dst i) (mem-read 8 (+ src i) :le) :le) (setq i (+ i 1))))
+        (loop while (< i n) do (mem-write 8 (+ dst i) (mem-read 8 (+ src i) :le) :le) (setq i (1+ i))))
       (let ((i n))
-        (loop while (> i 0) do (setq i (- i 1)) (mem-write 8 (+ dst i) (mem-read 8 (+ src i) :le) :le))))
+        (loop while (> i 0) do (setq i (1- i)) (mem-write 8 (+ dst i) (mem-read 8 (+ src i) :le) :le))))
   nil)
 
 ;; an operation: word 0 its kind (1 a copy: dst src bytes; 2 a byte fill: dst bytes value; 3 a 32-bit
@@ -72,7 +72,7 @@
 (defun sdma-op-at (s k) (declare (type u64 s k)) (* +sdma-op-words+ (+ (* s +sdma-ops+) k)))
 (defun sdma-run (s k)
   (declare (type u64 s k))
-  (let* ((o (sdma-op-at s k)) (a (aref *sdma-op* (+ o 1))) (b (aref *sdma-op* (+ o 2))) (c (aref *sdma-op* (+ o 3))))
+  (let* ((o (sdma-op-at s k)) (a (aref *sdma-op* (1+ o))) (b (aref *sdma-op* (+ o 2))) (c (aref *sdma-op* (+ o 3))))
     (case (aref *sdma-op* o)
       (1 (sdma-move a b c))
       (2 (dotimes (i b) (mem-write 8 (+ a i) c :le)))
@@ -98,8 +98,8 @@
         (aref *sdma-pend* s) (logand (+ (aref *sdma-pend* s) dwords) #xFFFFFFFF))
   (when (>= (aref *sdma-nops* s) +sdma-ops+) (sdma-run-all s))
   (let* ((k (aref *sdma-nops* s)) (o (sdma-op-at s k)))
-    (setf (aref *sdma-op* o) kind (aref *sdma-op* (+ o 1)) a (aref *sdma-op* (+ o 2)) b (aref *sdma-op* (+ o 3)) c
-          (aref *sdma-nops* s) (+ k 1))
+    (setf (aref *sdma-op* o) kind (aref *sdma-op* (1+ o)) a (aref *sdma-op* (+ o 2)) b (aref *sdma-op* (+ o 3)) c
+          (aref *sdma-nops* s) (1+ k))
     k))
 (defun sdma-fence (s)
   (declare (type u64 s))
@@ -183,8 +183,8 @@
   (declare (type u64 h src dst bpe w ht sp sx sy dp dx dy blocking))
   (let ((e (case bpe (16 2) (32 4) (64 8) (128 16) (otherwise 1))) (s (sdma-slot h)))
     (cond ((or (= s 8) (= (aref *sdma-open* s) 0)) +sdma-error-invalid-argument+)
-          ((not (and (< (wrap 32 (- w 1)) #x4000) (< (wrap 32 (- ht 1)) #x4000) (< sx #x4000) (< sy #x4000)
-                     (< dx #x4000) (< dy #x4000) (< (wrap 32 (- sp 1)) #x80000) (< (wrap 32 (- dp 1)) #x80000)))
+          ((not (and (< (wrap 32 (1- w)) #x4000) (< (wrap 32 (1- ht)) #x4000) (< sx #x4000) (< sy #x4000)
+                     (< dx #x4000) (< dy #x4000) (< (wrap 32 (1- sp)) #x80000) (< (wrap 32 (1- dp)) #x80000)))
            +sdma-error-invalid-argument+)
           (t (let ((sl (sdma-begin h 13 blocking)))
                (if (>= sl 8)

@@ -39,7 +39,7 @@
 ;; selection can take them as one seed (src/isel/spux86.lisp)
 (defmacro dp-rm (i)
   `(let ((rn (bit-field (bit-field (reg fpscr) 104 4) (if (= ,i 0) 2 0) 2)))
-     (if (= rn 0) 0 (+ rn 1))))
+     (if (= rn 0) 0 (1+ rn))))
 
 ;; the FPSCR bits that exist (the rest read as 0)
 (defconstant +spu-fpscr-mask+ #x00000F0700003F0700003F0700000F07)

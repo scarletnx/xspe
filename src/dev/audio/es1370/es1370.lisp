@@ -102,7 +102,7 @@
 
 (defun dma-rd16 (e pa)
   (declare (type es1370 e) (type u64 pa))
-  (logior (es1370-dma-read8 e pa) (ash (es1370-dma-read8 e (+ pa 1)) 8)))
+  (logior (es1370-dma-read8 e pa) (ash (es1370-dma-read8 e (1+ pa)) 8)))
 
 ;;; ---- Interrupts & Codec ---------------------------------------------------------------------
 
@@ -223,7 +223,7 @@
               ((and (= ch +es-ch-adc+) (logbitp 10 sc))
                (setf (es1370-status e) (logior (es1370-status e) +stat-adc+)))))
           (es-irq-update e))
-        (setf (aref (es1370-scount e) ch) (logior reload (ash (- cur 1) 16)))))
+        (setf (aref (es1370-scount e) ch) (logior reload (ash (1- cur) 16)))))
   nil)
 
 (defun es-fetch-dac (e ch side)

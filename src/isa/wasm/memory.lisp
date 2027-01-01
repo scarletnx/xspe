@@ -36,7 +36,7 @@
             (let ((j (if (and (= kind 1) (> dst src)) (- count 1 i) i)))
               (declare (type u64 j))
               (set-mem 8 (wrap 32 (+ to j)) (if (= kind 0) (wrap 8 src) (mem 8 (wrap 32 (+ from j))))))
-            (setq i (+ i 1)))))))
+            (setq i (1+ i)))))))
 
 (defun wasm-grow (cpu m delta)
   "memory M grown by DELTA pages, those zero -> its pages before, all ones when it cannot"

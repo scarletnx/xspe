@@ -84,7 +84,7 @@
         (declare (type (unsigned-byte 32) w0 wc op))
         (when (or (= wc 0) (> (+ idx wc) annot-n)) (return))
         (when (and (= op op-dec) (= wc 4))
-          (let ((vid (aref annot (+ idx 1)))
+          (let ((vid (aref annot (1+ idx)))
                 (dec (aref annot (+ idx 2)))
                 (val (aref annot (+ idx 3))))
             (declare (type (unsigned-byte 32) vid dec val))
@@ -108,7 +108,7 @@
             (declare (type (unsigned-byte 32) w0 wc op))
             (when (or (= wc 0) (> (+ at wc) orig-n)) (return))
             (when (and (= op op-dec) (= wc 4)
-                       (= (aref out (+ at 1)) tbl-vid)
+                       (= (aref out (1+ at)) tbl-vid)
                        (= (aref out (+ at 2)) d-bind)
                        (= (aref out (+ at 3)) 2))
               (setf (aref out (+ at 3)) 3)
@@ -157,7 +157,7 @@
                   (declare (type (unsigned-byte 8) nk))
                   (unless (= nk 0)
                     (setf (aref (spa-in-var st) in-n) vid (aref (spa-in-vt st) in-n) nk)
-                    (setq in-n (+ in-n 1))
+                    (setq in-n (1+ in-n))
                     (if (= nk 1)
                         (progn (setq need-in-u 1) (when (= v4u32 0) (setq need-v4u32 1)))
                         (setq need-in-i 1)))))))))
@@ -181,7 +181,7 @@
                   (declare (type (unsigned-byte 8) nk))
                   (unless (= nk 0)
                     (setf (aref (spa-out-var st) out-n) vid (aref (spa-out-vt st) out-n) nk)
-                    (setq out-n (+ out-n 1))
+                    (setq out-n (1+ out-n))
                     (if (= nk 1)
                         (progn (setq need-out-u 1) (when (= v4u32 0) (setq need-v4u32 1)))
                         (setq need-out-i 1))))))))))
@@ -219,7 +219,7 @@
         (setq v4u32 (isa.spirv::spv-id m))
         (setf (isa.spirv::sps-t-v4u32 sh) v4u32
               (aref tbuf tn) (logior (ash 4 16) (isa.spirv::spv-opcode OpTypeVector))
-              (aref tbuf (+ tn 1)) v4u32
+              (aref tbuf (1+ tn)) v4u32
               (aref tbuf (+ tn 2)) (isa.spirv::sps-t-u32 sh)
               (aref tbuf (+ tn 3)) 4)
         (setq tn (+ tn 4)))
@@ -227,7 +227,7 @@
         (when (> (+ tn 4) 16384) (return-from present-spv-adapt-interface 0))
         (setq p-in-u (isa.spirv::spv-id m))
         (setf (aref tbuf tn) (logior (ash 4 16) (isa.spirv::spv-opcode OpTypePointer))
-              (aref tbuf (+ tn 1)) p-in-u
+              (aref tbuf (1+ tn)) p-in-u
               (aref tbuf (+ tn 2)) (isa.spirv::spv-enum StorageClass Input)
               (aref tbuf (+ tn 3)) v4u32)
         (setq tn (+ tn 4)))
@@ -235,7 +235,7 @@
         (when (> (+ tn 4) 16384) (return-from present-spv-adapt-interface 0))
         (setq p-in-i (isa.spirv::spv-id m))
         (setf (aref tbuf tn) (logior (ash 4 16) (isa.spirv::spv-opcode OpTypePointer))
-              (aref tbuf (+ tn 1)) p-in-i
+              (aref tbuf (1+ tn)) p-in-i
               (aref tbuf (+ tn 2)) (isa.spirv::spv-enum StorageClass Input)
               (aref tbuf (+ tn 3)) v4i32)
         (setq tn (+ tn 4)))
@@ -243,7 +243,7 @@
         (when (> (+ tn 4) 16384) (return-from present-spv-adapt-interface 0))
         (setq p-out-u (isa.spirv::spv-id m))
         (setf (aref tbuf tn) (logior (ash 4 16) (isa.spirv::spv-opcode OpTypePointer))
-              (aref tbuf (+ tn 1)) p-out-u
+              (aref tbuf (1+ tn)) p-out-u
               (aref tbuf (+ tn 2)) (isa.spirv::spv-enum StorageClass Output)
               (aref tbuf (+ tn 3)) v4u32)
         (setq tn (+ tn 4)))
@@ -251,7 +251,7 @@
         (when (> (+ tn 4) 16384) (return-from present-spv-adapt-interface 0))
         (setq p-out-i (isa.spirv::spv-id m))
         (setf (aref tbuf tn) (logior (ash 4 16) (isa.spirv::spv-opcode OpTypePointer))
-              (aref tbuf (+ tn 1)) p-out-i
+              (aref tbuf (1+ tn)) p-out-i
               (aref tbuf (+ tn 2)) (isa.spirv::spv-enum StorageClass Output)
               (aref tbuf (+ tn 3)) v4i32)
         (setq tn (+ tn 4)))
@@ -270,7 +270,7 @@
                    (dim (aref (sif-sampler-dim f) u))
                    (arrayed (if (logtest (aref (sif-sampler-flags f) u) +shade-sample-array+) 1 0))
                    (ms (if (logtest (aref (sif-sampler-flags f) u) 8) 1 0)) ; a fetch names its Sample: MS stays 1
-                   (ck (+ (* ms 16) (* (- nk 1) 8) (* arrayed 4) (min dim 3))))
+                   (ck (+ (* ms 16) (* (1- nk) 8) (* arrayed 4) (min dim 3))))
               (declare (type (unsigned-byte 32) nk dim arrayed ms ck))
               (when (= (aref (spa-cache-img st) ck) 0)
                 (when (> (+ tn 16) 16384) (return-from present-spv-adapt-interface 0))
@@ -283,7 +283,7 @@
                       (pty (isa.spirv::spv-id m)))
                   (declare (type (unsigned-byte 32) elem spv-dim ity sty pty))
                   (setf (aref tbuf tn) (logior (ash 9 16) (isa.spirv::spv-opcode OpTypeImage))
-                        (aref tbuf (+ tn 1)) ity (aref tbuf (+ tn 2)) elem (aref tbuf (+ tn 3)) spv-dim
+                        (aref tbuf (1+ tn)) ity (aref tbuf (+ tn 2)) elem (aref tbuf (+ tn 3)) spv-dim
                         (aref tbuf (+ tn 4)) 0 (aref tbuf (+ tn 5)) arrayed (aref tbuf (+ tn 6)) ms
                         (aref tbuf (+ tn 7)) 1 (aref tbuf (+ tn 8)) (isa.spirv::spv-enum ImageFormat Unknown)
                         (aref tbuf (+ tn 9)) (logior (ash 3 16) (isa.spirv::spv-opcode OpTypeSampledImage))
@@ -305,7 +305,7 @@
                  (declare (type (unsigned-byte 32) w0 wc op))
                  (when (= op (isa.spirv::spv-opcode OpVariable))
                    (when (> (+ tn wc) 16384) (return-from present-spv-adapt-interface 0))
-                   (let ((res-ty (aref types (+ idx 1))) (vid (aref types (+ idx 2))))
+                   (let ((res-ty (aref types (1+ idx))) (vid (aref types (+ idx 2))))
                      (declare (type (unsigned-byte 32) res-ty vid))
                      (dotimes (k in-n)
                        (when (= (aref (spa-in-var st) k) vid) (setq res-ty (aref (spa-in-pt st) k))))
@@ -314,7 +314,7 @@
                      (when (= has-tex 1)
                        (dotimes (u 32)
                          (when (= (aref (spa-unit-var st) u) vid) (setq res-ty (aref (spa-unit-pt st) u)))))
-                     (setf (aref tbuf tn) w0 (aref tbuf (+ tn 1)) res-ty)
+                     (setf (aref tbuf tn) w0 (aref tbuf (1+ tn)) res-ty)
                      (loop for j of-type (unsigned-byte 32) from 2 below wc
                            do (setf (aref tbuf (+ tn j)) (aref types (+ idx j))))
                      (setq tn (+ tn wc))))
@@ -343,25 +343,25 @@
                           (when (> (+ cn wc 4) +spa-code-cap+) (return-from present-spv-adapt-interface 0))
                           (let ((tmp (isa.spirv::spv-id m)))
                             (declare (type (unsigned-byte 32) tmp))
-                            (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) (aref (spa-in-vt st) k)
+                            (setf (aref cbuf cn) w0 (aref cbuf (1+ cn)) (aref (spa-in-vt st) k)
                                   (aref cbuf (+ cn 2)) tmp)
                             (loop for j of-type (unsigned-byte 32) from 3 below wc
                                   do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
                             (setq cn (+ cn wc))
                             (setf (aref cbuf cn) (logior (ash 4 16) (isa.spirv::spv-opcode OpBitcast))
-                                  (aref cbuf (+ cn 1)) v4f32 (aref cbuf (+ cn 2)) res (aref cbuf (+ cn 3)) tmp)
+                                  (aref cbuf (1+ cn)) v4f32 (aref cbuf (+ cn 2)) res (aref cbuf (+ cn 3)) tmp)
                             (setq cn (+ cn 4) done 1))))
                       (when (and (= done 0) (= has-tex 1))
                         (dotimes (u 32)
                           (when (and (= done 0) (= (aref (spa-unit-var st) u) ptr))
                             (when (> (+ cn wc) +spa-code-cap+) (return-from present-spv-adapt-interface 0))
-                            (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) (aref (spa-unit-si st) u))
+                            (setf (aref cbuf cn) w0 (aref cbuf (1+ cn)) (aref (spa-unit-si st) u))
                             (loop for j of-type (unsigned-byte 32) from 2 below wc
                                   do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
-                            (when (< res +spa-id-cap+) (setf (aref (spa-id-si-unit st) res) (+ u 1)))
+                            (when (< res +spa-id-cap+) (setf (aref (spa-id-si-unit st) res) (1+ u)))
                             (setq cn (+ cn wc) done 1))))))
                    ((and (= op (isa.spirv::spv-opcode OpStore)) (>= wc 3) (or (> out-n 0) (/= pos-var 0)))
-                    (let ((ptr (aref code (+ idx 1))) (val (aref code (+ idx 2))))
+                    (let ((ptr (aref code (1+ idx))) (val (aref code (+ idx 2))))
                       (declare (type (unsigned-byte 32) ptr val))
                       (dotimes (k out-n)
                         (when (and (= done 0) (= (aref (spa-out-var st) k) ptr))
@@ -369,10 +369,10 @@
                           (let ((tmp (isa.spirv::spv-id m)))
                             (declare (type (unsigned-byte 32) tmp))
                             (setf (aref cbuf cn) (logior (ash 4 16) (isa.spirv::spv-opcode OpBitcast))
-                                  (aref cbuf (+ cn 1)) (aref (spa-out-vt st) k)
+                                  (aref cbuf (1+ cn)) (aref (spa-out-vt st) k)
                                   (aref cbuf (+ cn 2)) tmp (aref cbuf (+ cn 3)) val)
                             (setq cn (+ cn 4))
-                            (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) ptr (aref cbuf (+ cn 2)) tmp)
+                            (setf (aref cbuf cn) w0 (aref cbuf (1+ cn)) ptr (aref cbuf (+ cn 2)) tmp)
                             (loop for j of-type (unsigned-byte 32) from 3 below wc
                                   do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
                             (setq cn (+ cn wc) done 1))))
@@ -388,22 +388,22 @@
                                    (out-id ext))
                               (declare (type (unsigned-byte 32) nib src neg ext out-id))
                               (setf (aref cbuf cn) (logior (ash 5 16) (isa.spirv::spv-opcode OpCompositeExtract))
-                                    (aref cbuf (+ cn 1)) f32 (aref cbuf (+ cn 2)) ext
+                                    (aref cbuf (1+ cn)) f32 (aref cbuf (+ cn 2)) ext
                                     (aref cbuf (+ cn 3)) val (aref cbuf (+ cn 4)) src)
                               (setq cn (+ cn 5))
                               (when (= neg 1)
                                 (setq out-id (isa.spirv::spv-id m))
                                 (setf (aref cbuf cn) (logior (ash 4 16) (isa.spirv::spv-opcode OpFNegate))
-                                      (aref cbuf (+ cn 1)) f32 (aref cbuf (+ cn 2)) out-id
+                                      (aref cbuf (1+ cn)) f32 (aref cbuf (+ cn 2)) out-id
                                       (aref cbuf (+ cn 3)) ext)
                                 (setq cn (+ cn 4)))
                               (case comp (0 (setq c0 out-id)) (1 (setq c1 out-id)) (2 (setq c2 out-id)) (otherwise (setq c3 out-id)))))
                           (setf (aref cbuf cn) (logior (ash 7 16) (isa.spirv::spv-opcode OpCompositeConstruct))
-                                (aref cbuf (+ cn 1)) v4f32 (aref cbuf (+ cn 2)) res
+                                (aref cbuf (1+ cn)) v4f32 (aref cbuf (+ cn 2)) res
                                 (aref cbuf (+ cn 3)) c0 (aref cbuf (+ cn 4)) c1
                                 (aref cbuf (+ cn 5)) c2 (aref cbuf (+ cn 6)) c3)
                           (setq cn (+ cn 7))
-                          (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) ptr (aref cbuf (+ cn 2)) res)
+                          (setf (aref cbuf cn) w0 (aref cbuf (1+ cn)) ptr (aref cbuf (+ cn 2)) res)
                           (loop for j of-type (unsigned-byte 32) from 3 below wc
                                 do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
                           (setq cn (+ cn wc) done 1)))))
@@ -414,9 +414,9 @@
                         (when (> (+ cn 4) +spa-code-cap+) (return-from present-spv-adapt-interface 0))
                         (let ((u (- (aref (spa-id-si-unit st) si) 1)))
                           (declare (type (unsigned-byte 32) u))
-                          (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) (aref (spa-unit-img st) u)
+                          (setf (aref cbuf cn) w0 (aref cbuf (1+ cn)) (aref (spa-unit-img st) u)
                                 (aref cbuf (+ cn 2)) res (aref cbuf (+ cn 3)) si)
-                          (when (< res +spa-id-cap+) (setf (aref (spa-id-img-unit st) res) (+ u 1)))
+                          (when (< res +spa-id-cap+) (setf (aref (spa-id-img-unit st) res) (1+ u)))
                           (setq cn (+ cn 4) done 1)))))
                    ((and (= has-tex 1) (>= wc 4)
                          (or (= op (isa.spirv::spv-opcode OpImageSampleImplicitLod))
@@ -430,13 +430,13 @@
                         (when (> (+ cn wc 4) +spa-code-cap+) (return-from present-spv-adapt-interface 0))
                         (let ((u (- (aref (spa-id-si-unit st) si) 1)) (tmp (isa.spirv::spv-id m)))
                           (declare (type (unsigned-byte 32) u tmp))
-                          (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) (aref (spa-unit-vt st) u)
+                          (setf (aref cbuf cn) w0 (aref cbuf (1+ cn)) (aref (spa-unit-vt st) u)
                                 (aref cbuf (+ cn 2)) tmp)
                           (loop for j of-type (unsigned-byte 32) from 3 below wc
                                 do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
                           (setq cn (+ cn wc))
                           (setf (aref cbuf cn) (logior (ash 4 16) (isa.spirv::spv-opcode OpBitcast))
-                                (aref cbuf (+ cn 1)) v4f32 (aref cbuf (+ cn 2)) res (aref cbuf (+ cn 3)) tmp)
+                                (aref cbuf (1+ cn)) v4f32 (aref cbuf (+ cn 2)) res (aref cbuf (+ cn 3)) tmp)
                           (setq cn (+ cn 4) done 1)))))
                    ((and (= has-tex 1) (>= wc 4) (= op (isa.spirv::spv-opcode OpImageFetch)))
                     (let ((res (aref code (+ idx 2))) (img (aref code (+ idx 3))))
@@ -445,13 +445,13 @@
                         (when (> (+ cn wc 4) +spa-code-cap+) (return-from present-spv-adapt-interface 0))
                         (let ((u (- (aref (spa-id-img-unit st) img) 1)) (tmp (isa.spirv::spv-id m)))
                           (declare (type (unsigned-byte 32) u tmp))
-                          (setf (aref cbuf cn) w0 (aref cbuf (+ cn 1)) (aref (spa-unit-vt st) u)
+                          (setf (aref cbuf cn) w0 (aref cbuf (1+ cn)) (aref (spa-unit-vt st) u)
                                 (aref cbuf (+ cn 2)) tmp)
                           (loop for j of-type (unsigned-byte 32) from 3 below wc
                                 do (setf (aref cbuf (+ cn j)) (aref code (+ idx j))))
                           (setq cn (+ cn wc))
                           (setf (aref cbuf cn) (logior (ash 4 16) (isa.spirv::spv-opcode OpBitcast))
-                                (aref cbuf (+ cn 1)) v4f32 (aref cbuf (+ cn 2)) res (aref cbuf (+ cn 3)) tmp)
+                                (aref cbuf (1+ cn)) v4f32 (aref cbuf (+ cn 2)) res (aref cbuf (+ cn 3)) tmp)
                           (setq cn (+ cn 4) done 1))))))
                  (when (= done 0)
                    (when (> (+ cn wc) +spa-code-cap+) (return-from present-spv-adapt-interface 0))

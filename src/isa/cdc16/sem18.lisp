@@ -91,7 +91,7 @@
 
 (defmacro with-field ((ea lo mask) &body body)
   `(when (>= fs fl)
-     (let* ((,ea (enh-ea)) (,lo (- fs fl)) (,mask (ash (- (ash 1 (+ fl 1)) 1) ,lo)))
+     (let* ((,ea (enh-ea)) (,lo (- fs fl)) (,mask (ash (- (ash 1 (1+ fl)) 1) ,lo)))
        (declare (ignorable ,ea))
        ,@body)))
 
@@ -114,7 +114,7 @@
              append (loop for name in names
                           for c in '(:z :n :p :m)
                           collect `(defc16 ,name
-                                     (let ((v (reg xreg ,(- r 1))))
+                                     (let ((v (reg xreg ,(1- r))))
                                        (skip-if ,(ecase c
                                                    (:z '(= v 0)) (:n '(/= v 0))
                                                    (:p '(= (bit-at v 15) 0)) (:m '(= (bit-at v 15) 1))))))))))
@@ -189,7 +189,7 @@
           (loop
             (when (/= (bit-at (ar) 14) (bit-at (ar) 15)) (return))
             (set-ar (rotl 16 (ar) 1))
-            (setq n (+ n 1)))
+            (setq n (1+ n)))
           (set-reg xreg 0 n)))))
 
 ;; the page modes and registers are kept; addressing stays the 32K mode's

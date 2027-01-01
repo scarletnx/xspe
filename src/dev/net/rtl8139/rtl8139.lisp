@@ -247,14 +247,14 @@
             (let ((off (if wrap-p pos (mod pos rsize))))
               (declare (type u32 off))
               (rtl8139-dma-write8 r (+ base off) (logand (ash hdr (- (* 8 i))) #xFF)))
-            (setq pos (+ pos 1))))
+            (setq pos (1+ pos))))
         ;; Write payload + 4-byte FCS
         (dotimes (i pkt-len)
           (let ((off (if wrap-p pos (mod pos rsize)))
                 (byte (if (< i len) (aref buf i) (logand (ash crc (- (* 8 (- i len)))) #xFF))))
             (declare (type u32 off byte))
             (rtl8139-dma-write8 r (+ base off) byte))
-          (setq pos (+ pos 1)))
+          (setq pos (1+ pos)))
         ;; Advance CBR aligned to 4 bytes, modulo ring size
         (let ((new-cbr (mod (logand (+ pos 3) #xFFFFFFFC) rsize)))
           (declare (type u32 new-cbr))
@@ -281,7 +281,7 @@
         (when (< size 60)
           (loop while (< size 60) do
             (setf (aref buf size) 0)
-            (setq size (+ size 1))))
+            (setq size (1+ size))))
         (setf (aref (rtl8139-tsd r) idx) (logior tsd #x0000A000) ; OWN | TOK
               (rtl8139-tx-frames r) (+ (rtl8139-tx-frames r) 1))
         (rtl8139-tx-hook r size)

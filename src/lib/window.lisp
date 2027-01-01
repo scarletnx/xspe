@@ -401,7 +401,7 @@
               (setq k (if (< kw k) kw k))
               (when (< k 1) (setq k 1))
               (when (and (> k 1) (> (window-aspect-width (* k h0) aw ah) dw))
-                (setq k (- k 1))))))))
+                (setq k (1- k))))))))
     (let* ((th (* k h0))
            (tw (window-aspect-width th aw ah)))
       (declare (type u64 th tw))

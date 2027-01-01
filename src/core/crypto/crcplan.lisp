@@ -95,7 +95,7 @@
           ((crc-expandable-wrapper-p form)
            (let ((exp (macroexpand-1 form)))
              (when (and exp (not (eq exp form)))
-               (crc-walk-semantics exp (+ depth 1) clmul-fn crc-fn))))
+               (crc-walk-semantics exp (1+ depth) clmul-fn crc-fn))))
           (t
            (dolist (sub (cdr form))
              (crc-walk-semantics sub depth clmul-fn crc-fn)))))))

@@ -15,9 +15,9 @@
     (if (= top 0)
         (progn (say 0 "vita: guest code returned to the HLE's resume thunk with nothing to resume")
                (setq *cpu-stopped* 1 *cpu-faulted* 1))
-        (let* ((s (+ (* i +cont-depth+) (- top 1))) (kind (aref *cont-kind* s)) (ret (aref *cont-ret* s))
+        (let* ((s (+ (* i +cont-depth+) (1- top))) (kind (aref *cont-kind* s)) (ret (aref *cont-ret* s))
                (a (aref *cont-a* s)) (b (aref *cont-b* s)) (r (gr 0)))
-          (setf (aref *cont-top* i) (- top 1))
+          (setf (aref *cont-top* i) (1- top))
           (setq *cpu-pc-set* 0)
           (let ((v (case kind
                      (1 (module-started ret a b r))          ; +cont-module-start+

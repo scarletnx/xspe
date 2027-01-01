@@ -38,7 +38,7 @@
   "the frame buffers screen SCREEN (0 top, 1 bottom) scans out from the next vblank"
   (declare (type u32 screen left right stride format) (ignore right))
   (let ((at (* 4 (min screen 1))) (pa (ctr-vaddr->paddr left)))
-    (setf (aref *lcd* at) (if (= pa 0) left pa) (aref *lcd* (+ at 1)) stride (aref *lcd* (+ at 2)) (ldb (byte 3 0) format)
+    (setf (aref *lcd* at) (if (= pa 0) left pa) (aref *lcd* (1+ at)) stride (aref *lcd* (+ at 2)) (ldb (byte 3 0) format)
           (aref *lcd* (+ at 3)) 1))
   (setq *lcd-sets* (wrap 32 (+ *lcd-sets* 1)))
   (say 2 "lcd: screen " (udec screen) " frame buffer " (hex left 8) " stride " (udec stride) " format "
@@ -50,7 +50,7 @@
   (declare (type u32 screen x y))
   (let* ((at (* 4 screen)) (left (aref *lcd* at)) (fmt (aref *lcd* (+ at 2)))
          (bpp (isa.pica:pica-pixel-bytes fmt))
-         (stride (if (/= (aref *lcd* (+ at 1)) 0) (aref *lcd* (+ at 1)) (* 240 bpp)))
+         (stride (if (/= (aref *lcd* (1+ at)) 0) (aref *lcd* (1+ at)) (* 240 bpp)))
          (va (if (or (= left 0) (= bpp 0)) 0 (ctr-paddr->vaddr left))))
     (declare (type u32 left fmt bpp stride va))
     (if (= va 0)

@@ -96,7 +96,7 @@
                               nconc (list (append ab (make-list extra :initial-element 0))
                                           (append ab (make-list extra :initial-element 1))
                                           (append ab (loop for j below extra
-                                                           collect (if (logbitp (mod j 8) (+ idx 1)) 1 0)))))))
+                                                           collect (if (logbitp (mod j 8) (1+ idx)) 1 0)))))))
            (hcache nil)
            (out nil)
            (proved 0))

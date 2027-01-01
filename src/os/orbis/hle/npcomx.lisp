@@ -105,7 +105,7 @@
 (defun npc-strndup (a text max)
   "the text at TEXT (at most MAX bytes) copied into a block of the allocator at A"
   (declare (type u64 a text max))
-  (let* ((n (npc-strnlen text max)) (p (npc-alloc a (+ n 1))))
+  (let* ((n (npc-strnlen text max)) (p (npc-alloc a (1+ n))))
     (declare (type u64 n p))
     (when (/= p 0)
       (dotimes (i n) (mem-write 8 (+ p i) (mem-read 8 (+ text i))))
@@ -155,7 +155,7 @@
 (defun npc-heap-strndup (heap text max)
   (declare (type u64 heap text max))
   (if (npc-heap-ok heap)
-      (let* ((n (npc-strnlen text max)) (p (heap-alloc (+ n 1) 16)))
+      (let* ((n (npc-strnlen text max)) (p (heap-alloc (1+ n) 16)))
         (declare (type u64 n p))
         (when (/= p 0) (dotimes (i n) (mem-write 8 (+ p i) (mem-read 8 (+ text i)))) (mem-write 8 (+ p n) 0))
         p)

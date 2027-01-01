@@ -326,7 +326,7 @@
   (declare (type u32 a))
   (let ((bp (logand (ash *save-status* -2) 3)) (n *save-chip*))
     (declare (type u8 bp) (type u32 n))
-    (if (and (<= n #x20000) (/= bp 0) (>= (logand a (- n 1)) (- n (ash (ash n -3) bp)))) 1 0)))
+    (if (and (<= n #x20000) (/= bp 0) (>= (logand a (1- n)) (- n (ash (ash n -3) bp)))) 1 0)))
 
 (defun save-put (a v)
   "the chip's byte at A, when writes are enabled and A is not protected"
@@ -343,7 +343,7 @@
 
 (defun save-erase (from bytes)
   (declare (type u32 from bytes))
-  (let ((a (logand from (lognot (- bytes 1)))))
+  (let ((a (logand from (lognot (1- bytes)))))
     (declare (type u32 a))
     (dotimes (i bytes) (save-put (+ a i) #xFF)))
   nil)
@@ -370,7 +370,7 @@
   "a read goes on into the next page"
   (let ((a *save-addr*))
     (declare (type u32 a))
-    (setq *save-addr* (wrap 32 (+ a 1)))
+    (setq *save-addr* (wrap 32 (1+ a)))
     (mem-read 8 (save-at a))))
 
 (defun save-write-next (v)
@@ -378,7 +378,7 @@
   (declare (type u8 v))
   (let ((a *save-addr*) (in (- (save-page) 1)))
     (declare (type u32 a in))
-    (setq *save-addr* (logior (logand a (lognot in)) (logand (+ a 1) in)))
+    (setq *save-addr* (logior (logand a (lognot in)) (logand (1+ a) in)))
     (save-put a v)
     0))
 

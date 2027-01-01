@@ -218,7 +218,7 @@
          (if (/= f52w4 8)
              (raise :not-described)
              (let* ((idx (shared-atomic-word-index))
-                    (next-idx (wrap 32 (+ idx 1)))
+                    (next-idx (wrap 32 (1+ idx)))
                     (old-lo (shared-word idx))
                     (old-hi (shared-word next-idx))
                     (new-lo (reg gpr rb))
@@ -238,12 +238,12 @@
          (let ((ea (atom-address)))
            (global-aligned (ea 4)
              (if (= rd 255)
-                 (shade-atomic-global-cas-void (reg gpr ra) (reg gpr (min 255 (+ ra 1)))
+                 (shade-atomic-global-cas-void (reg gpr ra) (reg gpr (min 255 (1+ ra)))
                                                (wrap 32 (sext 20 offset))
-                                               (reg gpr rb) (reg gpr (min 255 (+ rb 1))))
-                 (set-reg gpr rd (shade-atomic-global-cas (reg gpr ra) (reg gpr (min 255 (+ ra 1)))
+                                               (reg gpr rb) (reg gpr (min 255 (1+ rb))))
+                 (set-reg gpr rd (shade-atomic-global-cas (reg gpr ra) (reg gpr (min 255 (1+ ra)))
                                                           (wrap 32 (sext 20 offset))
-                                                          (reg gpr rb) (reg gpr (min 255 (+ rb 1)))))))))
+                                                          (reg gpr rb) (reg gpr (min 255 (1+ rb)))))))))
         (t
          (let ((ea (atom-address))
                (cmp (reg gpr rb))
@@ -258,9 +258,9 @@
       (raise :not-described)
       (if (= rd 255)
           (shade-atomic-shared-cas-void (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
-                                        (reg gpr rb) (reg gpr (min 255 (+ rb 1))))
+                                        (reg gpr rb) (reg gpr (min 255 (1+ rb))))
           (set-reg gpr rd (shade-atomic-shared-cas (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
-                                                   (reg gpr rb) (reg gpr (min 255 (+ rb 1))))))))
+                                                   (reg gpr rb) (reg gpr (min 255 (1+ rb))))))))
 
 ;; RED and ATOM: 32-bit global reduction/atomic; size 0 U32, 1 S32, 3 F32
 ;; (ADD or EXCH only; HYPOTHESIS: IEEE F32 add with :rne as SPIR-V OpFAdd,
@@ -278,11 +278,11 @@
               (global-aligned (ea 4)
                 ,(if write-old-p
                      `(if (= rd 255)
-                          (shade-atomic-global-void (sm53-atomic-op op-v sz) (reg gpr ra) (reg gpr (min 255 (+ ra 1)))
+                          (shade-atomic-global-void (sm53-atomic-op op-v sz) (reg gpr ra) (reg gpr (min 255 (1+ ra)))
                                                     (wrap 32 (sext 20 offset)) ,val-form)
-                          (set-reg gpr rd (shade-atomic-global (sm53-atomic-op op-v sz) (reg gpr ra) (reg gpr (min 255 (+ ra 1)))
+                          (set-reg gpr rd (shade-atomic-global (sm53-atomic-op op-v sz) (reg gpr ra) (reg gpr (min 255 (1+ ra)))
                                                                (wrap 32 (sext 20 offset)) ,val-form)))
-                     `(shade-atomic-global-void (sm53-atomic-op op-v sz) (reg gpr ra) (reg gpr (min 255 (+ ra 1)))
+                     `(shade-atomic-global-void (sm53-atomic-op op-v sz) (reg gpr ra) (reg gpr (min 255 (1+ ra)))
                                                 (wrap 32 (sext 20 offset)) ,val-form)))))
            (t
             (let ((ea (atom-address))

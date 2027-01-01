@@ -96,7 +96,7 @@ use. RB is W in mode 1 alone, RC an offset that no program here has (seen on a G
             (push (cons it (+ code (* 8 (sm53-layout n)))) labels)
             (progn (push (cons (+ code (* 8 (sm53-layout n))) it) insns) (incf n))))
       (setf insns (nreverse insns))
-      (let ((words (make-array (if (= n 0) 1 (+ (sm53-layout (- n 1)) 1)) :initial-element +sm53-sched-word+)))
+      (let ((words (make-array (if (= n 0) 1 (+ (sm53-layout (1- n)) 1)) :initial-element +sm53-sched-word+)))
         (dolist (x insns)
           (let* ((pc (car x)) (name (cadr x)) (fields (sm53-item-fields (cdr x))) (k (floor (- pc code) 8)))
             (when sched

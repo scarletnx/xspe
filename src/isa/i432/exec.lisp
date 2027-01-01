@@ -119,7 +119,7 @@
   (let ((place (aref (gdp-omap cpu) k)))
     (if (= place 0)
         (i432-pop cpu len)
-        (let ((a (i432-addr-checked cpu (aref (gdp-refs cpu) (- place 1)) len +ad-read+)))
+        (let ((a (i432-addr-checked cpu (aref (gdp-refs cpu) (1- place)) len +ad-read+)))
           (if (= (gdp-exc cpu) 0) (i432-load a len) 0)))))
 
 (defun i432-write (cpu k len v)
@@ -128,7 +128,7 @@
     (let ((place (aref (gdp-omap cpu) k)))
       (if (= place 0)
           (i432-push cpu len v)
-          (let ((a (i432-addr-checked cpu (aref (gdp-refs cpu) (- place 1)) len +ad-write+)))
+          (let ((a (i432-addr-checked cpu (aref (gdp-refs cpu) (1- place)) len +ad-write+)))
             (when (= (gdp-exc cpu) 0) (i432-store a len v))))))
   nil)
 
@@ -222,4 +222,4 @@
     (loop
       (when (or (/= (gdp-exc cpu) 0) (>= n max)) (return n))
       (i432-step cpu)
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))

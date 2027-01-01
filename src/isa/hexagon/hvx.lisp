@@ -168,7 +168,7 @@
          (dotimes (w (ash (hex-vbytes) -2))
            (let ((j (* 4 w)))
              (setf (aref (hex-vbuf cpu) (+ d w))
-                   (logior (mem 8 (hex-vpa a pa pa2 j)) (ash (mem 8 (hex-vpa a pa pa2 (+ j 1))) 8)
+                   (logior (mem 8 (hex-vpa a pa pa2 j)) (ash (mem 8 (hex-vpa a pa pa2 (1+ j))) 8)
                            (ash (mem 8 (hex-vpa a pa pa2 (+ j 2))) 16) (ash (mem 8 (hex-vpa a pa pa2 (+ j 3))) 24)))))
          0))))
 

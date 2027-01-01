@@ -49,7 +49,7 @@
   "1 when BUF starts with a valid 128-byte .a78 header ('ATARI7800' at bytes 1..9)"
   (declare (type u32 buf len))
   (if (and (> len 128)
-           (= (mem-read 8 (+ buf 1)) #x41) (= (mem-read 8 (+ buf 2)) #x54)
+           (= (mem-read 8 (1+ buf)) #x41) (= (mem-read 8 (+ buf 2)) #x54)
            (= (mem-read 8 (+ buf 3)) #x41) (= (mem-read 8 (+ buf 4)) #x52)
            (= (mem-read 8 (+ buf 5)) #x49) (= (mem-read 8 (+ buf 6)) #x37)
            (= (mem-read 8 (+ buf 7)) #x38) (= (mem-read 8 (+ buf 8)) #x30)
@@ -98,7 +98,7 @@
       (setq *cart-size* n)
       (let ((nb (ash n -14)))
         (declare (type u32 nb))
-        (setq *cart-bank-mask* (if (> nb 1) (wrap 8 (- nb 1)) 0)))))
+        (setq *cart-bank-mask* (if (> nb 1) (wrap 8 (1- nb)) 0)))))
   (cart-reset)
   0)
 

@@ -64,7 +64,7 @@
       (set-reg vu i (reg cur-u))
       (set-reg vv i (reg cur-v))
       (set-reg vf i f)
-      (set-reg vn (+ i 1))
+      (set-reg vn (1+ i))
       (set-reg vstrip (wrap 32 (+ (reg vstrip) 1)))
       (when (>= (reg vn) need)
         (when (= kick 1)

@@ -216,7 +216,7 @@
              (if (= (scd-load-sector cd lba) 0)
                  (progn
                    (setf (scd-cur-lba cd) lba
-                         (scd-rem-blocks cd) (- cnt 1))
+                         (scd-rem-blocks cd) (1- cnt))
                    (scd-start-data cd 2048))
                  (progn
                    (setf (scd-sense-key cd) 5 (scd-sense-asc cd) #x21)
@@ -249,7 +249,7 @@
       0
       (let* ((p (scd-data-pos cd))
              (lo (if (< p 2048) (aref (scd-data-buf cd) p) 0))
-             (hi (if (< (+ p 1) 2048) (aref (scd-data-buf cd) (+ p 1)) 0))
+             (hi (if (< (1+ p) 2048) (aref (scd-data-buf cd) (1+ p)) 0))
              (w (logior lo (ash hi 8))))
         (declare (type u32 p w) (type u8 lo hi))
         (setf (scd-data-pos cd) (+ p 2))
@@ -270,7 +270,7 @@
     (let ((p (scd-pkt-pos cd)))
       (declare (type u8 p))
       (when (< p 12) (setf (aref (scd-pkt cd) p) (logand val #xFF)))
-      (when (< (+ p 1) 12) (setf (aref (scd-pkt cd) (+ p 1)) (ldb (byte 8 8) val)))
+      (when (< (1+ p) 12) (setf (aref (scd-pkt cd) (1+ p)) (ldb (byte 8 8) val)))
       (setf (scd-pkt-pos cd) (+ p 2))
       (when (>= (scd-pkt-pos cd) 12)
         (setf (scd-pkt-pos cd) 0)

@@ -285,7 +285,7 @@
                       (host-sched-wait-bucket-add bucket -1))
                     (when (and (= (aref *thr-wait* i) kind)
                                (= (aref *thr-wobj* i) obj))
-                      (setq n (+ n 1)))))))))))
+                      (setq n (1+ n)))))))))))
 
 (defun sched-clear-marks ()
   "Clear every marked thread slot recorded in *THR-MARKED-BITS* in O(marked)."

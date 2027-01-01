@@ -334,7 +334,7 @@
       (loop while (< ran max-rcp) do
         ;; RSP instruction (ran + 1) runs during CPU step k (1-indexed) where b0 + 2*cpi*k >= 3*(ran + 1),
         ;; while *now* is at the start of that CPU step: t0 + cpi*(k - 1).
-        (let ((step-off (floor (- (* (the u64 3) (+ ran 1)) b0 1) den)))
+        (let ((step-off (floor (- (* (the u64 3) (1+ ran)) b0 1) den)))
           (declare (type u64 step-off))
           (setq *now* (+ t0 (* step-off cpi))))
         (let* ((pc (mips-pc *rsp*))
@@ -346,7 +346,7 @@
                       (rsp-runner-steps (- max-rcp ran)))))
           (declare (type u32 pc n) (ignorable pc))
           (if (= n 0)
-              (progn (setq ran (+ ran 1) *rsp-insns* (+ *rsp-insns* 1))
+              (progn (setq ran (1+ ran) *rsp-insns* (+ *rsp-insns* 1))
                      (rsp-step *rsp*))
               (setq ran (+ ran n) *rsp-insns* (+ *rsp-insns* n)))
           ;; LLE: tick active SP DMA queue and halt after one instruction when SP_STATUS.SSTEP is set
@@ -400,12 +400,12 @@
     (declare (type u32 length count skip bank mem dram))
     ;; into IMEM: its recompiled blocks are compared again (header)
     (when (and (= to-rdram 0) (/= (logand *sp-mem-addr* #x1000) 0))
-      (rsp-imem-changed mem (* count (+ length 1))))
+      (rsp-imem-changed mem (* count (1+ length))))
     (dotimes (row count)
       ;; 8 bytes at a time: both sides are 8-aligned and a row is a multiple of 8
       (when (and (= to-rdram 1) (< dram *rdram-size*))
-        (rdram-before-write dram (+ length 1)))
-      (dotimes (k (ash (+ length 1) -3))
+        (rdram-before-write dram (1+ length)))
+      (dotimes (k (ash (1+ length) -3))
         (let ((m (+ bank (logand (+ mem (* 8 k)) #xFFF))) (d (+ dram (* 8 k))))
           (if (= to-rdram 1)
               (when (< d *rdram-size*)
@@ -414,7 +414,7 @@
                 (build-case (:n64-gfx-check (sp-dma-written d (mem-read 64 m))) (t nil)))
               (mem-write 64 m (if (< d *rdram-size*) (mem-read 64 d) 0)))))
       (when (and (= to-rdram 1) (< dram *rdram-size*))
-        (rdram-dma-hidden-write dram (+ length 1)))
+        (rdram-dma-hidden-write dram (1+ length)))
       (setq mem (logand (+ mem length 1) #xFFF) dram (+ dram length 1 skip)))
     (setq *sp-mem-addr* (logior (logand *sp-mem-addr* #x1000) mem)
           *sp-dram-addr* (logand dram #x00FFFFF8))
@@ -423,7 +423,7 @@
               *sp-rdram-writes* (wrap 32 (+ *sp-rdram-writes* 1)))
         (setq *sp-rd-len* (logior (ash skip 20) #xFF8)))
     ;; LLE: 2-deep SP DMA queue timing (SP_DMA_BUSY and SP_DMA_FULL; no commercial game requires busy polling timing)
-    (build-case (:hle nil) (t (sp-dma-enqueue (* count (+ length 1))))))
+    (build-case (:hle nil) (t (sp-dma-enqueue (* count (1+ length))))))
   nil)
 
 (defun sp-started ()

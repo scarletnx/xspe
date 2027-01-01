@@ -20,7 +20,7 @@
   (when (< n 4) (return-from rom-load-bytes -1))
   (if (and (>= n 12)
            (= (mem-read 8 buf) #x54)         ; 'T'
-           (= (mem-read 8 (+ buf 1)) #x49)   ; 'I'
+           (= (mem-read 8 (1+ buf)) #x49)   ; 'I'
            (= (mem-read 8 (+ buf 2)) #x39)   ; '9'
            (= (mem-read 8 (+ buf 3)) #x39))  ; '9'
       (let* ((con-len (min #x2000 (ti99-read-le32 buf 4)))

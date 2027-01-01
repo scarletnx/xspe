@@ -48,7 +48,7 @@
     (declare (type u64 addr))
     (when (and (> bytes 0) (<= (+ (wrap 64 ea) bytes) +mtl-guest-window+))
       (let* ((pg (host-mtlp-guest-page))
-             (mask (- pg 1))
+             (mask (1- pg))
              (base 0) (end 0) (len 0) (ptr 0))
         (declare (type u32 pg mask) (type u64 base end len ptr))
         (when (and (>= pg (bufplan-memory-align (:mtl :guest))) (= (logand pg mask) 0))

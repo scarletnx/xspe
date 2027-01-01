@@ -297,13 +297,13 @@
 
 (defun gt-align-up64 (v align)
   (declare (type u64 v align))
-  (let ((m (- align 1)))
+  (let ((m (1- align)))
     (declare (type u64 m))
     (logand (+ v m) (lognot m))))
 
 (defun gt-align-up32 (v align)
   (declare (type u32 v align))
-  (let ((m (- align 1)))
+  (let ((m (1- align)))
     (declare (type u32 m))
     (logand (+ v m) (lognot m))))
 
@@ -349,7 +349,7 @@
            (lim (+ base (gt-guest-bytes tr)))
            (end (if (<= bytes (- lim addr)) (+ addr bytes) lim))
            (last (min (- (gt-chunk-count tr) 1)
-                      (wrap 32 (ash (- (- end 1) base) (- (gt-chunk-shift tr)))))))
+                      (wrap 32 (ash (- (1- end) base) (- (gt-chunk-shift tr)))))))
       (declare (type u64 base lim end) (type u32 last))
       (+ 1 (- last first)))))
 
@@ -410,7 +410,7 @@
                 (t 25)))
          (dyn-chunks (if (<= chunks 1)
                          chunks
-                         (min (- chunks 1) (max 1 (wrap 32 (floor (* chunks pct) 100))))))
+                         (min (1- chunks) (max 1 (wrap 32 (floor (* chunks pct) 100))))))
          (stat-chunks (- chunks dyn-chunks))
          (dyn-bytes (ash (wrap 64 dyn-chunks) shift))
          (stat-bytes (ash (wrap 64 stat-chunks) shift))
@@ -647,7 +647,7 @@
     (when (/= (aref (gt-chunk-epoch tr) c) ep)
       (setf (aref (gt-chunk-epoch tr) c) ep)
       (let* ((old (aref (gt-write-count tr) c))
-             (wc (if (< old #xFFFF) (+ old 1) #xFFFF))
+             (wc (if (< old #xFFFF) (1+ old) #xFFFF))
              (f (aref (gt-flags tr) c)))
         (declare (type u16 old wc) (type u8 f))
         (setf (aref (gt-write-count tr) c) wc)
@@ -685,7 +685,7 @@
   "mark single CHUNK uploaded with caller-provided content DIGEST and submission FENCE"
   (declare (type gputrack tr) (type u32 chunk) (type u64 fence digest))
   (when (>= chunk (gt-chunk-count tr)) (return-from gputrack-chunk-uploaded-hash nil))
-  (gt-note-touched tr (+ chunk 1))
+  (gt-note-touched tr (1+ chunk))
   (let ((f (aref (gt-flags tr) chunk)))
     (declare (type u8 f))
     (setf (aref (gt-flags tr) chunk)
@@ -845,7 +845,7 @@
                 (aref (gt-write-count tr) c) 0
                 (gt-demotions tr) (+ (gt-demotions tr) 1)
                 (gt-static-chunks tr) (+ (gt-static-chunks tr) 1)
-                demoted (+ demoted 1))
+                demoted (1+ demoted))
           (when (> (gt-dynamic-chunks tr) 0)
             (setf (gt-dynamic-chunks tr) (- (gt-dynamic-chunks tr) 1))))))
     demoted))
@@ -888,7 +888,7 @@
         (c cursor))
     (declare (type u32 hi c))
     (loop while (and (< c hi) (= (gt-chunk-needs-upload-p tr c check-hash pool-mode) 0))
-          do (setq c (+ c 1)))
+          do (setq c (1+ c)))
     (when (>= c hi)
       (setf (gt-range-first tr) hi (gt-range-count tr) 0 (gt-range-addr tr) 0
             (gt-range-bytes tr) 0 (gt-range-pool tr) 0 (gt-range-next tr) hi)
@@ -896,12 +896,12 @@
     (let ((first c)
           (pool (gputrack-chunk-pool tr c)))
       (declare (type u32 first) (type u8 pool))
-      (setq c (+ c 1))
+      (setq c (1+ c))
       (loop while (and (< c hi)
                        (or (/= pool-mode +gt-coalesce-split-pool+)
                            (= (gputrack-chunk-pool tr c) pool))
                        (= (gt-chunk-needs-upload-p tr c check-hash pool-mode) 1))
-            do (setq c (+ c 1)))
+            do (setq c (1+ c)))
       (let* ((cnt (- c first))
              (off (ash (wrap 64 first) (gt-chunk-shift tr)))
              (addr (+ (gt-base tr) off))
@@ -924,7 +924,7 @@
         (c cursor))
     (declare (type u32 hi c))
     (loop while (and (< c hi) (= (logand (aref (gt-flags tr) c) +gt-flag-dirty-gpu+) 0))
-          do (setq c (+ c 1)))
+          do (setq c (1+ c)))
     (when (>= c hi)
       (setf (gt-range-first tr) hi (gt-range-count tr) 0 (gt-range-addr tr) 0
             (gt-range-bytes tr) 0 (gt-range-pool tr) 0 (gt-range-next tr) hi)
@@ -932,9 +932,9 @@
     (let ((first c)
           (pool (gputrack-chunk-pool tr c)))
       (declare (type u32 first) (type u8 pool))
-      (setq c (+ c 1))
+      (setq c (1+ c))
       (loop while (and (< c hi) (/= (logand (aref (gt-flags tr) c) +gt-flag-dirty-gpu+) 0))
-            do (setq c (+ c 1)))
+            do (setq c (1+ c)))
       (let* ((cnt (- c first))
              (off (ash (wrap 64 first) (gt-chunk-shift tr)))
              (addr (+ (gt-base tr) off))
@@ -958,7 +958,7 @@
       (let ((tail (gt-hash-q-tail tr)))
         (declare (type u32 tail))
         (setf (aref (gt-hash-q tr) tail) h
-              (gt-hash-q-tail tr) (mod (+ tail 1) +gputrack-hash-q-cap+)
+              (gt-hash-q-tail tr) (mod (1+ tail) +gputrack-hash-q-cap+)
               (gt-hash-q-count tr) (+ (gt-hash-q-count tr) 1)))
       (setf (gt-hash-q-dropped tr) (+ (gt-hash-q-dropped tr) 1)))
   nil)
@@ -983,7 +983,7 @@
                    (setf (aref (gt-slot-hash-pending tr) s) 0)))
                (setf (aref (gt-slot-state tr) s) 0
                      (aref (gt-slot-fence tr) s) 0
-                     (gt-slot-tail tr) (mod (+ s 1) n)
+                     (gt-slot-tail tr) (mod (1+ s) n)
                      (gt-slot-in-flight tr) (- (gt-slot-in-flight tr) 1)))))
   (when (/= (gt-ring-mode tr) 0)
     (let ((cap (gt-sub-cap tr)))
@@ -996,7 +996,7 @@
                        (gt-ka-tail tr) (aref (gt-sub-ka-end tr) idx)
                        (gt-up-tail tr) (aref (gt-sub-up-end tr) idx)
                        (aref (gt-sub-fence tr) idx) 0
-                       (gt-sub-tail tr) (mod (+ idx 1) cap)
+                       (gt-sub-tail tr) (mod (1+ idx) cap)
                        (gt-sub-in-flight tr) (- (gt-sub-in-flight tr) 1))))))
   nil)
 
@@ -1058,11 +1058,11 @@
   (let ((s (gt-active-slot tr))
         (f (gt-next-fence tr)))
     (declare (type u32 s) (type u64 f))
-    (setf (gt-next-fence tr) (+ f 1)
+    (setf (gt-next-fence tr) (1+ f)
           (aref (gt-slot-fence tr) s) f
           (aref (gt-slot-state tr) s) 2
           (gt-slot-acquired tr) 0
-          (gt-slot-head tr) (mod (+ s 1) (gt-slot-count tr))
+          (gt-slot-head tr) (mod (1+ s) (gt-slot-count tr))
           (gt-slot-in-flight tr) (+ (gt-slot-in-flight tr) 1)
           (gt-submits tr) (+ (gt-submits tr) 1))
     f))
@@ -1114,7 +1114,7 @@
     (let ((inflight (gt-slot-in-flight tr)))
       (declare (type u32 inflight))
       (when (> inflight 0)
-        (let* ((newest (mod (+ (gt-slot-tail tr) (- inflight 1)) (gt-slot-count tr)))
+        (let* ((newest (mod (+ (gt-slot-tail tr) (1- inflight)) (gt-slot-count tr)))
                (f (aref (gt-slot-fence tr) newest)))
           (declare (type u32 newest) (type u64 f))
           (when (> f need) (setq need f)))))
@@ -1303,7 +1303,7 @@
          (idx (gt-sub-head tr))
          (f (gt-next-fence tr)))
     (declare (type u64 ib-end ka-end up-end f) (type u32 idx))
-    (setf (gt-next-fence tr) (+ f 1)
+    (setf (gt-next-fence tr) (1+ f)
           (gt-ib-head tr) ib-end
           (gt-ib-cur-start tr) ib-end
           (gt-ka-cur-start tr) ka-end
@@ -1313,7 +1313,7 @@
           (aref (gt-sub-ka-end tr) idx) ka-end
           (aref (gt-sub-up-end tr) idx) up-end
           (gt-last-sub tr) idx
-          (gt-sub-head tr) (mod (+ idx 1) (gt-sub-cap tr))
+          (gt-sub-head tr) (mod (1+ idx) (gt-sub-cap tr))
           (gt-sub-in-flight tr) (+ (gt-sub-in-flight tr) 1)
           (gt-submits tr) (+ (gt-submits tr) 1))
     f))
@@ -1325,7 +1325,7 @@
     (setf (aref (gt-slot-fence tr) slot) fence
           (aref (gt-slot-state tr) slot) 2
           (gt-slot-acquired tr) 0
-          (gt-slot-head tr) (mod (+ slot 1) (gt-slot-count tr))
+          (gt-slot-head tr) (mod (1+ slot) (gt-slot-count tr))
           (gt-slot-in-flight tr) (+ (gt-slot-in-flight tr) 1)))
   nil)
 
@@ -1351,7 +1351,7 @@
   (let* ((head (gt-hash-q-head tr))
          (h (aref (gt-hash-q tr) head)))
     (declare (type u32 head) (type u64 h))
-    (setf (gt-hash-q-head tr) (mod (+ head 1) +gputrack-hash-q-cap+)
+    (setf (gt-hash-q-head tr) (mod (1+ head) +gputrack-hash-q-cap+)
           (gt-hash-q-count tr) (- (gt-hash-q-count tr) 1))
     h))
 

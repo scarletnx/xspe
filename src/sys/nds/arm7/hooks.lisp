@@ -12,7 +12,7 @@
 
 (defun arm7-sync ()
   (let ((v (ldb (byte 4 8) *ipcsync*)))
-    (cond ((< v 5) (nds-ipc-sync-in (+ v 1)))
+    (cond ((< v 5) (nds-ipc-sync-in (1+ v)))
           ((= v 5) (nds-ipc-sync-in 0) (dma-write 32 #x027FFF8C #x0000FFF0))))
   nil)
 
@@ -53,7 +53,7 @@
     (loop while (and (< i *touch-samples*) (= done 0))
           do (when (= line (aref *touch-lines* i))
                (touch-sample) (pxi-reply +pxi-touch+ (logior #x03009000 i) 0) (setq done 1))
-             (setq i (+ i 1))))
+             (setq i (1+ i))))
   (when (= line +screen-lines+)
     (dma-write 32 #x027FFC3C (wrap 32 (+ (dma-read 32 #x027FFC3C) 1))))
   nil)

@@ -86,8 +86,8 @@
     (ultra-hw-io-write32 +pa-pi-dram+ (logand dram-pa #x00FFFFFE))
     (ultra-hw-io-write32 +pa-pi-cart+ (logand cpa #xFFFFFFFE))
     (if (= dir +os-read+)
-        (ultra-hw-io-write32 +pa-pi-wr-len+ (wrap 32 (- size 1)))
-        (ultra-hw-io-write32 +pa-pi-rd-len+ (wrap 32 (- size 1))))
+        (ultra-hw-io-write32 +pa-pi-wr-len+ (wrap 32 (1- size)))
+        (ultra-hw-io-write32 +pa-pi-rd-len+ (wrap 32 (1- size))))
     0))
 
 (defun ultra-pi-cart-base (cpu h-va dev-addr)
@@ -405,15 +405,15 @@
       #xFFFFFFFF
       (let* ((clk (ultra-hw-vi-clock))
              (dac (floor (+ clk (ash freq -1)) freq))
-             (dac-reg (if (> dac 0) (- dac 1) 0)))
+             (dac-reg (if (> dac 0) (1- dac) 0)))
         (declare (type u32 clk dac dac-reg))
         (if (< dac-reg 132)
             #xFFFFFFFF
-            (let ((bit-reg (min 15 (let ((b (floor (+ dac-reg 1) 66))) (if (> b 0) (- b 1) 0)))))
+            (let ((bit-reg (min 15 (let ((b (floor (1+ dac-reg) 66))) (if (> b 0) (1- b) 0)))))
               (declare (type u32 bit-reg))
               (ultra-hw-io-write32 +pa-ai-dacrate+ (logand dac-reg #x3FFF))
               (ultra-hw-io-write32 +pa-ai-bitrate+ (logand bit-reg #xF))
-              (floor clk (+ dac-reg 1)))))))
+              (floor clk (1+ dac-reg)))))))
 
 (defultra "osAiSetNextBuffer" :ret :i32 :args ((vaddr :addr) (nbytes :u32))
   (ultra-charge 18)
@@ -696,7 +696,7 @@
              (ultra-pfs-read-page ch 1)
              (loop for p from +pfs-first-data-page+ below +pfs-total-pages+ do
                (when (= (ultra-pfs-inode-get p) +pfs-not-used+)
-                 (setq free-pages (+ free-pages 1))))
+                 (setq free-pages (1+ free-pages))))
              (ultra-wr32 opa (* free-pages +pfs-page-size+))
              0)))))
 
@@ -771,7 +771,7 @@
                            (let ((skip (ash off -8)) (rem-off (logand off 255)) (done 0) (guard 0))
                              (declare (type u32 skip rem-off done guard))
                              (loop while (and (> skip 0) (< guard 128) (>= pg +pfs-first-data-page+) (< pg +pfs-total-pages+)) do
-                               (setq pg (ultra-pfs-inode-get pg) skip (- skip 1) guard (+ guard 1)))
+                               (setq pg (ultra-pfs-inode-get pg) skip (1- skip) guard (1+ guard)))
                              (loop while (and (< done (wrap 32 len)) (< guard 256)
                                               (>= pg +pfs-first-data-page+) (< pg +pfs-total-pages+)) do
                                (let ((chunk (min (- (wrap 32 len) done) (- 256 rem-off)))
@@ -799,7 +799,7 @@
                                                  (setf (aref *pfs-sec-buf* (- p s-lo))
                                                        (ultra-rd8 (+ dpa done (- p rem-off))))))
                                              (ultra-pfs-write-sector ch (wrap 16 (+ (* pg 256) s-lo))))))))
-                                 (setq done (+ done chunk) rem-off 0 pg next-pg guard (+ guard 1))))
+                                 (setq done (+ done chunk) rem-off 0 pg next-pg guard (1+ guard))))
                              (if (= done (wrap 32 len)) 0 +pfs-err-bad-data+))))))))))))
 
 (defultra "osPfsAllocateFile" :ret :i32
@@ -834,7 +834,7 @@
                          (let ((free-cnt 0))
                            (declare (type u32 free-cnt))
                            (loop for p from +pfs-first-data-page+ below +pfs-total-pages+ do
-                             (when (= (ultra-pfs-inode-get p) +pfs-not-used+) (setq free-cnt (+ free-cnt 1))))
+                             (when (= (ultra-pfs-inode-get p) +pfs-not-used+) (setq free-cnt (1+ free-cnt))))
                            (if (< free-cnt need-pages)
                                +pfs-data-full+
                                (let ((first-pg 0) (prev-pg 0) (left need-pages))
@@ -844,7 +844,7 @@
                                      (if (= first-pg 0)
                                          (setq first-pg p)
                                          (ultra-pfs-inode-set prev-pg (wrap 16 p)))
-                                     (setq prev-pg p left (- left 1))))
+                                     (setq prev-pg p left (1- left))))
                                  (ultra-pfs-inode-set prev-pg +pfs-eof+)
                                  (ultra-pfs-sync-inodes ch)
                                  ;; Write 32-byte directory entry
@@ -892,7 +892,7 @@
                        (let ((nxt (ultra-pfs-inode-get pg)))
                          (declare (type u32 nxt))
                          (ultra-pfs-inode-set pg +pfs-not-used+)
-                         (setq pg nxt guard (+ guard 1))))
+                         (setq pg nxt guard (1+ guard))))
                      (ultra-pfs-sync-inodes ch))
                    (dotimes (i 32) (setf (aref *pfs-sec-buf* i) 0))
                    (ultra-pfs-write-sector ch (wrap 16 (+ #x300 (* slot 32))))
@@ -925,7 +925,7 @@
                      (dotimes (i 16) (ultra-wr8 (+ spa +ospfsstate-game-off+ i) (aref *pfs-sec-buf* (+ 16 i))))
                      (ultra-pfs-read-page ch 1)
                      (loop while (and (>= pg +pfs-first-data-page+) (< pg +pfs-total-pages+) (< guard 128)) do
-                       (setq pages (+ pages 1) pg (ultra-pfs-inode-get pg) guard (+ guard 1)))
+                       (setq pages (1+ pages) pg (ultra-pfs-inode-get pg) guard (1+ guard)))
                      (set-ospfsstate-file-size spa (* pages +pfs-page-size+))
                      0))))))))
 

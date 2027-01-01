@@ -45,7 +45,7 @@
 (defun rdp-push-tri (x0 k0 x1 k1 x2 k2)
   (declare (type s64 x0 k0 x1 k1 x2 k2))
   (let ((o (* 6 *rdp-tris*)))
-    (setf (aref *rdp-tri* o) x0 (aref *rdp-tri* (+ o 1)) k0 (aref *rdp-tri* (+ o 2)) x1
+    (setf (aref *rdp-tri* o) x0 (aref *rdp-tri* (1+ o)) k0 (aref *rdp-tri* (+ o 2)) x1
           (aref *rdp-tri* (+ o 3)) k1 (aref *rdp-tri* (+ o 4)) x2 (aref *rdp-tri* (+ o 5)) k2)
     (setq *rdp-tris* (+ *rdp-tris* 1))
     nil))
@@ -166,14 +166,14 @@
            (lo (ax rdp-t-sl rdp-t-tl)) (hi (ax rdp-t-sh rdp-t-th))
            (ext (max 0 (- (ash hi -2) (ash lo -2)))) (off 0) (size 0) (o (* 6 ta)))
       (declare (type s32 ext off size))
-      (cond ((and clamp (or (<= ext (- max-dim 1)) (= wcount 0))) (setq size (rdp-pow2 (+ ext 1))))
+      (cond ((and clamp (or (<= ext (1- max-dim)) (= wcount 0))) (setq size (rdp-pow2 (1+ ext))))
             (clamp
              (let ((a (min (max wfirst 0) ext)) (b (min (max (+ wfirst wcount -1) 0) ext)))
                (setq off a size (rdp-pow2 (+ (- b a) 1)))))
             ((> mask 0) (setq size (ash 1 (+ (min mask 10) (if (= mirror 1) 1 0)))))
             ((> wcount 0) (setq off wfirst size (rdp-pow2 wcount)))
             (t (setq size (* 2 max-dim))))
-      (setf (aref *rdp-axis* o) size (aref *rdp-axis* (+ o 1)) (if clamp 1 0) (aref *rdp-axis* (+ o 2)) mask
+      (setf (aref *rdp-axis* o) size (aref *rdp-axis* (1+ o)) (if clamp 1 0) (aref *rdp-axis* (+ o 2)) mask
             (aref *rdp-axis* (+ o 3)) mirror (aref *rdp-axis* (+ o 4)) ext (aref *rdp-axis* (+ o 5)) off)
       (if (> size max-dim) 1 0))))
 
@@ -181,7 +181,7 @@
   "RDP texel coordinate for normalized U on axis TA (0 S, 1 T)"
   (declare (type u8 ta) (type s32 u))
   (let* ((o (* 6 ta)) (u (+ u (aref *rdp-axis* (+ o 5))))
-         (x (if (= (aref *rdp-axis* (+ o 1)) 1) (min (max u 0) (aref *rdp-axis* (+ o 4))) u)) (d 0))
+         (x (if (= (aref *rdp-axis* (1+ o)) 1) (min (max u 0) (aref *rdp-axis* (+ o 4))) u)) (d 0))
     (declare (type s32 x d))
     (mask-coord x d (aref *rdp-axis* (+ o 2)) (aref *rdp-axis* (+ o 3)) nil)))
 
@@ -203,7 +203,7 @@
 (defun rdp-tile-differs (r tile)
   "non-nil when tile (TILE + 1) mod 8 differs from TILE"
   (declare (type rdp r) (type u8 tile))
-  (let ((n (logand (+ tile 1) 7)))
+  (let ((n (logand (1+ tile) 7)))
     (macrolet ((d (acc) `(/= (aref (,acc r) tile) (aref (,acc r) n))))
       (or (d rdp-t-format) (d rdp-t-size) (d rdp-t-line) (d rdp-t-tmem) (d rdp-t-palette)
           (d rdp-t-mask-t) (d rdp-t-mask-s) (d rdp-t-shift-s) (d rdp-t-shift-t) (d rdp-t-sl) (d rdp-t-tl)))))
@@ -336,7 +336,7 @@
   (setq *rdp-cc-rc* 0 *rdp-cc-ra* 0)
   (macrolet ((eval-ch (off alpha)
                `(let ((a (rdp-cc-term r (rdp-cc-select cm cycle ,off) ,alpha 0))
-                      (b (rdp-cc-term r (rdp-cc-select cm cycle ,(+ off 1)) ,alpha 0))
+                      (b (rdp-cc-term r (rdp-cc-select cm cycle ,(1+ off)) ,alpha 0))
                       (c (rdp-cc-term r (rdp-cc-select cm cycle ,(+ off 2)) ,alpha 1))
                       (d (rdp-cc-term r (rdp-cc-select cm cycle ,(+ off 3)) ,alpha 0)))
                   (declare (type s32 a b c d))

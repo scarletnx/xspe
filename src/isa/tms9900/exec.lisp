@@ -212,7 +212,7 @@
              (vec (ash lv 2))
              (nwp (tms9900-read16 vec))
              (npc (tms9900-read16 (+ vec 2)))
-             (nmask (if (> lv 0) (- lv 1) 0)))
+             (nmask (if (> lv 0) (1- lv) 0)))
         (declare (type u32 lv vec nmask) (type u16 nwp npc))
         (setf (tms9900-irq-pend cpu) 0
               (tms9900-irq-level cpu) 15
@@ -911,7 +911,7 @@
     (declare (type u32 ea sv dv prod))
     (when (= (tms9900-exc cpu) 0)
       (tms9900-reg-write cpu d (logand (ash prod -16) #xFFFF))
-      (tms9900-reg-write cpu (logand (+ d 1) #x0F) (logand prod #xFFFF))))
+      (tms9900-reg-write cpu (logand (1+ d) #x0F) (logand prod #xFFFF))))
   52)
 
 (definsn tms9900 div "0011 11 d:4 ts:2 s:4"
@@ -920,7 +920,7 @@
   (let* ((ea (tms-ea cpu ts s 2))
          (sv (tms-mem-read16 cpu ea (tms9900-lds-pend cpu)))
          (hi (tms9900-reg-read cpu d))
-         (lo (tms9900-reg-read cpu (logand (+ d 1) #x0F))))
+         (lo (tms9900-reg-read cpu (logand (1+ d) #x0F))))
     (declare (type u32 ea sv hi lo))
     (when (= (tms9900-exc cpu) 0)
       (if (<= sv hi)
@@ -931,7 +931,7 @@
             (declare (type u32 num q r))
             (setf (tms9900-st cpu) (logand (tms9900-st cpu) (logxor +st-ov+ #xFFFF)))
             (tms9900-reg-write cpu d (logand q #xFFFF))
-            (tms9900-reg-write cpu (logand (+ d 1) #x0F) (logand r #xFFFF))))))
+            (tms9900-reg-write cpu (logand (1+ d) #x0F) (logand r #xFFFF))))))
   92)
 
 ;;; ---- Format I: Dual-Operand Instructions (4000h..FFFFh) ----------------------------------
@@ -1127,7 +1127,7 @@
         (declare (type u32 ts s ea))
         (setq op (tms9900-read16 ea)
               cyc (+ cyc 8)
-              xdepth (+ xdepth 1))))
+              xdepth (1+ xdepth))))
     (setq cyc (+ cyc (tms9900-execute cpu op)))
     (setf (tms9900-npc cpu) (tms9900-pc cpu)
           (tms9900-cycles cpu) (wrap 64 (+ (tms9900-cycles cpu) cyc)))

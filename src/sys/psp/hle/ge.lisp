@@ -144,7 +144,7 @@
       (let ((p0 (psp-map addr))
             (p1 (psp-map (wrap 32 (+ addr len -1)))))
         (if (and (/= p0 #xFFFFFFFF) (/= p1 #xFFFFFFFF)
-                 (= (wrap 32 (- p1 p0)) (wrap 32 (- len 1))))
+                 (= (wrap 32 (- p1 p0)) (wrap 32 (1- len))))
             p0
             #xFFFFFFFF))))
 
@@ -259,9 +259,9 @@
   "Remove entry POS from *DL-QUEUE*, shifting subsequent entries left."
   (declare (type u32 pos))
   (let ((j pos))
-    (loop while (< (+ j 1) *dl-qcount*) do
-      (setf (aref *dl-queue* j) (aref *dl-queue* (+ j 1)))
-      (setq j (+ j 1))))
+    (loop while (< (1+ j) *dl-qcount*) do
+      (setf (aref *dl-queue* j) (aref *dl-queue* (1+ j)))
+      (setq j (1+ j))))
   (setq *dl-qcount* (- *dl-qcount* 1))
   nil)
 
@@ -275,8 +275,8 @@
   (declare (type u32 s))
   (let ((j *dl-qcount*))
     (loop while (> j 0) do
-      (setf (aref *dl-queue* j) (aref *dl-queue* (- j 1)))
-      (setq j (- j 1))))
+      (setf (aref *dl-queue* j) (aref *dl-queue* (1- j)))
+      (setq j (1- j))))
   (setf (aref *dl-queue* 0) s)
   (setq *dl-qcount* (+ *dl-qcount* 1))
   nil)
@@ -429,7 +429,7 @@
           (a2 (if (>= *compiled-sdk-version* #x06060000) pc-after-end 0))
           (cur-sp (wrap 32 (aref (mips-gpr *cpu*) (psp-sp-reg)))))
       (ge-cb-save-cpu d)
-      (setq *ge-cb-depth* (+ d 1) *ge-cb-ret* 0)
+      (setq *ge-cb-depth* (1+ d) *ge-cb-ret* 0)
       (let ((c *cpu*)
             (cb-sp (if (= cur-sp 0)
                        (wrap 32 (- (aref *th-stack* *th-cur*) 320))
@@ -479,7 +479,7 @@
                 (aref *ge-sig-hw-off0* sp) (aref (ge-call-offset g) 0)
                 (aref *ge-sig-hw-pc1* sp) (aref (ge-call-pc g) 1)
                 (aref *ge-sig-hw-off1* sp) (aref (ge-call-offset g) 1)
-                (aref *dl-stack-depth* s) (+ sp 1)
+                (aref *dl-stack-depth* s) (1+ sp)
                 ;; SIGNAL CALL starts with a fresh 2-entry hardware CALL stack ([PSPAUTOTESTS] callstack/depth)
                 (ge-call-sp g) 0)
           (let ((saddr (aref *dl-stack-addr* s)))
@@ -505,7 +505,7 @@
   (declare (type u32 s))
   (let ((sp (aref *dl-stack-depth* s)) (g *ge*))
     (when (> sp 0)
-      (let ((prev (- sp 1)))
+      (let ((prev (1- sp)))
         (setf (aref *dl-stack-depth* s) prev
               (ge-pc g) (aref *ge-sig-pc* prev)
               (ge-base g) (aref *ge-sig-base* prev)
@@ -709,7 +709,7 @@
                                  (ge-halted g) 0)
                            (ge-execute g word)
                            (hle-eat +ge-cmd-est-cycles+)
-                           (setq steps (+ steps 1))
+                           (setq steps (1+ steps))
                            (when (= (ge-jump-pending g) 0)
                              (setf (ge-pc g) (wrap 32 (+ pc 4))))
                            (cond
@@ -723,7 +723,7 @@
                                      (pc-after-end (wrap 32 (+ end-pc 4))))
                                 (ge-execute g end-word)
                                 (hle-eat +ge-cmd-est-cycles+)
-                                (setq steps (+ steps 1))
+                                (setq steps (1+ steps))
                                 (setf (ge-halted g) 0)
                                 (when (= (ge-handle-signal s pc end-word pc-after-end) 0)
                                   (setq slot-active 0 keep-going 0))))
@@ -738,7 +738,7 @@
                                      (pc-after-end (wrap 32 (+ end-pc 4))))
                                 (ge-execute g end-word)
                                 (hle-eat +ge-cmd-est-cycles+)
-                                (setq steps (+ steps 1))
+                                (setq steps (1+ steps))
                                 (setf (ge-halted g) 0 (ge-pc g) pc-after-end (aref *dl-pc* s) pc-after-end)
                                 (cond
                                   ;; Pending SIGNAL_SYNC swallows this FINISH + END and keeps running.
@@ -790,7 +790,7 @@
     (declare (type u32 kicks))
     (loop
       (ge-run-queue)
-      (setq kicks (+ kicks 1))
+      (setq kicks (1+ kicks))
       (when (or (= *cpu-stopped* 1) (= *dl-qcount* 0)
                 (/= (aref *dl-state* (aref *dl-queue* 0)) +dl-drawing+))
         (return))

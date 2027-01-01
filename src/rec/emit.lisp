@@ -727,7 +727,7 @@
               (aref *rec-seed-ok-mask* n) (aref *rec-seed-ok-mask* k)
               (aref *rec-seed-ok-exp* n) (aref *rec-seed-ok-exp* k)
               (aref *rec-seed-ok-stub* n) (aref *rec-seed-ok-stub* k)
-              n (+ n 1))))
+              n (1+ n))))
     (setq *rec-seed-ok-n* n))
   (when (= *rec-fp-cur-word* +rec-fp-dyn-ftz+)
     (rec-fp-restore-chain))
@@ -776,7 +776,7 @@
             (aref *rec-seed-ok-mask* k) mask
             (aref *rec-seed-ok-exp* k) exp
             (aref *rec-seed-ok-stub* k) stub
-            *rec-seed-ok-n* (+ k 1))))
+            *rec-seed-ok-n* (1+ k))))
   nil)
 
 (defun rec-temps-fit-p (n)
@@ -785,7 +785,7 @@
   (let ((free 0) (blocked (logior *rec-reserved* *rec-alias-scratch*)))
     (declare (type u8 free) (type u32 blocked))
     (dotimes (i +rec-nscratch+)
-      (unless (logbitp i blocked) (setq free (+ free 1))))
+      (unless (logbitp i blocked) (setq free (1+ free))))
     (<= n free)))
 (defparameter *rec-blk-inline-flush* 0 "1 when the compiled block emitted any inline flush/reload slow path")
 (defparameter *rec-self-loops* 0 "blocks emitted with an intra-block self-loop fast back-edge")
@@ -826,7 +826,7 @@
       (let ((joff2 (+ at *rec-blk-direct-jmp2*)))
         (declare (type u32 joff2))
         (setq *rec-last-direct-jmp* joff2)
-        (host-code-link-jmp (+ cell 1) joff2 (+ at *rec-blk-direct-miss2*)
+        (host-code-link-jmp (1+ cell) joff2 (+ at *rec-blk-direct-miss2*)
                             (if (= *rec-blk-direct-cmp2* +code-full+) +code-full+ (+ at *rec-blk-direct-cmp2*))
                             (rec-link-chain-off) +rec-max-insns+))))
   (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
@@ -1188,7 +1188,7 @@
             (aref *rec-noted-read-v* k) 0
             (aref *rec-dead-fields-v* k) 0)
       (when (= k 0) (setq *rec-track-off* off *rec-track-mask* mask))
-      (setq *rec-track-n* (+ k 1))))
+      (setq *rec-track-n* (1+ k))))
   nil)
 
 (defun rec-noted-clear ()
@@ -1387,11 +1387,11 @@
    held"
   (declare (type u8 kind))
   (if (= *rec-undo* 1)
-      (when (= *rec-overrun* 0) (setq *rec-overrun* (+ kind 1)))
+      (when (= *rec-overrun* 0) (setq *rec-overrun* (1+ kind)))
       (progn
         (host-write-string "rec: the instruction at ")
         (host-write-hex *rec-insn-pc* 16)
-        (rec-say-overrun (+ kind 1))
+        (rec-say-overrun (1+ kind))
         (host-newline)
         (setf (aref *rec-scratch* (+ +rec-nscratch+ kind)) 0)))
   nil)
@@ -1404,10 +1404,10 @@
     (loop (when (or (>= i +rec-nscratch+)
                     (and (logbitp i *rec-tfree*) (not (logbitp (aref *rec-scratch* i) mask))))
             (return))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
     (when (>= i +rec-nscratch+) (rec-scratch-exhausted 0) (setq i 0))
     (setq *rec-tfree* (logand *rec-tfree* (lognot (ash 1 i))))
-    (when (>= i *rec-ntemp*) (setq *rec-ntemp* (+ i 1)))
+    (when (>= i *rec-ntemp*) (setq *rec-ntemp* (1+ i)))
     (aref *rec-scratch* i)))
 
 (defun rec-temp ()
@@ -2129,7 +2129,7 @@
           (aref *rec-tcold-pre-fp* k) pre-fp
           (aref *rec-tcold-post-fp* k) *rec-fp-cur-word*
           (aref *rec-tcold-kind* k) kind
-          *rec-tcold-n* (+ k 1)
+          *rec-tcold-n* (1+ k)
           *rec-br-kept* 0))
   nil)
 
@@ -3107,13 +3107,13 @@
               (progn
                 ,@(when fallback-chain
                     '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
-                (rec-exit-with (+ i 1)))
+                (rec-exit-with (1+ i)))
               (progn
                 (let ((cont (,continue-if-false)))
                   (declare (type u32 cont))
                   ,@(when fallback-chain
                       '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
-                  (rec-exit-with (+ i 1))
+                  (rec-exit-with (1+ i))
                   (,patch-fb cont))
                 ;; the instruction may have written any guest register
                 (rec-load-hot)
@@ -3172,7 +3172,7 @@
             (rec-npc-sync (wrap 64 (+ pc *rec-insn-bytes*)))
             ,@(when fallback-chain
                 '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
-            (rec-exit-with (+ i 1))
+            (rec-exit-with (1+ i))
             (rec-patch-rel32 go-done))
           (rec-load-hot)
           (setq *rec-dirty* saved-dirty)
@@ -3205,7 +3205,7 @@
         "save arguments across the hook, call the entry and reload the aliases. PLACE: 1 more than the number of the
          argument that is the instruction's place in the run (DEFCALL's :PLACE), 0 for none"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4 place))
-        (when (/= place 0) (rec-emit-place (rec-call-arg-reg (- place 1) a0 a1 a2 a3 a4)))
+        (when (/= place 0) (rec-emit-place (rec-call-arg-reg (1- place) a0 a1 a2 a3 a4)))
         (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0)
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
@@ -3539,7 +3539,7 @@
          (when (> *rec-cell-imm* 0)
            (rec-cell-repatch-at *rec-cell-imm* cell))
          (when (and (= *rec-blk-dual-direct* 1) (> *rec-cell-imm2* 0))
-           (rec-cell-repatch-at *rec-cell-imm2* (+ cell 1)))))
+           (rec-cell-repatch-at *rec-cell-imm2* (1+ cell)))))
 
      ,@(when write-from-at
          `((declaim (notinline rec-probe-stub-write))
@@ -3821,7 +3821,7 @@
                          (setq best-i i best-c c))))))
                (when (= best-c 0) (return))
                (setf (aref ,top10 found) best-i)
-               (setq found (+ found 1))))
+               (setq found (1+ found))))
            (when (> found 0)
              (host-write-string ,lbl)
              (dotimes (j found)

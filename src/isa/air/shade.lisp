@@ -397,8 +397,8 @@
           (aref (ash-param-ty sh) i) ty
           (aref (ash-param-slot sh) i) slot
           (aref (ash-param-interp sh) i) interp)
-    (setf (ash-param-n sh) (+ i 1))
-    (+ 1 i)))
+    (setf (ash-param-n sh) (1+ i))
+    (1+ i)))
 
 (defun ais-add-out (sh kind idx ty)
   (declare (type air-shader sh) (type u8 kind idx) (type u16 ty))
@@ -411,7 +411,7 @@
           (aref (ash-out-idx sh) i) idx
           (aref (ash-out-ty sh) i) ty
           (aref (ash-out-val sh) i) 0)
-    (setf (ash-out-n sh) (+ i 1))
+    (setf (ash-out-n sh) (1+ i))
     i))
 
 ;;; ---- Constants & SSA builders -------------------------------------------------------------
@@ -437,7 +437,7 @@
           (aref (ash-const-w1 sh) n) w1
           (aref (ash-const-w2 sh) n) w2
           (aref (ash-const-w3 sh) n) w3)
-    (setf (ash-const-n sh) (+ n 1))
+    (setf (ash-const-n sh) (1+ n))
     (+ 100 n)))
 
 (defun ais-const-i32 (sh v)
@@ -512,7 +512,7 @@
           (aref (ash-inst-a9 sh) i) a9
           (aref (ash-inst-a10 sh) i) a10
           (aref (ash-inst-a11 sh) i) a11)
-    (setf (ash-inst-n sh) (+ i 1))
+    (setf (ash-inst-n sh) (1+ i))
     (+ 1000 i)))
 
 (defun ais-active-fmf (sh)
@@ -869,7 +869,7 @@
     (when (>= b (ais-max-bbs))
       (setf (ash-failed sh) 1)
       (return-from ais-begin-block 0))
-    (setf (ash-bb-n sh) (+ b 1) (ash-cur-bb sh) b)
+    (setf (ash-bb-n sh) (1+ b) (ash-cur-bb sh) b)
     b))
 
 (defun ais-set-block (sh bb)
@@ -1021,7 +1021,7 @@
               (t (when (= (ash-clip-n sh) 0)
                    ;; the distances are one array: its place the first one's, its length the last one's index + 1
                    (setf (ash-clip-at sh) (ais-add-out sh kind 0 (ais-use-type sh +aty-clip+))))
-                 (setf (ash-clip-n sh) (max (ash-clip-n sh) (+ idx 1))))))))
+                 (setf (ash-clip-n sh) (max (ash-clip-n sh) (1+ idx))))))))
   nil)
 
 (defun ais-begin-fragment (sh iface)
@@ -1251,7 +1251,7 @@
          (defun ais-ext-add-name (sh ext-id)
            "put the name of the intrinsic EXT-ID in SH's string table -> its length; 0 and a failed shader when it is full"
            (declare (type air-shader sh) (type u8 ext-id))
-           (let* ((at (aref *air-ext-name-at* ext-id)) (n (- (aref *air-ext-name-at* (+ ext-id 1)) at))
+           (let* ((at (aref *air-ext-name-at* ext-id)) (n (- (aref *air-ext-name-at* (1+ ext-id)) at))
                   (off (ash-strtab-len sh)))
              (declare (type u32 at n off))
              (when (> (+ off n) 1024)
@@ -1476,7 +1476,7 @@
           (s-u32x2 (ais-md-str sh 41)))
       (let ((m-fn (ais-md-val sh entry-ptr-ty entry-fn-val))
             (c0 (ais-md-val sh +aty-i32+ md-const-start))
-            (c1 (ais-md-val sh +aty-i32+ (+ md-const-start 1)))
+            (c1 (ais-md-val sh +aty-i32+ (1+ md-const-start)))
             (c2 (ais-md-val sh +aty-i32+ (+ md-const-start 2)))
             (c3 (ais-md-val sh +aty-i32+ (+ md-const-start 3)))
             (c4 (ais-md-val sh +aty-i32+ (+ md-const-start 4)))
@@ -1651,15 +1651,15 @@
                 ((= (ash-stage sh) +mtlb-func-vertex+)   (ab-unabbrev-lit bc +md-code-name+ "air.vertex"))
                 ((= (ash-stage sh) +mtlb-func-fragment+) (ab-unabbrev-lit bc +md-code-name+ "air.fragment"))
                 (t                                       (ab-unabbrev-lit bc +md-code-name+ "air.kernel")))
-              (ab-unabbrev1 bc +md-code-named-node+ (- m-stage 1))
+              (ab-unabbrev1 bc +md-code-named-node+ (1- m-stage))
               (ab-unabbrev-lit bc +md-code-name+ "air.compile_options")
-              (ab-unabbrev3 bc +md-code-named-node+ (- m-den 1) (- m-fm 1) (- m-fb 1))
+              (ab-unabbrev3 bc +md-code-named-node+ (1- m-den) (1- m-fm) (1- m-fb))
               (ab-unabbrev-lit bc +md-code-name+ "air.version")
-              (ab-unabbrev1 bc +md-code-named-node+ (- m-ver 1))
+              (ab-unabbrev1 bc +md-code-named-node+ (1- m-ver))
               (ab-unabbrev-lit bc +md-code-name+ "air.language_version")
-              (ab-unabbrev1 bc +md-code-named-node+ (- m-lang 1))
+              (ab-unabbrev1 bc +md-code-named-node+ (1- m-lang))
               (ab-unabbrev-lit bc +md-code-name+ "air.source_file_name")
-              (ab-unabbrev1 bc +md-code-named-node+ (- m-src 1)))))))
+              (ab-unabbrev1 bc +md-code-named-node+ (1- m-src)))))))
     (ab-exit-block bc md 3))
   nil)
 
@@ -1713,7 +1713,7 @@
             (t
              (ab-unabbrev0 bc +cst-code-undef+)))
           (setf (aref vid (+ 100 i)) cur)
-          (setq cur (+ cur 1))))
+          (setq cur (1+ cur))))
       (ab-exit-block bc cp 4))
     cur))
 
@@ -1730,7 +1730,7 @@
     (let* ((i (- (ash-inst-n sh) 1 k)) (b (aref (ash-inst-bb sh) i)))
       (declare (type u32 i b))
       (setf (aref (ash-inst-next sh) i) (aref (ash-bb-first sh) b)
-            (aref (ash-bb-first sh) b) (+ i 1))))
+            (aref (ash-bb-first sh) b) (1+ i))))
   nil)
 
 (defmacro ais-do-insts ((i sh) &body body)
@@ -1739,7 +1739,7 @@
      (let ((at (aref (ash-bb-first ,sh) b)))
        (declare (type u32 at))
        (loop while (/= at 0) do
-         (let ((,i (- at 1)))
+         (let ((,i (1- at)))
            (declare (type u32 ,i))
            ,@body
            (setq at (aref (ash-inst-next ,sh) ,i)))))))
@@ -1754,7 +1754,7 @@
          (fp (ab-enter-subblock bc +blk-function+ 4)))
     (ab-unabbrev1 bc +fn-code-declareblocks+ nbb)
     (dotimes (p np)
-      (setf (aref vid (+ 1 p)) (+ first-param-id p)))
+      (setf (aref vid (1+ p)) (+ first-param-id p)))
     (let ((cur (ais-emit-local-constants sh (+ first-param-id np))))
       (declare (type u32 cur))
       ;; Pass 1: assign final value IDs to all value-producing instructions in BB order
@@ -1766,7 +1766,7 @@
                 (ty (aref (ash-inst-ty sh) i)))
             (when (and (ais-inst-produces-value-p op) (/= ty +aty-void+))
               (setf (aref vid (+ 1000 i)) vc)
-              (setq vc (+ vc 1))))))
+              (setq vc (1+ vc))))))
       ;; Pass 2: emit instructions in BB order
       (ais-do-insts (i sh)
         (let ((op (aref (ash-inst-op sh) i))
@@ -1866,7 +1866,7 @@
             ((= op +ai-unreachable+)
              (ab-unabbrev0 bc +fn-code-unreachable+)))
           (when (and (ais-inst-produces-value-p op) (/= ty +aty-void+))
-            (setq cur (+ cur 1))))))
+            (setq cur (1+ cur))))))
     (ab-exit-block bc fp 3))
   nil)
 
@@ -1905,7 +1905,7 @@
          (n-ext 0))
     (declare (type u32 nout np n-ext))
     (dotimes (e (ais-max-externs))
-      (when (= (aref (ash-ext-used sh) (+ e 1)) 1) (setq n-ext (+ n-ext 1))))
+      (when (= (aref (ash-ext-used sh) (1+ e)) 1) (setq n-ext (1+ n-ext))))
     ;; Emit stage return pack/ret instruction into entry shader if vertex/fragment outputs exist
     (cond
       ((and (/= (ash-stage sh) +mtlb-func-compute+) (> nout 0)
@@ -1954,20 +1954,20 @@
              (entry-ptr-ty 0))
         (ais-emit-base-types bc extra xtypes (ash-clip-n sh))
         (when (= has-ret-struct 1)
-          (ab-unabbrev-start bc +ty-code-struct-anon+ (+ 1 nout))
+          (ab-unabbrev-start bc +ty-code-struct-anon+ (1+ nout))
           (ab-unabbrev-arg bc 1) ; packed struct <{ ... }>
           (dotimes (i nout) (ab-unabbrev-arg bc (aref (ash-out-ty sh) i)))
-          (setq next-ty (+ next-ty 1)))
+          (setq next-ty (1+ next-ty)))
         ;; Entry function type + pointer to it
         (setq entry-fn-ty next-ty)
         (ab-unabbrev-start bc +ty-code-function+ (+ 2 np))
         (ab-unabbrev-arg bc 0) ; not vararg
         (ab-unabbrev-arg bc ret-ty)
         (dotimes (i np) (ab-unabbrev-arg bc (aref (ash-param-ty sh) i)))
-        (setq next-ty (+ next-ty 1))
+        (setq next-ty (1+ next-ty))
         (setq entry-ptr-ty next-ty)
         (ab-unabbrev2 bc +ty-code-pointer+ entry-fn-ty 0)
-        (setq next-ty (+ next-ty 1))
+        (setq next-ty (1+ next-ty))
         ;; { <4 x i32>, i8 }: air.read_texture_2d's result, after the entry types,
         ;; and only when a read asks for it (a shader without one pays nothing)
         (when (= has-tex-struct 1)
@@ -1976,7 +1976,7 @@
           (ab-unabbrev-arg bc 0)                               ; not packed
           (ab-unabbrev-arg bc +aty-v4i32+)
           (ab-unabbrev-arg bc +aty-i8+)
-          (setq next-ty (+ next-ty 1)))
+          (setq next-ty (1+ next-ty)))
         ;; { <4 x float>, i8 }: air.sample_texture_2d's result, after the read struct
         (when (= has-sample-struct 1)
           (setq *air-sample-struct-ty* next-ty)
@@ -1984,7 +1984,7 @@
           (ab-unabbrev-arg bc 0)
           (ab-unabbrev-arg bc +aty-v4f32+)
           (ab-unabbrev-arg bc +aty-i8+)
-          (setq next-ty (+ next-ty 1)))
+          (setq next-ty (1+ next-ty)))
         ;; { float, i8 }: air.sample_compare_depth_2d's result, after the sample struct
         (when (= has-compare-struct 1)
           (setq *air-compare-struct-ty* next-ty)
@@ -1992,10 +1992,10 @@
           (ab-unabbrev-arg bc 0)
           (ab-unabbrev-arg bc +aty-f32+)
           (ab-unabbrev-arg bc +aty-i8+)
-          (setq next-ty (+ next-ty 1)))
+          (setq next-ty (1+ next-ty)))
         ;; Extern function types
         (dotimes (ei (ais-max-externs))
-          (let ((eid (+ ei 1)))
+          (let ((eid (1+ ei)))
             (when (= (aref (ash-ext-used sh) eid) 1)
               (let ((ert (ais-ext-ret eid))
                     (enp (ais-ext-np eid)))
@@ -2004,7 +2004,7 @@
                 (ab-unabbrev-arg bc 0)
                 (ab-unabbrev-arg bc ert)
                 (dotimes (k enp) (ab-unabbrev-arg bc (ais-ext-param-ty eid k)))
-                (setq next-ty (+ next-ty 1))))))
+                (setq next-ty (1+ next-ty))))))
         (ab-exit-block bc tp 3)
         ;; PARAMATTR_GROUP & PARAMATTR
         (ais-emit-paramattrs bc (ash-strict sh))
@@ -2016,7 +2016,7 @@
         ;; MODULE_CODE_FUNCTION for externs (value IDs 0..n-ext-1)
         (let ((gvid 0))
           (dotimes (ei (ais-max-externs))
-            (let ((eid (+ ei 1)))
+            (let ((eid (1+ ei)))
               (when (= (aref (ash-ext-used sh) eid) 1)
                 (let* ((soff (ash-strtab-len sh))
                        (slen (ais-ext-add-name sh eid)))
@@ -2029,7 +2029,7 @@
                   (ab-unabbrev-arg bc 0) (ab-unabbrev-arg bc 0)
                   (ab-unabbrev-arg bc 2)
                   (setf (aref (ash-ext-val sh) eid) gvid)
-                  (setq gvid (+ gvid 1))))))
+                  (setq gvid (1+ gvid))))))
           ;; MODULE_CODE_FUNCTION for entry function (value ID = n-ext)
           (let ((eoff (ais-strtab-add-bytes sh (ash-name sh) 0 (ash-name-len sh)))
                 (elen (ash-name-len sh))
@@ -2044,7 +2044,7 @@
             (ab-unabbrev-arg bc 2)
             (dotimes (z 7) (ab-unabbrev-arg bc 0))
             (ab-unabbrev-arg bc 1) (ab-unabbrev-arg bc 0)
-            (setq gvid (+ gvid 1))
+            (setq gvid (1+ gvid))
             ;; Global CONSTANTS_BLOCK (11) for metadata i32 constants 0..31, or 0..63 where there are more parameters
             (let ((md-const-start gvid)
                   (md-const-n (if (> np 32) 64 32))

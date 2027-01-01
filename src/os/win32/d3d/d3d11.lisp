@@ -133,7 +133,7 @@
     (setq hr
           (cond ((/= (d3-kind-of device) +d3-k-device+) +hr-e-invalidarg+)
                 ((/= (logand flags +d11-create-debug+) 0) +hr-dxgi-sdk-missing+)
-                ((/= (logand mask (- mask 1)) 0) +hr-e-invalidarg+)
+                ((/= (logand mask (1- mask)) 0) +hr-e-invalidarg+)
                 ((not (d11-queues-ok queues nqueues)) +hr-e-invalidarg+)
                 ((= level 0) +hr-e-invalidarg+)
                 ((/= *d3-d11dev* 0)

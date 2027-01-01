@@ -112,11 +112,11 @@
         (declare (type s16 c))
         (cond
           ((> c 0)
-           (setf (aref *spinner-cnt* p) (- c 1)
+           (setf (aref *spinner-cnt* p) (1- c)
                  (aref *spinner-bits* p) #x10) ; bit 5=0 pulse, bit 4=1 clockwise
            (setq irq 1))
           ((< c 0)
-           (setf (aref *spinner-cnt* p) (+ c 1)
+           (setf (aref *spinner-cnt* p) (1+ c)
                  (aref *spinner-bits* p) #x00) ; bit 5=0 pulse, bit 4=0 counter-clockwise
            (setq irq 1))
           (t

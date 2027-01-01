@@ -71,7 +71,7 @@
                         (>= n max))
                 (return n))
               (,(u1100-sym isa "STEP-SYS") cpu)
-              (setq n (+ n 1)))))
+              (setq n (1+ n)))))
         (defun ,(u1100-sym isa "RUN") (cpu max)
           (declare (type u1100 cpu) (type (unsigned-byte 32) max))
           (let ((n 0))
@@ -79,7 +79,7 @@
             (loop
               (when (or (/= (u1100-exc cpu) 0) (>= n max)) (return n))
               (,(u1100-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 (defmacro define-u1100-cpus ()
   `(progn ,@(loop for m in (u1100-models) append (u1100-cpu-forms m))))

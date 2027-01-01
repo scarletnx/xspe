@@ -48,7 +48,7 @@
 (defun syscall-stub-number (a)
   "the system call number of the stub at A (4C 8B D1 B8 imm32), #xFFFFFFFF when A is not one"
   (declare (type u64 a))
-  (if (and (= (mem-read 8 a) #x4C) (= (mem-read 8 (+ a 1)) #x8B) (= (mem-read 8 (+ a 2)) #xD1)
+  (if (and (= (mem-read 8 a) #x4C) (= (mem-read 8 (1+ a)) #x8B) (= (mem-read 8 (+ a 2)) #xD1)
            (= (mem-read 8 (+ a 3)) #xB8))
       (mem-read 32 (+ a 4) :le)
       #xFFFFFFFF))
@@ -68,11 +68,11 @@
                (n (if (= f 0) #xFFFFFFFF (syscall-stub-number (+ base f)))))
           (when (< n +syscall-max+)
             (let ((k (hle-resolve (name-hash dllh s (cstr-len s 256)))))
-              (setq got (+ got 1))
+              (setq got (1+ got))
               ;; Nt* and Zw* name one stub: the name whose function has a body keeps the number
               (when (and (>= k 0) (or (= (aref *sys-fn* n) 0) (< k w32-body-count)))
                 (hle-bound (wrap 32 k) dll s 0)
-                (setf (aref *sys-fn* n) (wrap 32 (+ k 1)))))))))
+                (setf (aref *sys-fn* n) (wrap 32 (1+ k)))))))))
     (setq *sys-count* (+ *sys-count* got))
     (say 1 "win32: " (udec got) " system calls of " (text dll (cstr-len dll 256)))
     got))
@@ -84,7 +84,7 @@
   "the trace line of system call N (function FN, index+1) whose first arguments were A1..A4, its result in RAX"
   (declare (type u32 n fn) (type u64 a1 a2 a3 a4))
   (say-on 0 "win32: [" (hex *thr-current-id* 1) "] ")
-  (if (> fn 0) (hle-name (- fn 1)) (say-on 0 "#" (hex n 1)))
+  (if (> fn 0) (hle-name (1- fn)) (say-on 0 "#" (hex n 1)))
   (say 0 " (" (hex a1 1) ", " (hex a2 1) ", " (hex a3 1) ", " (hex a4 1) ") -> " (hex (wrap 32 (gpr 0)) 8)))
 
 (defun syscall-call ()
@@ -96,7 +96,7 @@
            (setf (gpr 1) (gpr 10))
            (setf (gpr 4) (wrap 64 (+ (gpr 4) 8)))
            (let ((a1 (gpr 1)) (a2 (gpr 2)) (a3 (gpr 8)) (a4 (gpr 9)))
-             (hle-call (- fn 1))
+             (hle-call (1- fn))
              (when (= *sys-trace* 1) (syscall-say n fn a1 a2 a3 a4)))
            ;; RSP back, unless the body set the registers itself (NtContinue); a call that blocked is made
            ;; again from the thunk (thread.lisp), with the registers it came with
@@ -105,7 +105,7 @@
            (setq *hle-todo-calls* (+ *hle-todo-calls* 1))
            (when (or (>= n +syscall-max+) (= (aref *sys-calls* n) 1))
              (host-write-string "win32: system call ")
-             (if (> fn 0) (hle-name (- fn 1)) (host-write-string "(no export)"))
+             (if (> fn 0) (hle-name (1- fn)) (host-write-string "(no export)"))
              (say 0 " #" (hex n 1) " (" (hex (gpr 10) 1) ", " (hex (gpr 2) 1) ", " (hex (gpr 8) 1) ", "
                   (hex (gpr 9) 1) "): not implemented"))
            (setf (gpr 0) +status-not-implemented+)
@@ -148,7 +148,7 @@
   (let ((h (gpr 1)) (code (wrap 32 (gpr 2))) (args (gpr 8)))
     (cond ((and (= h +ntdll-unixlib+) (= code 2))
            (let* ((s (mem-read 64 args :le)) (n (mem-read 32 (+ args 8) :le))
-                  (m (if (and (> n 0) (= (mem-read 8 (+ s n -1)) 10)) (- n 1) n)))
+                  (m (if (and (> n 0) (= (mem-read 8 (+ s n -1)) 10)) (1- n) n)))
              ;; the message at S may lie above 4 GiB: it is copied to the staging area when so (as file.lisp's
              ;; file reads do), for the host's write, which takes a low address
              (let* ((top *stage-top*) (p (if (< (+ s m) #x100000000) s (file-stage-copy s m))))

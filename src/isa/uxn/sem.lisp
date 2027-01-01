@@ -51,7 +51,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; name opcode inputs outputs, [UXNTAL7] "REGULAR INSTRUCTIONS", in [UXN11]'s order
   (defparameter *uxn-ops*
-    '((inc #x01 (:v) ((push (+ x 1))))
+    '((inc #x01 (:v) ((push (1+ x))))
       (pop #x02 (:v) ())
       (nip #x03 (:v :v) ((push x)))
       (swp #x04 (:v :v) ((push x) (push y)))
@@ -213,8 +213,8 @@
 
 (definsn uxn jci "lo:8 hi:8 00100000"
   (:asm "JCI") (:doc "Jump conditional immediate: a byte popped from the working stack, non-zero to the address")
-  (let* ((p (sp 0)) (c (stk 0 (- p 1))))
-    (set-sp 0 (- p 1))
+  (let* ((p (sp 0)) (c (stk 0 (1- p))))
+    (set-sp 0 (1- p))
     (when (/= c 0) (branch-to (imm-target)))))
 
 (definsn uxn jmi "lo:8 hi:8 01000000"

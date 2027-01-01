@@ -105,7 +105,7 @@
   (declare (type u32 at len))
   (let ((n 0))
     (declare (type u32 n))
-    (dotimes (k len) (when (= (mem-read 8 (+ at k)) 0) (setq n (+ n 1))))
+    (dotimes (k len) (when (= (mem-read 8 (+ at k)) 0) (setq n (1+ n))))
     (setq *wasi-args-at* at *wasi-args-len* len *wasi-argc* n))
   nil)
 
@@ -183,7 +183,7 @@
         (declare (type u32 j start))
         (dotimes (k *wasi-args-len*)
           (let ((b (mem-read 8 (+ *wasi-args-at* k))))
-            (when (= start 1) (wasi-put cpu (+ argv (* 4 j)) (+ buf k) 4) (setq j (+ j 1)))
+            (when (= start 1) (wasi-put cpu (+ argv (* 4 j)) (+ buf k) 4) (setq j (1+ j)))
             (setq start (if (= b 0) 1 0))
             (wasi-put cpu (+ buf k) b 1)))
         +wasi-success+)))
@@ -200,7 +200,7 @@
     (declare (type u32 np sp b))
     (if (< sp np)
         (progn (setq *wr-trap* 8) +wr-trap+)
-        (let ((a0 (wrap 32 (aref s b))) (a1 (wrap 32 (aref s (+ b 1)))) (errno +wasi-success+))
+        (let ((a0 (wrap 32 (aref s b))) (a1 (wrap 32 (aref s (1+ b)))) (errno +wasi-success+))
           (declare (type u32 a0 a1 errno))
           (case k
             (0 (setq errno (wasi-fd-write cpu a0 a1 (wrap 32 (aref s (+ b 2))) (wrap 32 (aref s (+ b 3))))))
@@ -223,5 +223,5 @@
                        (t (wasi-put cpu out (host-dev-now-ns) 8))))))
           (if (= k 1)
               +wr-exit+
-              (progn (setf (aref s b) errno (wasm-sp cpu) (+ b 1))
+              (progn (setf (aref s b) errno (wasm-sp cpu) (1+ b))
                      +wr-more+))))))

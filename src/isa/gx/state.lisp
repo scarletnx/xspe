@@ -297,7 +297,7 @@
   (let ((pages (gensym "PAGES")) (a (gensym "PA")) (i0 (gensym "I0")) (i1 (gensym "I1")))
     (if (> n 1)
         `(let* ((,pages (fl-host-pages ,g)) (,a ,pa)
-                (,i0 (gx-page-idx ,a)) (,i1 (gx-page-idx (+ ,a ,(- n 1)))))
+                (,i0 (gx-page-idx ,a)) (,i1 (gx-page-idx (+ ,a ,(1- n)))))
            (when (and (< ,i0 +host-pages+) (< ,i1 +host-pages+)
                       (/= (logior (aref ,pages ,i0) (aref ,pages ,i1)) 0))
              (gx-host-write-back ,g ,a ,n)))

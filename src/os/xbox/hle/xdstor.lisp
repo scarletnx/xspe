@@ -219,7 +219,7 @@
                  (declare (type u8 c))
                  (when (= c 0) (return))
                  (setf (aref arr (+ base n)) c)
-                 (setq n (+ n 1)))))
+                 (setq n (1+ n)))))
     nil))
 
 (defun ds-copy-bytes (dst src n)
@@ -359,7 +359,7 @@
       (declare (type u32 head))
       (loop while (< head (aref *dq-n* qi))
             do (ds-exec-entry qi (+ (* qi 256) head))
-               (setq head (+ head 1))))
+               (setq head (1+ head))))
     (setf (aref *dq-n* qi) 0 (aref *dq-busy* qi) 0))
   nil)
 
@@ -381,7 +381,7 @@
   (declare (type u32 qi))
   (let ((cap (aref *dq-cap* qi)))
     (declare (type u32 cap))
-    (when (and (/= cap 0) (>= (aref *dq-n* qi) (floor (+ cap 1) 2)))
+    (when (and (/= cap 0) (>= (aref *dq-n* qi) (floor (1+ cap) 2)))
       (ds-run qi)))
   nil)
 
@@ -472,7 +472,7 @@
                  (setq bytes (+ bytes (aref *dq-bytes* q))
                        done (+ done (aref *dq-reqs* q))
                        failed (+ failed (aref *dq-fail* q)))
-                 (when (/= (aref *dq-busy* q) 0) (setq busy (+ busy 1)))))
+                 (when (/= (aref *dq-busy* q) 0) (setq busy (1+ busy)))))
              (mem-write 64 out-stats bytes :le)
              (mem-write 64 (+ out-stats 8) done :le)
              (mem-write 64 (+ out-stats 16) failed :le)

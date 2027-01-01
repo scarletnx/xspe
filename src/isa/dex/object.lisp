@@ -9,7 +9,7 @@
     (let ((p (dex-free cpu)) (heap (dex-heap cpu)))
       (cond ((logbitp 31 n) (raise :negative-size) 0)
             ((or (> p 16381) (> n (- 16381 p))) (raise :heap) 0)
-            (t (setf (aref heap p) ty (aref heap (+ p 1)) n
+            (t (setf (aref heap p) ty (aref heap (1+ p)) n
                      (dex-free cpu) (wrap 32 (+ p n 3)))
                p)))))
 

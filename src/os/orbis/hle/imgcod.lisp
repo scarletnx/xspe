@@ -57,14 +57,14 @@
 (defun jpd-parse (src n scale info)
   "the frame header of the N-byte JPEG at SRC into the ImageInfo at INFO -> 0 or the error"
   (declare (type u64 src n scale info))
-  (if (or (< n 4) (/= (mem-read 8 src) #xFF) (/= (mem-read 8 (+ src 1)) #xD8))
+  (if (or (< n 4) (/= (mem-read 8 src) #xFF) (/= (mem-read 8 (1+ src)) #xD8))
       +jpd-error-data+
       (let ((off 2) (r 1))
         (declare (type u64 off r))
         (loop while (and (= r 1) (<= (+ off 4) n))
               do (let ((m (mem-read 8 (+ src off 1))))
                    (cond ((or (/= (mem-read 8 (+ src off)) #xFF) (= m #xDA) (= m #xD9)) (setq r +jpd-error-data+))
-                         ((= m #xFF) (setq off (+ off 1)))
+                         ((= m #xFF) (setq off (1+ off)))
                          (t (let ((len (mem-read 16 (+ src off 2) :be)) (seg (+ src off 4)))
                               (cond ((or (< len 2) (> (+ off 2 len) n)) (setq r +jpd-error-data+))
                                     (t (setq off (+ off 2 len))
@@ -75,7 +75,7 @@
 (defun jpd-frame (m seg len scale info)
   "a SOF segment (marker M) at SEG of LEN into INFO -> 0 or the error"
   (declare (type u64 m seg len scale info))
-  (let ((nc (if (< len 8) 0 (mem-read 8 (+ seg 5)))) (h (mem-read 16 (+ seg 1) :be)) (w (mem-read 16 (+ seg 3) :be))
+  (let ((nc (if (< len 8) 0 (mem-read 8 (+ seg 5)))) (h (mem-read 16 (1+ seg) :be)) (w (mem-read 16 (+ seg 3) :be))
         (hmax 1) (vmax 1) (r 0))
     (declare (type u64 hmax vmax r))
     (cond ((or (= nc 0) (< len (+ 8 (* 3 nc))) (= w 0)) +jpd-error-data+)
@@ -139,12 +139,12 @@
 (defun jpd-mean (tmp iw ih x y s)
   "the mean colour (R | G << 8 | B << 16) of the S x S block of output pixel X, Y of the IW x IH RGBA picture at TMP"
   (declare (type u64 tmp iw ih x y s))
-  (let ((x1 (min (* (+ x 1) s) iw)) (y1 (min (* (+ y 1) s) ih)) (r 0) (g 0) (b 0))
+  (let ((x1 (min (* (1+ x) s) iw)) (y1 (min (* (1+ y) s) ih)) (r 0) (g 0) (b 0))
     (declare (type u64 r g b))
     (loop for sy from (* y s) below y1
           do (loop for sx from (* x s) below x1
                    do (let ((p (+ tmp (* 4 (+ (* sy iw) sx)))))
-                        (setq r (+ r (mem-read 8 p)) g (+ g (mem-read 8 (+ p 1))) b (+ b (mem-read 8 (+ p 2)))))))
+                        (setq r (+ r (mem-read 8 p)) g (+ g (mem-read 8 (1+ p))) b (+ b (mem-read 8 (+ p 2)))))))
     (let ((c (* (- x1 (* x s)) (- y1 (* y s)))))
       (logior (floor (+ r (floor c 2)) c) (ash (floor (+ g (floor c 2)) c) 8) (ash (floor (+ b (floor c 2)) c) 16)))))
 (defun jpd-luma (c)
@@ -228,9 +228,9 @@
                                (11 (mem-write 8 (+ d x) (jpd-luma c)))
                                (otherwise          ; a pair a word; an odd width repeats its last pixel
                                 (when (= (logand x 1) 0)
-                                  (let ((q (if (< (+ x 1) w) (jpd-mean tmp iw ih (+ x 1) y scale) c))
+                                  (let ((q (if (< (1+ x) w) (jpd-mean tmp iw ih (1+ x) y scale) c))
                                         (a (+ d (* 2 x))))
-                                    (mem-write 8 a (jpd-luma c)) (mem-write 8 (+ a 1) (jpd-chroma c q 0))
+                                    (mem-write 8 a (jpd-luma c)) (mem-write 8 (1+ a) (jpd-chroma c q 0))
                                     (mem-write 8 (+ a 2) (jpd-luma q)) (mem-write 8 (+ a 3) (jpd-chroma c q 1))))))))))
                      (kmem-free tmp (* 4 iw ih) 0)
                      (when (/= out 0) (dotimes (i 9) (mem-write 32 (+ out (* 4 i)) (mem-read 32 (+ info (* 4 i)) :le) :le)))
@@ -370,7 +370,7 @@
                   (fixed (if (or (= *png-ctype* 4) (= *png-ctype* 6) (/= lib::*png-trns* 0)) 0 1))
                   (need (png-raw-size)) (isize *png-idat-size*))
              (cond ((> w (mem-read 32 (+ h 8) :le)) +pngd-error-work+)
-                   ((or (< pitch (* 4 w)) (> (+ (* pitch (- ht 1)) (* 4 w)) (mem-read 32 (+ p #x14) :le))) +pngd-error-size+)
+                   ((or (< pitch (* 4 w)) (> (+ (* pitch (1- ht)) (* 4 w)) (mem-read 32 (+ p #x14) :le))) +pngd-error-size+)
                    (t (let* ((idat (kmem-alloc (max isize 16) 16)) (raw (if (= idat 0) 0 (kmem-alloc (max need 16) 16)))
                              (r (if (= raw 0)
                                     fmt-e-space
@@ -446,14 +446,14 @@
 (defun pnge-filter-rows (raw rb ht f bpp)
   "the rows at RAW (each a filter byte and RB bytes) filtered by F in place, the last first"
   (declare (type u64 raw rb ht f bpp))
-  (loop for y from (- ht 1) downto 0
-        do (let ((row (+ raw (* y (+ rb 1)) 1)))
-             (mem-write 8 (- row 1) f)
+  (loop for y from (1- ht) downto 0
+        do (let ((row (+ raw (* y (1+ rb)) 1)))
+             (mem-write 8 (1- row) f)
              (when (/= f 0)
-               (loop for i from (- rb 1) downto 0
+               (loop for i from (1- rb) downto 0
                      do (let* ((a (if (>= i bpp) (mem-read 8 (+ row (- i bpp))) 0))
-                               (b (if (> y 0) (mem-read 8 (+ (- row (+ rb 1)) i)) 0))
-                               (c (if (and (> y 0) (>= i bpp)) (mem-read 8 (- (+ row i) (+ rb 1) bpp)) 0))
+                               (b (if (> y 0) (mem-read 8 (+ (- row (1+ rb)) i)) 0))
+                               (c (if (and (> y 0) (>= i bpp)) (mem-read 8 (- (+ row i) (1+ rb) bpp)) 0))
                                (x (mem-read 8 (+ row i))))
                           (mem-write 8 (+ row i)
                                      (logand #xFF (- (+ x 256)
@@ -478,11 +478,11 @@
          (let* ((w (mem-read 32 (+ p #x18) :le)) (ht (mem-read 32 (+ p #x1C) :le)) (pitch (mem-read 32 (+ p #x20) :le))
                 (nc (if (= (mem-read 16 (+ p #x26) :le) 19) 4 3)) (rb (* w nc)) (room (mem-read 32 (+ p #x14) :le)))
            (cond ((or (= w 0) (= ht 0) (> w (mem-read 32 (+ h 8) :le)) (> w 1000000) (> ht 1000000)) +pnge-error-size+)
-                 ((or (> (* (+ rb 1) ht) #x3FFFFFFF) (= room 0) (< pitch (* 4 w)) (/= (logand pitch 3) 0)
+                 ((or (> (* (1+ rb) ht) #x3FFFFFFF) (= room 0) (< pitch (* 4 w)) (/= (logand pitch 3) 0)
                       (> (* pitch ht) (mem-read 32 (+ p #x10) :le)))
                   +pnge-error-size+)
                  (t
-                  (let ((raw (kmem-alloc (* (+ rb 1) ht) 16)) (src (mem-read 64 p :le)) (png (mem-read 64 (+ p 8) :le))
+                  (let ((raw (kmem-alloc (* (1+ rb) ht) 16)) (src (mem-read 64 p :le)) (png (mem-read 64 (+ p 8) :le))
                         (bgr (= (mem-read 16 (+ p #x24) :le) 1)) (ft (mem-read 16 (+ p #x2C) :le)))
                     (if (= raw 0)
                         +pnge-error-fatal+
@@ -490,9 +490,9 @@
                           (declare (type u64 size))
                           (dotimes (y ht)
                             (dotimes (x w)
-                              (let ((s (+ src (* y pitch) (* 4 x))) (d (+ raw (* y (+ rb 1)) 1 (* nc x))))
+                              (let ((s (+ src (* y pitch) (* 4 x))) (d (+ raw (* y (1+ rb)) 1 (* nc x))))
                                 (mem-write 8 d (mem-read 8 (+ s (if bgr 2 0))))
-                                (mem-write 8 (+ d 1) (mem-read 8 (+ s 1)))
+                                (mem-write 8 (1+ d) (mem-read 8 (1+ s)))
                                 (mem-write 8 (+ d 2) (mem-read 8 (+ s (if bgr 0 2))))
                                 (when (= nc 4) (mem-write 8 (+ d 3) (mem-read 8 (+ s 3)))))))
                           (pnge-filter-rows raw rb ht (case ft (1 1) (2 2) (4 3) (8 4) (otherwise 0)) nc)
@@ -502,12 +502,12 @@
                             (mem-write 8 (+ png 24) 8) (mem-write 8 (+ png 25) (if (= nc 4) 6 2))
                             (mem-write 8 (+ png 26) 0) (mem-write 8 (+ png 27) 0) (mem-write 8 (+ png 28) 0)
                             (pnge-chunk (+ png 8) #x49484452 13)
-                            (let ((z (zlib-deflate (wrap 32 raw) (wrap 32 (* (+ rb 1) ht)) (wrap 32 (+ png 41)) (wrap 32 (- room 57)))))
+                            (let ((z (zlib-deflate (wrap 32 raw) (wrap 32 (* (1+ rb) ht)) (wrap 32 (+ png 41)) (wrap 32 (- room 57)))))
                               (when (/= z 0)
                                 (pnge-chunk (+ png 33) #x49444154 z)
                                 (pnge-chunk (+ png 45 z) #x49454E44 0)
                                 (setq size (+ 57 z)))))
-                          (kmem-free raw (* (+ rb 1) ht) 0)
+                          (kmem-free raw (* (1+ rb) ht) 0)
                           (when (/= out 0)
                             (mem-write 32 out size :le)
                             (mem-write 32 (+ out 4) (if (= size 0) 0 ht) :le))

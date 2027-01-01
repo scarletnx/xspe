@@ -78,7 +78,7 @@
   (cond ((< reg #x10) (pica-input-ref cpu reg))
         ((< reg #x20) (pica-temp-ref cpu (- reg #x10)))
         ((= addr 0) (pica-unif-ref cpu (- reg #x20)))
-        (t (let ((index (pica-addr-index +pica-addr-min+ +pica-addr-max+ (- reg #x20) (aref (pica-addr cpu) (- addr 1)))))
+        (t (let ((index (pica-addr-index +pica-addr-min+ +pica-addr-max+ (- reg #x20) (aref (pica-addr cpu) (1- addr)))))
              (declare (type u32 index))
              (if (>= index +pica-uniforms+)
                  (vec4-splat (fconst :f32 1.0))

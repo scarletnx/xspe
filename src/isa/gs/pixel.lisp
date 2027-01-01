@@ -402,7 +402,7 @@
     (setq triangle (<= 3 kind 5) sprite (= kind 6) line (<= 1 kind 2))
     (macrolet ((stage (name value)
                  `(setf (aref *gs-pixel-program* n) (logior ,(insn-match (find-insn 'gs-pixel name)) (the (unsigned-byte 64) ,value))
-                        n (+ n 1)))
+                        n (1+ n)))
                (texel (k)
                  `(progn (stage ,(intern (format nil "CLAMP~D" k) :isa.gs) (greg clamp ctx))
                          (if (= (gsm-owned g) 1) (stage texel-before tex0) (stage texel tex0))

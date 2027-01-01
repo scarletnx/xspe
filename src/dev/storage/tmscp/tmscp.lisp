@@ -104,7 +104,7 @@
 
 (defun tq-rd16 (c pa)
   (declare (type tmscp c) (type u64 pa))
-  (logior (tmscp-dma-read8 c pa) (ash (tmscp-dma-read8 c (+ pa 1)) 8)))
+  (logior (tmscp-dma-read8 c pa) (ash (tmscp-dma-read8 c (1+ pa)) 8)))
 
 (defun tq-rd32 (c pa)
   (declare (type tmscp c) (type u64 pa))
@@ -113,7 +113,7 @@
 (defun tq-wr16 (c pa v)
   (declare (type tmscp c) (type u64 pa) (type u32 v))
   (tmscp-dma-write8 c pa (logand v #xFF))
-  (tmscp-dma-write8 c (+ pa 1) (ldb (byte 8 8) v))
+  (tmscp-dma-write8 c (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun tq-wr32 (c pa v)
@@ -141,21 +141,21 @@
 (defun tq-tap-rd32 (m ea pos)
   (declare (type blk m) (type u32 ea) (type u64 pos))
   (logior (tq-tap-rd8 m ea pos)
-          (ash (tq-tap-rd8 m ea (+ pos 1)) 8)
+          (ash (tq-tap-rd8 m ea (1+ pos)) 8)
           (ash (tq-tap-rd8 m ea (+ pos 2)) 16)
           (ash (tq-tap-rd8 m ea (+ pos 3)) 24)))
 
 (defun tq-tap-wr32 (m ea pos v)
   (declare (type blk m) (type u32 ea v) (type u64 pos))
   (tq-tap-wr8 m ea pos (logand v #xFF))
-  (tq-tap-wr8 m ea (+ pos 1) (ldb (byte 8 8) v))
+  (tq-tap-wr8 m ea (1+ pos) (ldb (byte 8 8) v))
   (tq-tap-wr8 m ea (+ pos 2) (ldb (byte 8 16) v))
   (tq-tap-wr8 m ea (+ pos 3) (ldb (byte 8 24) v))
   nil)
 
 (defun tq-even (n)
   (declare (type u32 n))
-  (logand (+ n 1) #xFFFFFFFE))
+  (logand (1+ n) #xFFFFFFFE))
 
 ;;; ---- Unit Helpers ---------------------------------------------------------------------------
 
@@ -245,7 +245,7 @@
           (tq-wr16 c (- rpa 4) len)
           (tq-wr16 c (- rpa 2) 0))
         (tq-wr32 c desc-pa (logior (logand desc #x3FFFFFFF) #x40000000))
-        (setf (tmscp-rsp-idx c) (if (< (+ idx 1) (tmscp-rsp-len c)) (+ idx 1) 0))
+        (setf (tmscp-rsp-idx c) (if (< (1+ idx) (tmscp-rsp-len c)) (1+ idx) 0))
         (tq-raise-irq c))))
   nil)
 
@@ -371,12 +371,12 @@
                     (declare (type u32 trl))
                     (if (= trl +tap-tm+)
                         (progn (setf (aref (tmscp-pos c) unit) (- p 4))
-                               (setq rem (- rem 1))
+                               (setq rem (1- rem))
                                (when (/= (logand mods +md-obj+) 0) (setq sts +st-tmk+) (return)))
                         (let ((step (+ 4 (tq-even (min (logand trl #x00FFFFFF) +tap-max-rec+)) 4)))
                           (declare (type u32 step))
                           (setf (aref (tmscp-pos c) unit) (if (>= p step) (- p step) 0))
-                          (when (/= (logand mods +md-obj+) 0) (setq rem (- rem 1))))))))))
+                          (when (/= (logand mods +md-obj+) 0) (setq rem (1- rem))))))))))
            (t
             (let ((rem (if (/= (logand mods +md-obj+) 0) bcnt tm-cnt)))
               (declare (type u32 rem))
@@ -387,14 +387,14 @@
                   (cond
                     ((= hdr +tap-tm+)
                      (setf (aref (tmscp-pos c) unit) (+ p 4))
-                     (setq rem (- rem 1))
+                     (setq rem (1- rem))
                      (when (/= (logand mods +md-obj+) 0) (setq sts +st-tmk+) (return)))
                     ((= hdr +tap-eom+) (setq sts +st-eom+) (return))
                     (t
                      (let ((rlen (min (logand hdr #x00FFFFFF) +tap-max-rec+)))
                        (declare (type u32 rlen))
                        (setf (aref (tmscp-pos c) unit) (+ p 4 (tq-even rlen) 4))
-                       (when (/= (logand mods +md-obj+) 0) (setq rem (- rem 1)))))))))))))
+                       (when (/= (logand mods +md-obj+) 0) (setq rem (1- rem)))))))))))))
       (t
        (dev-refuse c +rf-op+ "tmscp: unsupported opcode " (hex op 2))
        (setq sts +st-cmd+ rsp-len 12)))
@@ -420,7 +420,7 @@
           (let ((pkt-pa (logand desc #x3FFFFE)))
             (declare (type u64 pkt-pa))
             (tq-wr32 c desc-pa (logior (logand desc #x3FFFFFFF) #x40000000))
-            (setf (tmscp-cmd-idx c) (if (< (+ idx 1) (tmscp-cmd-len c)) (+ idx 1) 0))
+            (setf (tmscp-cmd-idx c) (if (< (1+ idx) (tmscp-cmd-len c)) (1+ idx) 0))
             (tq-exec-cmd c pkt-pa))))))
   nil)
 

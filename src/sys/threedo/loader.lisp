@@ -23,7 +23,7 @@
   (declare (type u32 buf size))
   (and (>= size 132)
        (= (mem-read 8 buf) #x01)
-       (= (mem-read 8 (+ buf 1)) #x5A)
+       (= (mem-read 8 (1+ buf)) #x5A)
        (= (mem-read 8 (+ buf 2)) #x5A)
        (= (mem-read 8 (+ buf 3)) #x5A)
        (= (mem-read 8 (+ buf 4)) #x5A)

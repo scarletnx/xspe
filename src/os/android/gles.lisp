@@ -282,7 +282,7 @@
                 (aref *egl-surf-w* s) w
                 (aref *egl-surf-h* s) h
                 (aref *egl-surf-va* s) va)
-          (return (+ s 1)))))))
+          (return (1+ s)))))))
 
 ;; ---- Vertex attribute resolution & triangle emission ----
 
@@ -296,7 +296,7 @@
          (step (if (> st 0) st (* (max 1 sz) 4))))
     (declare (type u32 buf sz st step) (type u64 ptr))
     (if (and (>= buf 1) (<= buf +gles-max-bufs+))
-        (let ((bva (aref *gl-buf-va* (- buf 1))))
+        (let ((bva (aref *gl-buf-va* (1- buf))))
           (declare (type u64 bva))
           (if (= bva 0) 0 (+ bva ptr (* (wrap 64 vert-idx) step))))
         (if (= ptr 0) 0 (+ ptr (* (wrap 64 vert-idx) step))))))
@@ -382,7 +382,7 @@
            (dotimes (ti ntris)
              (let* ((k (* ti 3))
                     (i0 (if (/= indexed 0) (gl-read-index ibase idx-type k) (+ first k)))
-                    (i1 (if (/= indexed 0) (gl-read-index ibase idx-type (+ k 1)) (+ first k 1)))
+                    (i1 (if (/= indexed 0) (gl-read-index ibase idx-type (1+ k)) (+ first k 1)))
                     (i2 (if (/= indexed 0) (gl-read-index ibase idx-type (+ k 2)) (+ first k 2))))
                (declare (type u32 k i0 i1 i2))
                (gl-emit-tri-indices sva sw sh i0 i1 i2)))))
@@ -391,7 +391,7 @@
            (declare (type u32 ntris))
            (dotimes (ti ntris)
              (let ((i0 (if (/= indexed 0) (gl-read-index ibase idx-type ti) (+ first ti)))
-                   (i1 (if (/= indexed 0) (gl-read-index ibase idx-type (+ ti 1)) (+ first ti 1)))
+                   (i1 (if (/= indexed 0) (gl-read-index ibase idx-type (1+ ti)) (+ first ti 1)))
                    (i2 (if (/= indexed 0) (gl-read-index ibase idx-type (+ ti 2)) (+ first ti 2))))
                (declare (type u32 i0 i1 i2))
                (gl-emit-tri-indices sva sw sh i0 i1 i2)))))
@@ -400,7 +400,7 @@
                (i0 (if (/= indexed 0) (gl-read-index ibase idx-type 0) first)))
            (declare (type u32 ntris i0))
            (dotimes (ti ntris)
-             (let ((i1 (if (/= indexed 0) (gl-read-index ibase idx-type (+ ti 1)) (+ first ti 1)))
+             (let ((i1 (if (/= indexed 0) (gl-read-index ibase idx-type (1+ ti)) (+ first ti 1)))
                    (i2 (if (/= indexed 0) (gl-read-index ibase idx-type (+ ti 2)) (+ first ti 2))))
                (declare (type u32 i1 i2))
                (gl-emit-tri-indices sva sw sh i0 i1 i2))))))))
@@ -450,10 +450,10 @@
      ;; eglSwapBuffers(dpy=a0, surface=a1) -> publish surface to host presenter
      (let ((sh (if (and (>= a1 1) (<= a1 +gles-max-surfs+)) (wrap 32 a1) *egl-cur-surf*)))
        (declare (type u32 sh))
-       (when (or (< sh 1) (> sh +gles-max-surfs+) (= (aref *egl-surf-used* (- sh 1)) 0))
+       (when (or (< sh 1) (> sh +gles-max-surfs+) (= (aref *egl-surf-used* (1- sh)) 0))
          (setq *egl-last-err* +egl-bad-surface+)
          (return-from android-gles-call +egl-false+))
-       (let ((s (- sh 1)))
+       (let ((s (1- sh)))
          (declare (type u32 s))
          (setq *fb-addr* (aref *egl-surf-va* s)
                *fb-w* (aref *egl-surf-w* s)
@@ -598,7 +598,7 @@
              (dotimes (i +gles-max-bufs+)
                (when (= (aref *gl-buf-used* i) 0)
                  (setf (aref *gl-buf-used* i) 1 (aref *gl-buf-va* i) 0 (aref *gl-buf-sz* i) 0)
-                 (setq id (+ i 1))
+                 (setq id (1+ i))
                  (return)))
              (wmem-write 32 (+ a1 (* k 4)) id)))))
      0)
@@ -615,7 +615,7 @@
             (sz (min a1 #x01000000)))
        (declare (type u32 tgt buf) (type u64 sz))
        (when (and (>= buf 1) (<= buf +gles-max-bufs+) (> sz 0))
-         (let* ((idx (- buf 1))
+         (let* ((idx (1- buf))
                 (va (android-malloc sz)))
            (declare (type u32 idx) (type u64 va))
            (when (/= va 0)
@@ -631,7 +631,7 @@
             (buf (if (= tgt +gl-element-array-buffer+) *gl-elem-buf* *gl-array-buf*)))
        (declare (type u32 tgt buf))
        (when (and (>= buf 1) (<= buf +gles-max-bufs+) (/= a3 0))
-         (let* ((idx (- buf 1))
+         (let* ((idx (1- buf))
                 (va (aref *gl-buf-va* idx))
                 (bsz (aref *gl-buf-sz* idx)))
            (declare (type u32 idx) (type u64 va bsz))
@@ -645,7 +645,7 @@
          (let ((id (wmem-read 32 (+ a1 (* k 4)))))
            (declare (type u32 id))
            (when (and (>= id 1) (<= id +gles-max-bufs+))
-             (let ((idx (- id 1)))
+             (let ((idx (1- id)))
                (declare (type u32 idx))
                (when (/= (aref *gl-buf-va* idx) 0) (android-free (aref *gl-buf-va* idx)))
                (setf (aref *gl-buf-used* idx) 0 (aref *gl-buf-va* idx) 0 (aref *gl-buf-sz* idx) 0))))))
@@ -658,7 +658,7 @@
            (dotimes (i +gles-max-vaos+)
              (when (= (aref *gl-vao-used* i) 0)
                (setf (aref *gl-vao-used* i) 1)
-               (setq id (+ i 1))
+               (setq id (1+ i))
                (return)))
            (wmem-write 32 (+ a1 (* k 4)) id))))
      0)
@@ -671,7 +671,7 @@
          (let ((id (wmem-read 32 (+ a1 (* k 4)))))
            (declare (type u32 id))
            (when (and (>= id 1) (<= id +gles-max-vaos+))
-             (setf (aref *gl-vao-used* (- id 1)) 0)))))
+             (setf (aref *gl-vao-used* (1- id)) 0)))))
      0)
     (#.+gl-create-shader+
      (dotimes (i +gles-max-shaders+ 0)
@@ -680,7 +680,7 @@
                (aref *gl-sh-type* i) (wrap 32 a0)
                (aref *gl-sh-src* i) 0
                (aref *gl-sh-ok* i) 0)
-         (return (+ i 1)))))
+         (return (1+ i)))))
     (#.+gl-shader-source+
      (when (and (>= a0 1) (<= a0 +gles-max-shaders+) (> a1 0) (/= a2 0))
        (setf (aref *gl-sh-src* (wrap 32 (- a0 1))) 1))
@@ -711,7 +711,7 @@
          (setf (aref *gl-prog-used* i) 1
                (aref *gl-prog-att* i) 0
                (aref *gl-prog-ok* i) 0)
-         (return (+ i 1)))))
+         (return (1+ i)))))
     (#.+gl-attach-shader+
      (when (and (>= a0 1) (<= a0 +gles-max-progs+))
        (let ((idx (wrap 32 (- a0 1))))
@@ -800,7 +800,7 @@
              (let ((gy (+ ry row)))
                (declare (type u32 gy))
                (when (< gy sh)
-                 (let ((sy (- (- sh 1) gy)))
+                 (let ((sy (- (1- sh) gy)))
                    (declare (type u32 sy))
                    (dotimes (col rw)
                      (let ((gx (+ rx col)))

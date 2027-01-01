@@ -102,7 +102,7 @@
 ;; XeImageFileName: an ANSI_STRING [NXDK] naming the image that runs
 (defkdata "XeImageFileName" (a)
   (let ((n (put-literal +image-name+ "\\Device\\CdRom0\\default.xbe")))
-    (wr16 a n) (wr16 (+ a 2) (+ n 1)) (wr32 (+ a 4) +image-name+)
+    (wr16 a n) (wr16 (+ a 2) (1+ n)) (wr32 (+ a 4) +image-name+)
     (wr8 (+ +image-name+ n) 0)))
 ;; the object types: OBJECT_TYPE records the program passes back to the kernel by address
 ;; (ObReferenceObjectByHandle); their contents are the kernel's own, here a tag (ASCII) at 0

@@ -211,7 +211,7 @@
   (let ((idx (ge-bone-idx cpu)))
     (when (< idx +ge-bone-floats+)
       (setf (aref (ge-bone-mtx cpu) idx) data
-            (ge-bone-idx cpu) (+ idx 1)))))
+            (ge-bone-idx cpu) (1+ idx)))))
 
 (defge morph-weight0 +ge-cmd-morph-weight0+ ((weight 0 24))
   "2Ch MORPH_WEIGHT0: float24 morph target 0 weight ([PSPSDK] sceGuMorphWeight.c)")
@@ -246,7 +246,7 @@
   (let ((idx (ge-world-idx cpu)))
     (when (< idx +ge-world-floats+)
       (setf (aref (ge-world-mtx cpu) idx) data
-            (ge-world-idx cpu) (+ idx 1)))))
+            (ge-world-idx cpu) (1+ idx)))))
 
 (defge view-matrix-number +ge-cmd-view-matrix-number+ ((index 0 4))
   "3Ch VIEW_MATRIX_NUMBER: view matrix write index (0..11, [PSPSDK] sceGuSetMatrix.c)"
@@ -257,7 +257,7 @@
   (let ((idx (ge-view-idx cpu)))
     (when (< idx +ge-view-floats+)
       (setf (aref (ge-view-mtx cpu) idx) data
-            (ge-view-idx cpu) (+ idx 1)))))
+            (ge-view-idx cpu) (1+ idx)))))
 
 (defge proj-matrix-number +ge-cmd-proj-matrix-number+ ((index 0 4))
   "3Eh PROJ_MATRIX_NUMBER: projection matrix write index (0..15, [PSPSDK] sceGuSetMatrix.c)"
@@ -267,7 +267,7 @@
   "3Fh PROJ_MATRIX_DATA: float24 projection 4x4 matrix element; wraps mod 16 ([PSPSDK] sceGuSetMatrix.c, [PSPAUTOTESTS] get.expected)"
   (let ((idx (logand (ge-proj-idx cpu) 15)))
     (setf (aref (ge-proj-mtx cpu) idx) data
-          (ge-proj-idx cpu) (logand (+ idx 1) 15))))
+          (ge-proj-idx cpu) (logand (1+ idx) 15))))
 
 (defge tgen-matrix-number +ge-cmd-tgen-matrix-number+ ((index 0 4))
   "40h TGEN_MATRIX_NUMBER: texture matrix write index (0..11, [PSPSDK] sceGuSetMatrix.c)"
@@ -278,7 +278,7 @@
   (let ((idx (ge-tgen-idx cpu)))
     (when (< idx +ge-tgen-floats+)
       (setf (aref (ge-tgen-mtx cpu) idx) data
-            (ge-tgen-idx cpu) (+ idx 1)))))
+            (ge-tgen-idx cpu) (1+ idx)))))
 
 ;;; ---- Viewport, texture coordinate transform, and screen offset (42h - 4Dh) --------------
 

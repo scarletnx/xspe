@@ -67,7 +67,7 @@
   "Count R (and R + 1 when WIDE-P) in the program's register use."
   (declare (type u32 r wide-p))
   (when (< r +sass-max-regs+)
-    (let ((hi (if (/= wide-p 0) (+ r 1) r)))
+    (let ((hi (if (/= wide-p 0) (1+ r) r)))
       (declare (type u32 hi))
       (when (> hi *sass-max-gpr*) (setq *sass-max-gpr* hi))))
   0)
@@ -76,7 +76,7 @@
   (declare (type u32 r wide-p))
   (the u32 (if (and (< r 255)
                     (or (/= (aref *sass-reg-bar* r) 0)
-                        (and (/= wide-p 0) (< (+ r 1) 255) (/= (aref *sass-reg-bar* (+ r 1)) 0))))
+                        (and (/= wide-p 0) (< (1+ r) 255) (/= (aref *sass-reg-bar* (1+ r)) 0))))
                1 0)))
 
 (defun sass-pred-waits-p (p)
@@ -102,8 +102,8 @@
   (declare (type u32 rd wide-p))
   (when (< rd 255)
     (setf (aref *sass-reg-bar* rd) 1)
-    (when (and (/= wide-p 0) (< (+ rd 1) 255))
-      (setf (aref *sass-reg-bar* (+ rd 1)) 1))
+    (when (and (/= wide-p 0) (< (1+ rd) 255))
+      (setf (aref *sass-reg-bar* (1+ rd)) 1))
     (setq *sass-wr-pending* 1))
   0)
 

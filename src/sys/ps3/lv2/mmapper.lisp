@@ -172,7 +172,7 @@
     (declare (type (unsigned-byte 32) size need cnt base avail))
     (dotimes (i cnt)
       (when (= (aref (lib:arena-used *user-arena*) i) 0)
-        (setq avail (+ avail 1))))
+        (setq avail (1+ avail))))
     (when (< avail need)
       (lib:say 1 "mmapper: cannot stash " (udec (ash size -10)) " KiB for unmapped object " (hex (obj-id s) 8)
                ": only " (udec (ash avail 6)) " KiB free in user arena")
@@ -182,15 +182,15 @@
     (let ((head 0) (k need) (g cnt))
       (declare (type (unsigned-byte 32) head k g))
       (loop while (and (> k 0) (> g 0)) do
-        (setq g (- g 1))
+        (setq g (1- g))
         (when (= (aref (lib:arena-used *user-arena*) g) 0)
-          (setq k (- k 1))
+          (setq k (1- k))
           (lib:guest-move (+ base (ash g 16)) (+ addr (ash k 16)) #x10000)
           (setf (aref (lib:arena-used *user-arena*) g) 1
                 (aref (lib:arena-len *user-arena*) g) 1
                 (aref *user-page-cont* g) mm-stash-tag
                 (aref *mm-stash-next* g) (wrap 16 head))
-          (setq head (+ g 1))))
+          (setq head (1+ g))))
       (setf (mem-stash s) head)
       (setq *mm-stash-bytes* (wrap 32 (+ *mm-stash-bytes* size)))))
   nil)
@@ -203,7 +203,7 @@
     (declare (type (unsigned-byte 32) p size))
     (when (/= p 0)
       (loop while (/= p 0) do
-        (let* ((g (- p 1))
+        (let* ((g (1- p))
                (nxt (aref *mm-stash-next* g)))
           (declare (type (unsigned-byte 32) g nxt))
           (setf (aref *mm-stash-next* g) 0
@@ -227,13 +227,13 @@
           (let ((prev 0) (p (wrap 32 (mem-stash s))))
             (declare (type (unsigned-byte 32) prev p))
             (loop while (/= p 0) do
-              (let* ((g (- p 1))
+              (let* ((g (1- p))
                      (nxt (aref *mm-stash-next* g)))
                 (declare (type (unsigned-byte 32) g nxt))
-                (loop while (and (> hi 0) (/= (aref (lib:arena-used *user-arena*) (- hi 1)) 0)) do
-                  (setq hi (- hi 1)))
-                (cond ((and (> hi 0) (> (- hi 1) g))
-                       (let ((dst (- hi 1)))
+                (loop while (and (> hi 0) (/= (aref (lib:arena-used *user-arena*) (1- hi)) 0)) do
+                  (setq hi (1- hi)))
+                (cond ((and (> hi 0) (> (1- hi) g))
+                       (let ((dst (1- hi)))
                          (declare (type (unsigned-byte 32) dst))
                          (lib:guest-move (+ base (ash dst 16)) (+ base (ash g 16)) #x10000)
                          (setf (aref (lib:arena-used *user-arena*) dst) 1
@@ -245,9 +245,9 @@
                                (aref *user-page-cont* g) 0
                                (aref *mm-stash-next* g) 0)
                          (if (= prev 0)
-                             (setf (mem-stash s) (+ dst 1))
-                             (setf (aref *mm-stash-next* (- prev 1)) (wrap 16 (+ dst 1))))
-                         (setq prev (+ dst 1))
+                             (setf (mem-stash s) (1+ dst))
+                             (setf (aref *mm-stash-next* (1- prev)) (wrap 16 (1+ dst))))
+                         (setq prev (1+ dst))
                          (setq hi dst)))
                       (t
                        (setq prev p)))
@@ -267,7 +267,7 @@
               (off 0))
           (declare (type (unsigned-byte 32) base off))
           (loop while (/= p 0) do
-            (let* ((g (- p 1))
+            (let* ((g (1- p))
                    (nxt (aref *mm-stash-next* g)))
               (declare (type (unsigned-byte 32) g nxt))
               (lib:guest-move (+ addr off) (+ base (ash g 16)) #x10000)
@@ -375,7 +375,7 @@
                         (return-from mm-alloc-shm cell_esrch)))))
              (if (= cont 0)
                  (when (> size (user-memory-free)) (return-from mm-alloc-shm cell_enomem))
-                 (let ((cs (- cont 1)))
+                 (let ((cs (1- cont)))
                    (when (> size (- (mc-size cs) (mc-used cs))) (return-from mm-alloc-shm cell_enomem))))
              (obj-create obj-mem 0 mem-id
                (setf (mem-size slot) size (mem-align slot) align
@@ -383,7 +383,7 @@
                      (aref *obj-key* slot) (if (= ipc-key sys_mmapper_no_shm_key) 0 ipc-key))
                (if (= cont 0)
                    (setq *mm-used* (+ *mm-used* size))
-                   (let ((cs (- cont 1)))
+                   (let ((cs (1- cont)))
                      (setf (mc-used cs) (+ (mc-used cs) size))))))))))
 
 (defun mm-ext-entries-check (entries entry-count flags)
@@ -420,7 +420,7 @@
   (let ((s (obj-find cid obj-mcont)))
     (cond ((/= (logand flags #xC000) 0) cell_einval)
           ((= s obj-max) cell_esrch)
-          (t (mm-alloc-shm ipc-key size flags (+ s 1) 1 mem-id)))))
+          (t (mm-alloc-shm ipc-key size flags (1+ s) 1 mem-id)))))
 
 (deflv2 328 "sys_mmapper_allocate_shared_memory_from_container_ext"
     ((ipc-key u64) (size u64) (flags u64) (cid u32) (entries u32) (entry-count s32) (mem-id u32))
@@ -430,7 +430,7 @@
           (t (let ((ec (mm-ext-entries-check entries entry-count flags)))
                (if (/= ec cell_ok)
                    ec
-                   (mm-alloc-shm ipc-key size flags (+ s 1) 1 mem-id)))))))
+                   (mm-alloc-shm ipc-key size flags (1+ s) 1 mem-id)))))))
 
 (deflv2 "sys_mmapper_free_shared_memory" ; mem-id
   (let ((s (obj-find mem-id obj-mem)))
@@ -440,7 +440,7 @@
              (let ((cont (aref *obj-attr* s)))
                (if (= cont 0)
                    (setq *mm-used* (- *mm-used* (mem-size s)))
-                   (let ((cs (- cont 1)))
+                   (let ((cs (1- cont)))
                      (setf (mc-used cs) (- (mc-used cs) (mem-size s))))))
              (obj-delete s)
              cell_ok))))
@@ -552,7 +552,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (i obj-max n)
-      (when (= (aref *obj-kind* i) obj-mcont) (setq n (+ n 1))))))
+      (when (= (aref *obj-kind* i) obj-mcont) (setq n (1+ n))))))
 
 (deflv2 324 "sys_memory_container_create" ((cid u32) (size u64))
   (let ((size (logand size #xFFFFFFFFFFF00000)))
@@ -617,7 +617,7 @@
           ((= s obj-max) cell_esrch)
           ((> size (- (mc-size s) (mc-used s))) cell_enomem)
           ((= alloc-addr 0) cell_efault)
-          (t (let ((r (user-memory-take size align (+ s 1) alloc-addr)))
+          (t (let ((r (user-memory-take size align (1+ s) alloc-addr)))
                (when (= r cell_ok)
                  (setf (mc-used s) (+ (mc-used s) size))
                  (setq *mc-alloc* (+ *mc-alloc* size)))
@@ -637,7 +637,7 @@
                     (t (dotimes (k (ash n -16))
                          (setf (aref *user-page-1m* (+ g k)) 0 (aref *user-page-cont* (+ g k)) 0))
                        (when (/= cont 0)
-                         (setf (mc-used (- cont 1)) (- (mc-used (- cont 1)) n))
+                         (setf (mc-used (1- cont)) (- (mc-used (1- cont)) n))
                          (setq *mc-alloc* (- *mc-alloc* n)))
                        cell_ok)))))))
 
@@ -680,7 +680,7 @@
     (cond ((< n prog-segments-max)
            (setf (aref *prog-segment-from* n) from (aref *prog-segment-last* n) last
                  (aref *prog-segment-filesz* n) fsz (aref *prog-segment-flags* n) flags
-                 *prog-segments* (+ n 1)))
+                 *prog-segments* (1+ n)))
           (t (lib:say 1 "lv2: the executable has more than " (udec prog-segments-max) " segments: the one at " (hex from 8) " is not kept"))))
   nil)
 

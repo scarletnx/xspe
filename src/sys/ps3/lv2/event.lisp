@@ -106,7 +106,7 @@
              (sputhr-eq-cancel s)
              ;; ports and timers connected to it are disconnected
              (dotimes (i obj-max)
-               (when (and (= (aref *obj-kind* i) obj-eport) (= (ep-queue i) (+ s 1)))
+               (when (and (= (aref *obj-kind* i) obj-eport) (= (ep-queue i) (1+ s)))
                  (setf (ep-queue i) 0)))
              (timer-disconnect-queue s)
              (arena-free *sys-arena* (ldb (byte 32 0) (eq-ring s)))
@@ -134,7 +134,7 @@
           (t (loop while (and (< n size) (> (eq-count s) 0)) do
                (guest-copy (+ event-array (* n (guest-sizeof sys-event))) (eq-entry s 0) (guest-sizeof sys-event))
                (eq-pop s)
-               (setq n (+ n 1)))
+               (setq n (1+ n)))
              (mem-write 32 number n)
              cell_ok))))
 
@@ -160,14 +160,14 @@
     (cond ((or (= s obj-max) (= q obj-max)) cell_esrch)
           ((/= (aref *obj-attr* s) sys_event_port_local) cell_einval)
           ((/= (ep-queue s) 0) cell_eisconn)
-          (t (setf (ep-queue s) (+ q 1)) cell_ok))))
+          (t (setf (ep-queue s) (1+ q)) cell_ok))))
 
 (deflv2 140 "sys_event_port_connect_ipc" ((eport-id u32) (key u64))
   (let ((s (obj-find eport-id obj-eport)) (q (eq-find-key key)))
     (cond ((or (= s obj-max) (= q obj-max)) cell_esrch)
           ((/= (aref *obj-attr* s) sys_event_port_ipc) cell_einval)
           ((/= (ep-queue s) 0) cell_eisconn)
-          (t (setf (ep-queue s) (+ q 1)) cell_ok))))
+          (t (setf (ep-queue s) (1+ q)) cell_ok))))
 
 (deflv2 137 "sys_event_port_disconnect" ((eport-id u32))
   (let ((s (obj-find eport-id obj-eport)))

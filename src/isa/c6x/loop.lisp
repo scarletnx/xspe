@@ -33,16 +33,16 @@
           (c6x-lp-delay cpu) 0 (c6x-lp-kr cpu) 0 (c6x-lp-wait cpu) 0 (c6x-lp-rl cpu) 0
           (c6x-lp-intd cpu) 0 (c6x-lp-off cpu) 0
           (c6x-lp-act cpu) (if (and (= kind 1) (= ilc 0)) 2 1))
-    (when (and (= kind 1) (/= ilc 0)) (set-reg cr +cr-ilc+ (- ilc 1)))
+    (when (and (= kind 1) (/= ilc 0)) (set-reg cr +cr-ilc+ (1- ilc)))
     0))
 
 ;; The condition says whether the loop is reloaded, or for SPLOOPW goes on: it does not
 ;; predicate the instruction.
-(defc6x sploop.nfu (:doc "[cond] sploop ii" :always (mcall sploop-start 1 (+ cstb 1) creg z)))
-(defc6x sploopd.nfu (:doc "[cond] sploopd ii" :always (mcall sploop-start 2 (+ cstb 1) creg z)))
+(defc6x sploop.nfu (:doc "[cond] sploop ii" :always (mcall sploop-start 1 (1+ cstb) creg z)))
+(defc6x sploopd.nfu (:doc "[cond] sploopd ii" :always (mcall sploop-start 2 (1+ cstb) creg z)))
 (defc6x sploopw.nfu (:doc "[cond] sploopw ii"
                      :always (progn (when (= creg 0) (raise :illegal))
-                                    (mcall sploop-start 3 (+ cstb 1) creg z))))
+                                    (mcall sploop-start 3 (1+ cstb) creg z))))
 
 (defun c6x-fetch-delay (ii field)
   "FSTG * II + FCYC of SPKERNEL's field: the stage from its high end, bits reversed (table 3-29)."
@@ -51,7 +51,7 @@
     (declare (type (unsigned-byte 32) bits stage i))
     (loop while (< i (- 6 bits)) do
       (setq stage (logior stage (ash (logand (ash field (- (- 5 i))) 1) i))
-            i (+ i 1)))
+            i (1+ i)))
     (wrap 32 (+ (* stage ii) (logand field (- (ash 1 bits) 1))))))
 
 (defun c6x-kernel (cpu delay reload)
@@ -114,7 +114,7 @@
           (c6x-lp-live cpu) 0 (c6x-lp-lbc cpu) 0
           (c6x-lp-fill cpu) 2 (c6x-lp-fc cpu) 0 (c6x-lp-into cpu) 0
           (c6x-lp-wait cpu) 0 (c6x-lp-rl cpu) 0 (c6x-lp-off cpu) 0)
-    (when (/= rilc 0) (set-reg cr +cr-ilc+ (- rilc 1)))
+    (when (/= rilc 0) (set-reg cr +cr-ilc+ (1- rilc)))
     (when (and (>= age 1) (<= age 3)) (mcall loop-fault))
     0))
 
@@ -157,7 +157,7 @@
             (/= (mcall pending-interrupt) 0))
        (c6x-loop-drain cpu)
        (setf (c6x-lp-intd cpu) 1))
-      ((= while 0) (set-reg cr +cr-ilc+ (- ilc 1))))
+      ((= while 0) (set-reg cr +cr-ilc+ (1- ilc))))
     0))
 
 (defc6xfn loop-drained ()

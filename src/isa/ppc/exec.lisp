@@ -51,4 +51,4 @@
     (loop
       (when (or (= (ppu-pc cpu) stop) (/= (ppu-exc cpu) 0) (>= n max)) (return n))
       (ppu-step cpu)
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))

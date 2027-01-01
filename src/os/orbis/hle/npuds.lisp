@@ -78,7 +78,7 @@
   (declare (type u64 obj key int value))
   (cond ((or (not (uds-is obj +uds-object+)) (= key 0)) +uds-error-invalid-argument+)
         (t (when (uds-key-trophy-p key)
-             (mem-write 32 (+ obj 8) (if (and (= int 1) (<= value #x7FFFFFFF)) (+ value 1) 0) :le))
+             (mem-write 32 (+ obj 8) (if (and (= int 1) (<= value #x7FFFFFFF)) (1+ value) 0) :le))
            0)))
 
 (defun uds-value-ptr (value out kind)
@@ -183,7 +183,7 @@
       (progn (when (/= out 0) (mem-write 64 out 3 :le))
              (when (and (/= buf 0) (> size 0))
                (cond ((>= size 3) (put-literal buf "{}") (mem-write 8 (+ buf 2) 0))
-                     ((= size 2) (mem-write 8 buf 123) (mem-write 8 (+ buf 1) 0))
+                     ((= size 2) (mem-write 8 buf 123) (mem-write 8 (1+ buf) 0))
                      (t (mem-write 8 buf 0))))
              0)))
 

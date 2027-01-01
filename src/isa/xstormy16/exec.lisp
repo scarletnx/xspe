@@ -17,7 +17,7 @@
   (with-isa (xstormy16)
     (let* ((a (wrap 24 addr))
            (b0 (mem 8 a))
-           (b1 (mem 8 (wrap 24 (+ a 1))))
+           (b1 (mem 8 (wrap 24 (1+ a))))
            (b2 (mem 8 (wrap 24 (+ a 2))))
            (b3 (mem 8 (wrap 24 (+ a 3))))
            (w0 (logior (ash b1 8) b0))

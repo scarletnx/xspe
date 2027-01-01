@@ -98,7 +98,7 @@
   "the bits of one packed vector of UNPACK CMD"
   (declare (type (unsigned-byte 32) cmd))
   (let ((vn (ldb (byte 2 2) cmd)) (vl (ldb (byte 2 0) cmd)))
-    (if (= vl 3) 16 (* (+ vn 1) (ash 32 (- vl))))))
+    (if (= vl 3) 16 (* (1+ vn) (ash 32 (- vl))))))
 
 (defun vif-unpack-words (v cmd num)
   "the data words of UNPACK CMD writing NUM quadwords with the current CYCLE"
@@ -114,7 +114,7 @@
          (e (ldb (byte bits (* 8 (logand byte 3))) w)))
     (cond ((= bits 32) e)
           ((= usn 1) e)
-          ((logbitp (- bits 1) e) (wrap 32 (- e (ash 1 bits))))
+          ((logbitp (1- bits) e) (wrap 32 (- e (ash 1 bits))))
           (t e))))
 
 (defun vif-write-element (v u addr k data cl doMask mode)
@@ -165,33 +165,33 @@
             (#x0C ;; V4-32
              (dotimes (i num)
                (let ((w0 (aref buf (logand wi 1023)))
-                     (w1 (aref buf (logand (+ wi 1) 1023)))
+                     (w1 (aref buf (logand (1+ wi) 1023)))
                      (w2 (aref buf (logand (+ wi 2) 1023)))
                      (w3 (aref buf (logand (+ wi 3) 1023))))
                  (declare (type (unsigned-byte 32) w0 w1 w2 w3))
                  (vif-write-quad-plain base dmask addr w0 w1 w2 w3))
-               (setq wi (+ wi 4) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+               (setq wi (+ wi 4) addr (logand (1+ addr) #x3FF) c (1+ c))
                (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0))))
             (#x08 ;; V3-32 (w3 reads the next word, matching real hardware)
              (dotimes (i num)
                (let ((w0 (aref buf (logand wi 1023)))
-                     (w1 (aref buf (logand (+ wi 1) 1023)))
+                     (w1 (aref buf (logand (1+ wi) 1023)))
                      (w2 (aref buf (logand (+ wi 2) 1023)))
                      (w3 (aref buf (logand (+ wi 3) 1023))))
                  (declare (type (unsigned-byte 32) w0 w1 w2 w3))
                  (vif-write-quad-plain base dmask addr w0 w1 w2 w3))
-               (setq wi (+ wi 3) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+               (setq wi (+ wi 3) addr (logand (1+ addr) #x3FF) c (1+ c))
                (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0))))
             (#x04 ;; V2-32
              (dotimes (i num)
                (let* ((w0 (aref buf (logand wi 1023)))
-                      (w1 (aref buf (logand (+ wi 1) 1023)))
+                      (w1 (aref buf (logand (1+ wi) 1023)))
                       (q (bswap 64 (logior w0 (ash w1 32))))
                       (a (+ base (logand (ash addr 4) dmask))))
                  (declare (type (unsigned-byte 32) w0 w1 a) (type (unsigned-byte 64) q))
                  (mem-write 64 a q)
                  (mem-write 64 (+ a 8) q))
-               (setq wi (+ wi 2) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+               (setq wi (+ wi 2) addr (logand (1+ addr) #x3FF) c (1+ c))
                (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0))))
             (#x00 ;; S-32
              (dotimes (i num)
@@ -201,22 +201,22 @@
                  (declare (type (unsigned-byte 32) w0 a) (type (unsigned-byte 64) q))
                  (mem-write 64 a q)
                  (mem-write 64 (+ a 8) q))
-               (setq wi (+ wi 1) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+               (setq wi (1+ wi) addr (logand (1+ addr) #x3FF) c (1+ c))
                (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0))))
             (#x0D ;; V4-16
              (if (= usn 1)
                  (dotimes (i num)
                    (let ((w0 (aref buf (logand wi 1023)))
-                         (w1 (aref buf (logand (+ wi 1) 1023))))
+                         (w1 (aref buf (logand (1+ wi) 1023))))
                      (declare (type (unsigned-byte 32) w0 w1))
                      (vif-write-quad-plain base dmask addr
                                            (ldb (byte 16 0) w0) (ldb (byte 16 16) w0)
                                            (ldb (byte 16 0) w1) (ldb (byte 16 16) w1)))
-                   (setq wi (+ wi 2) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+                   (setq wi (+ wi 2) addr (logand (1+ addr) #x3FF) c (1+ c))
                    (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0)))
                  (dotimes (i num)
                    (let* ((w0 (aref buf (logand wi 1023)))
-                          (w1 (aref buf (logand (+ wi 1) 1023)))
+                          (w1 (aref buf (logand (1+ wi) 1023)))
                           (e0 (ldb (byte 16 0) w0)) (e1 (ldb (byte 16 16) w0))
                           (e2 (ldb (byte 16 0) w1)) (e3 (ldb (byte 16 16) w1)))
                      (declare (type (unsigned-byte 32) w0 w1 e0 e1 e2 e3))
@@ -225,7 +225,7 @@
                      (when (logbitp 15 e2) (setq e2 (logior e2 #xFFFF0000)))
                      (when (logbitp 15 e3) (setq e3 (logior e3 #xFFFF0000)))
                      (vif-write-quad-plain base dmask addr e0 e1 e2 e3))
-                   (setq wi (+ wi 2) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+                   (setq wi (+ wi 2) addr (logand (1+ addr) #x3FF) c (1+ c))
                    (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0)))))
             (#x0E ;; V4-8
              (if (= usn 1)
@@ -235,7 +235,7 @@
                      (vif-write-quad-plain base dmask addr
                                            (ldb (byte 8 0) w0) (ldb (byte 8 8) w0)
                                            (ldb (byte 8 16) w0) (ldb (byte 8 24) w0)))
-                   (setq wi (+ wi 1) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+                   (setq wi (1+ wi) addr (logand (1+ addr) #x3FF) c (1+ c))
                    (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0)))
                  (dotimes (i num)
                    (let* ((w0 (aref buf (logand wi 1023)))
@@ -247,7 +247,7 @@
                      (when (logbitp 7 e2) (setq e2 (logior e2 #xFFFFFF00)))
                      (when (logbitp 7 e3) (setq e3 (logior e3 #xFFFFFF00)))
                      (vif-write-quad-plain base dmask addr e0 e1 e2 e3))
-                   (setq wi (+ wi 1) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+                   (setq wi (1+ wi) addr (logand (1+ addr) #x3FF) c (1+ c))
                    (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0)))))
             (t ;; #x0F: V4-5
              (let ((data 0))
@@ -259,7 +259,7 @@
                    (vif-write-quad-plain base dmask addr
                                          (ash (ldb (byte 5 0) h) 3) (ash (ldb (byte 5 5) h) 3)
                                          (ash (ldb (byte 5 10) h) 3) (ash (ldb (byte 1 15) h) 7)))
-                 (setq data (+ data 2) addr (logand (+ addr 1) #x3FF) c (+ c 1))
+                 (setq data (+ data 2) addr (logand (1+ addr) #x3FF) c (1+ c))
                  (when (>= c wl) (setq addr (logand (+ addr skip) #x3FF) c 0)))))))
         ;; General path: masked, mode 1-3, filling, or sub-32-bit non-V4 formats (V4-5 hoisted outside loop)
         (let ((bits (if (= vl 3) 16 (ash 32 (- vl))))
@@ -273,7 +273,7 @@
                   (vif-write-element v u addr 1 (ash (ldb (byte 5 5) h) 3) c domask 0)
                   (vif-write-element v u addr 2 (ash (ldb (byte 5 10) h) 3) c domask 0)
                   (vif-write-element v u addr 3 (ash (ldb (byte 1 15) h) 7) c domask 0))
-                (setq addr (logand (+ addr 1) #x3FF) c (+ c 1))
+                (setq addr (logand (1+ addr) #x3FF) c (1+ c))
                 (if filling
                     (progn
                       (when (<= c cl) (setq data (+ data vbytes)))
@@ -292,7 +292,7 @@
                     (vif-write-element v u addr 1 e1 c domask mode)
                     (vif-write-element v u addr 2 e2 c domask mode)
                     (vif-write-element v u addr 3 e3 c domask mode))
-                  (setq addr (logand (+ addr 1) #x3FF) c (+ c 1))
+                  (setq addr (logand (1+ addr) #x3FF) c (1+ c))
                   (if filling
                       (progn
                         (when (<= c cl) (setq data (+ data vbytes)))
@@ -435,7 +435,7 @@
                  (declare (type (unsigned-byte 64) lo hi))
                  (setq cur (+ cur 16))
                  (setf (aref buf (logand pos 1023)) (ldb (byte 32 0) lo)
-                       (aref buf (logand (+ pos 1) 1023)) (ldb (byte 32 32) lo)
+                       (aref buf (logand (1+ pos) 1023)) (ldb (byte 32 32) lo)
                        (aref buf (logand (+ pos 2) 1023)) (ldb (byte 32 0) hi)
                        (aref buf (logand (+ pos 3) 1023)) (ldb (byte 32 32) hi))
                  (setq pos (+ pos 4))))
@@ -470,7 +470,7 @@
            (let ((lo (bswap 64 (mem-read 64 cur)))
                  (hi (bswap 64 (mem-read 64 (+ cur 8)))))
              (declare (type (unsigned-byte 64) lo hi))
-             (setq cur (+ cur 16) done (+ done 1))
+             (setq cur (+ cur 16) done (1+ done))
              (if (and (= left 0) (= lo 0) (= hi 0))
                  (setf (aref regs +vif-code+) 0
                        (vif-codes v) (wrap 64 (+ (vif-codes v) 4)))
@@ -516,7 +516,7 @@
     (declare (type (unsigned-byte 32) i n))
     (loop while (and (< i n) (= (vif-stall v) 0)) do
       (vif-take v u (aref (vif-held v) i))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     ;; the words not taken move to the front
     (dotimes (k (- n i))
       (setf (aref (vif-held v) k) (aref (vif-held v) (+ k i))))

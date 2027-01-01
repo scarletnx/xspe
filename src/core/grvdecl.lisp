@@ -645,7 +645,7 @@
                                   (let ((v (grv-imm64-of n)))
                                     (declare (type u64 v))
                                     (,ra-const-to-reg tmp-even (wrap 32 v))
-                                    (,ra-const-to-reg (+ tmp-even 1) (wrap 32 (ash v -32)))
+                                    (,ra-const-to-reg (1+ tmp-even) (wrap 32 (ash v -32)))
                                     tmp-even)
                                   (aref *grv-ra-reg* n)))))
                  (defun ,bool-in-gpr-fn (x tmp)

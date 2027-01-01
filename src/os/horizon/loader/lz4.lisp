@@ -48,22 +48,22 @@
                  (off (span-read 16 (wrap 64 (+ s lits 1)))) (from (wrap 64 (- o off))))
             (declare (type u64 token lits len o off from))
             (when (or (= lits 15) (= len 15) (< off 8) (> off (wrap 64 (- o dst)))) (return))
-            (span-write 128 d (span-read 128 (wrap 64 (+ s 1))))
+            (span-write 128 d (span-read 128 (wrap 64 (1+ s))))
             (span-write 64 o (span-read 64 from)) ; as COPY-MATCH-WIDE does, 18 bytes
             (span-write 64 (wrap 64 (+ o 8)) (span-read 64 (wrap 64 (+ from 8))))
             (span-write 16 (wrap 64 (+ o 16)) (span-read 16 (wrap 64 (+ from 16))))
-            (setq s (wrap 64 (+ s lits 3)) d (wrap 64 (+ o len 4)) free (wrap 64 (- free 1)))))
+            (setq s (wrap 64 (+ s lits 3)) d (wrap 64 (+ o len 4)) free (wrap 64 (1- free)))))
         ;; the other one. What it writes past D-SAFE stays within 48 bytes: after fewer than 15 literals its match is one of 18
         ;; bytes at most from fewer than 8 back, 32 bytes written, or a longer one, whose end is asked for
         (when (> free 0)
-          (let* ((token (span-read 8 s)) (lits (ash token -4)) (len (+ (logand token 15) 4)) (p (wrap 64 (+ s 1)))
+          (let* ((token (span-read 8 s)) (lits (ash token -4)) (len (+ (logand token 15) 4)) (p (wrap 64 (1+ s)))
                  (o d) (off 0))
             (declare (type u64 token lits len p o off))
             (macrolet ((more (n)            ; the bytes that follow a length of 15
                          `(let ((b 255))
                             (declare (type u64 b))
                             (loop while (and (= b 255) (<= p s-safe)) do
-                              (setq b (span-read 8 p) ,n (wrap 64 (+ ,n b)) p (wrap 64 (+ p 1))))
+                              (setq b (span-read 8 p) ,n (wrap 64 (+ ,n b)) p (wrap 64 (1+ p))))
                             (when (= b 255) (return)))))
               (if (< lits 15)
                   (span-write 128 o (span-read 128 p))
@@ -72,7 +72,7 @@
                     (when (or (> (wrap 64 (+ p lits)) s-safe) (> (wrap 64 (+ o lits)) d-safe)) (return))
                     (copy-strides o p 0 lits)))
               (setq p (wrap 64 (+ p lits)) o (wrap 64 (+ o lits)) off (span-read 16 p) p (wrap 64 (+ p 2)))
-              (when (>= (wrap 64 (- off 1)) (wrap 64 (- o dst))) (return)) ; 0, or before the output
+              (when (>= (wrap 64 (1- off)) (wrap 64 (- o dst))) (return)) ; 0, or before the output
               (when (= len 19)
                 (more len)
                 (when (> (wrap 64 (+ o len)) d-safe) (return)))
@@ -102,7 +102,7 @@
                       `(let ((b 255))
                          (declare (type u32 b))
                          (loop while (and (= b 255) (/= s end)) do
-                           (setq b (mem-read 8 s) ,len (wrap 32 (+ ,len b)) s (wrap 32 (+ s 1))))
+                           (setq b (mem-read 8 s) ,len (wrap 32 (+ ,len b)) s (wrap 32 (1+ s))))
                          (when (= b 255) (setq bad 1)))))
            (loop while (and (/= s end) (= bad 0)) do
              (let* ((token (mem-read 8 s)) (lits (ash token -4)) (len (logand token 15)) (i 0))

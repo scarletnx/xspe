@@ -46,7 +46,7 @@
   (let* ((b0 (ad-u8)) (n (ash b0 -6)) (v (if (= n 0) (logand b0 #x3F) (logand b0 #x0F))))
     (declare (type u8 b0 n) (type u32 v))
     (dotimes (k n) (setq v (logior v (ash (ad-u8) (+ 4 (* 8 k))))))
-    (when (/= node 0) (setf (aref *an-pl* node) (+ n 1)))
+    (when (/= node 0) (setf (aref *an-pl* node) (1+ n)))
     v))
 
 (defun ad-name ()
@@ -101,7 +101,7 @@
           (declare (type u32 i last))
           (when (/= i 0)
             (setf (aref *an-ea* i) ea (aref *an-len* i) len)
-            (dotimes (k argc) (setq last (an-append i last (ad-term scope +mode-term+ (+ depth 1))))))
+            (dotimes (k argc) (setq last (an-append i last (ad-term scope +mode-term+ (1+ depth))))))
           i))))
 
 (defun ad-string ()
@@ -168,7 +168,7 @@
                                                       ((= a +arg-target+) +mode-target+)
                                                       ((= a +arg-data+) +mode-data+)
                                                       (t +mode-super+))
-                                                (+ depth 1))))))))
+                                                (1+ depth))))))))
     ;; what the namespace learns: a method's argument count, an External method's
     (when (and (/= inner scope) (= id #x14) (/= i 0))
       (setf (aref *ns-argc* inner) (+ 1 (logand (an-val (an-nth i 0)) 7))))
@@ -185,7 +185,7 @@
              (an-append i last d)))
           ((= body +body-elements+)
            (loop while (and (< *ad-pos* end) (= *aml-bad* 0))
-                 do (setq last (an-append i last (ad-term scope +mode-data+ (+ depth 1)))))))
+                 do (setq last (an-append i last (ad-term scope +mode-data+ (1+ depth)))))))
     (when (/= body 0)
       (setq *ad-pos* end *ad-end* saved-end)
       ;; the first pass goes on after what it could not read: the next definitions are what it is for
@@ -198,7 +198,7 @@
   (let ((l last))
     (declare (type u32 l))
     (loop while (and (< *ad-pos* end) (= *aml-bad* 0))
-          do (setq l (an-append parent l (ad-term scope +mode-term+ (+ depth 1)))))
+          do (setq l (an-append parent l (ad-term scope +mode-term+ (1+ depth)))))
     l))
 
 ;;; ---- field lists ([ACPI66] 20.2.5.2, FieldList) -------------------------------------------
@@ -209,7 +209,7 @@
   (let* ((b0 (ad-u8)) (n (ash b0 -6)) (v (if (= n 0) (logand b0 #x3F) (logand b0 #x0F))))
     (declare (type u8 b0 n) (type u32 v))
     (dotimes (k n) (setq v (logior v (ash (ad-u8) (+ 4 (* 8 k))))))
-    (when (/= node 0) (setf (aref *an-pl* node) (+ n 1)))
+    (when (/= node 0) (setf (aref *an-pl* node) (1+ n)))
     v))
 
 (defun ad-field-list (parent last scope end)

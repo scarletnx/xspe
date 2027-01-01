@@ -418,7 +418,7 @@
   (declare (type (unsigned-byte 64) s))
   (nvn-zero s 24)
   (nw8 s 1)    ; enable = 1
-  (nw8 (+ s 1) 1) ; samples = 1
+  (nw8 (1+ s) 1) ; samples = 1
   (nw8 (+ s +ms-flags+) +nvn-ms-a2c-dither+)
   (dotimes (i 16) (nw8 (+ s +ms-locations+ i) #x88)) ; each sample at the pixel's center
   nil)
@@ -430,7 +430,7 @@
 
 (defun nvn-multisample-state-set-samples (s samples)
   (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) samples))
-  (nw8 (+ s 1) (wrap 8 samples))
+  (nw8 (1+ s) (wrap 8 samples))
   nil)
 
 (defun nvn-multisample-state-set-alpha-to-coverage-enable (s en)
@@ -481,7 +481,7 @@
 (defun nvn-cmd-bind-multisample-state (cb ms)
   (declare (type (unsigned-byte 64) cb ms))
   (let ((en (nr8 ms))
-        (samples (nr8 (+ ms 1)))
+        (samples (nr8 (1+ ms)))
         (a2c (nr8 (+ ms 2))))
     (declare (type (unsigned-byte 32) en samples a2c))
     (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-anti-alias-enable) (if (/= en 0) 1 0))

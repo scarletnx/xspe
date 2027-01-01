@@ -116,7 +116,7 @@
     (when (and (logbitp 0 (opl-ctl o)) (= (logand m 3) 3)) (timer-tick o 0))
     (when (and (logbitp 1 (opl-ctl o)) (= (logand m 15) 15)) (timer-tick o 1))
     (unless (= (opl-real o) 1) (aud-fm-sample (opl-fm o) (if (= (opl-model o) 3) 36 18)))
-    (setf (opl-made o) (+ m 1)))
+    (setf (opl-made o) (1+ m)))
   nil)
 
 (defun opl-catch-up (o upto)
@@ -155,7 +155,7 @@
   (declare (type opl o))
   (let ((i (opl-whead o)))
     (declare (type u32 i))
-    (setf (opl-whead o) (logand (+ i 1) 255) (opl-wn o) (- (opl-wn o) 1))
+    (setf (opl-whead o) (logand (1+ i) 255) (opl-wn o) (- (opl-wn o) 1))
     (aref (opl-wreg o) i)))
 
 (defun wave-write (o s)

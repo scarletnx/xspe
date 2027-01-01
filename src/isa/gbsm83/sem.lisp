@@ -67,7 +67,7 @@
                ((pair-p o1) `(set-pair ,(reg-sym (opn o1)) (next-word)))
                ((and (op-mem-p o1) (string= (opn o1) "a16") (pair-p o2))  ; LD (a16), SP
                 `(let ((ad (next-word)) (v (pair ,(reg-sym (opn o2)))))
-                   (set-mem 8 ad (logand v 255)) (set-mem 8 (wrap 16 (+ ad 1)) (ash v -8))))
+                   (set-mem 8 ad (logand v 255)) (set-mem 8 (wrap 16 (1+ ad)) (ash v -8))))
                (t (wr8 o1 (rd8 o2)))))
         (:ldh (wr8 o1 (rd8 o2)))
         ((:add :adc :sub :sbc :and :or :xor :cp)

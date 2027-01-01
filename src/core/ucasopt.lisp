@@ -853,10 +853,10 @@
                         (values (+ ca cb sub-c) (+ oa ob 1)))))
                    ((and (eq (car e) '-) (= (length e) 2))
                     (multiple-value-bind (ca oa) (cost (second e))
-                      (values (+ ca sub-c) (+ oa 1))))
+                      (values (+ ca sub-c) (1+ oa))))
                    ((eq (car e) 'ash)
                     (multiple-value-bind (ca oa) (cost (second e))
-                      (values (+ ca sh-c) (+ oa 1))))
+                      (values (+ ca sh-c) (1+ oa))))
                    (t (values (getf prof :mul-cost) 1)))))
         (cost expr))))
 

@@ -109,7 +109,7 @@
     (declare (type u64 i ok))
     (loop while (and (= ok 1) (< i bytes))
           do (progn (when (/= (mem-read 8 (+ base off i)) 0) (setq ok 0))
-                    (setq i (+ i 1))))
+                    (setq i (1+ i))))
     ok))
 
 (defun npparty-entry-eq-p (base entry-size i j)
@@ -119,7 +119,7 @@
     (declare (type u64 k eqv ai aj))
     (loop while (and (= eqv 1) (< k entry-size))
           do (progn (when (/= (mem-read 8 (+ ai k)) (mem-read 8 (+ aj k))) (setq eqv 0))
-                    (setq k (+ k 1))))
+                    (setq k (1+ k))))
     eqv))
 
 (defun npparty-entries-unique-p (addr count entry-size)
@@ -128,12 +128,12 @@
   (let ((i 0) (ok 1))
     (declare (type u64 i ok))
     (loop while (and (= ok 1) (< i count))
-          do (let ((j (+ i 1)))
+          do (let ((j (1+ i)))
                (declare (type u64 j))
                (loop while (and (= ok 1) (< j count))
                      do (progn (when (= (npparty-entry-eq-p addr entry-size i j) 1) (setq ok 0))
-                               (setq j (+ j 1))))
-               (setq i (+ i 1))))
+                               (setq j (1+ j))))
+               (setq i (1+ i))))
     ok))
 
 (defun npparty-blob-ok-p (addr size)
@@ -143,7 +143,7 @@
         ((= addr 0) 0)
         ((> size #x800) 0)
         (t (let ((i 0)) (declare (type u64 i))
-             (loop while (< i size) do (progn (mem-read 8 (+ addr i)) (setq i (+ i 1))))
+             (loop while (< i size) do (progn (mem-read 8 (+ addr i)) (setq i (1+ i))))
              1))))
 
 (defun npparty-validate-create (param variant-a)
@@ -189,7 +189,7 @@
                   (when (and (= ok 1) (= count 0))
                     (when (= (npparty-range-zero-p param 0 #x80) 0) (setq ok 0))
                     (when (and (= ok 1) (= (npparty-range-zero-p param #x82 #x3E) 0)) (setq ok 0))
-                    (when (and (= ok 1) (= (npparty-range-zero-p param (+ flag-off 1) 6) 0)) (setq ok 0))
+                    (when (and (= ok 1) (= (npparty-range-zero-p param (1+ flag-off) 6) 0)) (setq ok 0))
                     (when (and (= ok 1) (= (npparty-range-zero-p param tail-off #x36) 0)) (setq ok 0)))))))
         ok)))
 

@@ -89,7 +89,7 @@
   (let* ((s (edat-area)) (h (aref *edat-host* slot)) (flags (aref *edat-flags* slot))
          (bs (aref *edat-bs* slot)) (total (edat-total slot)) (v (aref *edat-version* slot))
          (data (+ s #x100)) (work (+ s #x40)) (hkey (+ s #x50))
-         (len (if (and (= i (- total 1)) (/= (mod (aref *edat-plain* slot) bs) 0))
+         (len (if (and (= i (1- total)) (/= (mod (aref *edat-plain* slot) bs) 0))
                   (mod (aref *edat-plain* slot) bs)
                   bs))
          (padded (* 16 (ceiling len 16)))

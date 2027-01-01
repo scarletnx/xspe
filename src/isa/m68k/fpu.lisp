@@ -384,7 +384,7 @@
              ;; FREM: the nearest quotient, ties to even
              (when (and (= trunc 0) (/= bb 0)
                         (or (> (* 2 r) bb) (and (= (* 2 r) bb) (= (bit-at q 0) 1))))
-               (setq q (wrap 64 (+ q 1)) r (- bb r) sa (- 1 sa)))
+               (setq q (wrap 64 (1+ q)) r (- bb r) sa (- 1 sa)))
              (set-reg fpsr (logior (logand (reg fpsr) #xFF00FFFF)
                                    (ash (logior (ash qs 7) (wrap 7 q)) 16)))
              (with-fp-fmt (f fsel)

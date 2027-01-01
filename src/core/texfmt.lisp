@@ -449,10 +449,10 @@
     "little-endian N-byte (1, 2, 4, or 8) load from byte array BUF at (+ OFF-VAR O)"
     (ecase n
       (1 `(aref ,buf (+ ,off-var ,o)))
-      (2 `(logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(+ o 1))) 8)))
-      (4 `(logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(+ o 1))) 8)
+      (2 `(logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(1+ o))) 8)))
+      (4 `(logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(1+ o))) 8)
                   (ash (aref ,buf (+ ,off-var ,(+ o 2))) 16) (ash (aref ,buf (+ ,off-var ,(+ o 3))) 24)))
-      (8 `(logior (the u64 (logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(+ o 1))) 8)
+      (8 `(logior (the u64 (logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(1+ o))) 8)
                                    (ash (aref ,buf (+ ,off-var ,(+ o 2))) 16) (ash (aref ,buf (+ ,off-var ,(+ o 3))) 24)))
                   (ash (the u64 (logior (aref ,buf (+ ,off-var ,(+ o 4))) (ash (aref ,buf (+ ,off-var ,(+ o 5))) 8)
                                         (ash (aref ,buf (+ ,off-var ,(+ o 6))) 16) (ash (aref ,buf (+ ,off-var ,(+ o 7))) 24))) 32)))))
@@ -465,19 +465,19 @@
            `(let ((,v16 ,v))
               (declare (type u32 ,v16))
               (setf (aref ,buf (+ ,off-var ,o)) (ldb (byte 8 0) ,v16)
-                    (aref ,buf (+ ,off-var ,(+ o 1))) (ldb (byte 8 8) ,v16)))))
+                    (aref ,buf (+ ,off-var ,(1+ o))) (ldb (byte 8 8) ,v16)))))
       (4 (let ((v32 (gensym "V32")))
            `(let ((,v32 ,v))
               (declare (type u32 ,v32))
               (setf (aref ,buf (+ ,off-var ,o)) (ldb (byte 8 0) ,v32)
-                    (aref ,buf (+ ,off-var ,(+ o 1))) (ldb (byte 8 8) ,v32)
+                    (aref ,buf (+ ,off-var ,(1+ o))) (ldb (byte 8 8) ,v32)
                     (aref ,buf (+ ,off-var ,(+ o 2))) (ldb (byte 8 16) ,v32)
                     (aref ,buf (+ ,off-var ,(+ o 3))) (ldb (byte 8 24) ,v32)))))
       (8 (let ((v64 (gensym "V64")))
            `(let ((,v64 ,v))
               (declare (type u64 ,v64))
               (setf (aref ,buf (+ ,off-var ,o)) (ldb (byte 8 0) ,v64)
-                    (aref ,buf (+ ,off-var ,(+ o 1))) (ldb (byte 8 8) ,v64)
+                    (aref ,buf (+ ,off-var ,(1+ o))) (ldb (byte 8 8) ,v64)
                     (aref ,buf (+ ,off-var ,(+ o 2))) (ldb (byte 8 16) ,v64)
                     (aref ,buf (+ ,off-var ,(+ o 3))) (ldb (byte 8 24) ,v64)
                     (aref ,buf (+ ,off-var ,(+ o 4))) (ldb (byte 8 32) ,v64)
@@ -805,7 +805,7 @@
       (setq s (wrap 64 (+ s 8)) d (wrap 64 (+ d 16)) i (+ i 4)))
     (loop while (< i count) do
       (mem-write 32 d (texfmt-rgba5551-to-rgba8 (mem-read 16 s :le)) :le)
-      (setq s (wrap 64 (+ s 2)) d (wrap 64 (+ d 4)) i (+ i 1))))
+      (setq s (wrap 64 (+ s 2)) d (wrap 64 (+ d 4)) i (1+ i))))
   nil)
 
 (defun texfmt-convert-rgb565-rgba8 (src dst count)
@@ -821,7 +821,7 @@
       (setq s (wrap 64 (+ s 8)) d (wrap 64 (+ d 16)) i (+ i 4)))
     (loop while (< i count) do
       (mem-write 32 d (texfmt-rgb565-to-rgba8 (mem-read 16 s :le)) :le)
-      (setq s (wrap 64 (+ s 2)) d (wrap 64 (+ d 4)) i (+ i 1))))
+      (setq s (wrap 64 (+ s 2)) d (wrap 64 (+ d 4)) i (1+ i))))
   nil)
 
 (defun texfmt-convert-bgra8-rgba8 (src dst count)
@@ -849,7 +849,7 @@
         (mem-write 32 d (logior (logand p #x00FF00FF)
                                 (ash (logand p #xFF000000) -16)
                                 (wrap 32 (ash (logand p #x0000FF00) 16)))))
-      (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) i (+ i 1))))
+      (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) i (1+ i))))
   nil)
 
 (defun texfmt-convert-argb8-be-rgba8 (src dst count)
@@ -873,7 +873,7 @@
       (let ((p (mem-read 32 s)))
         (declare (type u32 p))
         (mem-write 32 d (logior (wrap 32 (ash p 8)) (ash p -24))))
-      (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) i (+ i 1))))
+      (setq s (wrap 64 (+ s 4)) d (wrap 64 (+ d 4)) i (1+ i))))
   nil)
 
 (defun texfmt-convert-rgb565-rgba5551 (src dst count a1)
@@ -886,7 +886,7 @@
       (setq s (wrap 64 (+ s 8)) d (wrap 64 (+ d 8)) i (+ i 4)))
     (loop while (< i count) do
       (mem-write 16 d (texfmt-rgb565-to-rgba5551 (mem-read 16 s :le) a1) :le)
-      (setq s (wrap 64 (+ s 2)) d (wrap 64 (+ d 2)) i (+ i 1))))
+      (setq s (wrap 64 (+ s 2)) d (wrap 64 (+ d 2)) i (1+ i))))
   nil)
 
 (defun texfmt-f16-f32-bits (h)
@@ -922,7 +922,7 @@
    BITS, rounded to nearest even: 0 from 0 down (a negative value, -0), all ones in the exponent past the
    largest (an infinity), a NaN a NaN. The inverse of TEXFMT-UF-F32-BITS for every value it gives"
   (declare (type u32 bits) (type (unsigned-byte 5) mbits))
-  (cond ((fnan-p :f32 bits) (logior (ash 31 mbits) (ash 1 (- mbits 1))))
+  (cond ((fnan-p :f32 bits) (logior (ash 31 mbits) (ash 1 (1- mbits))))
         ((= (fsign :f32 bits) 1) 0)
         ((= mbits 6) (ldb (byte 11 0) (fcvt :f11 :f32 :rne bits)))
         (t (ldb (byte 10 0) (fcvt :f10 :f32 :rne bits)))))
@@ -1227,8 +1227,8 @@
   (declare (type u64 src dst) (type u32 w h bpp))
   (when (or (= w 0) (= h 0) (= bpp 0))
     (return-from texfmt-deswizzle-morton-2d nil))
-  (let* ((lw (if (> w 1) (integer-length (- w 1)) 0))
-         (lh (if (> h 1) (integer-length (- h 1)) 0))
+  (let* ((lw (if (> w 1) (integer-length (1- w)) 0))
+         (lh (if (> h 1) (integer-length (1- h)) 0))
          (n (min lw lh))
          (mask (if (< n 16) (- (ash 1 n) 1) #xFFFF))
          (sh2 (* 2 n))

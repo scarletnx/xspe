@@ -8,7 +8,7 @@
   (declare (type (unsigned-byte 32) addr) (type (unsigned-byte 16) hw))
   (with-isa (nds32)
     (set-mem 8 addr (ldb (byte 8 8) hw))
-    (set-mem 8 (wrap 32 (+ addr 1)) (ldb (byte 8 0) hw)))
+    (set-mem 8 (wrap 32 (1+ addr)) (ldb (byte 8 0) hw)))
   (wrap 32 (+ addr 2)))
 
 (defun nds-emit32 (addr word)

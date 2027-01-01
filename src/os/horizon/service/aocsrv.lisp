@@ -44,7 +44,7 @@
   (dotimes (i *aoc-mounted-n*)
     (when (= (aref *aoc-mounted* i) data-id)
       (loop for j from i below (- *aoc-mounted-n* 1) do
-        (setf (aref *aoc-mounted* j) (aref *aoc-mounted* (+ j 1))))
+        (setf (aref *aoc-mounted* j) (aref *aoc-mounted* (1+ j))))
       (setq *aoc-mounted-n* (- *aoc-mounted-n* 1))
       (setf (aref *aoc-mounted* *aoc-mounted-n*) 0)
       (when (< *aoc-ev* event-max) (event-signal *aoc-ev*))
@@ -64,7 +64,7 @@
       (let ((id (aref *aoc-mounted* i)))
         (declare (type (unsigned-byte 64) id))
         (when (and (>= id base) (< (- id base) #x1000))
-          (setq n (+ n 1)))))))
+          (setq n (1+ n)))))))
 
 (defun aoc-fill-list (application offset max-n buf buf-size)
   "fill BUF with u32 AOC indices for APPLICATION starting at OFFSET -> (values count rc)"
@@ -86,8 +86,8 @@
           (when (and (>= id base) (< (- id base) #x1000))
             (when (and (>= seen (wrap 32 offset)) (< written cap))
               (ww32 (+ buf (* 4 written)) (wrap 32 (- id base)))
-              (setq written (+ written 1)))
-            (setq seen (+ seen 1)))))
+              (setq written (1+ written)))
+            (setq seen (1+ seen)))))
       (values written rc-ok))))
 
 (defun aoc-base-id (application)

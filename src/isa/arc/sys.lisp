@@ -197,7 +197,7 @@
                  (lvl 0))
              (declare (type (unsigned-byte 32) low) (type (unsigned-byte 8) lvl))
              (loop while (and (< lvl 16) (= (logand low (ash 1 lvl)) 0))
-                   do (setq lvl (+ lvl 1)))
+                   do (setq lvl (1+ lvl)))
              (let* ((new-act (logandc2 act (ash 1 lvl)))
                     (rest-st (arc-status32-p0 cpu))
                     (ret-pc (aref (arc-gpr cpu) 29))) ; r29 = ILINK

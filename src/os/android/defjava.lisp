@@ -36,12 +36,12 @@
     (let ((i 1) (n (length sig)) (out nil))
       (loop while (< i n) do
         (if (char= (char sig i) #\))
-            (setq i (+ i 1))
+            (setq i (1+ i))
             (let ((j i))
-              (loop while (char= (char sig j) #\[) do (setq j (+ j 1)))
+              (loop while (char= (char sig j) #\[) do (setq j (1+ j)))
               (when (char= (char sig j) #\L) (setq j (position #\; sig :start j)))
-              (push (subseq sig i (+ j 1)) out)
-              (setq i (+ j 1)))))
+              (push (subseq sig i (1+ j)) out)
+              (setq i (1+ j)))))
       (nreverse out)))
 
   (defun java-sig-types (sig)
@@ -51,7 +51,7 @@
   (defun java-stub-args (types)
     "a0, a1, ... for each of TYPES but the last, a method's return type."
     (let ((i -1))
-      (mapcar (lambda (k) (declare (ignore k)) (setq i (+ i 1)) (intern (format nil "A~D" i) :os.android))
+      (mapcar (lambda (k) (declare (ignore k)) (setq i (1+ i)) (intern (format nil "A~D" i) :os.android))
               (butlast types))))
 
   (defun java-op (op desc)
@@ -87,12 +87,12 @@
               (let ((start (position #\~ string)) (from 0) (parts nil))
                 (loop while start do
                   (let* ((end (position #\; string :start start))
-                         (full (and end (gethash (subseq string (+ start 1) end) table))))
+                         (full (and end (gethash (subseq string (1+ start) end) table))))
                     (when full
                       (push (subseq string from start) parts)
                       (push full parts)
-                      (setq from (+ end 1)))
-                    (setq start (position #\~ string :start (+ start 1)))))
+                      (setq from (1+ end)))
+                    (setq start (position #\~ string :start (1+ start)))))
                 (setf (gethash string cache)
                       (if parts
                           (apply #'concatenate 'string (nreverse (cons (subseq string from) parts)))
@@ -341,7 +341,7 @@ form, not the statements of the block METHOD."
   "A new array of TYPE that holds ELEMENTS: an initializer's, or variable arguments."
   (let ((i -1) (op (java-op 'dex-aput (subseq type 1))))
     `(let ((%array (dex-new-array ,type ,(length elements))))
-       ,@(mapcar (lambda (e) (setq i (+ i 1)) `(,op %array ,i ,e)) elements)
+       ,@(mapcar (lambda (e) (setq i (1+ i)) `(,op %array ,i ,e)) elements)
        %array)))
 
 (defjava-shape java-string (&rest parts)

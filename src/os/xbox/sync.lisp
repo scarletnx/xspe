@@ -43,7 +43,7 @@
   (let ((k (aref *hk-kind* idx)))
     (cond ((= k +hk-event+) (= (aref *ob-a* idx) 1))
           ((= k +hk-semaphore+) (> (aref *ob-a* idx) 0))
-          ((= k +hk-mutex+) (or (= (aref *ob-a* idx) 0) (= (aref *ob-a* idx) (+ slot 1))))
+          ((= k +hk-mutex+) (or (= (aref *ob-a* idx) 0) (= (aref *ob-a* idx) (1+ slot))))
           ((= k +hk-thread+) (= (aref *xt-exited* (aref *hk-obj* idx)) 1))
           (t nil))))
 
@@ -53,7 +53,7 @@
   (let ((k (aref *hk-kind* idx)))
     (cond ((= k +hk-event+) (when (= (aref *ob-b* idx) 0) (setf (aref *ob-a* idx) 0)))
           ((= k +hk-semaphore+) (setf (aref *ob-a* idx) (- (aref *ob-a* idx) 1)))
-          ((= k +hk-mutex+) (setf (aref *ob-a* idx) (+ slot 1) (aref *ob-b* idx) (+ (aref *ob-b* idx) 1)))
+          ((= k +hk-mutex+) (setf (aref *ob-a* idx) (1+ slot) (aref *ob-b* idx) (+ (aref *ob-b* idx) 1)))
           (t nil))
     nil))
 

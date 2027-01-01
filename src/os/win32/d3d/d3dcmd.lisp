@@ -69,7 +69,7 @@
                (if (> (+ c 1 extra) +d3-cmd-max+)
                    (d3-refuse +d3-i-cmdfull+ "d3d12: a command list's recorded commands are full (1000 records): the command is not recorded" 0)
                    (progn (mem-write 32 s (+ c 1 extra) :le)
-                          (+ s (* +d3-cmd-rec+ (+ c 1))))))))))
+                          (+ s (* +d3-cmd-rec+ (1+ c))))))))))
 
 ; xspe's own: one record, its op, its continuations and its seven words
 (defun d3-cmd-put (rec op n a0 a1 a2 a3 a4 a5 a6)
@@ -96,7 +96,7 @@
 (defun d3-cmd-end (base sl st d h n)
   "the exclusive end of D slices (SL apart) of H rows (ST apart) of N bytes from BASE (D and H at least 1)"
   (declare (type u64 base sl st d h n))
-  (+ base (* (- d 1) sl) (* (- h 1) st) n))
+  (+ base (* (1- d) sl) (* (1- h) st) n))
 
 ;;; ---- the layout of a texture (d3dres.lisp: the packed layout of the bridge) ----------------------------------
 
@@ -622,7 +622,7 @@
                      (i 0))
                  (declare (type u64 count i))
                  (loop while (< i count) do
-                   (let* ((rec (+ s (* +d3-cmd-rec+ (+ i 1))))
+                   (let* ((rec (+ s (* +d3-cmd-rec+ (1+ i))))
                           (op (mem-read 32 rec :le))
                           (n (mem-read 32 (+ rec 4) :le)))
                      (declare (type u64 rec op n))
@@ -663,7 +663,7 @@
       (dotimes (j extra)
         (let ((chunk (min 56 (- len (* 56 j)))))
           (declare (type u64 chunk))
-          (guest-move (+ r (* +d3-cmd-rec+ (+ j 1)) 8) (+ data (* 56 j)) chunk))))
+          (guest-move (+ r (* +d3-cmd-rec+ (1+ j)) 8) (+ data (* 56 j)) chunk))))
     nil))
 
 ; [WINE1123] libs/vkd3d/libs/vkd3d/command.c, d3d12_command_list_IASetPrimitiveTopology: the topology (slot 20)

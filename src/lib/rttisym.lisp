@@ -137,7 +137,7 @@
           (declare (type u64 a))
           (let ((top *stage-top*) (n 0))
             (declare (type u32 top n))
-            (loop while (and (< n 256) (/= (,byte (wrap 64 (+ a n))) 0)) do (setq n (+ n 1)))
+            (loop while (and (< n 256) (/= (,byte (wrap 64 (+ a n))) 0)) do (setq n (1+ n)))
             (let ((buf (stage-alloc (max n 1))))
               (declare (type u32 buf))
               (when (/= buf 0)
@@ -163,7 +163,7 @@
                 (declare (type u32 m))
                 (setf (aref %s-mod-lo m) #xFFFFFFFFFFFFFFFF (aref %s-mod-hi m) 0
                       (aref %s-mod-code-lo m) code-lo (aref %s-mod-code-hi m) code-hi)
-                (setq %s-nmod (+ m 1))
+                (setq %s-nmod (1+ m))
                 m)))
 
         (defun %s-piece-access-add (m lo hi vt access)
@@ -226,7 +226,7 @@
                        (setf (aref %s-sym-lo s) value (aref %s-sym-hi s) (wrap 64 (+ value size))
                              (aref %s-sym-name s) name (aref %s-sym-mod s) m (aref %s-sym-kind s) k
                              (aref %s-sym-state s) 0 (aref %s-sym-other s) s)
-                       (setq %s-nsym (+ s 1))
+                       (setq %s-nsym (1+ s))
                        k)))))
 
         (defun %s-inside (s)
@@ -257,9 +257,9 @@
                   do (let ((child (+ (* 2 root) 1)) (big root))
                        (declare (type u32 child big))
                        (when (= (%s-before (aref %s-order big) (aref %s-order child)) 1) (setq big child))
-                       (when (and (< (+ child 1) end)
-                                  (= (%s-before (aref %s-order big) (aref %s-order (+ child 1))) 1))
-                         (setq big (+ child 1)))
+                       (when (and (< (1+ child) end)
+                                  (= (%s-before (aref %s-order big) (aref %s-order (1+ child))) 1))
+                         (setq big (1+ child)))
                        (if (= big root)
                            (setq done 1)
                            (let ((x (aref %s-order root)))
@@ -275,11 +275,11 @@
             (when (> n 1)
               (let ((i (floor n 2)))
                 (declare (type u32 i))
-                (loop while (> i 0) do (setq i (- i 1)) (%s-sift i n)))
+                (loop while (> i 0) do (setq i (1- i)) (%s-sift i n)))
               (let ((e n))
                 (declare (type u32 e))
                 (loop while (> e 1)
-                      do (setq e (- e 1))
+                      do (setq e (1- e))
                          (let ((x (aref %s-order 0)))
                            (declare (type u32 x))
                            (setf (aref %s-order 0) (aref %s-order e) (aref %s-order e) x))
@@ -319,7 +319,7 @@
                   (let ((k j) (alias #xFFFFFFFF))
                     (declare (type u32 k alias))
                     (loop while (> k 0)
-                          do (setq k (- k 1))
+                          do (setq k (1- k))
                              (when (<= (aref %s-pref-hi k) slo) (return))
                              (let ((o (aref %s-order k)))
                                (declare (type u32 o))
@@ -397,7 +397,7 @@
                     (clo (aref %s-mod-code-lo m)) (chi (aref %s-mod-code-hi m)))
                 (declare (type u32 named) (type u64 lo hi clo chi))
                 ;; whether it names a vtable, accepted or refused
-                (dotimes (s %s-nsym) (when (= (aref %s-sym-mod s) m) (setq named (+ named 1))))
+                (dotimes (s %s-nsym) (when (= (aref %s-sym-mod s) m) (setq named (1+ named))))
                 ;; each group its symbols name: its range the reader's read-only data; a slot there may give
                 ;; another module's function (an import), so the code is the program's
                 (dotimes (j %s-nsorted)

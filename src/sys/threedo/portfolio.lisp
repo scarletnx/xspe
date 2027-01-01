@@ -108,8 +108,8 @@
             (t
              (host-file-read h 0 head 12)
              ;; an Opera volume header, or a raw sector's sync before one
-             (if (or (and (= (mem-read 8 head) 1) (= (mem-read 8 (+ head 1)) #x5A))
-                     (and (= (mem-read 8 head) 0) (= (mem-read 8 (+ head 1)) #xFF)))
+             (if (or (and (= (mem-read 8 head) 1) (= (mem-read 8 (1+ head)) #x5A))
+                     (and (= (mem-read 8 head) 0) (= (mem-read 8 (1+ head)) #xFF)))
                  (progn
                    (setq *td-disc* h)
                    (if (= (td-portfolio-run-disc) 0) 0 fmt-e-format))

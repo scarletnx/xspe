@@ -177,7 +177,7 @@
 (defcfun "fgets" ((s (* :char)) (n :int) (f (* "FILE"))) (* :char) (:clause "7.23.7.2")
   (let ((i :int 0) (c :int 0))
     (when (<= n 0) (return 0))
-    (while (< (+ i 1) n)
+    (while (< (1+ i) n)
       (setf c (fgetc f))
       (when (= c "EOF") (break))
       (setf (aref s (post++ i)) (cast :char c))

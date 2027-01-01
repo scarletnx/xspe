@@ -521,7 +521,7 @@
                  (declare (type u64 dsz ssz dbase sbase))
                  (loop while (and (< di dsz) (< si ssz)) do
                    (d3-desc-copy-one (+ dbase (* +d3-desc-size+ di)) (+ sbase (* +d3-desc-size+ si)))
-                   (setq di (+ di 1) si (+ si 1)))
-                 (when (>= di dsz) (setq dri (+ dri 1) di 0))
-                 (when (>= si ssz) (setq sri (+ sri 1) si 0))))
+                   (setq di (1+ di) si (1+ si)))
+                 (when (>= di dsz) (setq dri (1+ dri) di 0))
+                 (when (>= si ssz) (setq sri (1+ sri) si 0))))
              nil))))

@@ -322,7 +322,7 @@
 (defun start-channel (cpu c m)
   "buffer channel C by the control word at M"
   (declare (type cdc48 cpu) (type u32 c m))
-  (with-two-addresses (fwa lwa 24) ((core-word (operand-address m)) (core-word (operand-address (+ m 1))))
+  (with-two-addresses (fwa lwa 24) ((core-word (operand-address m)) (core-word (operand-address (1+ m))))
     (setf (aref *chan-cur* c) fwa
           (aref *chan-lwa* c) lwa
           (aref *chan-equip* c) (if (= (logand c 1) 1) (selected-or-first :in) (selected-or-first :out))

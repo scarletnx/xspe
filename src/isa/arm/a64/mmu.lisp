@@ -95,7 +95,7 @@
   "a write to the watched bytes kept (see *A64-WATCH*)"
   (declare (type a64 cpu) (type u64 va pa v) (type (unsigned-byte 8) bytes))
   (let ((i (* 5 (logand *a64-watch-n* 15))))
-    (setf (aref *a64-watch* i) (a64-pc cpu) (aref *a64-watch* (+ i 1)) va (aref *a64-watch* (+ i 2)) pa
+    (setf (aref *a64-watch* i) (a64-pc cpu) (aref *a64-watch* (1+ i)) va (aref *a64-watch* (+ i 2)) pa
           (aref *a64-watch* (+ i 3)) v (aref *a64-watch* (+ i 4)) bytes)
     (setq *a64-watch-n* (wrap 64 (+ *a64-watch-n* 1))))
   nil)
@@ -256,7 +256,7 @@
           (when (= kept 0) (return))
           (let* ((i (ctz 64 kept)) (e (+ at (* 16 i))))
             (declare (type u32 i) (type u64 e))
-            (setq kept (logand kept (- kept 1)))
+            (setq kept (logand kept (1- kept)))
             (if (or (= all 1) (= (bit-at (wmem-read 64 e :le) 55) 0))
                 (wmem-write 64 e #xFFFFFFFFFFFFFFFF :le)
                 (setq left (logior left (ash (the u64 1) i))))))
@@ -347,7 +347,7 @@
   (a64-user-read a64-user-load-pages) (a64-user-write a64-user-store-pages :value 3)
   (a64-read-q a64-load-pages :size (:bytes 16)) (a64-write-q a64-store-pages :size (:bytes 16) :value 2)
   (a64-load-pa a64-load-pages :size nil) (a64-store-pa a64-store-pages :size nil))
-(define-guest-call-value a64 (a64-check-aligned cpu va bytes acc) 0 :when (= (logand va (- bytes 1)) 0))
+(define-guest-call-value a64 (a64-check-aligned cpu va bytes acc) 0 :when (= (logand va (1- bytes)) 0))
 (define-guest-left-call a64 a64-sp-misaligned)
 ;; the exclusives: the core's own monitor is its state, and what the others have to know of it (*A64-EXCL-MASK*) they are
 ;; told when the block is left (A64-EXCL-NOTE). A store-exclusive that fails is the interpreter's
@@ -638,7 +638,7 @@
                      xntable (logior xntable (bit-at desc 60))
                      pxntable (logior pxntable (bit-at desc 59)))
                (when (and (= secure 1) (= (bit-at desc 63) 1)) (setq ns 1))
-               (setq level (+ level 1)))
+               (setq level (1+ level)))
               (t
                ;; a block (levels 1, 2) or a page (level 3)
                (let* ((oa (logior (logand desc #xFFFFFFFFF000 (wrap 64 (lognot (- (ash 1 shift) 1))))
@@ -810,7 +810,7 @@
   "a data read of BYTES (1, 2, 4, 8) at VA, translated -> the value; on a fault the abort is
    pending (A64-EXC) and the value 0"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes))
-  (if (= (logand va (- bytes 1)) 0)
+  (if (= (logand va (1- bytes)) 0)
       (let* ((idx (logior (ash (a64-core-slot cpu) 6) (logand (ash va -12) 63)))
              (key (logior (logand va #xFFFFFFFFFFFFF000) (ash (acc-el) 2) 1)))
         (declare (type u32 idx) (type u64 key))
@@ -840,7 +840,7 @@
   "slow path of A64-WRITE for unaligned accesses or active watchpoints"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes) (type (unsigned-byte 64) v))
   (block wr
-    (if (= (logand va (- bytes 1)) 0)
+    (if (= (logand va (1- bytes)) 0)
         (let ((p (a64-translate cpu va +acc-write+ (acc-el))))
           (if (/= (logand p +xl-fault+) 0)
               (a64-abort cpu va (logand p 63) +acc-write+)
@@ -913,7 +913,7 @@
   "a data write of the BYTES (1, 2, 4, 8) low bytes of V at VA, translated; on a fault the
    abort is pending (A64-EXC) and nothing more written"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes) (type (unsigned-byte 64) v))
-  (if (and (= (logand va (- bytes 1)) 0)
+  (if (and (= (logand va (1- bytes)) 0)
            (= (logior *a64-watch-va* *a64-watch-pa*) 0))
       (let* ((core (a64-core-slot cpu))
              (idx (logior (ash core 6) (logand (ash va -12) 63)))
@@ -985,7 +985,7 @@
   "an access that must be aligned (an exclusive, an acquire or a release): unaligned, the
    Alignment fault is pending -> 1; else 0"
   (declare (type a64 cpu) (type (unsigned-byte 64) va) (type (unsigned-byte 8) bytes) (type (unsigned-byte 8) acc))
-  (if (= (logand va (- bytes 1)) 0) 0 (progn (a64-abort cpu va +fsc-align+ acc) 1)))
+  (if (= (logand va (1- bytes)) 0) 0 (progn (a64-abort cpu va +fsc-align+ acc) 1)))
 
 (defun a64-pa-of (cpu va acc)
   "VA translated for ACC at the access's EL -> the PA with NS at 48; a fault pending (0)"

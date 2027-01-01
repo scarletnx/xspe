@@ -116,7 +116,7 @@
 ;; RtlInitAnsiString(DestinationString, SourceString)
 (defkernel "RtlInitAnsiString" (dest src)
   (let ((n (if (= src 0) 0 (c-strlen src #xFFFE))))
-    (wr16 dest n) (wr16 (+ dest 2) (if (= src 0) 0 (+ n 1))) (wr32 (+ dest 4) src)
+    (wr16 dest n) (wr16 (+ dest 2) (if (= src 0) 0 (1+ n))) (wr32 (+ dest 4) src)
     0))
 
 ;; RtlEqualString(String1, String2, CaseInSensitive) -> BOOLEAN
@@ -149,9 +149,9 @@
 (defkernel "RtlUnicodeStringToAnsiString" (dest src alloc)
   (let ((n (floor (rd16 src) 2)) (a (rd32 (+ src 4))))
     (when (/= alloc 0)
-      (let ((b (k-exallocatepoolwithtag c (+ n 1) 0)))
+      (let ((b (k-exallocatepoolwithtag c (1+ n) 0)))
         (when (= b 0) (return-from k-rtlunicodestringtoansistring +status-no-memory+))
-        (wr32 (+ dest 4) b) (wr16 (+ dest 2) (+ n 1))))
+        (wr32 (+ dest 4) b) (wr16 (+ dest 2) (1+ n))))
     (if (> n (rd16 (+ dest 2)))
         +status-buffer-overflow+
         (let ((b (rd32 (+ dest 4))))
@@ -211,7 +211,7 @@
     (wr16 (+ tf 6) (floor rest 3600000)) (wr16 (+ tf 8) (mod (floor rest 60000) 60))
     (wr16 (+ tf 10) (mod (floor rest 1000) 60)) (wr16 (+ tf 12) (mod rest 1000))
     ;; 1601-01-01 was a Monday (1)
-    (wr16 (+ tf 14) (mod (+ days 1) 7))
+    (wr16 (+ tf 14) (mod (1+ days) 7))
     0))
 
 ;;; ---- Xc: SHA-1 [FIPS180] through lib's (core/crypto/mac.lisp). The context (XcSHAInit's, 116 bytes *(unverified)*)
@@ -288,6 +288,6 @@
 
 (defkernel "DbgPrint" (fmt a1 a2 a3)
   (let ((n (c-strlen fmt 200)))
-    (loop while (and (> n 0) (or (= (rd8 (+ fmt n -1)) 10) (= (rd8 (+ fmt n -1)) 13))) do (setq n (- n 1)))
+    (loop while (and (> n 0) (or (= (rd8 (+ fmt n -1)) 10) (= (rd8 (+ fmt n -1)) 13))) do (setq n (1- n)))
     (say 1 "DbgPrint: " (text fmt n))
     0))

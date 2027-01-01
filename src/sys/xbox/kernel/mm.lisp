@@ -200,7 +200,7 @@
           (if (>= p +ram-pages+)
               +status-invalid-parameter+
               (progn
-                (loop while (and (< (+ p n) +ram-pages+) (= (aref *page-used* (+ p n)) 0)) do (setq n (+ n 1)))
+                (loop while (and (< (+ p n) +ram-pages+) (= (aref *page-used* (+ p n)) 0)) do (setq n (1+ n)))
                 (wr32 info (logand a #xFFFFF000)) (wr32 (+ info 4) 0) (wr32 (+ info 8) 0)
                 (wr32 (+ info 12) (* (max n 1) +page+)) (wr32 (+ info 16) +mem-free+) (wr32 (+ info 20) 1)
                 (wr32 (+ info 24) 0)
@@ -226,7 +226,7 @@
         (progn
           (dotimes (i +pool-granules+)
             (if (= (aref *pool-used* i) 0)
-                (progn (when (= run 0) (setq at i)) (setq run (+ run 1)))
+                (progn (when (= run 0) (setq at i)) (setq run (1+ run)))
                 (setq run 0))
             (when (= run need) (return)))
           (if (< run need)

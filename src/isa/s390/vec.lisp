@@ -106,7 +106,7 @@
 (defs390 lcbb (:since :zarch) (:doc "Load Count to Block Boundary [ZPOP] 7-311")
   (spec-unless (<= m7 6))
   (let* ((a (ea-xbd x2 b1 d1)) (size (ash 64 m7))
-         (left (- size (logand (wrap 16 a) (- size 1)))) (n (min left 16)))
+         (left (- size (logand (wrap 16 a) (1- size)))) (n (min left 16)))
     (declare (type (unsigned-byte 16) size left n))
     (set-g32 r1 n)
     (set-cc (if (= n 16) 0 3))))
@@ -257,7 +257,7 @@
 (def-vector vstl "Vector Store with Length" (store-left (ea-bd b1 d1) (gr-length) (vin r1)))
 (def-vector vlbb "Vector Load to Block Boundary"
   (spec-unless (<= m7 6))
-  (let* ((a (ea-xbd x2 b1 d1)) (size (ash 64 m7)) (left (- size (logand (wrap 16 a) (- size 1)))))
+  (let* ((a (ea-xbd x2 b1 d1)) (size (ash 64 m7)) (left (- size (logand (wrap 16 a) (1- size)))))
     (declare (type (unsigned-byte 16) size left))
     (vout r1 (fetch-left a (min left 16)))))
 ;; the rightmost bytes: a packed decimal's (chapter 21, 21-12 and 21-29)
@@ -300,7 +300,7 @@
              (when ,(if signed
                         `(/= (sext %w (el2 %w a b k)) (sext %h (el %h r k)))
                         `(/= (el2 %w a b k) (el %h r k)))
-               (setq hits (+ hits 1))))
+               (setq hits (1+ hits))))
            (vout r1 r)
            (when (= (logand m5 1) 1) (set-cc (cond ((= hits 0) 0) ((= hits (* 2 %n)) 3) (t 1)))))))))
 (def-pack-sat vpks "Vector Pack Saturate" t)

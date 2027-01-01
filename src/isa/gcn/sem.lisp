@@ -89,10 +89,10 @@
 ;; pair, whose 1/+-0 is +0 (chapter 12's code) and whose infinities, of a subnormal, are zeros of their sign.
 (defgcnsem-hand v_rcp_clamp_f32 32 "[AMDCI] 12.8 V_RCP_CLAMP_F32"
   (gcn-d (let ((r (fdiv :f32 :rne (fconst :f32 1.0) (gcn-s 0))))
-           (if (= (logand r #x7FFFFFFF) #x7F800000) (wrap 32 (- r 1)) r))))
+           (if (= (logand r #x7FFFFFFF) #x7F800000) (wrap 32 (1- r)) r))))
 (defgcnsem-hand v_rsq_clamp_f32 32 "[AMDCI] 12.8 V_RSQ_CLAMP_F32"
   (gcn-d (let ((r (fdiv :f32 :rne (fconst :f32 1.0) (fsqrt :f32 :rne (gcn-s 0)))))
-           (if (= (logand r #x7FFFFFFF) #x7F800000) (wrap 32 (- r 1)) r))))
+           (if (= (logand r #x7FFFFFFF) #x7F800000) (wrap 32 (1- r)) r))))
 (defgcnsem-hand v_log_clamp_f32 32 "[AMDCI] 12.8 V_LOG_CLAMP_F32"
   (gcn-d (let ((r (gcn-log2 (gcn-s 0)))) (if (= r #xFF800000) #xFF7FFFFF r))))
 (defgcnsem-hand v_rcp_legacy_f32 32 "[AMDCI] 12.8 V_RCP_LEGACY_F32"
@@ -858,7 +858,7 @@
                 (wrap 32 (+ #x7FFFFFFF (ash x -31)))
                 (let ((r (fround-int :f32 :rdn x)))
                   (let ((i (wrap 32 (fcvt-to-int :f32 :rtz r #x-80000000 #x7FFFFFFF))))
-                    (if (/= (fle :f32 (fconst :f32 0.5) (fsub :f32 :rne x r)) 0) (wrap 32 (+ i 1)) i)))))))
+                    (if (/= (fle :f32 (fconst :f32 0.5) (fsub :f32 :rne x r)) 0) (wrap 32 (1+ i)) i)))))))
 (defgcnsem-hand v_cvt_flr_i32_f32 32 "[AMDCI] 12.8 V_CVT_FLR_I32_F32: floor(S0.f)"
   (gcn-d (let ((x (gcn-s 0)))
             (if (/= (funord :f32 x x) 0)

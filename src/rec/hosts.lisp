@@ -334,7 +334,7 @@
   0)
 
 (defhost host-code-link ((cell u32) (entry u32) (pc u64) (len u32)) nil
-  (setf (aref *ref-link-entry* cell) (if (= entry +code-full+) 0 (wrap 32 (+ entry 1)))
+  (setf (aref *ref-link-entry* cell) (if (= entry +code-full+) 0 (wrap 32 (1+ entry)))
         (aref *ref-link-pc* cell) pc (aref *ref-link-len* cell) len)
   nil)
 
@@ -352,7 +352,7 @@
     (dotimes (c n k)
       (when (and (/= (aref *ref-link-entry* c) 0) (<= lo (aref *ref-link-pc* c)) (< (aref *ref-link-pc* c) hi))
         (setf (aref *ref-link-entry* c) 0)
-        (setq k (+ k 1))))))
+        (setq k (1+ k))))))
 
 (defhost host-code-last-cell () u32
   *ref-chain-last*)
@@ -366,7 +366,7 @@
 ;; instance, which no other host thread reads, whenever it changes (host-code-link-own).
 
 (defhost host-code-link-own ((cell u32) (entry u32) (pc u64) (len u32) (epoch u64) (pages u32)) nil
-  (setf (aref *ref-link-entry* cell) (if (= entry +code-full+) 0 (wrap 32 (+ entry 1)))
+  (setf (aref *ref-link-entry* cell) (if (= entry +code-full+) 0 (wrap 32 (1+ entry)))
         (aref *ref-link-pc* cell) pc (aref *ref-link-len* cell) len
         (aref *ref-link-epoch* cell) epoch (aref *ref-link-pages* cell) pages)
   nil)

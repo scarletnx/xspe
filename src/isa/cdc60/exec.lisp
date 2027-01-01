@@ -133,7 +133,7 @@
                         (/= (cdc60-stop cpu) +stop-run+) (>= n max))
                 (return n))
               (,(cdc60-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))
+              (setq n (1+ n)))))
         (defun ,(cdc60-sym isa "STEP-SYS") (cpu)
           "System-mode CP step: services PP exchange requests, steps instruction, traps Job error exits to Monitor."
           (declare (type cdc60 cpu))
@@ -156,7 +156,7 @@
                         (/= (cdc60-stop cpu) +stop-run+) (>= n max))
                 (return n))
               (,(cdc60-sym isa "STEP-SYS") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 (defmacro define-cdc60-cpus ()
   `(progn ,@(loop for m in (cdc60-models) append (cdc60-cpu-forms m))))

@@ -52,5 +52,5 @@
       (declare (type (unsigned-byte 32) i))
       (dolist (w words)
         (set-mem 64 (+ base-addr (* i 8)) w)
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   nil)

@@ -114,9 +114,9 @@
   "the texel of 2^SIZE that the coordinate A lies in: held at the border, or repeated, or every other time mirrored"
   `(let* ((n (ash 1 ,size)) (c (fcut (fround-int :f32 :rdn (f* ,a (fwhole n))) -65536 65536)))
      (declare (type u32 n) (type (signed-byte 32) c))
-     (cond ((= ,clamp 1) (max 0 (min (- n 1) c)))
-           ((and (= ,flip 1) (/= (logand c n) 0)) (logand (lognot c) (- n 1)))
-           (t (logand c (- n 1))))))
+     (cond ((= ,clamp 1) (max 0 (min (1- n) c)))
+           ((and (= ,flip 1) (/= (logand c n) 0)) (logand (lognot c) (1- n)))
+           (t (logand c (1- n))))))
 (defpv pv-pixel wrap 5 tsp "the texel's column and row"
   (set-registers (tu (texel-of (reg u) (reg lu) clampu flipu)) (tv (texel-of (reg v) (reg lv) clampv flipv))))
 
@@ -225,7 +225,7 @@
       ((d 1) (cond ((or (= pack 0) (= pack 3)) (logior (ash (ldb (byte 5 5) low) 3) (ldb (byte 3 7) low)))
                    ((= pack 1) (logior (ash (ldb (byte 6 5) low) 2) (ldb (byte 2 9) low)))
                    ((= pack 2) (logior (ash (ldb (byte 4 4) low) 4) (ldb (byte 4 4) low)))
-                   ((= pack 4) (target-byte (+ p 1)))
+                   ((= pack 4) (target-byte (1+ p)))
                    (t (ash low -8))))
       ((d 2) (cond ((or (= pack 0) (= pack 3)) (logior (ash (ldb (byte 5 0) low) 3) (ldb (byte 3 2) low)))
                    ((= pack 1) (logior (ash (ldb (byte 5 0) low) 3) (ldb (byte 3 2) low)))

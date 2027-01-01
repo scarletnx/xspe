@@ -169,7 +169,7 @@
         (when (< *debug-len* 512)
           (setf (aref *debug-buf* *debug-len*) b
                 *debug-len* (+ *debug-len* 1)))
-        (setq p (wrap 32 (+ p 1)) n (+ n 1)))))
+        (setq p (wrap 32 (1+ p)) n (1+ n)))))
   0)
 
 (defexec audio-open

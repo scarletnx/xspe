@@ -109,7 +109,7 @@
   (declare (type u32 i fmt))
   (if (= fmt 1)
       (let ((a (+ (aref *ch-src* i) (ash (aref *ch-pos* i) 1))))
-        (sext 16 (logior (snd8 a) (ash (snd8 (+ a 1)) 8))))
+        (sext 16 (logior (snd8 a) (ash (snd8 (1+ a)) 8))))
       (* 256 (sext 8 (snd8 (+ (aref *ch-src* i) (aref *ch-pos* i)))))))
 
 (defun spu-adpcm-header (i)
@@ -117,7 +117,7 @@
   (declare (type u32 i))
   (let ((src (aref *ch-src* i)))
     (declare (type u32 src))
-    (setf (aref *ch-adv* i) (sext 16 (logior (snd8 src) (ash (snd8 (+ src 1)) 8)))
+    (setf (aref *ch-adv* i) (sext 16 (logior (snd8 src) (ash (snd8 (1+ src)) 8)))
           (aref *ch-adi* i) (min (adpcm-last ima) (logand (snd8 (+ src 2)) #x7F)))
     (setf (aref *ch-adlv* i) (aref *ch-adv* i) (aref *ch-adli* i) (aref *ch-adi* i)))
   nil)

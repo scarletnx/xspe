@@ -148,7 +148,7 @@
       (let ((p (aref *rap-pbox* i)))
         (mem-write 8 (+ ea p) (logxor (mem-read 8 (+ ea p)) (aref *rap-e1* p)))))
     (loop for i from 15 downto 1 do
-      (let ((p (aref *rap-pbox* i)) (pp (aref *rap-pbox* (- i 1))))
+      (let ((p (aref *rap-pbox* i)) (pp (aref *rap-pbox* (1- i))))
         (mem-write 8 (+ ea p) (logxor (mem-read 8 (+ ea p)) (mem-read 8 (+ ea pp))))))
     (let ((borrow 0))
       (declare (type (unsigned-byte 1) borrow))

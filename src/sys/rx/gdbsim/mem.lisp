@@ -32,6 +32,6 @@
 (defun rxg-peek32 (addr)
   (declare (type u32 addr))
   (logior (rxgdb-map-peek8 addr)
-          (ash (rxgdb-map-peek8 (wrap 32 (+ addr 1))) 8)
+          (ash (rxgdb-map-peek8 (wrap 32 (1+ addr))) 8)
           (ash (rxgdb-map-peek8 (wrap 32 (+ addr 2))) 16)
           (ash (rxgdb-map-peek8 (wrap 32 (+ addr 3))) 24)))

@@ -80,7 +80,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (hppa-stop cpu) 0) (= (hppa-exc cpu) 0))
-                 do (,step cpu) (setq k (+ k 1)))
+                 do (,step cpu) (setq k (1+ k)))
            k))
        (defun ,start (cpu pc)
          "start CPU at PC with clean IAQ and no pending exception"

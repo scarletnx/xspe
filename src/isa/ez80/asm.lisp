@@ -130,4 +130,4 @@
     (let ((at origin))
       (dolist (b (ez80-assemble program origin :adl adl) at)
         (mem-write 8 at b :le)
-        (setq at (+ at 1))))))
+        (setq at (1+ at))))))

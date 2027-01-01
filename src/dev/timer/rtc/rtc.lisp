@@ -135,7 +135,7 @@
   (declare (type rtc r))
   (let ((rate (logand (aref (rtc-ram r) #xA) 15)))
     (declare (type u32 rate))
-    (cond ((= rate 0) 0) ((<= rate 2) (ash 1 (+ rate 6))) (t (ash 1 (- rate 1))))))
+    (cond ((= rate 0) 0) ((<= rate 2) (ash 1 (+ rate 6))) (t (ash 1 (1- rate))))))
 
 (defun rtc-advance (r now)
   "the clock at NOW (32.768 kHz ticks since power-on): register C's flags set for the periods and seconds passed"

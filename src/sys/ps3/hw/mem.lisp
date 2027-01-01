@@ -86,7 +86,7 @@
     (:interp nil)
     (t (when (< pa +xdr-size+)
          (let ((ln0 (wrap 32 (ash pa -8)))
-               (ln1 (wrap 32 (ash (+ pa (- size 1)) -8))))
+               (ln1 (wrap 32 (ash (+ pa (1- size)) -8))))
            (declare (type u32 ln0 ln1))
            (hw-code-mark-dirty ln0)
            (unless (= ln1 ln0) (hw-code-mark-dirty ln1))))))

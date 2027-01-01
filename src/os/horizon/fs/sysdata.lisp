@@ -94,7 +94,7 @@
            (sd-put-lit ea "ac_")
            (when (>= n 10)
              (mem-write 8 (+ ea p) (+ 48 (floor n 10)))
-             (setq p (+ p 1)))
+             (setq p (1+ p)))
            (mem-write 8 (+ ea p) (+ 48 (mod n 10)))
            (mem-write 8 (+ ea p 1) 95) ; '_'
            (setq p (+ p 2))
@@ -187,7 +187,7 @@
                      (b (mod (sd-hash nm len) fbuckets)) (next (+ off (name-entry rom-file-entry len))))
                 (declare (type u32 nm len e b next))
                 (sd-32 e 0)                         ; the root folder
-                (sd-32 (+ e 4) (if (< (+ i 1) count) next rom-none))
+                (sd-32 (+ e 4) (if (< (1+ i) count) next rom-none))
                 (sd-64 (+ e 8) (aref *sd-file-at* i))
                 (sd-64 (+ e 16) (aref *sd-file-size* i))
                 (dotimes (k 4) (mem-write 8 (+ image e 24 k) (mem-read 8 (+ image fhash (* 4 b) k))))

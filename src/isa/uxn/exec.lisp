@@ -36,7 +36,7 @@
   (declare (type (unsigned-byte 16) pc))
   (with-isa (uxn)
     (the (unsigned-byte 24)
-         (logior (ram pc) (ash (ram (+ pc 1)) 8) (ash (ram (+ pc 2)) 16)))))
+         (logior (ram pc) (ash (ram (1+ pc)) 8) (ash (ram (+ pc 2)) 16)))))
 
 (defun uxn-step (cpu)
   (declare (type uxn cpu))

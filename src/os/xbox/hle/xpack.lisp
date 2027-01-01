@@ -98,7 +98,7 @@
 
 (defun monitor-ok (m)
   (declare (type u64 m))
-  (and (>= m 1) (<= m +pk-monitors+) (= (aref *pk-mon* (- m 1)) 1)))
+  (and (>= m 1) (<= m +pk-monitors+) (= (aref *pk-mon* (1- m)) 1)))
 
 (defxhle "xgameruntime.dll" "$com$package$GetInstallationProgress" :ret :u64
   :args ((this :addr) (monitor :u64) (progress :addr))
@@ -118,14 +118,14 @@
           ((or (= identifier 0) (= (mem-read 8 identifier) 0)) +e-invalidarg+)
           ((< slot 0) +e-outofmemory+)
           (t (setf (aref *pk-mon* slot) 1)
-             (mem-write 64 monitor (+ slot 1) :le)
+             (mem-write 64 monitor (1+ slot) :le)
              0))))
 
 (defxhle "xgameruntime.dll" "$com$package$UpdateInstallationMonitor" :ret :u64 :args ((this :addr) (monitor :u64))
   (if (monitor-ok monitor) 0 +e-handle+))
 
 (defxhle "xgameruntime.dll" "$com$package$CloseInstallationMonitorHandle" :ret :u64 :args ((this :addr) (monitor :u64))
-  (if (monitor-ok monitor) (progn (setf (aref *pk-mon* (- monitor 1)) 0) 1) 0))
+  (if (monitor-ok monitor) (progn (setf (aref *pk-mon* (1- monitor)) 0) 1) 0))
 
 (defxhle "xgameruntime.dll" "$com$package$RegisterInstallationProgressChanged" :ret :u64
   :args ((this :addr) (monitor :u64) (queue :addr) (context :addr) (callback :addr) (token :addr))

@@ -77,7 +77,7 @@
           (aref *vo-attr-fmt* g) (wrap 32 fmt) (aref *vo-attr-tile* g) (wrap 32 tile)
           (aref *vo-attr-w* g) (wrap 32 w) (aref *vo-attr-h* g) (wrap 32 h)
           (aref *vo-attr-pitch* g) (wrap 32 pitch))
-    (when (>= g *vo-groups*) (setq *vo-groups* (min 4 (+ g 1))))
+    (when (>= g *vo-groups*) (setq *vo-groups* (min 4 (1+ g))))
     g))
 
 ;; ([FPPS4]): bus 0 MAIN (index 0, param 0) -> handle 1; invalid bus/index/param -> INVALID_VALUE
@@ -422,7 +422,7 @@
     (cond ((/= (wrap 32 handle) +vo-handle+) +vo-error-invalid-handle+)
           ((>= idx 16) +vo-error-invalid-index+)
           (t (let* ((a (+ +display-labels+ (* 8 idx))) (v (mem-read 64 a :le)))
-               (when (> v 0) (mem-write 64 a (- v 1) :le)))
+               (when (> v 0) (mem-write 64 a (1- v) :le)))
              0))))
 (defhle "libSceVideoOut" "sceVideoOutDriverResetBufferLabel" :ret :i32 :args ((handle :i32) (index :i32))
   (let ((idx (wrap 32 index)))

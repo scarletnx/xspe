@@ -16,5 +16,5 @@
       (progn
         (setf (aref code pos) (logand (ash word -8) #xFF))
         (when (= nbytes 2)
-          (setf (aref code (+ pos 1)) (logand word #xFF)))
+          (setf (aref code (1+ pos)) (logand word #xFF)))
         (+ pos nbytes))))

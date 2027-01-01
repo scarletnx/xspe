@@ -42,7 +42,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (k +xw-slots+ n)
-      (when (= (aref *xw-used* k) 1) (setq n (+ n 1))))))
+      (when (= (aref *xw-used* k) 1) (setq n (1+ n))))))
 
 (defun xw-free ()
   "a registration slot not in use (one exists while XW-COUNT is below the maximum)"
@@ -81,15 +81,15 @@
           (t (let ((k (xw-free)))
                (setf (aref *xw-used* k) 1 (aref *xw-was* k) 0 (aref *xw-idx* k) (handle-index h)
                      (aref *xw-q* k) q (aref *xw-port* k) port (aref *xw-ctx* k) ctx (aref *xw-cb* k) cb)
-               (mem-write 64 token (+ k 1) :le)
+               (mem-write 64 token (1+ k) :le)
                (xw-check-one k)
                0)))))
 
 (defun xw-unregister (token)
   "XTaskQueueUnregisterWaiter: the registration of TOKEN goes; a token that is not one is ignored"
   (declare (type (unsigned-byte 64) token))
-  (when (and (>= token 1) (<= token +xw-slots+) (= (aref *xw-used* (- token 1)) 1))
-    (setf (aref *xw-used* (- token 1)) 0 (aref *xw-was* (- token 1)) 0))
+  (when (and (>= token 1) (<= token +xw-slots+) (= (aref *xw-used* (1- token)) 1))
+    (setf (aref *xw-used* (1- token)) 0 (aref *xw-was* (1- token)) 0))
   nil)
 
 (defxhle "xgameruntime.dll" "XTaskQueueRegisterWaiter" :ret :i32

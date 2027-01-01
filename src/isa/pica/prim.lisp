@@ -37,7 +37,7 @@
 
 (deftri distance 3 dist "a vertex's distance from clipping edge E (0 to 6: x, -x, y, -y, z, -z, w); inside with a margin of 1e-8"
   (let* ((at (* i 27))
-         (x (tri-poly from at)) (y (tri-poly from (+ at 1))) (z (tri-poly from (+ at 2))) (w (tri-poly from (+ at 3)))
+         (x (tri-poly from at)) (y (tri-poly from (1+ at))) (z (tri-poly from (+ at 2))) (w (tri-poly from (+ at 3)))
          (d (cond ((= e 0) (pf+ (pf-mul x (pf-float -1.0)) w)) ((= e 1) (pf+ x w)) ((= e 2) (pf+ (pf-mul y (pf-float -1.0)) w))
                   ((= e 3) (pf+ y w)) ((= e 4) (pf-mul z (pf-float -1.0))) ((= e 5) (pf+ z w)) (t (pf+ w (pf-float 0.00001))))))
     (declare (type u32 at x y z w d))
@@ -71,7 +71,7 @@
       (unless (or (= j 13) (= j 17))
         (set-reg va (+ at 4 j) (pf-mul (reg va (+ at 4 j)) iw))))
     (set-reg va (+ at 24) (pf+ (pf-mul (pf+ (pf-mul (reg va at) iw) (pf-float 1.0)) (reg hx)) (reg cx)))
-    (set-reg va (+ at 25) (pf+ (pf-mul (pf+ (pf-mul (reg va (+ at 1)) iw) (pf-float 1.0)) (reg hy)) (reg cy)))
+    (set-reg va (+ at 25) (pf+ (pf-mul (pf+ (pf-mul (reg va (1+ at)) iw) (pf-float 1.0)) (reg hy)) (reg cy)))
     (set-reg va (+ at 26) (pf-mul (reg va (+ at 2)) iw))))
 
 ;; 12.4 fixed point, as a u16 (Fix12P4: a negative one wraps)

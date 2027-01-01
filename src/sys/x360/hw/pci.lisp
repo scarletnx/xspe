@@ -77,14 +77,14 @@
     (dotimes (k 6) (setf (aref *pci-bar-mask* (+ bbase k)) 0))
     ;; Word 0: Vendor/Device ID; Word 1: Command (Mem+BusMaster) / Status; Word 2: Rev/Class; Word 3: Header
     (setf (aref *pci-cfg* (+ base 0)) (wrap 32 (logior (logand vid #xFFFF) (ash (logand did #xFFFF) 16)))
-          (aref *pci-cfg* (+ base 1)) #x00100006
+          (aref *pci-cfg* (1+ base)) #x00100006
           (aref *pci-cfg* (+ base 2)) (wrap 32 (logior (logand rev #xFF) (ash (logand class #xFFFFFF) 8)))
           (aref *pci-cfg* (+ base 3)) (wrap 32 (ash (logand hdr #xFF) 16))
           (aref *pci-cfg* (+ base 4)) bar0
           (aref *pci-cfg* (+ base 5)) bar1
           (aref *pci-cfg* (+ base 15)) (wrap 32 (ash (logand irq-pin #xFF) 8))
           (aref *pci-bar-mask* (+ bbase 0)) mask0
-          (aref *pci-bar-mask* (+ bbase 1)) mask1))
+          (aref *pci-bar-mask* (1+ bbase)) mask1))
   nil)
 
 (defun pci-find-slot (bus dev fn)
@@ -235,7 +235,7 @@
          (w (aref *pci-root-regs* idx)))
     (declare (type u32 idx w))
     (case bytes
-      (8 (logior (ash (wrap 64 w) 32) (aref *pci-root-regs* (logand (+ idx 1) 63))))
+      (8 (logior (ash (wrap 64 w) 32) (aref *pci-root-regs* (logand (1+ idx) 63))))
       (4 w)
       (2 (wrap 16 (ash w (- (* 8 (- 2 (logand (wrap 32 off) 2)))))))
       (t (wrap 8  (ash w (- (* 8 (- 3 (logand (wrap 32 off) 3))))))))))
@@ -247,7 +247,7 @@
     (declare (type u32 o idx))
     (if (= bytes 8)
         (progn (setf (aref *pci-root-regs* idx) (wrap 32 (ash v -32)))
-               (setf (aref *pci-root-regs* (logand (+ idx 1) 63)) (wrap 32 v)))
+               (setf (aref *pci-root-regs* (logand (1+ idx) 63)) (wrap 32 v)))
         (setf (aref *pci-root-regs* idx) (mmio-be32-merge (aref *pci-root-regs* idx) o bytes v))))
   nil)
 

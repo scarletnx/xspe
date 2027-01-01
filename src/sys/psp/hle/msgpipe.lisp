@@ -258,7 +258,7 @@
         (let ((ns 0) (nr 0))
           (dotimes (i +max-threads+)
             (when (kcore-waits-for i +wt-msgpipe+ uid)
-              (if (= (aref *th-wait-val* i) 0) (setq ns (+ ns 1)) (setq nr (+ nr 1)))))
+              (if (= (aref *th-wait-val* i) 0) (setq ns (1+ ns)) (setq nr (1+ nr)))))
           ;; 1100 cycles, 4000 more with waiters [PPSSPP] sceKernelCancelMsgPipe
           (hle-eat (if (> (+ ns nr) 0) 5100 1100))
           (mpp-result sendp ns) (mpp-result recvp nr)
@@ -273,7 +273,7 @@
           (t (let ((ns 0) (nr 0))
                (dotimes (i +max-threads+)
                  (when (kcore-waits-for i +wt-msgpipe+ uid)
-                   (if (= (aref *th-wait-val* i) 0) (setq ns (+ ns 1)) (setq nr (+ nr 1)))))
+                   (if (= (aref *th-wait-val* i) 0) (setq ns (1+ ns)) (setq nr (1+ nr)))))
                (put32 p +mpp-info-size+) (ko-put-name k (+ p 4)) (put32 (+ p 36) (aref *ko-attr* k))
                (put32 (+ p 40) (wrap 32 (mpp-size k))) (put32 (+ p 44) (wrap 32 (mpp-free k)))
                (put32 (+ p 48) ns) (put32 (+ p 52) nr)

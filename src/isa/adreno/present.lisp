@@ -254,13 +254,13 @@
                                  :pitch (ash src-pitch (- (apr-shr "TPL1_A2D_SRC_TEXTURE_PITCH" "PITCH")))))
     (apr-put m (adreno-pkt4 (adreno-reg "GRAS_A2D_DEST_TL") 2))
     (apr-put m 0)
-    (apr-put m (adreno-reg-value "GRAS_A2D_DEST_BR" :x (- w 1) :y (- h 1)))
+    (apr-put m (adreno-reg-value "GRAS_A2D_DEST_BR" :x (1- w) :y (1- h)))
     ;; the source rectangle, in 1/256 pixels
     (apr-put m (adreno-pkt4 (adreno-reg "GRAS_A2D_SRC_XMIN") 4))
     (apr-put m 0)
-    (apr-put m (ash (- w 1) 8))
+    (apr-put m (ash (1- w) 8))
     (apr-put m 0)
-    (apr-put m (ash (- h 1) 8))
+    (apr-put m (ash (1- h) 8))
     (apr-put m (adreno-pkt7 (adreno-op "CP_BLIT") 1))
     (apr-put m (adreno-reg-value (:packet "CP_BLIT" "0") :op "BLIT_OP_SCALE"))
     ;; the copy's writes out of the CCU before the display reads them

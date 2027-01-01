@@ -311,7 +311,7 @@
         (let* ((a (gdi-entry-addr idx))
                (ext7 (ldb (byte 7 0) (ash ext -16)))
                (gen (mem-read 8 (+ a (+ +gdi-e-unique+ 1))))
-               (gen2 (if (= (+ gen 1) #x80) 1 (+ gen 1))))
+               (gen2 (if (= (1+ gen) #x80) 1 (1+ gen))))
           (declare (type u32 ext7 gen gen2))
           (gdi-put 8 (+ a +gdi-e-object+) slot)
           (gdi-put 4 (+ a +gdi-e-owner+) 0)
@@ -918,7 +918,7 @@
                       (aref *dce-hwnd* i) 0
                       (aref *dce-flags* i) +dcx-cache+
                       (aref *dce-count* i) 1)
-                (setf (aref *go-dce* (gdi-slot-of h)) (+ i 1))
+                (setf (aref *go-dce* (gdi-slot-of h)) (1+ i))
                 i))))))
 
 ;; [WINESRC] dlls/win32u/dce.c, NtUserGetDCEx (the cache search: a DCE with the same window and clip flags is
@@ -1013,9 +1013,9 @@
         0
         (let ((d (aref *go-dce* s)))
           (declare (type u32 d))
-          (if (or (= d 0) (= (aref *dce-count* (- d 1)) 0) (= (aref *dce-hwnd* (- d 1)) 0))
+          (if (or (= d 0) (= (aref *dce-count* (1- d)) 0) (= (aref *dce-hwnd* (1- d)) 0))
               0
-              (let ((k (- d 1)))
+              (let ((k (1- d)))
                 (declare (type u32 k))
                 (when (= (logand (aref *dce-flags* k) +dcx-norestattrs+) 0)
                   (gdi-dc-reset s))

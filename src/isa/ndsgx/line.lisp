@@ -48,7 +48,7 @@
             (loop while (< x past) do
               (let ((to (min 64 (+ n (- past x)))))
                 (declare (type (integer 0 64) to))
-                (loop for i from n below to do (setf (px-loops-at i x) x) (setq x (+ x 1)))
+                (loop for i from n below to do (setf (px-loops-at i x) x) (setq x (1+ x)))
                 (px-line-row p y n to)
                 (setq n to)
                 (when (= n 64) (px-line-run p 64) (setq n 0))))))

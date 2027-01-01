@@ -243,7 +243,7 @@
 (defun n2-system-info (s info)
   (declare (type u32 s) (type u64 info))
   (let ((h (aref *n2s-h* s)) (n 0))
-    (dotimes (r +n2-racks+) (when (and (/= (aref *n2r-h* r) 0) (= (aref *n2r-sys* r) s)) (setq n (+ n 1))))
+    (dotimes (r +n2-racks+) (when (and (/= (aref *n2r-h* r) 0) (= (aref *n2r-sys* r) s)) (setq n (1+ n))))
     (n2-zero info 184)
     (n2-copy info h 64)
     (mem-write 64 (+ info #x40) h :le)
@@ -277,7 +277,7 @@
         (dotimes (s +n2-systems+)
           (when (/= (aref *n2s-h* s) 0)
             (when (and (/= out 0) (< n (wrap 32 max))) (mem-write 64 (+ out (* 8 n)) (aref *n2s-h* s) :le))
-            (setq n (+ n 1))))
+            (setq n (1+ n))))
         n)))
 (defhle "libSceNgs2" "sceNgs2SystemEnumRackHandles" :ret :i32 :args ((h :u64) (out :addr) (max :u32))
   (let ((s (n2-sys h)))
@@ -287,7 +287,7 @@
                (dotimes (r +n2-racks+)
                  (when (and (/= (aref *n2r-h* r) 0) (= (aref *n2r-sys* r) s))
                    (when (and (/= out 0) (< n (wrap 32 max))) (mem-write 64 (+ out (* 8 n)) (aref *n2r-h* r) :le))
-                   (setq n (+ n 1))))
+                   (setq n (1+ n))))
                n)))))
 
 ;;; ---- racks -----------------------------------------------------------------------------------------
@@ -338,8 +338,8 @@
     (let ((run 0))
       (dotimes (v +n2-voices+)
         (when (= first +n2-voices+)
-          (if (= (aref *n2v-used* v) 0) (setq run (+ run 1)) (setq run 0))
-          (when (= run nv) (setq first (- (+ v 1) nv))))))
+          (if (= (aref *n2v-used* v) 0) (setq run (1+ run)) (setq run 0))
+          (when (= run nv) (setq first (- (1+ v) nv))))))
     (cond ((= s +n2-systems+) +n2-system-handle+)
           ((or (= r +n2-racks+) (= first +n2-voices+) (> nv 4096)) +n2-max-voices+)     ; *unverified*: out of room
           (t (setq *n2-uid* (wrap 32 (+ *n2-uid* 1)))
@@ -408,7 +408,7 @@
   (declare (type u32 r) (type u64 info))
   (let ((h (aref *n2r-h* r)) (id (aref *n2r-id* r)) (active 0))
     (dotimes (k (aref *n2r-nv* r))
-      (when (/= (logand (aref *n2v-state* (+ (aref *n2r-first* r) k)) 1) 0) (setq active (+ active 1))))
+      (when (/= (logand (aref *n2v-state* (+ (aref *n2r-first* r) k)) 1) 0) (setq active (1+ active))))
     (n2-zero info 232)
     (n2-copy info h 64)
     (mem-write 64 (+ info #x40) h :le)
@@ -568,7 +568,7 @@
                     (aref *n2b-repeats* j) (mem-read 32 (+ a #x10) :le)
                     (aref *n2b-user* j) (mem-read 64 (+ a #x20) :le) (aref *n2b-size* j) size
                     (aref *n2b-offset* j) (mem-read 64 a :le)
-                    (aref *n2v-nblk* v) (+ k 1))))))
+                    (aref *n2v-nblk* v) (1+ k))))))
     r))
 
 (defun n2-param (v p)
@@ -952,7 +952,7 @@
         (n2-block b (mem-read 32 info :le) (mem-read 32 (+ info 4) :le) (mem-read 32 (+ info 12) :le) pos n)
         (mem-write 64 b (+ (mem-read 64 b :le) (mem-read 32 (+ info #x18) :le)) :le)
         (mem-write 32 (+ b #x10) reps :le)
-        (mem-write 32 (+ info #x44) (+ k 1) :le))))
+        (mem-write 32 (+ info #x44) (1+ k) :le))))
   nil)
 (defun n2-info-loop (info begin end)
   "the loop BEGIN..END: the blocks around it, when it is in the samples"
@@ -983,7 +983,7 @@
         (if (or (> dsize payload) (< payload (+ fb 16)))
             +n2-wf-data+
             (let* ((drops (= (logand (mem-read 8 (+ d #x30 fb 1)) 2) 0))
-                   (last (if (= dsize 0) 0 (floor (- dsize 1) fb))))
+                   (last (if (= dsize 0) 0 (floor (1- dsize) fb))))
               (if (and (not drops) (/= dsize 0) (> (+ (* last fb) 16) payload))
                   +n2-wf-data+
                   (let ((n (* (floor dsize fb) 28)) (begin 0) (end 0))
@@ -993,9 +993,9 @@
                     (if drops
                         (setq n (if (>= n 28) (- n 28) 0))
                         (when (/= dsize 0)
-                          (dotimes (f (+ last 1))
+                          (dotimes (f (1+ last))
                             (let ((flag (logand (mem-read 8 (+ d #x30 (* f fb) 1)) 15)))
-                              (cond ((= flag 3) (setq end (* (+ f 1) 28)))
+                              (cond ((= flag 3) (setq end (* (1+ f) 28)))
                                     ((= flag 6) (setq begin (* f 28))))))))
                     (mem-write 32 (+ info #x28) n :le)
                     (n2-info-add info 0 n 0)
@@ -1221,11 +1221,11 @@
 (defun n2-unit (i dx dy dz)
   "vector I (of *n2-vec*, 3 floats at 3I) normalised; DX DY DZ when it is 0"
   (declare (type u64 i) (type double-float dx dy dz))
-  (let* ((b (* 3 i)) (x (aref *n2-vec* b)) (y (aref *n2-vec* (+ b 1))) (z (aref *n2-vec* (+ b 2)))
+  (let* ((b (* 3 i)) (x (aref *n2-vec* b)) (y (aref *n2-vec* (1+ b))) (z (aref *n2-vec* (+ b 2)))
          (len (sqrt (+ (* x x) (* y y) (* z z)))))
     (if (or (not (> len 0d0)) (> len 1d300))
-        (setf (aref *n2-vec* b) dx (aref *n2-vec* (+ b 1)) dy (aref *n2-vec* (+ b 2)) dz)
-        (setf (aref *n2-vec* b) (/ x len) (aref *n2-vec* (+ b 1)) (/ y len) (aref *n2-vec* (+ b 2)) (/ z len)))
+        (setf (aref *n2-vec* b) dx (aref *n2-vec* (1+ b)) dy (aref *n2-vec* (+ b 2)) dz)
+        (setf (aref *n2-vec* b) (/ x len) (aref *n2-vec* (1+ b)) (/ y len) (aref *n2-vec* (+ b 2)) (/ z len)))
     nil))
 (defun n2-cross (dst a b)
   "vector DST = A x B (of *n2-vec*)"
@@ -1353,11 +1353,11 @@
                      (dotimes (i n) (setf (aref *n2-fr* i) (n2-f (+ in (* 4 i))) (aref *n2-fi* i) 0d0))
                      (n2-fft lg 0)
                      (n2-wf out (* scale (aref *n2-fr* 0))) (n2-wf (+ out 4) (* scale (aref *n2-fr* half)))
-                     (dotimes (k0 (- half 1))
+                     (dotimes (k0 (1- half))
                        (let ((k (+ k0 1))) (n2-wf (+ out (* 8 k)) (* scale (aref *n2-fr* k))) (n2-wf (+ out (* 8 k) 4) (* scale (aref *n2-fi* k))))))
                     (t
                      (setf (aref *n2-fr* 0) (n2-f in) (aref *n2-fi* 0) 0d0 (aref *n2-fr* half) (n2-f (+ in 4)) (aref *n2-fi* half) 0d0)
-                     (dotimes (k0 (- half 1))
+                     (dotimes (k0 (1- half))
                        (let* ((k (+ k0 1)) (re (n2-f (+ in (* 8 k)))) (im (n2-f (+ in (* 8 k) 4))))
                                 (setf (aref *n2-fr* k) re (aref *n2-fi* k) im (aref *n2-fr* (- n k)) re (aref *n2-fi* (- n k)) (- im))))
                      (n2-fft lg 1)

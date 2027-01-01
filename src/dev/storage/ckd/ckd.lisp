@@ -215,7 +215,7 @@
         ((and (= (uf lcount u) 0) (>= (+ (uf head u) 1) (uf heads u))) (check1 u +s1-eoc+))
         (t (let ((cyl (uf cyl u)) (head (+ (uf head u) 1)))
              (declare (type u32 cyl head))
-             (when (>= head (uf heads u)) (setq head 0 cyl (+ cyl 1)))
+             (when (>= head (uf heads u)) (setq head 0 cyl (1+ cyl)))
              (if (>= cyl (uf cyls u)) (check1 u +s1-fp+) (seek u cyl head))))))
 
 (defun skip-record (u)
@@ -424,7 +424,7 @@
           (declare (type u32 k))
           (if (= k 0)
               (progn (setf (uf img u) 0) 0)
-              (let ((i (- k 1)))
+              (let ((i (1- k)))
                 (declare (type u32 i))
                 (when (= (uf buf u) 0) (setf (uf buf u) (stage-alloc #x10000)))
                 (setf (uf img u) k (uf cyls u) (cckd-cyls i) (uf heads u) (cckd-heads i) (uf trksz u) (cckd-trksize i)

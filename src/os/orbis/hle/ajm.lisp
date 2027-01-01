@@ -144,7 +144,7 @@
 ;; an ATRAC9 configuration (4 bytes at P) -> 1 and the instance's codec info kept, 0 when invalid
 (defun ajm-at9-config (s p)
   (declare (type u32 s) (type u64 p))
-  (let* ((v (logior (ash (mem-read 8 (+ p 1)) 16) (ash (mem-read 8 (+ p 2)) 8) (mem-read 8 (+ p 3))))
+  (let* ((v (logior (ash (mem-read 8 (1+ p)) 16) (ash (mem-read 8 (+ p 2)) 8) (mem-read 8 (+ p 3))))
          (rate (ldb (byte 4 20) v)) (chcfg (ldb (byte 3 17) v)) (fbytes (+ 1 (ldb (byte 11 5) v)))
          (sf (ldb (byte 2 3) v))
          (pow (if (< (mod rate 8) 2) 6 (if (< (mod rate 8) 5) 7 8))))
@@ -541,7 +541,7 @@
 (defhle "libSceAjm" "sceAjmDecAt9ParseConfigData" :ret :i32 :args ((cfg :addr) (info :addr))
   (if (or (= cfg 0) (= info 0))
       +ajm-error-invalid-parameter+
-      (let* ((v (logior (ash (mem-read 8 (+ cfg 1)) 16) (ash (mem-read 8 (+ cfg 2)) 8) (mem-read 8 (+ cfg 3))))
+      (let* ((v (logior (ash (mem-read 8 (1+ cfg)) 16) (ash (mem-read 8 (+ cfg 2)) 8) (mem-read 8 (+ cfg 3))))
              (rate (ldb (byte 4 20) v)) (chcfg (ldb (byte 3 17) v)) (fbytes (+ 1 (ldb (byte 11 5) v)))
              (sf (ldb (byte 2 3) v)) (pow (if (< (mod rate 8) 2) 6 (if (< (mod rate 8) 5) 7 8))))
         (if (or (/= (mem-read 8 cfg) #xFE) (logbitp 16 v) (> chcfg 5))
@@ -566,7 +566,7 @@
         ((= ver 0) (cond ((> i 9) 0) ((= i 9) 80) (t (* 8 i))))
         (t (case i (9 80) (10 96) (11 112) (12 128) (13 144) (14 160) (otherwise (* 8 i))))))
 (defun ajm-be32 (p) (declare (type u64 p))
-  (logior (ash (mem-read 8 p) 24) (ash (mem-read 8 (+ p 1)) 16) (ash (mem-read 8 (+ p 2)) 8) (mem-read 8 (+ p 3))))
+  (logior (ash (mem-read 8 p) 24) (ash (mem-read 8 (1+ p)) 16) (ash (mem-read 8 (+ p 2)) 8) (mem-read 8 (+ p 3))))
 
 ;; (stream size parse-ofl *frame): AjmDecMp3ParseFrame {u64 frame size, u32 channels, samples a
 ;; channel, bit rate, sample rate, encoder delay, frames, total samples, ofl type}: a layer III
@@ -627,7 +627,7 @@
   "a Vorbis header's type byte and \"vorbis\" at P"
   (declare (type u64 p type))
   (mem-write 8 p type)
-  (mem-write 32 (+ p 1) #x62726F76 :le)    ; "vorb"
+  (mem-write 32 (1+ p) #x62726F76 :le)    ; "vorb"
   (mem-write 16 (+ p 5) #x7369 :le)        ; "is"
   nil)
 (defhle "libSceAjm" "sceAjmDecWVorbisCreateHeaderPacket" :ret :i32 :args ((p :addr))

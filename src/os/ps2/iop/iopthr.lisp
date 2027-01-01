@@ -728,7 +728,7 @@
                    (loop for i from 1 below +iop-thr-max+ do
                      (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-sema+)
                                 (= (aref *ithr-wid* i) a0))
-                       (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (+ n 1))))
+                       (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (1+ n))))
                    (setf (aref *isem-used* a0) 0)
                    (iop-return 0)
                    (unless (= n 0) (iop-preempt)))))
@@ -753,7 +753,7 @@
                          (loop for i from 1 below +iop-thr-max+ do
                            (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-sema+)
                                       (= (aref *ithr-wid* i) a0))
-                             (setq waiters (+ waiters 1))))
+                             (setq waiters (1+ waiters))))
                          (iop-mem-write32 a1 (aref *isem-attr* a0)) (iop-mem-write32 (+ a1 4) (aref *isem-option* a0))
                          (iop-mem-write32 (+ a1 8) (aref *isem-init* a0)) (iop-mem-write32 (+ a1 12) (aref *isem-max* a0))
                          (iop-mem-write32 (+ a1 16) (aref *isem-count* a0)) (iop-mem-write32 (+ a1 20) waiters)
@@ -776,7 +776,7 @@
     (declare (type (unsigned-byte 32) n))
     (loop for i from 1 below +iop-thr-max+ do
       (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-evf+) (= (aref *ithr-wid* i) id))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun iop-thevent (fn)
@@ -802,7 +802,7 @@
                    (loop for i from 1 below +iop-thr-max+ do
                      (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-evf+)
                                 (= (aref *ithr-wid* i) a0))
-                       (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (+ n 1))))
+                       (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (1+ n))))
                    (setf (aref *ievf-used* a0) 0)
                    (iop-return 0)
                    (unless (= n 0) (iop-preempt)))))
@@ -821,7 +821,7 @@
                                (unless (= res 0) (iop-mem-write32 res (aref *ievf-bits* a0))))
                              (when (logbitp 4 (aref *ithr-evmode* w)) (setf (aref *ievf-bits* a0) 0))
                              (iop-release w 0)
-                             (setq n (+ n 1)))))
+                             (setq n (1+ n)))))
                        ;; those looked at and not satisfied wait on
                        (loop for i from 1 below +iop-thr-max+ do
                          (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) #xFF))
@@ -866,7 +866,7 @@
     (declare (type (unsigned-byte 32) n))
     (loop for i from 1 below +iop-thr-max+ do
       (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-mbx+) (= (aref *ithr-wid* i) id))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun iop-mbx-put (id msg)
@@ -876,7 +876,7 @@
   (declare (type (unsigned-byte 32) id msg))
   (let ((last (aref *imbx-newest* id)) (n (aref *imbx-count* id)))
     (declare (type (unsigned-byte 32) last n))
-    (setf (aref *imbx-count* id) (wrap 32 (+ n 1)))
+    (setf (aref *imbx-count* id) (wrap 32 (1+ n)))
     (cond ((= last 0) (iop-mem-write32 msg msg) (setf (aref *imbx-newest* id) msg) 0)
           ((= (logand (aref *imbx-attr* id) 4) 0)
            (iop-mem-write32 msg (iop-mem32 last)) (iop-mem-write32 last msg) (setf (aref *imbx-newest* id) msg) 0)
@@ -886,7 +886,7 @@
                (loop while (>= p (iop-bus-read 8 (+ cur 4))) do
                  (setq prev cur)
                  (when (= cur last) (setf (aref *imbx-newest* id) msg) (return))
-                 (setq cur (iop-mem32 cur) k (+ k 1))
+                 (setq cur (iop-mem32 cur) k (1+ k))
                  (when (> k n)
                    (say 0 "iop: message box " (udec id) "'s ring does not come back to its newest message "
                         (hex last 8) " in its " (udec n) " messages: the IOP stops")
@@ -948,7 +948,7 @@
                       (loop for i from 1 below +iop-thr-max+ do
                         (when (and (= (aref *ithr-status* i) +ths-wait+) (= (aref *ithr-wtype* i) +tsw-mbx+)
                                    (= (aref *ithr-wid* i) a0))
-                          (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (+ n 1))))
+                          (iop-release i (wrap 32 +ke-wait-delete+)) (setq n (1+ n))))
                       (setf (aref *imbx-used* a0) 0)
                       (iop-return 0)
                       (unless (= n 0) (iop-preempt)))))

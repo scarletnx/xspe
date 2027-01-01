@@ -55,8 +55,8 @@
     (cond ((= *gu-init* 0) +gu-error-not-initialized+)
           ((= s 8) +gu-error-too-many-requests+)
           (t (let ((id *gu-next*))
-               (loop while (/= (gu-find id) 8) do (setq id (if (= id #x2FFFFFFF) #x20000000 (+ id 1))))
-               (setq *gu-next* (if (= id #x2FFFFFFF) #x20000000 (+ id 1)))
+               (loop while (/= (gu-find id) 8) do (setq id (if (= id #x2FFFFFFF) #x20000000 (1+ id))))
+               (setq *gu-next* (if (= id #x2FFFFFFF) #x20000000 (1+ id)))
                (setf (aref *gu-req* s) id)
                id)))))
 

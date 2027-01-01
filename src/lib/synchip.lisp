@@ -68,7 +68,7 @@
       (1 .2 .05 0 0 0 0 0       50    0  0  80 1)    ; 6 flute
       (1 .6 .4 .3 .2 .1 .05 0    1  300 30 150 0)))  ; 7 pluck
 
-  (defun syn-fact (n) (if (< n 2) 1d0 (* n (syn-fact (- n 1)))))
+  (defun syn-fact (n) (if (< n 2) 1d0 (* n (syn-fact (1- n)))))
   (defun syn-bessel (n x)
     "J_n(X) by its series (X up to about 7 here)"
     (let ((s 0d0))
@@ -83,13 +83,13 @@
     (let ((h (make-array 8 :initial-element 0d0)) (g (expt 10d0 (/ (* -0.75d0 tl) 20d0))))
       (if (= con 1)
           (progn (setf (aref h 0) 1d0)
-                 (when (<= mult 8) (setf (aref h (- mult 1)) (+ (aref h (- mult 1)) g))))
+                 (when (<= mult 8) (setf (aref h (1- mult)) (+ (aref h (1- mult)) g))))
           (let ((beta (* 25.06d0 g)))
             (loop for n from -12 to 12 do
               (let ((f (+ 1 (* n mult))) (a (syn-bessel (abs n) beta)))
                 (when (and (< n 0) (oddp n)) (setq a (- a)))   ; J_-n = (-1)^n J_n
                 (when (< f 0) (setq f (- f) a (- a)))           ; sin(-x) = -sin(x)
-                (when (and (>= f 1) (<= f 8)) (setf (aref h (- f 1)) (+ (aref h (- f 1)) a)))))))
+                (when (and (>= f 1) (<= f 8)) (setf (aref h (1- f)) (+ (aref h (1- f)) a)))))))
       (loop for i below 8 collect (abs (aref h i)))))
 
   (defun syn-norm (l) (let ((s (sqrt (reduce #'+ (mapcar (lambda (x) (* x x)) l))))) (mapcar (lambda (x) (/ x s)) l)))
@@ -101,7 +101,7 @@
     (if (<= ms 0) 15
         (let ((best 15) (err 1d9))
           (loop for r from 1 to 14 do
-            (let ((e (abs (log (/ (/ full (expt 2d0 (- r 1))) ms))))) (when (< e err) (setq err e best r))))
+            (let ((e (abs (log (/ (/ full (expt 2d0 (1- r))) ms))))) (when (< e err) (setq err e best r))))
           best)))
 
   (defun syn-opl-patches ()
@@ -227,7 +227,7 @@
   "an OPL voice's patch for class CLS: its two operators' registers and C0h (OUTS: the OPL3's output bits)"
   `((let* ((b (if (>= c 9) #x100 0)) (h (mod c 9)) (o (aref *syn-opl-op* h)) (p (* cls 11)))
       (declare (type u32 b h o p))
-      (syn-w (+ b #x20 o) (aref *syn-patch* p)) (syn-w (+ b #x40 o) (aref *syn-patch* (+ p 1)))
+      (syn-w (+ b #x20 o) (aref *syn-patch* p)) (syn-w (+ b #x40 o) (aref *syn-patch* (1+ p)))
       (syn-w (+ b #x60 o) (aref *syn-patch* (+ p 2))) (syn-w (+ b #x80 o) (aref *syn-patch* (+ p 3)))
       (syn-w (+ b #xE0 o) (aref *syn-patch* (+ p 4)))
       (syn-w (+ b #x23 o) (aref *syn-patch* (+ p 5)))

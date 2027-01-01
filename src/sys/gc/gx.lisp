@@ -79,12 +79,12 @@
 
 (defun cp-reg32 (lo-idx)
   (declare (type u32 lo-idx))
-  (logior (ash (aref *cp-regs* (+ lo-idx 1)) 16) (aref *cp-regs* lo-idx)))
+  (logior (ash (aref *cp-regs* (1+ lo-idx)) 16) (aref *cp-regs* lo-idx)))
 
 (defun cp-set-reg32 (lo-idx v)
   (declare (type u32 lo-idx v))
   (setf (aref *cp-regs* lo-idx) (logand v #xFFFF)
-        (aref *cp-regs* (+ lo-idx 1)) (logand (ash v -16) #xFFFF))
+        (aref *cp-regs* (1+ lo-idx)) (logand (ash v -16) #xFFFF))
   nil)
 
 (defun wgp-mask ()
@@ -146,7 +146,7 @@
             (setq i (+ i 4)))
           (loop while (< i len) do
             (isa.gx:gx-fifo-byte g (mem-read 8 (+ addr i)))
-            (setq i (+ i 1))))
+            (setq i (1+ i))))
         (progn
           (when (> len 0)
             (isa.gx:gx-mem-bad g addr len isa.gx:+gx-who-fifo+ 0 0))
@@ -185,7 +185,7 @@
                                   (if (= rptr bp)
                                       0
                                       (if (> bp rptr) (- bp rptr) (+ (- limit rptr) (- bp base))))
-                                  (+ n 1)))
+                                  (1+ n)))
                      (hit-bp (and bp-in (<= bp-dist n)))
                      (take (if hit-bp bp-dist n)))
                 (declare (type u32 n bp-dist take))
@@ -337,7 +337,7 @@
           (dotimes (k 4)
             (let* ((o (ash k 3))
                    (w (logior (ash (the u64 (aref *wgp-buf* o)) 56)
-                              (ash (the u64 (aref *wgp-buf* (+ o 1))) 48)
+                              (ash (the u64 (aref *wgp-buf* (1+ o))) 48)
                               (ash (the u64 (aref *wgp-buf* (+ o 2))) 40)
                               (ash (the u64 (aref *wgp-buf* (+ o 3))) 32)
                               (ash (the u64 (aref *wgp-buf* (+ o 4))) 24)
@@ -361,7 +361,7 @@
           (let ((n (aref *wgp-count* 0)))
             (declare (type u8 n))
             (setf (aref *wgp-buf* n) (ldb (byte 8 (* 8 (- bytes 1 i))) v)
-                  (aref *wgp-count* 0) (+ n 1))
+                  (aref *wgp-count* 0) (1+ n))
             (when (= n (- +wgp-burst+ 1))
               (setf (aref *wgp-count* 0) 0)
               (if (wgp-direct-p)

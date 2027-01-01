@@ -166,7 +166,7 @@
    voice before"
   (declare (type spu-voices b) (type u8 v) (type u16 pitch) (type u32 modulated))
   (if (and (= modulated 1) (/= pitch 0))
-      (logand (ash (* (sext 16 pitch) (+ (aref (spuv-out b) (- v 1)) #x8000)) -15) #xFFFF)
+      (logand (ash (* (sext 16 pitch) (+ (aref (spuv-out b) (1- v)) #x8000)) -15) #xFFFF)
       pitch))
 
 (defun spuv-gauss (b v)
@@ -174,7 +174,7 @@
   (declare (type spu-voices b) (type u8 v))
   (let* ((c (aref (spuv-counter b) v)) (i (min 27 (ash c -12))) (g (bit-field c 4 8)) (o (+ (* 32 v) i))
          (buf (spuv-buf b)))
-    (aud-gauss4 g (aref buf o) (aref buf (+ o 1)) (aref buf (+ o 2)) (aref buf (+ o 3)))))
+    (aud-gauss4 g (aref buf o) (aref buf (1+ o)) (aref buf (+ o 2)) (aref buf (+ o 3)))))
 
 ;; (define-spu-voice NAME (B V) ...): the chips' voice, one of 24 of the bank B, its index V. Each chip gives its own:
 ;; PITCH and ADSR1 ADSR2 its registers, MODULATED and NOISE the voice's bit (0 or 1), AMPS the level's sides (the

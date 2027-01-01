@@ -136,7 +136,7 @@
                        (unless (and (= r 0) (<= 0 s 3))
                          (error "pru-assemble ~S: indirect burst len must be r0.b0..b3" form))
                        (+ 124 s)))
-                    ((and (integerp cnt) (<= 1 cnt 124)) (- cnt 1))
+                    ((and (integerp cnt) (<= 1 cnt 124)) (1- cnt))
                     (t (error "pru-assemble ~S: bad burst len ~S" form cnt)))))
       (values (ldb (byte 3 4) bl) (ldb (byte 3 1) bl) (ldb (byte 1 0) bl))))
 

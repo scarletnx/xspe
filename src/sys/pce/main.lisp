@@ -29,7 +29,7 @@
   "Little-endian 32-bit peek at 21-bit physical ADDRESS (e.g. 0x1F0000 for Work RAM)."
   (declare (type u32 address))
   (logior (pce-peek8 address)
-          (ash (pce-peek8 (wrap 32 (+ address 1))) 8)
+          (ash (pce-peek8 (wrap 32 (1+ address))) 8)
           (ash (pce-peek8 (wrap 32 (+ address 2))) 16)
           (ash (pce-peek8 (wrap 32 (+ address 3))) 24)))
 

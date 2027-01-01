@@ -146,8 +146,8 @@
     (let ((codes (ash 1 bits)) (scale nil) (adjust nil))
       (dotimes (i (* codes (+ 1 (length steps))))
         (let* ((n (logand i (- (ash codes -1) 1))) (step (floor i codes))
-               (size (if (= step 0) n (* (nth (- step 1) steps) (+ (* 2 n) 1)))))
-          (push (cond ((eql i (first as)) (second as)) ((logbitp (- bits 1) i) (- size)) (t size)) scale)
+               (size (if (= step 0) n (* (nth (1- step) steps) (+ (* 2 n) 1)))))
+          (push (cond ((eql i (first as)) (second as)) ((logbitp (1- bits) i) (- size)) (t size)) scale)
           (push (cond ((and (= n 0) (>= step 1)) (- codes)) ((and (>= n up) (< step (length steps))) codes) (t 0)) adjust)))
       (list (reverse scale) (reverse adjust)))))
 
@@ -311,7 +311,7 @@
   nil)
 
 ;; the ticks of N bytes
-(defmacro pcm-ticks (&key sides &allow-other-keys) (if (= sides 1) 'n '(ash (+ n 1) -1)))
+(defmacro pcm-ticks (&key sides &allow-other-keys) (if (= sides 1) 'n '(ash (1+ n) -1)))
 (defmacro adpcm-ticks (&key bits &allow-other-keys) `(* ,(codes-a-byte bits) n))
 
 (defun dsp-next (b)
@@ -386,7 +386,7 @@
   (dsp-retime b now))
 
 (defcommands sb-dsp
-  :width 8 :order :le :state (sb b) :with ((dma isadma) (now u64)) :items ((k) (aref (sb-args b) (- k 1)))
+  :width 8 :order :le :state (sb b) :with ((dma isadma) (now u64)) :items ((k) (aref (sb-args b) (1- k)))
   :word (sb-cmd b) :left (sb-need b) :at (sb-nargs b) :item byte
   :unknown ((sb-refuse b 0 insn))
   :doc "the Sound Blaster's DSP commands")

@@ -33,7 +33,7 @@
 (defun spu-rec-fetch (ls addr)
   "the instruction word at ADDR of the local store LS (big-endian)"
   (declare (type (simple-array (unsigned-byte 8) (262144)) ls) (type u32 addr))
-  (logior (ash (aref ls addr) 24) (ash (aref ls (+ addr 1)) 16) (ash (aref ls (+ addr 2)) 8)
+  (logior (ash (aref ls addr) 24) (ash (aref ls (1+ addr)) 16) (ash (aref ls (+ addr 2)) 8)
           (aref ls (+ addr 3))))
 
 ;; one table instance per local store; with the PS3's HLE in the build, its
@@ -523,8 +523,8 @@
              (loop
                (when (>= n len) (return n))
                (let ((leave (spu-rec-step cpu (spu-rec-fetch ls (isa.spu:spu-pc cpu)))))
-                 (setq n (+ n 1))
-                 (when (and leave (not (logbitp (- n 1) mask)))
+                 (setq n (1+ n))
+                 (when (and leave (not (logbitp (1- n) mask)))
                    (setq *spu-ref-normal* 0)
                    (return n))))))
 
@@ -538,7 +538,7 @@
                (let* ((bpc (isa.spu:spu-pc cpu))
                       (blen (aref *lcode-len* slot))
                       (last-word (if (> blen 0)
-                                     (spu-rec-fetch ls (logand (+ bpc (* +lcode-insn-bytes+ (- blen 1)))
+                                     (spu-rec-fetch ls (logand (+ bpc (* +lcode-insn-bytes+ (1- blen)))
                                                                +lcode-addr-mask+))
                                      0))
                       (mask (aref *lcode-mask* slot)) (n (spu-rec-reference-block slot cpu))
@@ -565,7 +565,7 @@
                             (pc (isa.spu:spu-pc cpu))
                             (base (* *ref-chain-inst* +lcode-names+))
                             (c (if (and (= known 0) (/= (aref *ref-link-entry* cell) 0) (/= (aref *ref-link-pc* cell) pc))
-                                   (+ cell 1)
+                                   (1+ cell)
                                    cell))
                             (e (aref *ref-link-entry* c))
                             (le (aref *ref-link-epoch* c))
@@ -579,8 +579,8 @@
                                (<= (aref *lcode-stamp* (+ base p1)) le)
                                (<= (aref *ref-link-len* c) *ref-chain-left*))
                           (setq slot (lcode-find inst ls pc))
-                          (unless (= (aref *lcode-entry* slot) (- e 1))
-                            (error "the SPU link at ~X names entry ~D, the block there has ~D" pc (- e 1)
+                          (unless (= (aref *lcode-entry* slot) (1- e))
+                            (error "the SPU link at ~X names entry ~D, the block there has ~D" pc (1- e)
                                    (aref *lcode-entry* slot))))
                          ((and (/= e 0)
                                (/= (aref *ref-link-pc* c) pc)
@@ -643,7 +643,7 @@
       (error "no SPU block at ~X has entry ~D" pc entry))
     (loop
       (when (>= n len) (return n))
-      (setq n (+ n 1))
+      (setq n (1+ n))
       (when (spu-rec-step cpu (spu-rec-fetch ls (isa.spu:spu-pc cpu))) (return n)))))
 
 
@@ -669,13 +669,13 @@
     ;; the interpreter's own writes are not the run's: no epoch moves for them
     (host-lcode-arm +lcode-none+)
     (setq *spu-rec-pre-taken* 0)
-    (dotimes (j (if call (- k 1) k)) (isa.spu:spu-step *spu-rec-ref*))
+    (dotimes (j (if call (1- k) k)) (isa.spu:spu-step *spu-rec-ref*))
     (host-lcode-arm inst)
     (setq *spu-rec-checked* (wrap 64 (+ *spu-rec-checked* 1)))
     (when call
       (setq *spu-rec-calls* (wrap 64 (+ *spu-rec-calls* 1)))
       ;; the block's count is the run loop's, added after it: the K - 1 before the call
-      (setf (isa.spu:spu-insn-count *spu-rec-pre*) (wrap 64 (+ (isa.spu:spu-insn-count *spu-rec-pre*) (- k 1)))))
+      (setf (isa.spu:spu-insn-count *spu-rec-pre*) (wrap 64 (+ (isa.spu:spu-insn-count *spu-rec-pre*) (1- k)))))
     (unless same-call
       (host-write-string "lockstep: the call at ") (host-write-hex (isa.spu:spu-pc *spu-rec-pre*) 5)
       (host-write-string " ran instruction ") (host-write-udec *spu-rec-pre-index*)
@@ -728,11 +728,11 @@
                                     (host-code-run-chain-spu (aref *lcode-entry* slot) cpu
                                                              (spu-rec-chain-budget cpu len (- limit ran))))))
                            (declare (type u32 k))
-                           (setq ent (+ ent 1)
+                           (setq ent (1+ ent)
                                  blk-ran (+ blk-ran k)
                                  ran-nat (+ ran-nat (host-code-chain-native))
                                  prb (+ prb (host-code-chain-probed)))
-                           (when (> k len) (setq lnk (+ lnk 1)))
+                           (when (> k len) (setq lnk (1+ lnk)))
                            ;; in lockstep, do not link past a block that ran a machine call: spu-rec-check checks up to the
                            ;; call and must not re-run an earlier call through a chain
                            (host-rec-pending-set (if (and (= *spu-rec-lockstep* 1) (= *spu-rec-pre-taken* 1))
@@ -746,7 +746,7 @@
                        '((let ((k (with-rec-entries (isa.spu:spu cpu)
                                     (host-code-run-spu (aref *lcode-entry* slot) cpu))))
                            (declare (type u32 k))
-                           (setq ent (+ ent 1)
+                           (setq ent (1+ ent)
                                  blk-ran (+ blk-ran k)
                                  ran-nat (+ ran-nat (spu-rec-native-of slot k)))
                            (setf (isa.spu:spu-insn-count cpu) (wrap 64 (+ (isa.spu:spu-insn-count cpu) k))
@@ -761,7 +761,7 @@
                  (loop
                    (let ((p0 (isa.spu:spu-pc cpu)))
                      (isa.spu:spu-step cpu)
-                     (setq n (+ n 1) ran (+ ran 1))
+                     (setq n (1+ n) ran (1+ ran))
                      (when (or (>= n len) (>= ran limit) (/= (host-lcode-leave) 0)
                                (not (logtest (isa.spu:spu-status cpu) isa.spu::+spu-running+))
                                (/= (isa.spu:spu-pc cpu) (logand (+ p0 +lcode-insn-bytes+) +lcode-addr-mask+)))

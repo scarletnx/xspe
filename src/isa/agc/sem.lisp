@@ -192,7 +192,7 @@
   (:doc "c(A) = DABS[b(K)]; next from I+1, I+2, I+3, I+4 for b(K) > +0, = +0, < -0, = -0")
   (let* ((v (rd-back k))
          (m (if (= (bit-at v 15) 1) (neg16 v) v)))
-    (set-reg a (if (> m 1) (- m 1) 0))
+    (set-reg a (if (> m 1) (1- m) 0))
     (skip (cond ((= v 0) 1) ((= v #xFFFF) 3) ((= (bit-at v 15) 1) 2) (t 0)))))
 
 (defagc tcf "- 0 001 k:12" 1 (:asm "tcf" k) (:doc "take the next instruction from K (QC1-3)")
@@ -200,7 +200,7 @@
 
 (defagc das "- 0 010 00 kp:10" 3 (:asm "das" kp)
   (:doc "c(K,K+1) = b(A,L) + b(K,K+1); if K /= 0, c(L) = +0 and c(A) = the net overflow")
-  (let* ((k (wrap 10 (- kp 1)))
+  (let* ((k (wrap 10 (1- kp)))
          (lo (add1c (ext16 (reg l)) (rd kp)))
          (hi (add1c (add1c (reg a) (rd k)) (ovf16 lo))))
     (wr kp lo)
@@ -231,14 +231,14 @@
 (defagc resume "- 0 101 00 0000001111" 2 (:asm "resume")
   (:doc "INDEX 17: c(Z) = c(0015); c(0017) is the next instruction")
   (let ((zz (rd +zrupt+)))
-    (take (wrap 16 (- zz 1)) (rd +brupt+) 0)
+    (take (wrap 16 (1- zz)) (rd +brupt+) 0)
     (setf (agc-irupt cpu) 0)))
 
 (defagc index "- 0 101 00 k:10" 2 (:asm "index" k) (:doc "use [b(K) + c(I+1)]' as the next instruction")
   (index-next k))
 
 (defagc dxch "- 0 101 01 kp:10" 3 (:asm "dxch" kp) (:doc "c(A,L) = b(K,K+1); c(K,K+1) = b(A,L)")
-  (let* ((k (wrap 10 (- kp 1)))
+  (let* ((k (wrap 10 (1- kp)))
          (vlo (rd kp)) (vhi (rd k))
          (oa (reg a)) (ol (reg l)))
     (wr kp (ext16 ol))
@@ -288,7 +288,7 @@
 (defagc edrupt "- 1 000 111 kc:9" 3 (:asm "edrupt" kc)
   (:doc "for machine checkout: a RUPT to address 0 ([VAGC-ALM], a secondary source)")
   (let* ((at (logand (reg z) #o7777)) (w (rd at)))
-    (agc-rupt cpu (wrap 16 (+ at 1)) (correct w) 0)))
+    (agc-rupt cpu (wrap 16 (1+ at)) (correct w) 0)))
 
 (defagc dv "- 1 001 00 k:10" 6 (:asm "dv" k) (:doc "c(A) = b(A,L) / c(K); c(L) = the remainder")
   (if (= (agc-divide cpu (rd k)) 0)
@@ -304,7 +304,7 @@
   (:doc "c(A) = b(A) - b(K) as two's complement, decremented when negative, not corrected")
   (let* ((x (correct (reg a))) (y (correct (rd-back k)))
          (d (wrap 16 (- x y))))
-    (set-reg a (if (= (bit-at d 15) 1) (wrap 16 (- d 1)) d))))
+    (set-reg a (if (= (bit-at d 15) 1) (wrap 16 (1- d)) d))))
 
 (defagc qxch "- 1 010 01 k:10" 2 (:asm "qxch" k) (:doc "c(Q) = b(K); c(K) = b(Q)")
   (let ((v (rd k)) (old (reg q)))
@@ -323,13 +323,13 @@
                 (t (add1c v 1))))))
 
 (defagc dca "- 1 011 kp:12" 3 (:asm "dca" kp) (:doc "c(A,L) = b(K,K+1)")
-  (let* ((k (wrap 12 (- kp 1)))
+  (let* ((k (wrap 12 (1- kp)))
          (lo (rd-back kp)) (hi (rd-back k)))
     (set-reg a hi)
     (set-reg l (correct lo))))
 
 (defagc dcs "- 1 100 kp:12" 3 (:asm "dcs" kp) (:doc "c(A,L) = -b(K,K+1)")
-  (let* ((k (wrap 12 (- kp 1)))
+  (let* ((k (wrap 12 (1- kp)))
          (lo (rd-back kp)) (hi (rd-back k)))
     (set-reg a (neg16 hi))
     (set-reg l (correct (neg16 lo)))))

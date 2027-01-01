@@ -86,13 +86,13 @@
              (dotimes (i +voice-ports+)
                (let ((n *voice-next*))
                  (when (= id +voice-ports+)
-                   (setq *voice-next* (mod (+ n 1) +voice-ports+))
+                   (setq *voice-next* (mod (1+ n) +voice-ports+))
                    (when (= (aref *voice-type* n) 0) (setq id n)))))
              (if (= id +voice-ports+)
                  +voice-resource-insufficient+
                  (let ((type (mem-read 32 param :le)) (vol (mem-read 32 (+ param 8) :le))
                        (rate (mem-read 32 (+ param #xC) :le)))
-                   (setf (aref *voice-type* id) (wrap 32 (+ type 1))
+                   (setf (aref *voice-type* id) (wrap 32 (1+ type))
                          (aref *voice-rate* id) (if (and (= type 2) (not (logbitp 31 rate)) (/= rate 0)) rate 48000)
                          (aref *voice-edges* id) 0
                          (aref *voice-vol* id) (if (or (logbitp 31 vol) (= vol 0)) +voice-one+ vol)
@@ -106,8 +106,8 @@
     (cond ((/= ri 0) ri)
           ((/= ro 0) ro)
           (t (let ((ei (aref *voice-edges* in)) (eo (aref *voice-edges* out)))
-               (setf (aref *voice-edges* in) (if (< delta 0) (if (> ei 0) (- ei 1) 0) (+ ei 1))
-                     (aref *voice-edges* out) (if (< delta 0) (if (> eo 0) (- eo 1) 0) (+ eo 1))))
+               (setf (aref *voice-edges* in) (if (< delta 0) (if (> ei 0) (1- ei) 0) (1+ ei))
+                     (aref *voice-edges* out) (if (< delta 0) (if (> eo 0) (1- eo) 0) (1+ eo))))
              0))))
 (defhle "libSceVoice" "sceVoiceConnectIPortToOPort" :ret :i32 :args ((in :u32) (out :u32)) (voice-connect in out 1))
 (defhle "libSceVoice" "sceVoiceDisconnectIPortFromOPort" :ret :i32 :args ((in :u32) (out :u32)) (voice-connect in out -1))
@@ -354,7 +354,7 @@
         ((= local-id 0) +vqos-invalid-arg+)
         (t (let ((id 0))
              (dotimes (k +vqos-max-ep+)
-               (when (and (= id 0) (= (aref *vqos-local-used* (+ k 1)) 0)) (setq id (+ k 1))))
+               (when (and (= id 0) (= (aref *vqos-local-used* (1+ k)) 0)) (setq id (1+ k))))
              (if (= id 0)
                  +vqos-resource+
                  (progn (setf (aref *vqos-local-used* id) 1 (aref *vqos-local-user* id) (wrap 32 user-id))
@@ -372,7 +372,7 @@
         ((= remote-id 0) +vqos-invalid-arg+)
         (t (let ((id 0))
              (dotimes (k +vqos-max-ep+)
-               (when (and (= id 0) (= (aref *vqos-remote-used* (+ k 1)) 0)) (setq id (+ k 1))))
+               (when (and (= id 0) (= (aref *vqos-remote-used* (1+ k)) 0)) (setq id (1+ k))))
              (if (= id 0)
                  +vqos-resource+
                  (progn (setf (aref *vqos-remote-used* id) 1)
@@ -392,7 +392,7 @@
           ((or (not (vqos-local-p lid)) (not (vqos-remote-p rid))) +vqos-invalid-id+)
           (t (let ((cid 0))
                (dotimes (k +vqos-max-conn+)
-                 (when (and (= cid 0) (= (aref *vqos-conn-used* (+ k 1)) 0)) (setq cid (+ k 1))))
+                 (when (and (= cid 0) (= (aref *vqos-conn-used* (1+ k)) 0)) (setq cid (1+ k))))
                (if (= cid 0)
                    +vqos-resource+
                    (progn (setf (aref *vqos-conn-used* cid) 1 (aref *vqos-conn-local* cid) lid

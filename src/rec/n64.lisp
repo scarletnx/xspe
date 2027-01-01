@@ -185,7 +185,7 @@
         (let ((c (sys.n64.libultra:ultra-enter cpu)))
           (declare (type u32 c))
           (if (/= c 0)
-              (progn (setq sys.n64.libultra:*ultra-extra* (+ sys.n64.libultra:*ultra-extra* (- c 1))
+              (progn (setq sys.n64.libultra:*ultra-extra* (+ sys.n64.libultra:*ultra-extra* (1- c))
                            *rec-ultra-inline* (+ *rec-ultra-inline* 1))
                      t)
               (progn (isa.mips::vr4300-step cpu)
@@ -252,7 +252,7 @@
       (error "no block at ~X has entry ~D" (isa.mips::mips-pc cpu) entry))
     (loop
       (when (>= n len) (return n))
-      (setq n (+ n 1))
+      (setq n (1+ n))
       (when (rec-step cpu 0) (return n)))))
 
 ;;; ---- the N64's run loop ------------------------------------------------------------------------
@@ -357,7 +357,7 @@
    the translation lock; one that does not fit drops every block (rec-room,
    the RSP's thread out of its window) and is translated again"
   (declare (type u64 pc key))
-  (let ((slot (rec-slot key)) (tag (wrap 64 (+ key 1))))
+  (let ((slot (rec-slot key)) (tag (wrap 64 (1+ key))))
     (declare (type u32 slot) (type u64 tag))
     (if (= (host-rec-tag *rec-tag* slot) tag)
         slot
@@ -401,7 +401,7 @@
             (declare (type u32 n))
             (when (= *rec-unrun* 1)
               ;; it left before its last instruction, a device access
-              (setq *rec-unrun* 0 n (- n 1) *rec-step-next* 1))
+              (setq *rec-unrun* 0 n (1- n) *rec-step-next* 1))
             (rec-count-chain len n (n64-rec-key cpu))
             ;; what inline HLE calls charged beyond their one instruction each
             (setq total (+ total n sys.n64.libultra:*ultra-extra*) sys.n64.libultra:*ultra-extra* 0)
@@ -557,13 +557,13 @@
                     (let ((w (rsp-rec-fetch mem at)))
                       (setq *rec-insn-pc* at)
                       (rsp-rec-count-one w)
-                      (setq at (logand (+ at 4) #xFFC) n (+ n 1))))
+                      (setq at (logand (+ at 4) #xFFC) n (1+ n))))
                   (setq end t))
                  ((rsp-rec-outside-p insn) (setq end t))
                  (t
                   (setq *rec-insn-pc* at)
                   (rsp-rec-count-one insn)
-                  (setq at (logand (+ at 4) #xFFC) n (+ n 1))))))
+                  (setq at (logand (+ at 4) #xFFC) n (1+ n))))))
            (rec-choose-hot)
            (rsp-rec-block-begin 0)
            (let ((entry (rec-emit-prologue)) (mask 0))
@@ -616,7 +616,7 @@
              (error "no RSP block at ~X has entry ~D" pc entry))
            (loop
              (when (>= n len) (return n))
-             (setq n (+ n 1))
+             (setq n (1+ n))
              (when (rsp-rec-step cpu 0) (return n)))))
 
        (defun rsp-rec-block-at (pc)
@@ -655,7 +655,7 @@
                                     (host-code-run-rsp (aref *lcode-entry* slot) cpu)))
                                (mask (aref *lcode-mask* slot)))
                            (declare (type u32 n) (type u64 mask))
-                           (setq ran (+ ran n) entered (+ entered 1)
+                           (setq ran (+ ran n) entered (1+ entered)
                                  native (+ native (logcount (if (>= n 64) mask (logand mask (- (ash 1 n) 1)))))
                                  go (and (= n len) (= (isa.mips::mips-exc cpu) 0) (= (host-lcode-leave) 0)))))))))))
            (host-lcode-leave-set 0)

@@ -52,7 +52,7 @@
                    (/= (nx-vtsym-symbol v (+ base (aref *mod-strtab* m) name) (wrap 64 (+ base (wr64 (+ s 8))))
                                         (wr64 (+ s 16)))
                        0))
-          (setq n (+ n 1)))))
+          (setq n (1+ n)))))
     n))
 
 (defun program-rtti-declare (relocated)

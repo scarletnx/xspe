@@ -108,7 +108,7 @@
     (declare (type (unsigned-byte 32) a b i))
     (loop while (and (/= (mem 8 (wrap 32 (+ a i))) 0)
                      (= (mem 8 (wrap 32 (+ a i))) (mem 8 (wrap 32 (+ b i)))))
-          do (setq i (wrap 32 (+ i 1))))
+          do (setq i (wrap 32 (1+ i))))
     (set-reg gpr rd
              (wrap 32 (- (mem 8 (wrap 32 (+ a i)))
                          (mem 8 (wrap 32 (+ b i))))))))
@@ -123,7 +123,7 @@
     (declare (type (unsigned-byte 32) src dst cnt i))
     (loop while (< i cnt) do
       (set-mem 8 (wrap 32 (+ dst i)) (mem 8 (wrap 32 (+ src i))))
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 (defft32 strlen "11110 -- rd:5 r1:5 1 0000000000 0110"
   (:asm "strlen" rd r1)
@@ -132,7 +132,7 @@
         (i 0))
     (declare (type (unsigned-byte 32) src i))
     (loop while (/= (mem 8 (wrap 32 (+ src i))) 0)
-          do (setq i (wrap 32 (+ i 1))))
+          do (setq i (wrap 32 (1+ i))))
     (set-reg gpr rd i)))
 
 (def-ft32-ffu-rimm memset memseti "0111"
@@ -145,7 +145,7 @@
     (declare (type (unsigned-byte 32) dst val cnt i))
     (loop while (< i cnt) do
       (set-mem 8 (wrap 32 (+ dst i)) val)
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 (defft32 stpcpy "11110 -- rd:5 r1:5 1 0000000000 1010"
   (:asm "stpcpy" rd r1)
@@ -156,7 +156,7 @@
     (declare (type (unsigned-byte 32) src dst i))
     (loop while (/= (mem 8 (wrap 32 (+ src i))) 0)
           do (set-mem 8 (wrap 32 (+ dst i)) (mem 8 (wrap 32 (+ src i))))
-             (setq i (wrap 32 (+ i 1))))
+             (setq i (wrap 32 (1+ i))))
     (set-mem 8 (wrap 32 (+ dst i)) 0)
     (set-reg gpr rd (wrap 32 (+ dst i)))))
 

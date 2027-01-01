@@ -180,7 +180,7 @@
     (declare (type u32 end i) (type u8 found))
     (loop while (and (= found 0) (< i end))
           do (when (and (= (mem-read 8 (+ +rom-base+ i) :le) 83) (bytes= (+ +rom-base+ i) "SIIRTC_V")) (setq found 1))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
     (setq *gp-rtc* found))
   (setq *gp-touched* 0 *gp-readable* 0 *gp-pins* 0 *gp-dir* 0 *gp-latch* 0 *rtc-sck* 1 *rtc-sio* 1 *rtc-count* 0
         *rtc-bits* 0 *rtc-command* 0 *rtc-left* 0 *rtc-active* 0 *rtc-control* #x40)

@@ -90,14 +90,14 @@
           (let ((r (fit s32 (- (frac-div32 (shl32 rr 3) err)))))
             (declare (type s32 r))
             (setf (xw cl (+ plc-lpc32 i)) (ash r -3))
-            (dotimes (j (ash (+ i 1) -1))
+            (dotimes (j (ash (1+ i) -1))
               (let ((tmp1 (xw cl (+ plc-lpc32 j))) (tmp2 (xw cl (+ plc-lpc32 (- i 1 j)))))
                 (setf (xw cl (+ plc-lpc32 j)) (add32 tmp1 (mult32-32-q31 r tmp2))
                       (xw cl (+ plc-lpc32 (- i 1 j))) (add32 tmp2 (mult32-32-q31 r tmp1)))))
             (setq err (sub32 err (mult32-32-q31 (mult32-32-q31 r r) err)))))
         ;; 30 dB of gain is enough
         (when (< err (ash (xw cl plc-ac) -10)) (return))
-        (setq i (+ i 1))))))
+        (setq i (1+ i))))))
   (dotimes (i p) (setf (aref (cl-lpc cl) (+ out i)) (round16 (xw cl (+ plc-lpc32 i)) 16))))
 
 (defun celt-fir (cl x num n ord)
@@ -109,7 +109,7 @@
       (declare (type s16 xi) (type s32 sum))
       (dotimes (j ord)
         (setq sum (add32 sum (mult16-16 (aref (cl-lpc cl) (+ num j)) (nrm cl (+ plc-mem j))))))
-      (loop for j from (- ord 1) downto 1 do (setf (nrm cl (+ plc-mem j)) (nrm cl (+ plc-mem (- j 1)))))
+      (loop for j from (1- ord) downto 1 do (setf (nrm cl (+ plc-mem j)) (nrm cl (+ plc-mem (1- j)))))
       (setf (nrm cl plc-mem) xi
             (nrm cl (+ x i)) (round16 sum sig-shift)))))
 
@@ -123,7 +123,7 @@
         (declare (type s32 sum))
         (dotimes (j celt-lpc-order)
           (setq sum (sub32 sum (mult16-16 (aref (cl-lpc cl) (+ num j)) (nrm cl (+ plc-mem j))))))
-        (loop for j from (- celt-lpc-order 1) downto 1 do (setf (nrm cl (+ plc-mem j)) (nrm cl (+ plc-mem (- j 1)))))
+        (loop for j from (1- celt-lpc-order) downto 1 do (setf (nrm cl (+ plc-mem j)) (nrm cl (+ plc-mem (1- j)))))
         (setf (nrm cl plc-mem) (round16 sum sig-shift)
               (aref e i) sum)))))
 
@@ -142,7 +142,7 @@
                              -1)
                         (- (+ sig-shift 3)))))
             (setf (nrm cl (+ plc-buf i)) (fit s16 (if (= c 0) v (+ (nrm cl (+ plc-buf i)) v))))))
-        (let ((v (ash (ash (+ (ash (aref x (+ b 1)) -1) (aref x b)) -1) (- (+ sig-shift 3)))))
+        (let ((v (ash (ash (+ (ash (aref x (1+ b)) -1) (aref x b)) -1) (- (+ sig-shift 3)))))
           (setf (nrm cl plc-buf) (fit s16 (if (= c 0) v (+ (nrm cl plc-buf) v)))))))
     (celt-autocorr cl plc-buf 1024 4 0)
     (celt-ac-window cl 4)
@@ -274,7 +274,7 @@
         (declare (type (signed-byte 32) xc))
         (dotimes (i (ash (ebands start) lm)) (setf (nrm cl (+ xc i)) 0))
         (loop for i from start below celt-nb-ebands do
-          (let ((boffs (+ xc (ash (ebands i) lm))) (blen (ash (- (ebands (+ i 1)) (ebands i)) lm)))
+          (let ((boffs (+ xc (ash (ebands i) lm))) (blen (ash (- (ebands (1+ i)) (ebands i)) lm)))
             (declare (type (signed-byte 32) boffs blen))
             (dotimes (j blen)
               (setq seed (celt-lcg-rand seed))
@@ -369,7 +369,7 @@
            (type (simple-array (signed-byte 16) (2880)) pcm) (type (signed-byte 32) at))
   (let ((n (* frame-size (cl-downsample cl))) (lm -1) (cc (cl-channels cl)))
     (declare (type (signed-byte 32) lm))
-    (dotimes (l (+ celt-max-lm 1))
+    (dotimes (l (1+ celt-max-lm))
       (when (and (< lm 0) (= (ash celt-short-mdct-size l) n)) (setq lm l)))
     (when (< lm 0) (return-from celt-decode-lost opus-e-bad-arg))
     (if (or (>= (cl-loss-count cl) 5) (/= (cl-start cl) 0))

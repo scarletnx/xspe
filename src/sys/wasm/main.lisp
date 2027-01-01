@@ -95,8 +95,8 @@
     (declare (type u32 room))
     (if (< room 2)
         0
-        (let ((n (host-arg i at (- room 1))))
-          (if (or (< n 0) (>= n (- room 1)))
+        (let ((n (host-arg i at (1- room))))
+          (if (or (< n 0) (>= n (1- room)))
               0
               (progn (mem-write 8 (+ at n) 0) (wrap 32 (+ at n 1))))))))
 
@@ -109,7 +109,7 @@
         (declare (type u32 i))
         (loop
           (when (or (= at 0) (<= (host-arg i +stage+ +stage-room+) 0)) (return))
-          (setq at (put-arg i at) i (+ i 1)))))
+          (setq at (put-arg i at) i (1+ i)))))
     (if (= at 0)
         (progn (say 0 "wasm: the arguments take more than " (udec +args-room+) " bytes") fmt-e-space)
         (progn (wasi-set-args +args+ (- at +args+)) fmt-ok))))
@@ -197,7 +197,7 @@
     (dotimes (k n)
       (let ((c (mem-read 8 (+ +stage+ k))))
         (cond ((and (= k 0) (= c 45)) (setq neg 1))
-              ((and (>= c 48) (<= c 57)) (setq v (wrap 64 (+ (* v 10) (- c 48))) digits (+ digits 1)))
+              ((and (>= c 48) (<= c 57)) (setq v (wrap 64 (+ (* v 10) (- c 48))) digits (1+ digits)))
               (t (setq *parse-bad* 1)))))
     (when (= digits 0) (setq *parse-bad* 1))
     (if (= neg 1) (wrap 64 (- v)) v)))
@@ -224,7 +224,7 @@
                       (t (say 0 "wasm: parameter " (udec n) " is of value type " (hex type 2)
                               ": --invoke takes i32 and i64 arguments only")
                          (setq bad 1))))))
-          (setq n (+ n 1) i (+ i 1)))))
+          (setq n (1+ n) i (1+ i)))))
     (cond ((= bad 1) #xFFFFFFFF)
           ((/= n arity)
            (say 0 "wasm: the export takes " (udec arity) " arguments, " (udec n) " given")
@@ -240,7 +240,7 @@
       (setq *phase* 1)
       (let ((start (mem-read 32 (+ +index+ wmod-ix-start))))
         (declare (type u32 start))
-        (unless (= start 0) (setq s (wasm-call-begin (wasm-func-addr *inst* (- start 1)) 0)))))
+        (unless (= start 0) (setq s (wasm-call-begin (wasm-func-addr *inst* (1- start)) 0)))))
     (when (and (= s +wr-done+) (= *phase* 1))
       (setq *phase* 2)
       (let* ((len (if (= *opt-invoke* arg-none)

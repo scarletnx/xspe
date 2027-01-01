@@ -120,7 +120,7 @@
   (let ((e (msgdlg-bar-error bar)))
     (cond ((/= e cell_ok) e)
           ((= msg 0) cell_msgdialog_error_param)
-          (t (msgdlg-say (+ bar 1) msg) cell_ok))))
+          (t (msgdlg-say (1+ bar) msg) cell_ok))))
 
 ;; the bar's position, a percentage
 (defhle "cellSysutil" "cellMsgDialogProgressBarInc" ((bar u32) (delta u32))

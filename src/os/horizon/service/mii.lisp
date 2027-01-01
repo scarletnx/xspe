@@ -99,7 +99,7 @@
 (defun mii-draw (most)
   "a draw from 0 to MOST, both included, as nn::mii's random values take one (MiiUtil::GetRandomValue)"
   (declare (type (unsigned-byte 32) most))
-  (ldb (byte 32 32) (* (ldb (byte 32 0) (rand64)) (+ most 1))))
+  (ldb (byte 32 32) (* (ldb (byte 32 0) (rand64)) (1+ most))))
 
 (defmacro mii-pick (table row)
   "one of the values of row ROW of the random table TABLE (miirand.lisp). Eden draws the place from 0 to the count,
@@ -117,7 +117,7 @@
   (declare (type (unsigned-byte 32) age gender race))
   (if (or (> age mii-age-all) (> gender mii-gender-all) (> race mii-race-all))
       1
-      (let ((own (if (and (/= gender 0) (/= age 2) (/= race 0)) (mii-draw (- mii-own-odds 1)) mii-own-odds))
+      (let ((own (if (and (/= gender 0) (/= age 2) (/= race 0)) (mii-draw (1- mii-own-odds)) mii-own-odds))
             (axis-y 0) (index 0))
         (declare (type (unsigned-byte 32) own axis-y index))
         (mii-new-id)
@@ -182,7 +182,7 @@
                 (declare (type (unsigned-byte 32) r i at))
                 ;; the first threshold of the age's row the draw is not below: its place is the glasses' type
                 (loop while (and (< i (aref *mii-glass-type* at)) (< r (aref *mii-glass-type* (+ at 1 i))))
-                      do (setq i (+ i 1)))
+                      do (setq i (1+ i)))
                 (setf (aref *mii-given* 34) (if (>= i (aref *mii-glass-type* at)) 0 i)))
               (setf (aref *mii-given* 35) (mii-color 5 0)   ; the 3DS's glasses colour 0
                     (aref *mii-given* 36) 4
@@ -243,7 +243,7 @@
   (dotimes (i 16) (setf (aref *mii-st* (+ mii-store-id i)) (aref *mii-ci* i)))
   (let ((crc (mii-crc16 mii-store-crc 0)))
     (declare (type (unsigned-byte 32) crc))
-    (setf (aref *mii-st* mii-store-crc) (ash crc -8) (aref *mii-st* (+ mii-store-crc 1)) (logand crc #xFF)))
+    (setf (aref *mii-st* mii-store-crc) (ash crc -8) (aref *mii-st* (1+ mii-store-crc)) (logand crc #xFF)))
   (let ((crc (mii-crc16 (+ mii-store-crc 2) 0)))
     (declare (type (unsigned-byte 32) crc))
     (setf (aref *mii-st* (+ mii-store-crc 2)) (ash crc -8) (aref *mii-st* (+ mii-store-crc 3)) (logand crc #xFF)))
@@ -273,7 +273,7 @@
       (let ((default (if (>= i mii-db-count) 1 0)))
         (declare (type (unsigned-byte 32) default))
         (when (and (= r rc-ok) (/= (logand flag (if (= default 1) mii-source-default mii-source-database)) 0))
-          (if (or (= a 0) (< size (* (+ n 1) stride)))
+          (if (or (= a 0) (< size (* (1+ n) stride)))
               (setq r rc-mii-buffer-too-small)
               (let ((at (+ a (* n stride))))
                 (declare (type (unsigned-byte 64) at))
@@ -282,7 +282,7 @@
                     (progn (mii-store-build) (dotimes (k mii-store) (ww8 (+ at k) (aref *mii-st* k))))
                     (dotimes (k mii-charinfo) (ww8 (+ at k) (aref *mii-ci* k))))
                 (when (= element 1) (ww32 (+ at len) default))
-                (setq n (+ n 1)))))))
+                (setq n (1+ n)))))))
     (logior (ash n 32) r)))
 
 (defun mii-out (off)
@@ -296,7 +296,7 @@
   :out-objects ((database "nn::mii::detail::IDatabaseService"))
   (let ((o (obj-new (iface-of "nn::mii::detail::IDatabaseService") (aref *obj-name* self))))
     (declare (type (unsigned-byte 32) o))
-    (if (= o obj-max) rc-out-of-handles (progn (setq database (+ o 1)) rc-ok))))
+    (if (= o obj-max) rc-out-of-handles (progn (setq database (1+ o)) rc-ok))))
 
 (declaim (type (unsigned-byte 32) *mii-iface-version*))
 (defparameter *mii-iface-version* 0)

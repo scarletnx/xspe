@@ -47,7 +47,7 @@
                (ctx (ramin-read nv2a (+ e 4))))
           (cond ((= (bit-at ctx 31) 0) (setq found 2))
                 ((= h handle) (setq out ctx found 1))
-                (t (setq slot (logand (+ slot 1) mask)))))))
+                (t (setq slot (logand (1+ slot) mask)))))))
     (if (= found 1)
         out
         (progn
@@ -199,10 +199,10 @@
                             (setq go 0)
                             (let ((m (if (= (logand state 1) 0) (logand (+ method 4) #x1FFC) method)))
                               (setf (nreg pfifo-dma-state) (logior (logand state (logxor #x1FFFFFFC #xFFFFFFFF))
-                                                                   m (ash (- count 1) 18))
+                                                                   m (ash (1- count) 18))
                                     (nreg pfifo-dma-dcount) (wrap 32 (+ (nreg pfifo-dma-dcount) 1))
                                     (nreg pfifo-dma-get) (wrap 32 (+ get 4)))
-                              (setq used (+ used 1))
+                              (setq used (1+ used))
                               (setf (nv2a-words nv2a) (wrap 64 (+ (nv2a-words nv2a) 1)))))))
                      (t
                       (let ((w (nv2a-ram-read32 (logand (+ base get) #x07FFFFFF))))
@@ -210,7 +210,7 @@
                         (setf (nreg pfifo-rsvd-shadow) w)
                         (setq go (nv2a-header nv2a (wrap 32 (+ get 4)) w))
                         (when (= go 1)
-                          (setq used (+ used 1))
+                          (setq used (1+ used))
                           (setf (nv2a-words nv2a) (wrap 64 (+ (nv2a-words nv2a) 1)))))))))))
     used))
 

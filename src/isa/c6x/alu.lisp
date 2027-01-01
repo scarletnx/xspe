@@ -39,7 +39,7 @@
   (let ((b (logand bit 1)) (i 0))
     (declare (type (unsigned-byte 32) b i))
     (loop while (and (< i 32) (/= (logand (ash x (- (- 31 i))) 1) b)) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))
 
 (defun c6x-norm32 (x)
@@ -51,7 +51,7 @@
              (i 0))
         (declare (type (unsigned-byte 32) sign i))
         (loop while (and (< i 31) (= (ldb (byte 1 (- 30 i)) x) sign)) do
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
         i)))
 
 (defun c6x-ext-field (val csta cstb signedp)
@@ -71,10 +71,10 @@
     (if (>= a b)
         (let ((i b))
           (declare (type (unsigned-byte 32) i))
-          (loop while (<= i a) do (setq m (logior m (ash 1 i)) i (+ i 1))))
+          (loop while (<= i a) do (setq m (logior m (ash 1 i)) i (1+ i))))
         (let ((i a))
           (declare (type (unsigned-byte 32) i))
-          (loop while (<= i b) do (setq m (logior m (ash 1 i)) i (+ i 1)))))
+          (loop while (<= i b) do (setq m (logior m (ash 1 i)) i (1+ i)))))
     m))
 
 (defun c6x-half-s (v hi)

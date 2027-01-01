@@ -162,7 +162,7 @@
         (unless (= buf 0)
           (unless (= init 0)
             (loop while (and (< n max) (< n 2048) (/= (mem-read 16 (+ init (* 2 n)) :le) 0))
-                  do (mem-write 16 (+ buf (* 2 n)) (mem-read 16 (+ init (* 2 n)) :le) :le) (setq n (+ n 1))))
+                  do (mem-write 16 (+ buf (* 2 n)) (mem-read 16 (+ init (* 2 n)) :le) :le) (setq n (1+ n))))
           (mem-write 16 (+ buf (* 2 n)) 0 :le))))
     e))
 (defvhle "sceImeDialogGetStatus" :ret :u32 :args () (dlg-status +dlg-ime+))

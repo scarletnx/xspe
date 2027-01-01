@@ -120,7 +120,7 @@
     (dotimes (i 8)
       (let ((base (pm4-reg lvp (+ +cb-color0-base+ (* i +cb-color-stride+)))))
         (when (and (/= base 0) (/= (ldb (byte 4 (* 4 i)) mask) 0))
-          (setq n (+ i 1)))
+          (setq n (1+ i)))
         (setf (gs color-target i format) (if (= base 0) 0 (lvp-target-format lvp i))
               (gs attachment i address) (ash base 8)
               (gs attachment i pitch) (* 4 (lvp-target-pitch lvp i))
@@ -311,7 +311,7 @@
    src/isel/amdgrv.lisp) and the S# after it; SHADOW 1
    for a depth-compare sample -> 1, or 0 when the T# is not a texture this describes"
   (declare (type gfx gfx) (type u8 u) (type (simple-array u32 (192)) img) (type u32 base) (type u1 shadow))
-  (let* ((t0 (aref img base)) (t1 (aref img (+ base 1))) (t2 (aref img (+ base 2))) (t3 (aref img (+ base 3)))
+  (let* ((t0 (aref img base)) (t1 (aref img (1+ base))) (t2 (aref img (+ base 2))) (t3 (aref img (+ base 3)))
          (t4 (aref img (+ base 4)))
          (s0 (aref img (+ base 8))) (s1 (aref img (+ base 9))) (s2 (aref img (+ base 10))) (s3 (aref img (+ base 11)))
          (ty (ldb (byte 4 28) t3)) (nfmt (ldb (byte 4 26) t1))
@@ -347,7 +347,7 @@
   "gfx10 T#/S# at IMG[BASE..BASE+11] into texture/sampler U of GFX (FMT-PAIR from rdna-desc-format,
    SW-OK 1 when SW_MODE is uploadable) -> SW_MODE + 1 or 0"
   (declare (type gfx gfx) (type u8 u) (type (simple-array u32 (192)) img) (type u32 base fmt-pair sw-ok))
-  (let* ((t0 (aref img base)) (t1 (aref img (+ base 1))) (t2 (aref img (+ base 2))) (t3 (aref img (+ base 3)))
+  (let* ((t0 (aref img base)) (t1 (aref img (1+ base))) (t2 (aref img (+ base 2))) (t3 (aref img (+ base 3)))
          (s0 (aref img (+ base 8))) (s1 (aref img (+ base 9))) (s2 (aref img (+ base 10))) (s3 (aref img (+ base 11)))
          (code (gcn-texture-format (ldb (byte 6 0) fmt-pair) (ldb (byte 4 8) fmt-pair)))
          (ty (ldb (byte 4 28) t3)) (sw (ldb (byte 5 20) t3))
@@ -370,7 +370,7 @@
     (pm4-derive-sampler gfx u s0 s1 s2 s3 0 0)
     (if (and (/= code 0) (or (= ty 8) (= ty 9)) (= sw-ok 1) (= (gcn-format-block-side code) 1)
              (let ((b (gcn-format-bytes code))) (or (= b 1) (= b 2) (= b 4) (= b 8) (= b 16))))
-        (progn (setf (gs texture u enable) 1) (+ sw 1))
+        (progn (setf (gs texture u enable) 1) (1+ sw))
         0)))
 
 (defun pm4-index (lvp k)

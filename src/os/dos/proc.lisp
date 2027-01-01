@@ -41,10 +41,10 @@
     (loop
       (when (>= i #x7FFF) (return -1))
       (when (= (dos-peek8 (dos-lin seg i)) 0)
-        (if (= (dos-peek8 (dos-lin seg (+ i 1))) 0)
+        (if (= (dos-peek8 (dos-lin seg (1+ i))) 0)
             (return (+ i 2))
             (when (= i 0) (return 1))))
-      (setq i (+ i 1)))))
+      (setq i (1+ i)))))
 
 ;; a copy of the environment FROM (0: an empty one) with the program's name after it -> its segment, or minus error
 (defun env-copy (from path n)
@@ -72,7 +72,7 @@
 (defun psp-fcb (to from)
   (declare (type u32 to from))
   (if (= from 0)
-      (progn (dos-poke8 to 0) (dos-fill (+ to 1) 11 32) (dos-fill (+ to 12) 4 0))
+      (progn (dos-poke8 to 0) (dos-fill (1+ to) 11 32) (dos-fill (+ to 12) 4 0))
       (progn (dos-copy to (dos-lin (ash from -16) (logand from #xFFFF)) 12)
              (dos-fill (+ to 12) 4 0))))
 
@@ -127,19 +127,19 @@
 (defun mcb-name (block path n)
   (declare (type u16 block) (type u32 path n))
   (let ((start 0)
-        (m (dos-lin (- block 1) 8))
+        (m (dos-lin (1- block) 8))
         (i 0))
     (declare (type u32 start m i))
     (dotimes (k n)
       (let ((c (dos-peek8 (+ path k))))
-        (when (or (= c #x5C) (= c #x2F) (= c #x3A)) (setq start (+ k 1)))))
+        (when (or (= c #x5C) (= c #x2F) (= c #x3A)) (setq start (1+ k)))))
     (dos-fill m 8 0)
     (loop
       (when (or (>= i 8) (>= (+ start i) n)) (return))
       (let ((c (dos-peek8 (+ path start i))))
         (when (= c #x2E) (return))
         (dos-poke8 (+ m i) (dos-upcase c))
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   nil)
 
 ;;; ---- loading --------------------------------------------------------------------------------
@@ -282,8 +282,8 @@
         (fcb1 (block-far block 6))
         (fcb2 (block-far block 10)))
     (declare (type u16 psp parent) (type u32 tail fcb1 fcb2))
-    (dos-poke16 (dos-lin (- env 1) 1) psp)
-    (dos-poke16 (dos-lin (- psp 1) 1) psp)
+    (dos-poke16 (dos-lin (1- env) 1) psp)
+    (dos-poke16 (dos-lin (1- psp) 1) psp)
     (mcb-name psp path n)
     (when (> parent 0)
       ;; the child ends where its parent's EXEC returns

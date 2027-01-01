@@ -40,7 +40,7 @@
       (loop
         (when (= kept 0) (return))
         (wmem-write 64 (+ +arm-pages-at+ (* 1024 k) (* 16 (ctz 64 kept))) #xFFFFFFFFFFFFFFFF :le)
-        (setq kept (logand kept (- kept 1))))
+        (setq kept (logand kept (1- kept))))
       (setf (aref *arm-pages-kept* k) 0)))
   nil)
 
@@ -56,7 +56,7 @@
         (when (= (logand (logxor page (wrap 64 (+ (wmem-read 64 e :le) (wmem-read 64 (+ e 8) :le)))) bits) 0)
           (wmem-write 64 e #xFFFFFFFFFFFFFFFF :le)
           (setf (aref *arm-pages-kept* 1) (logand (aref *arm-pages-kept* 1) (lognot (ash (the u64 1) i)))))
-        (setq kept (logand kept (- kept 1))))))
+        (setq kept (logand kept (1- kept))))))
   nil)
 
 (defun arm-page-keep (va page store)

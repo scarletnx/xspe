@@ -148,7 +148,7 @@
   (declare (type u32 ea len))
   (when (or (= len 0) (>= len 32)) (return-from pkg-safe-dirname-p nil))
   (when (and (= len 1) (= (mem-read 8 ea) 46)) (return-from pkg-safe-dirname-p nil))
-  (when (and (= len 2) (= (mem-read 8 ea) 46) (= (mem-read 8 (+ ea 1)) 46))
+  (when (and (= len 2) (= (mem-read 8 ea) 46) (= (mem-read 8 (1+ ea)) 46))
     (return-from pkg-safe-dirname-p nil))
   (dotimes (i len t)
     (let ((c (mem-read 8 (+ ea i))))
@@ -167,7 +167,7 @@
         (declare (type u8 c))
         (when (= c 0) (return-from pkg-sanitize-path -1))
         (when (or (= c 47) (= c 92))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
         (unless (or (= c 47) (= c 92)) (return))))
     (loop while (< i len) do
       (let ((seg-start i))
@@ -176,7 +176,7 @@
                          (let ((c (mem-read 8 (+ src i))))
                            (and (/= c 47) (/= c 92)))) do
           (when (= (mem-read 8 (+ src i)) 0) (return-from pkg-sanitize-path -1))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
         (let ((seg-len (- i seg-start)))
           (declare (type u32 seg-len))
           (cond ((= seg-len 0) nil)
@@ -189,14 +189,14 @@
                  (when (> out 0)
                    (when (>= out max) (return-from pkg-sanitize-path -1))
                    (mem-write 8 (+ dst out) 47)
-                   (setq out (+ out 1)))
+                   (setq out (1+ out)))
                  (when (> (+ out seg-len) max) (return-from pkg-sanitize-path -1))
                  (guest-move (+ dst out) (+ src seg-start) seg-len)
                  (setq out (+ out seg-len)))))
         (loop while (and (< i len)
                          (let ((c (mem-read 8 (+ src i))))
                            (or (= c 47) (= c 92)))) do
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
     (the s32 out)))
 
 (defun pkg-prefix-ci-p (ea len lit-ea lit-len)
@@ -239,7 +239,7 @@
         (dotimes (j n)
           (let ((p (+ ea done j)))
             (mem-write 8 p (logxor (mem-read 8 p) (aref *pkg-dbg-hash* j)))))
-        (setq done (+ done n) blk (+ blk 1)))))
+        (setq done (+ done n) blk (1+ blk)))))
   nil)
 
 (defun pkg-decrypt-range (h off dst len)
@@ -414,10 +414,10 @@
   ;; Ensure parent directory exists
   (let ((slash out-len))
     (declare (type u32 slash))
-    (loop while (and (> slash 0) (/= (mem-read 8 (+ out-path (- slash 1))) 47)) do
-      (setq slash (- slash 1)))
+    (loop while (and (> slash 0) (/= (mem-read 8 (+ out-path (1- slash))) 47)) do
+      (setq slash (1- slash)))
     (when (> slash 1)
-      (let ((mr (pup-mkdirs out-path (- slash 1))))
+      (let ((mr (pup-mkdirs out-path (1- slash))))
         (when (< mr 0) (return-from pkg-write-streamed-file mr)))))
   (let ((oh (host-file-create out-path out-len)))
     (declare (type s32 oh))
@@ -453,15 +453,15 @@
   (declare (type u32 dst max root-ea root-len rel-ea rel-len lit-ea))
   (let ((rlen root-len))
     (declare (type u32 rlen))
-    (loop while (and (> rlen 1) (= (mem-read 8 (+ root-ea (- rlen 1))) 47)) do
-      (setq rlen (- rlen 1)))
+    (loop while (and (> rlen 1) (= (mem-read 8 (+ root-ea (1- rlen))) 47)) do
+      (setq rlen (1- rlen)))
     (let ((pos (pup-append-bytes dst 0 max root-ea rlen)))
       (declare (type u32 pos))
       (when (= pos #xFFFFFFFF) (return-from pkg-build-dest-path #xFFFFFFFF))
-      (when (and (> pos 0) (/= (mem-read 8 (+ dst (- pos 1))) 47))
+      (when (and (> pos 0) (/= (mem-read 8 (+ dst (1- pos))) 47))
         (when (>= pos max) (return-from pkg-build-dest-path #xFFFFFFFF))
         (mem-write 8 (+ dst pos) 47)
-        (setq pos (+ pos 1)))
+        (setq pos (1+ pos)))
       (cond
         ((pkg-prefix-ci-p rel-ea rel-len lit-ea (put-literal lit-ea "dev_hdd0/"))
          (pup-append-bytes dst pos max rel-ea rel-len))
@@ -481,7 +481,7 @@
            (mem-write 8 (+ dst pos k) (aref *pkg-title-id* k)))
          (setq pos (+ pos *pkg-title-len*))
          (mem-write 8 (+ dst pos) 47)
-         (setq pos (+ pos 1))
+         (setq pos (1+ pos))
          (pup-append-bytes dst pos max rel-ea rel-len))))))
 
 (defun pkg-extract-open (h fsize root-ea root-len load-sfo-p)
@@ -637,7 +637,7 @@
               (declare (type s32 c))
               (when (< c 0) (return))
               (mem-write 8 (+ ea n) c)
-              (setq n (+ n 1))))
+              (setq n (1+ n))))
           n))))
 
 (defun pkg-load-for-boot (h max-image)

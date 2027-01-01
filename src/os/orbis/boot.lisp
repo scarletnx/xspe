@@ -57,7 +57,7 @@
 (defun ends-with-p (ea len c1 c2 c3 c4)
   (declare (type u64 ea) (type u32 len) (type u8 c1 c2 c3 c4))
   (and (>= len 4) (= (mem-read 8 (+ ea (- len 4))) c1) (= (mem-read 8 (+ ea (- len 3))) c2)
-       (= (mem-read 8 (+ ea (- len 2))) c3) (= (mem-read 8 (+ ea (- len 1))) c4)))
+       (= (mem-read 8 (+ ea (- len 2))) c3) (= (mem-read 8 (+ ea (1- len))) c4)))
 
 (defun module-say (m)
   (declare (type u32 m))

@@ -89,7 +89,7 @@
     (declare (type u32 k))
     (loop while (and (< k +lm-slice+) (= *lm-stop* 0)) do
       (lmb-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (cond
     ((= *lm-stop* 0) +run-go+)
     ((= *lm-stop* 1) +run-exit+)

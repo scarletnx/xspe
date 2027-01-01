@@ -103,7 +103,7 @@
   (dotimes (i +scr-words+) (setf (aref *scr-reg* (+ (* r +scr-words+) i)) 0)) 0)
 (definsn scr-descriptor any-error "111 ---------" (:doc "1 when one of bits 0 to 47 (octal) is set")
   (let ((base (* r +scr-words+)))
-    (if (or (/= (aref *scr-reg* base) 0) (/= (aref *scr-reg* (+ base 1)) 0)
+    (if (or (/= (aref *scr-reg* base) 0) (/= (aref *scr-reg* (1+ base)) 0)
             (/= (aref *scr-reg* (+ base 2)) 0) (/= (logand (aref *scr-reg* (+ base 3)) #o17) 0))
         1 0)))
 

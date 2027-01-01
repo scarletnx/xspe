@@ -109,7 +109,7 @@
       (setf (aref p i) 0.0d0
             (aref g i) 0.0d0
             (aref b i) 0.0d0)
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     n))
 
 (defun muon-rt-zero-grad (st)
@@ -121,7 +121,7 @@
     (declare (type u32 n i) (type (simple-array double-float (256)) g))
     (loop while (< i n) do
       (setf (aref g i) 0.0d0)
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     0))
 
 (defun muon-rt-frob-norm (mat n)
@@ -133,7 +133,7 @@
       (let ((v (aref mat i)))
         (declare (type f64 v))
         (setq acc (+ acc (* v v))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (sqrt acc)))
 
 (defun muon-rt-transpose (src dst rows cols)
@@ -147,8 +147,8 @@
         (loop while (< j cols) do
           (setf (aref dst (+ (* j rows) i))
                 (aref src (+ (* i cols) j)))
-          (setq j (+ j 1))))
-      (setq i (+ i 1))))
+          (setq j (1+ j))))
+      (setq i (1+ i))))
   0)
 
 (defun muon-rt-matmul (a b out m k n)
@@ -166,10 +166,10 @@
             (declare (type f64 acc) (type u32 p))
             (loop while (< p k) do
               (setq acc (+ acc (* (aref a (+ row-a p)) (aref b (+ (* p n) j)))))
-              (setq p (+ p 1)))
+              (setq p (1+ p)))
             (setf (aref out (+ row-o j)) acc))
-          (setq j (+ j 1))))
-      (setq i (+ i 1))))
+          (setq j (1+ j))))
+      (setq i (1+ i))))
   0)
 
 (defun muon-rt-gram (x gram r c)
@@ -188,11 +188,11 @@
             (declare (type u32 rj p) (type f64 acc))
             (loop while (< p c) do
               (setq acc (+ acc (* (aref x (+ ri p)) (aref x (+ rj p)))))
-              (setq p (+ p 1)))
+              (setq p (1+ p)))
             (setf (aref gram (+ (* i r) j)) acc
                   (aref gram (+ (* j r) i)) acc))
-          (setq j (+ j 1))))
-      (setq i (+ i 1))))
+          (setq j (1+ j))))
+      (setq i (1+ i))))
   0)
 
 (defun muon-rt-ortho-err (mat rows cols)
@@ -211,12 +211,12 @@
                   (declare (type u32 rj k) (type f64 dot))
                   (loop while (< k cols) do
                     (setq dot (+ dot (* (aref mat (+ ri k)) (aref mat (+ rj k)))))
-                    (setq k (+ k 1)))
+                    (setq k (1+ k)))
                   (let ((diff (if (= i j) (- dot 1.0d0) dot)))
                     (declare (type f64 diff))
                     (setq err2 (+ err2 (* diff diff)))))
-                (setq j (+ j 1))))
-            (setq i (+ i 1))))
+                (setq j (1+ j))))
+            (setq i (1+ i))))
         (let ((i 0))
           (declare (type u32 i))
           (loop while (< i cols) do
@@ -228,12 +228,12 @@
                   (loop while (< k rows) do
                     (setq dot (+ dot (* (aref mat (+ (* k cols) i))
                                         (aref mat (+ (* k cols) j)))))
-                    (setq k (+ k 1)))
+                    (setq k (1+ k)))
                   (let ((diff (if (= i j) (- dot 1.0d0) dot)))
                     (declare (type f64 diff))
                     (setq err2 (+ err2 (* diff diff)))))
-                (setq j (+ j 1))))
-            (setq i (+ i 1)))))
+                (setq j (1+ j))))
+            (setq i (1+ i)))))
     (sqrt err2)))
 
 (defun muon-rt-rms-scale (rows cols)
@@ -254,7 +254,7 @@
     (declare (type u32 rr i))
     (loop while (< i rr) do
       (setf (aref b i) (+ (* cb (aref a i)) (* cc (aref b i))))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   ;; TMP <- B * X
   (muon-rt-matmul b x tmp r r c)
   ;; X <- ca * X + TMP
@@ -262,7 +262,7 @@
     (declare (type u32 rc i))
     (loop while (< i rc) do
       (setf (aref x i) (+ (* ca (aref x i)) (aref tmp i)))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   0)
 
 (defun muon-rt-newton-schulz (st)
@@ -291,7 +291,7 @@
         (declare (type u32 i))
         (loop while (< i n) do
           (setf (aref src i) 0.0d0)
-          (setq i (+ i 1))))
+          (setq i (1+ i))))
       (return-from muon-rt-newton-schulz 0.0d0))
     ;; Copy (or transpose if tall) and Frobenius-normalize into WX
     (let ((inv-n (/ 1.0d0 (+ norm eps))))
@@ -303,25 +303,25 @@
               (declare (type u32 i))
               (loop while (< i n) do
                 (setf (aref wx i) (* (aref wx i) inv-n))
-                (setq i (+ i 1)))))
+                (setq i (1+ i)))))
           (let ((i 0))
             (declare (type u32 i))
             (loop while (< i n) do
               (setf (aref wx i) (* (aref src i) inv-n))
-              (setq i (+ i 1))))))
+              (setq i (1+ i))))))
     ;; Quintic Newton-Schulz iterations (uses SRC as temporary scratch)
     (let ((k 0) (steps (mn-ns-steps st))
           (ca (mn-ns-a st)) (cb (mn-ns-b st)) (cc (mn-ns-c st)))
       (declare (type u32 k steps) (type f64 ca cb cc))
       (loop while (< k steps) do
         (muon-rt-ns-iter wx wa wb src r c ca cb cc)
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     ;; Optional exact polar-factor polish steps (15/8, -10/8, 3/8)
     (let ((k 0) (psteps (mn-polish-steps st)))
       (declare (type u32 k psteps))
       (loop while (< k psteps) do
         (muon-rt-ns-iter wx wa wb src r c +muon-exact-a+ +muon-exact-b+ +muon-exact-c+)
-        (setq k (+ k 1))))
+        (setq k (1+ k))))
     ;; Copy or transpose back into SRC (MN-WORK-OUT)
     (if (= tall 1)
         (muon-rt-transpose wx src r c)
@@ -329,7 +329,7 @@
           (declare (type u32 i))
           (loop while (< i n) do
             (setf (aref src i) (aref wx i))
-            (setq i (+ i 1)))))
+            (setq i (1+ i)))))
     norm))
 
 (defun muon-rt-step (st eff-lr)
@@ -362,14 +362,14 @@
         (declare (type f64 gi bi ui))
         (setf (aref b i) bi
               (aref out i) ui))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     ;; Orthogonalize update in OUT
     (let ((unorm (muon-rt-newton-schulz st)))
       (declare (type f64 unorm))
       (setq i 0)
       (loop while (< i n) do
         (setf (aref p i) (- (* (aref p i) wd-fac) (* step-scale (aref out i))))
-        (setq i (+ i 1)))
+        (setq i (1+ i)))
       unorm)))
 
 ;;; ---- Compile-time arbitrary-dimension matrix & Muon fitting API ------------

@@ -51,7 +51,7 @@
   (mem-write 8 at 64)
   (let ((digits 1) (x (ash addr -4)))
     (declare (type u32 digits) (type u64 x))
-    (loop while (/= x 0) do (setq digits (+ digits 1) x (ash x -4)))
+    (loop while (/= x 0) do (setq digits (1+ digits) x (ash x -4)))
     (dotimes (i digits)
       (let ((d (ldb (byte 4 (* 4 (- digits i 1))) addr)))
         (declare (type u8 d))

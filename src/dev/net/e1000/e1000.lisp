@@ -151,7 +151,7 @@
 
 (defun dma-rd16 (e pa)
   (declare (type e1000 e) (type u64 pa))
-  (logior (e1000-dma-read8 e pa) (ash (e1000-dma-read8 e (+ pa 1)) 8)))
+  (logior (e1000-dma-read8 e pa) (ash (e1000-dma-read8 e (1+ pa)) 8)))
 
 (defun dma-rd32 (e pa)
   (declare (type e1000 e) (type u64 pa))
@@ -164,7 +164,7 @@
 (defun dma-wr16 (e pa v)
   (declare (type e1000 e) (type u64 pa) (type u32 v))
   (e1000-dma-write8 e pa (logand v #xFF))
-  (e1000-dma-write8 e (+ pa 1) (logand (ash v -8) #xFF))
+  (e1000-dma-write8 e (1+ pa) (logand (ash v -8) #xFF))
   nil)
 
 (defun dma-wr32 (e pa v)
@@ -307,8 +307,8 @@
   (declare (type (simple-array u8 (16384)) buf) (type u32 start end))
   (let ((sum 0) (i start))
     (declare (type u32 sum i))
-    (loop while (< (+ i 1) end) do
-      (setq sum (+ sum (logior (ash (aref buf i) 8) (aref buf (+ i 1))))
+    (loop while (< (1+ i) end) do
+      (setq sum (+ sum (logior (ash (aref buf i) 8) (aref buf (1+ i))))
             i (+ i 2)))
     (when (< i end)
       (setq sum (+ sum (ash (aref buf i) 8))))
@@ -322,7 +322,7 @@
     (let ((cs (inet-csum-add buf start end)))
       (declare (type u32 cs))
       (setf (aref buf cso) (logand (ash cs -8) #xFF)
-            (aref buf (+ cso 1)) (logand cs #xFF))))
+            (aref buf (1+ cso)) (logand cs #xFF))))
   nil)
 
 ;;; ---- Receive path ([INTEL-E1000] 3.2, 13.4.23) ----------------------------------------------
@@ -419,7 +419,7 @@
           (e1000-dma-write8 e (+ dpa 12) st) ; Status
           (e1000-dma-write8 e (+ dpa 13) 0)  ; Errors
           (dma-wr16 e (+ dpa 14) 0)       ; Special
-          (setq sent (+ sent chunk) rdh (+ rdh 1))
+          (setq sent (+ sent chunk) rdh (1+ rdh))
           (when (>= rdh ndesc) (setq rdh 0))))
       (setf (e1000-rdh e) rdh
             (e1000-gprc e) (wrap 32 (+ (e1000-gprc e) 1))
@@ -432,7 +432,7 @@
       ;; Check RDMTS threshold
       (let* ((avail (if (>= rdt rdh) (- rdt rdh) (+ (- ndesc rdh) rdt)))
              (rdmts (ldb (byte 2 8) rctl))
-             (thresh (ash ndesc (- (+ rdmts 1)))))
+             (thresh (ash ndesc (- (1+ rdmts)))))
         (declare (type u32 avail rdmts thresh))
         (e1000-raise-irq e (logior +icr-rxt0+ (if (<= avail thresh) +icr-rxdmt0+ 0))))
       1)))
@@ -449,7 +449,7 @@
       (when (and (logbitp 3 (e1000-tctl e)) (< len 60))
         (loop while (< len 60) do
           (setf (aref buf len) 0)
-          (setq len (+ len 1))))
+          (setq len (1+ len))))
       ;; Apply legacy or TCP/IP context checksum offloads
       (when (= (e1000-tx-leg-ic e) 1)
         (e1000-put-csum buf (e1000-tx-leg-css e) len (e1000-tx-leg-cso e)))
@@ -546,7 +546,7 @@
                  (e1000-dma-write8 e (+ dpa 12) (logior (logand w3 #xFF) +txd-stat-dd+))
                  (setq cause (logior cause +icr-txdw+)))))
             (t nil)))
-        (setq tdh (+ tdh 1) steps (+ steps 1))
+        (setq tdh (1+ tdh) steps (1+ steps))
         (when (>= tdh ndesc) (setq tdh 0)))
       (setf (e1000-tdh e) tdh)
       (when (and (= tdh tdt) (> steps 0)) (setq cause (logior cause +icr-txqe+)))

@@ -373,7 +373,7 @@
 (defmethod-rsx NV4097_SET_BLEND_ENABLE_MRT #x036C (value)
   "bits 1..3: surfaces B C D"
   (dotimes (i 3)
-    (setf (gs blend (+ i 1) enable) (rsx-bit value (+ i 1)))))
+    (setf (gs blend (1+ i) enable) (rsx-bit value (1+ i)))))
 
 ;; one equation and one set of factors for every surface: RGB in bits 0..15, alpha in 16..31
 (defmethod-rsx NV4097_SET_BLEND_FUNC_SFACTOR #x0314 (value)
@@ -416,8 +416,8 @@
 (defmethod-rsx NV4097_SET_COLOR_MASK_MRT #x0370 (value)
   "surfaces B C D: a nibble each from bit 4, A R G B from its bit 0"
   (dotimes (i 3)
-    (let ((n (ldb (byte 4 (* 4 (+ i 1))) value)))
-      (setf (gs blend (+ i 1) write-mask)
+    (let ((n (ldb (byte 4 (* 4 (1+ i))) value)))
+      (setf (gs blend (1+ i) write-mask)
             (logior (rsx-bit n 1) (ash (rsx-bit n 2) 1) (ash (rsx-bit n 3) 2) (ash (rsx-bit n 0) 3))))))
 
 (defmethod-rsx NV4097_SET_LOGIC_OP_ENABLE #x0374 (value)
@@ -506,7 +506,7 @@
     (let ((n 0))
       (dotimes (a 16)
         (unless (= (ldb (byte 4 4) (mreg NV4097_SET_VERTEX_DATA_ARRAY_FORMAT a)) 0)
-          (setq n (+ a 1))))
+          (setq n (1+ a))))
       (setf (gs vertex-binding count) n))))
 
 (defmethod-rsx NV4097_SET_FREQUENCY_DIVIDER_OPERATION #x1FC0 (value)
@@ -654,7 +654,7 @@
       (rsx-flush-immediate rsx))
     (if (< n (rsx-elements-max))
         (progn (mem-write 32 (+ (rsx-element-base rsx) (* 4 n)) index)
-               (setf (rsx-element-count rsx) (+ n 1)))
+               (setf (rsx-element-count rsx) (1+ n)))
         (setf (rsx-element-lost rsx) (wrap 32 (+ (rsx-element-lost rsx) 1)))))
   nil)
 
@@ -724,7 +724,7 @@
         (progn
           (dotimes (w 64)
             (setf (aref (rsx-immediate rsx) (+ (* 64 n) w)) (mreg NV4097_SET_VERTEX_DATA4F_M w)))
-          (setf (rsx-immediate-count rsx) (+ n 1))
+          (setf (rsx-immediate-count rsx) (1+ n))
           (* 64 n))
         (progn (setf (rsx-immediate-lost rsx) (wrap 32 (+ (rsx-immediate-lost rsx) 1)))
                #xFFFFFFFF))))
@@ -835,7 +835,7 @@
 
 (defun rsx-inline-u16 (rsx o)
   (declare (type rsx rsx) (type u32 o))
-  (logior (ash (aref (rsx-inline-bytes rsx) o) 8) (aref (rsx-inline-bytes rsx) (+ o 1))))
+  (logior (ash (aref (rsx-inline-bytes rsx) o) 8) (aref (rsx-inline-bytes rsx) (1+ o))))
 
 (defun rsx-inline-u32 (rsx o)
   (declare (type rsx rsx) (type u32 o))
@@ -844,8 +844,8 @@
 (defun rsx-snorm-float (v bits)
   "the BITS-bit signed field V as float bits: over 2^(BITS-1) - 1, and at least -1"
   (declare (type u32 v bits))
-  (let ((x (if (logbitp (- bits 1) v) (- (float v 1.0) (float (ash 1 bits) 1.0)) (float v 1.0))))
-    (f32-bits (max -1.0 (/ x (float (- (ash 1 (- bits 1)) 1) 1.0))))))
+  (let ((x (if (logbitp (1- bits) v) (- (float v 1.0) (float (ash 1 bits) 1.0)) (float v 1.0))))
+    (f32-bits (max -1.0 (/ x (float (- (ash 1 (1- bits)) 1) 1.0))))))
 
 (defun rsx-inline-component (rsx type o k)
   "component K, as float bits, of an attribute of TYPE whose bytes begin at O; a CMP word has
@@ -993,7 +993,7 @@
     (when (< load (floor (rsx-program-words) 4))
       (setf (aref (rsx-program rsx) (+ (* load 4) (logand i 3))) value)
       (when (= (logand i 3) 3)
-        (setf (mreg NV4097_SET_TRANSFORM_PROGRAM_LOAD) (+ load 1)))
+        (setf (mreg NV4097_SET_TRANSFORM_PROGRAM_LOAD) (1+ load)))
       (setf (rsx-program-uploads rsx) (wrap 32 (+ (rsx-program-uploads rsx) 1))
             (rsx-prog-serial rsx) (rsx-next-prog-serial))
       (rsx-derive-vertex-program rsx))))

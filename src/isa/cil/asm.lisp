@@ -93,5 +93,5 @@
       (declare (type (unsigned-byte 32) i))
       (dolist (b bytes)
         (set-mem 8 (+ code-addr i) b)
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   nil)

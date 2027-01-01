@@ -106,7 +106,7 @@
 ;; _mul_int_doubling: SQDMULH, SQRDMULH: the high half of 2 X Y (+ 2^(esize
 ;; - 1) where rounding), saturated: only the least value squared overflows
 (defmacro qdmulh (esize a b round)
-  `(ssatq ,esize (ash (+ (* 2 ,a ,b) ,(if round (ash 1 (- esize 1)) 0)) ,(- esize))))
+  `(ssatq ,esize (ash (+ (* 2 ,a ,b) ,(if round (ash 1 (1- esize)) 0)) ,(- esize))))
 (defa64 sqdmulh-advsimd-vec (:doc "sqdmulh (scalar)") (s3 (1 2) (qdmulh esize (sext esize x) (sext esize y) nil)))
 (defa64 sqdmulh-advsimd-vec-doubling-simd (:doc "sqdmulh (vector)") (v3 (1 2) (qdmulh esize (sext esize x) (sext esize y) nil)))
 (defa64 sqrdmulh-advsimd-vec (:doc "sqrdmulh (scalar)") (s3 (1 2) (qdmulh esize (sext esize x) (sext esize y) t)))
@@ -118,7 +118,7 @@
 ;; Sizes 01 and 10 only. The sum is exact before the round, as the Sail's
 ;; integers are: 2 esize + 2 bits
 (defmacro qrdmlah (esize a b c sub)
-  `(ssatq ,esize (ash (+ (,(if sub '- '+) (ash ,c ,esize) (* 2 ,a ,b)) ,(ash 1 (- esize 1))) ,(- esize))))
+  `(ssatq ,esize (ash (+ (,(if sub '- '+) (ash ,c ,esize) (* 2 ,a ,b)) ,(ash 1 (1- esize))) ,(- esize))))
 (defa64 sqrdmlah-advsimd-vec (:doc "sqrdmlah (scalar)") (:feature :rdm)
   (s3 (1 2) (qrdmlah esize (sext esize x) (sext esize y) (sext esize z) nil)))
 (defa64 sqrdmlah-advsimd-vec-accum-simd (:doc "sqrdmlah (vector)") (:feature :rdm)
@@ -148,7 +148,7 @@
 ;; of Vn and Vm, ELEMENTS their elements
 (defmacro concat-el (esize a b k)
   (let ((j (gensym "K")) (n (gensym "N")))
-    `(let ((,j ,k) (,n (* (+ q 1) ,(floor 64 esize))))
+    `(let ((,j ,k) (,n (* (1+ q) ,(floor 64 esize))))
        (if (< ,j ,n) (el ,esize ,a ,j) (el ,esize ,b (- ,j ,n))))))
 ;; (vpair esize (x y) expr): element e of Vd EXPR of the pair X, Y: elements
 ;; 2e and 2e + 1 of Vm:Vn. The lane count is constant in each Q branch so
@@ -189,8 +189,8 @@
 ;; at the datasize; size 10 with Q 0 (two elements) and size 11 reserved.
 ;; The result at esize (ADDV, the maximum and minimum) or 2 esize bits
 (defmacro reduce-loop (esize w op u)
-  `(let* ((a (vreg rn)) (n (* (+ q 1) ,(floor 64 esize))) (acc (int-of ,esize (el ,esize a 0) ,u)))
-     (dotimes (k (- n 1)) (setq acc (,op acc (int-of ,esize (el ,esize a (+ k 1)) ,u))))
+  `(let* ((a (vreg rn)) (n (* (1+ q) ,(floor 64 esize))) (acc (int-of ,esize (el ,esize a 0) ,u)))
+     (dotimes (k (1- n)) (setq acc (,op acc (int-of ,esize (el ,esize a (1+ k)) ,u))))
      (set-v rd ,w acc)))
 (defmacro reduce-body (op u long)
   `(if (and (= size 2) (= q 0))

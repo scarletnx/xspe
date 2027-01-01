@@ -481,7 +481,7 @@
              (t
               (let ((wide (member ty '(:u64 :i64 :f64))))
                 (when (and wide u64-align)
-                  (setq slot (logand (+ slot 1) (lognot 1))))
+                  (setq slot (logand (1+ slot) (lognot 1))))
                 (if wide
                     (prog1 (cond ((> (+ slot 2) n) (list :stack (* slot stride)))
                                  ((and use-float double-tag) (list double-tag (floor slot 2)))
@@ -562,7 +562,7 @@
                          (on-stack ty))))
                   (t
                    (when u64-align
-                     (setq ni (logand (+ ni 1) (lognot 1))))
+                     (setq ni (logand (1+ ni) (lognot 1))))
                    (if (<= (+ ni 2) maxi)
                        (prog1 (list pair-tag ni) (incf ni 2))
                        (progn (setq ni maxi) (on-stack ty))))))

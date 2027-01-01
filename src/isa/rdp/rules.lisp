@@ -168,8 +168,8 @@
                  (f (and colon (find (subseq token 0 colon) fixed :key #'first :test #'string-equal))))
             (when f
               (incf used)
-              (unless (= (length (string-left-trim "!" (second f))) (parse-integer token :start (+ colon 1)))
-                (error "~S's field ~A is ~A bits, and ~S is given" command (first f) (subseq token (+ colon 1)) (second f))))
+              (unless (= (length (string-left-trim "!" (second f))) (parse-integer token :start (1+ colon)))
+                (error "~S's field ~A is ~A bits, and ~S is given" command (first f) (subseq token (1+ colon)) (second f))))
             (push (cond ((null f) token) ((char= (char (second f) 0) #\!) (format nil "~A~A" token (second f))) (t (second f)))
                   tokens))
           (setq i end)))
@@ -204,7 +204,7 @@
 
 (defrdpixel index index (set-color-image)
     "the pixel's number in the images, whose rows are one after the other"
-  (set-regs (at (wrap 20 (+ (* (reg y) (+ width 1)) (reg x))))))
+  (set-regs (at (wrap 20 (+ (* (reg y) (1+ width)) (reg x))))))
 
 (defmacro covered-p (&rest samples) `(/= (logand (reg mask) ,(reduce #'+ (mapcar (lambda (k) (ash 1 k)) samples))) 0))
 (defrdpixel attributes attributes (set-other-modes)
@@ -268,8 +268,8 @@
           (seam (if (= (logand (- m odd) ones) ones) 1 0))
           (a (if (= ,mask 0) c m))
           (from ,(if row '(logand a 255) 'a))
-          (b (cond ((= ,mask 0) (+ from 1))
-                   ((= seam 0) (- (+ from 1) (* 2 odd)))
+          (b (cond ((= ,mask 0) (1+ from))
+                   ((= seam 0) (- (1+ from) (* 2 odd)))
                    ((= ,mirror 1) from)
                    (t 0))))
      (set-regs ((frac ,k) (if (and (= held 1) (or (= (reg past ,k) 1) (= low 1))) 0 (reg part ,k)))
@@ -728,7 +728,7 @@
           (full (if (and (= ,a 0) (= ,b 0) (>= (reg alpha) 255)) 1 0)))
      (declare (ignorable full))
      ,@body))
-(defmacro weighed (p m i) "P A + M (B + 1)" `(+ (* (blender-colour ,p ,i) wa) (* (blender-colour ,m ,i) (+ wb 1))))
+(defmacro weighed (p m i) "P A + M (B + 1)" `(+ (* (blender-colour ,p ,i) wa) (* (blender-colour ,m ,i) (1+ wb))))
 
 (defrdpixel first-blend first-blend (set-other-modes (cycle "01"))
     "the first of two cycles: (P A + M B) / 32, always; the second has it for the pixel's colour"
@@ -918,7 +918,7 @@
     (declare (type u64 om modes mux image z-image) (type u32 n))
     (dotimes (i 6) (setf (aref (rdpx-k p) i) (logand (aref (rdp-convert p) i) #x1FF)))
     (macrolet ((stage (name word)
-                 `(setf (aref (rdpx-words p) n) (dpb ,(rdp-pixel-stage name) (byte 8 56) ,word) n (+ n 1)))
+                 `(setf (aref (rdpx-words p) n) (dpb ,(rdp-pixel-stage name) (byte 8 56) ,word) n (1+ n)))
                (stages (word &rest names) `(progn ,@(mapcar (lambda (name) `(stage ,name ,word)) names)))
                (mode (bit) `(logbitp ,bit om)))
       (stage index image)

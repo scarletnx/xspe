@@ -30,8 +30,8 @@
       h))
   (defun dex-class-fnv32-string (s)
     (let* ((n (length s))
-           (start (if (and (>= n 2) (char= (char s 0) #\L) (char= (char s (- n 1)) #\;)) 1 0))
-           (end (if (= start 1) (- n 1) n)))
+           (start (if (and (>= n 2) (char= (char s 0) #\L) (char= (char s (1- n)) #\;)) 1 0))
+           (end (if (= start 1) (1- n) n)))
       (dex-fnv32-string s start end)))
   (defparameter *dex-class-hashed* (cons nil 0) "The descriptor hashed last, and its hash.")
   (defun dex-class-hash-once (desc)
@@ -92,9 +92,9 @@
 (defun dex-say-method (mid)
   "Write the name of method MID: its class's and its own, as the DEX file has them, or its number."
   (declare (type u32 mid))
-  (if (or (= mid 0) (> mid *dex-method-count*) (= (aref *dex-mth-name-len* (- mid 1)) 0))
+  (if (or (= mid 0) (> mid *dex-method-count*) (= (aref *dex-mth-name-len* (1- mid)) 0))
       (say-on 0 "method " (udec mid))
-      (let* ((m (- mid 1)) (c (aref *dex-mth-cls* m)))
+      (let* ((m (1- mid)) (c (aref *dex-mth-cls* m)))
         (declare (type u32 m c))
         (say-on 0 (text (aref *dex-cls-name-ea* c) (aref *dex-cls-name-len* c)) "."
                 (text (aref *dex-mth-name-ea* m) (aref *dex-mth-name-len* m)))))
@@ -126,7 +126,7 @@ the table is full."
     (declare (type u32 idx))
     (when (>= idx +dex-max-classes+)
       (when (/= *android-stop* 3)
-        (say 0 "dex: refused: class " (udec (+ idx 1)) ", the table holds " (udec +dex-max-classes+)))
+        (say 0 "dex: refused: class " (udec (1+ idx)) ", the table holds " (udec +dex-max-classes+)))
       (setq *android-stop* 3)
       (return-from dex-register-class-hash #xFFFFFFFF))
     (setf (aref *dex-cls-hash* idx) cls-hash
@@ -134,7 +134,7 @@ the table is full."
           (aref *dex-cls-flags* idx) flags
           (aref *dex-cls-name-len* idx) 0)
     (dex-index-class cls-hash idx)
-    (setq *dex-class-count* (+ idx 1))
+    (setq *dex-class-count* (1+ idx))
     idx))
 
 (defun dex-register-method-hash (cls-idx name-hash sig-hash flags regs ins code-ea code-units)
@@ -146,7 +146,7 @@ class."
     (declare (type u32 idx))
     (when (or (>= idx +dex-max-methods+) (>= cls-idx *dex-class-count*))
       (when (/= *android-stop* 3)
-        (say 0 "dex: refused: method " (udec (+ idx 1)) " of class " (udec cls-idx) ", the tables hold "
+        (say 0 "dex: refused: method " (udec (1+ idx)) " of class " (udec cls-idx) ", the tables hold "
              (udec +dex-max-methods+) " methods and have " (udec *dex-class-count*) " classes"))
       (setq *android-stop* 3)
       (return-from dex-register-method-hash 0))
@@ -159,8 +159,8 @@ class."
           (aref *dex-mth-ins* idx) ins
           (aref *dex-mth-code-ea* idx) code-ea
           (aref *dex-mth-code-units* idx) code-units)
-    (setq *dex-method-count* (+ idx 1))
-    (+ idx 1)))
+    (setq *dex-method-count* (1+ idx))
+    (1+ idx)))
 
 (defun dex-find-class-hash (cls-hash)
   "Look up a class by canonical FNV-1a hash -> 0-based index, or -1."
@@ -178,19 +178,19 @@ class."
     (loop
       (when (>= len 255) (return))
       (when (= (wmem-read 8 (+ va len)) 0) (return))
-      (setq len (+ len 1)))
+      (setq len (1+ len)))
     (let* ((strip (and (>= len 2)
                        (= (wmem-read 8 va) 76) ; 'L'
-                       (= (wmem-read 8 (+ va (- len 1))) 59))) ; ';'
+                       (= (wmem-read 8 (+ va (1- len))) 59))) ; ';'
            (start (if strip 1 0))
-           (end (if strip (- len 1) len))
+           (end (if strip (1- len) len))
            (h #x811C9DC5))
       (declare (type u32 start end h))
       (let ((i start))
         (declare (type u32 i))
         (loop while (< i end) do
           (setq h (wrap 32 (* (logxor h (wmem-read 8 (+ va i))) #x01000193))
-                i (+ i 1))))
+                i (1+ i))))
       h)))
 
 (defun dex-class-hash-stage (ea len)
@@ -198,16 +198,16 @@ class."
   (declare (type u32 ea len))
   (let* ((strip (and (>= len 2)
                      (= (mem-read 8 ea) 76) ; 'L'
-                     (= (mem-read 8 (wrap 32 (+ ea (- len 1)))) 59))) ; ';'
+                     (= (mem-read 8 (wrap 32 (+ ea (1- len)))) 59))) ; ';'
          (start (if strip 1 0))
-         (end (if strip (- len 1) len))
+         (end (if strip (1- len) len))
          (h #x811C9DC5))
     (declare (type u32 start end h))
     (let ((i start))
       (declare (type u32 i))
       (loop while (< i end) do
         (setq h (wrap 32 (* (logxor h (mem-read 8 (wrap 32 (+ ea i)))) #x01000193))
-              i (+ i 1))))
+              i (1+ i))))
     h))
 
 (defun dex-find-class-wmem (va)
@@ -228,14 +228,14 @@ class."
                    (= (aref *dex-mth-name-hash* i) name-hash)
                    (= (aref *dex-mth-sig-hash* i) sig-hash)
                    (or (= static-only 0) (/= (logand (aref *dex-mth-flags* i) #x0008) 0)))
-          (return-from dex-find-method-hash (+ i 1))))
+          (return-from dex-find-method-hash (1+ i))))
       (let ((sup (aref *dex-cls-super* cur)))
         (declare (type u32 sup))
         (when (= sup 0) (return 0))
         (let ((next (dex-find-class-hash sup)))
           (declare (type s32 next))
           (when (< next 0) (return 0))
-          (setq cur (wrap 32 next) depth (+ depth 1)))))))
+          (setq cur (wrap 32 next) depth (1+ depth)))))))
 
 (defun dex-find-method-wmem (cls-idx name-va sig-va static-only)
   "Find method in CLS-IDX by NUL-terminated NAME-VA and SIG-VA in wide guest memory -> jmethodID or 0."
@@ -303,7 +303,7 @@ class."
       (let ((b (dex-r8 p)))
         (declare (type u8 b))
         (setq res (logior res (ash (logand b #x7F) shift))
-              p (+ p 1)
+              p (1+ p)
               shift (+ shift 7))
         (when (= (logand b #x80) 0) (return))))
     (setq *dex-uleb-next* p)
@@ -324,7 +324,7 @@ class."
       (loop
         (when (or (>= (+ p len) end) (>= len 511) (= (dex-r8 (wrap 32 (+ p len))) 0))
           (return))
-        (setq len (+ len 1)))
+        (setq len (1+ len)))
       (setq *dex-str-ea* p *dex-str-len* len)
       1)))
 
@@ -416,8 +416,8 @@ is malformed. *DEX-PROTO-WIDE* is 1 when a type of it is a long, a float or a do
                                                regs ins cea cunits)))
             (declare (type u32 mid))
             (when (= mid 0) (return-from dex-register-encoded-methods fmt-e-space))
-            (setf (aref *dex-mth-name-ea* (- mid 1)) *dex-str-ea*
-                  (aref *dex-mth-name-len* (- mid 1)) *dex-str-len*))))))
+            (setf (aref *dex-mth-name-ea* (1- mid)) *dex-str-ea*
+                  (aref *dex-mth-name-len* (1- mid)) *dex-str-len*))))))
   fmt-ok)
 
 (defun dex-load-bytes (base size)
@@ -559,7 +559,7 @@ instruction it cannot run is refused (DEX-REFUSE)."
   (declare (type u32 mid) (type u64 a0 a1 a2))
   (when (or (= mid 0) (> mid *dex-method-count*))
     (return-from dex-exec-method (dex-refuse mid "is not one of the " (udec *dex-method-count*) " there are")))
-  (let* ((idx (- mid 1))
+  (let* ((idx (1- mid))
          (cea (aref *dex-mth-code-ea* idx))
          (cunits (aref *dex-mth-code-units* idx))
          (regs (aref *dex-mth-regs* idx))
@@ -580,7 +580,7 @@ instruction it cannot run is refused (DEX-REFUSE)."
     (let ((base (- regs ins)))
       (declare (type u32 base))
       (when (>= ins 1) (setf (aref *dex-vreg* base) (wrap 32 a0)))
-      (when (>= ins 2) (setf (aref *dex-vreg* (+ base 1)) (wrap 32 a1)))
+      (when (>= ins 2) (setf (aref *dex-vreg* (1+ base)) (wrap 32 a1)))
       (when (>= ins 3) (setf (aref *dex-vreg* (+ base 2)) (wrap 32 a2))))
     (let ((pc 0) (steps 0))
       (declare (type u32 pc steps))
@@ -589,7 +589,7 @@ instruction it cannot run is refused (DEX-REFUSE)."
           (return (dex-refuse mid "goes to code unit " (udec pc) " of " (udec cunits))))
         (when (>= steps +dex-max-steps+)
           (return (dex-refuse mid "has run " (udec steps) " instructions, the most one call may here")))
-        (setq steps (+ steps 1))
+        (setq steps (1+ steps))
         (let* ((u0 (dex-r16 (wrap 32 (+ cea (* pc 2)))))
                (op (logand u0 #xFF))
                (aa (ash u0 -8))
@@ -597,8 +597,8 @@ instruction it cannot run is refused (DEX-REFUSE)."
                (vb (ash aa -4)))
           (declare (type u32 u0 op aa va vb))
           (case op
-            (#x00 (setq pc (+ pc 1))) ; nop
-            (#x01 (setf (aref *dex-vreg* va) (aref *dex-vreg* vb)) (setq pc (+ pc 1))) ; move vA, vB
+            (#x00 (setq pc (1+ pc))) ; nop
+            (#x01 (setf (aref *dex-vreg* va) (aref *dex-vreg* vb)) (setq pc (1+ pc))) ; move vA, vB
             (#x0E (return 0)) ; return-void
             (#x0F ; return vAA (sign-extended i32 -> u64)
              (let ((r (aref *dex-vreg* aa)))
@@ -606,21 +606,21 @@ instruction it cannot run is refused (DEX-REFUSE)."
                (return (wrap 64 (if (>= r #x80000000) (- r #x100000000) r)))))
             (#x12 ; const/4 vA, #+B
              (setf (aref *dex-vreg* va) (dex-sext4 vb))
-             (setq pc (+ pc 1)))
+             (setq pc (1+ pc)))
             (#x13 ; const/16 vAA, #+BBBB
-             (setf (aref *dex-vreg* aa) (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2))))))
+             (setf (aref *dex-vreg* aa) (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (1+ pc) 2))))))
              (setq pc (+ pc 2)))
             (#x14 ; const vAA, #+BBBBBBBB
-             (setf (aref *dex-vreg* aa) (dex-r32 (wrap 32 (+ cea (* (+ pc 1) 2)))))
+             (setf (aref *dex-vreg* aa) (dex-r32 (wrap 32 (+ cea (* (1+ pc) 2)))))
              (setq pc (+ pc 3)))
             (#x28 ; goto +AA
              (setq pc (wrap 32 (+ pc (dex-sext8 aa)))))
             (#x29 ; goto/16 +AAAA
-             (setq pc (wrap 32 (+ pc (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2)))))))))
+             (setq pc (wrap 32 (+ pc (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (1+ pc) 2)))))))))
             ((#x32 #x33 #x34 #x35 #x36 #x37) ; if-eq/ne/lt/ge/gt/le vA, vB, +CCCC
              (let* ((x (aref *dex-vreg* va))
                     (y (aref *dex-vreg* vb))
-                    (off (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2))))))
+                    (off (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (1+ pc) 2))))))
                     (take (case op
                             (#x32 (= x y)) (#x33 (/= x y))
                             (#x34 (dex-s32-lt x y)) (#x35 (not (dex-s32-lt x y)))
@@ -629,7 +629,7 @@ instruction it cannot run is refused (DEX-REFUSE)."
                (setq pc (if take (wrap 32 (+ pc off)) (+ pc 2)))))
             ((#x38 #x39 #x3A #x3B #x3C #x3D) ; if-eqz/nez/ltz/gez/gtz/lez vAA, +BBBB
              (let* ((x (aref *dex-vreg* aa))
-                    (off (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2))))))
+                    (off (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (1+ pc) 2))))))
                     (take (case op
                             (#x38 (= x 0)) (#x39 (/= x 0))
                             (#x3A (>= x #x80000000)) (#x3B (< x #x80000000))
@@ -637,10 +637,10 @@ instruction it cannot run is refused (DEX-REFUSE)."
                             (t (or (= x 0) (>= x #x80000000))))))
                (declare (type u32 x off))
                (setq pc (if take (wrap 32 (+ pc off)) (+ pc 2)))))
-            (#x7B (setf (aref *dex-vreg* va) (wrap 32 (- 0 (aref *dex-vreg* vb)))) (setq pc (+ pc 1))) ; neg-int
-            (#x7C (setf (aref *dex-vreg* va) (wrap 32 (lognot (aref *dex-vreg* vb)))) (setq pc (+ pc 1))) ; not-int
+            (#x7B (setf (aref *dex-vreg* va) (wrap 32 (- 0 (aref *dex-vreg* vb)))) (setq pc (1+ pc))) ; neg-int
+            (#x7C (setf (aref *dex-vreg* va) (wrap 32 (lognot (aref *dex-vreg* vb)))) (setq pc (1+ pc))) ; not-int
             ((#x90 #x91 #x92 #x93 #x94 #x95 #x96 #x97 #x98 #x99 #x9A) ; 3-reg int binops
-             (let* ((u1 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2)))))
+             (let* ((u1 (dex-r16 (wrap 32 (+ cea (* (1+ pc) 2)))))
                     (r1 (aref *dex-vreg* (logand u1 #xFF)))
                     (r2 (dex-divisor (aref *dex-vreg* (ash u1 -8)) #x93 #x94))
                     (res (case op
@@ -675,10 +675,10 @@ instruction it cannot run is refused (DEX-REFUSE)."
                            (t (ash r1 (- (logand r2 31)))))))
                (declare (type u32 r1 r2 res))
                (setf (aref *dex-vreg* va) res)
-               (setq pc (+ pc 1))))
+               (setq pc (1+ pc))))
             ((#xD0 #xD1 #xD2 #xD3 #xD4 #xD5 #xD6 #xD7) ; lit16 int binops
              (let* ((r1 (aref *dex-vreg* vb))
-                    (imm (dex-divisor (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2))))) #xD3 #xD4))
+                    (imm (dex-divisor (dex-sext16 (dex-r16 (wrap 32 (+ cea (* (1+ pc) 2))))) #xD3 #xD4))
                     (res (case op
                            (#xD0 (wrap 32 (+ r1 imm)))
                            (#xD1 (wrap 32 (- imm r1)))
@@ -692,7 +692,7 @@ instruction it cannot run is refused (DEX-REFUSE)."
                (setf (aref *dex-vreg* va) res)
                (setq pc (+ pc 2))))
             ((#xD8 #xD9 #xDA #xDB #xDC #xDD #xDE #xDF #xE0 #xE1 #xE2) ; lit8 int binops
-             (let* ((u1 (dex-r16 (wrap 32 (+ cea (* (+ pc 1) 2)))))
+             (let* ((u1 (dex-r16 (wrap 32 (+ cea (* (1+ pc) 2)))))
                     (r1 (aref *dex-vreg* (logand u1 #xFF)))
                     (imm (dex-divisor (dex-sext8 (ash u1 -8)) #xDB #xDC))
                     (res (case op

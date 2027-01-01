@@ -38,7 +38,7 @@
          (way (bit-field tlbmisc 20 4))
          (pid (bit-field tlbmisc 4 14))
          (idx (logior (ash set 4) way))
-         (next-way (logand (+ way 1) 15)))
+         (next-way (logand (1+ way) 15)))
     (declare (type (unsigned-byte 32) pteaddr tlbmisc vpn)
              (type (unsigned-byte 16) pid idx)
              (type (unsigned-byte 8) set way next-way))

@@ -267,7 +267,7 @@
            (more (if (= r3 0) 0 (logand (g64 r3) 255))))
        (declare (type (unsigned-byte 16) px more))
        (when (> (+ px more) 255) (raise :specification))
-       (dotimes (i (+ more 1))
+       (dotimes (i (1+ more))
          (update-entry 64 (wrap 64 (+ pto (* 8 (+ px i)))) (logior e #x400)))))
     (t (update-entry 32 (logand (+ (logand (g64 r1) #x7FFFFFC0) (* 4 (bit-field (g64 r2) 12 8))) #x7FFFFFFF)
                      (logior e #x400)))))
@@ -455,7 +455,7 @@
     (with-ar 1
       (cond ((= fc 0) (probe-store pb 16) (set-mem 64 pb #xF400000000000000) (set-mem 64 (ea+ pb 8) #x4400000000000000))
             ((= fc 3) (set-mem 64 pb phys))
-            ((= fc 2) (probe-store pb 56) (set-mem 64 pb phys) (dotimes (i 6) (set-mem 64 (ea+ pb (* 8 (+ i 1))) 0)))
+            ((= fc 2) (probe-store pb 56) (set-mem 64 pb phys) (dotimes (i 6) (set-mem 64 (ea+ pb (* 8 (1+ i))) 0)))
             ((< fc 64)
              (probe-store pb (if (= fc 1) 32 40))
              (set-mem 64 pb phys) (set-mem 64 (ea+ pb 8) 0) (set-mem 64 (ea+ pb 16) d) (set-mem 64 (ea+ pb 24) d)

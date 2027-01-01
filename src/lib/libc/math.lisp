@@ -136,7 +136,7 @@
       (loop while (< k 5) do
         (dd+d a al h l (dk 2))
         (dd* h l h l a al)
-        (setq k (+ k 1)))
+        (setq k (1+ k)))
       (place-set lo l)
       (ret h))))
 
@@ -619,7 +619,7 @@
     (if (= low high)
         `(ret ,(nth low words))
         (let ((mid (truncate (+ low high 1) 2)))
-          `(if (< i ,mid) ,(word-tree low (- mid 1) words) ,(word-tree mid high words))))))
+          `(if (< i ,mid) ,(word-tree low (1- mid) words) ,(word-tree mid high words))))))
 
 (defstmt two-over-pi-words ()
   (word-tree 0 37 *two-over-pi*))
@@ -820,7 +820,7 @@
     (when (d-inf x) (domain-error))
     (when (d< (d-abs x) (du #x3E30000000000000)) (ret (dk 1)))
     (setq r (lc-__xm_rem x (addr rl) (addr q)))
-    (ret (lc-__xm_quadrant r rl (+ q 1) (addr l)))))
+    (ret (lc-__xm_quadrant r rl (1+ q) (addr l)))))
 
 (deflibc "tan" ((x :double)) :double (:clause "7.12.4.7")
   (with-pairs
@@ -830,7 +830,7 @@
       (when (d< (d-abs x) (du #x3E40000000000000)) (ret x))
       (setq r (lc-__xm_rem x (addr rl) (addr q)))
       (setq s (lc-__xm_quadrant r rl q (addr sl)))
-      (setq c (lc-__xm_quadrant r rl (+ q 1) (addr cl)))
+      (setq c (lc-__xm_quadrant r rl (1+ q) (addr cl)))
       (dd/ s sl s sl c cl)
       (ret s))))
 
@@ -938,7 +938,7 @@
               (dd-sqrt g gl g gl)
               (dd+d g gl g gl (dk 1))
               (dd/ a al a al g gl)
-              (setq k (+ k 1)))
+              (setq k (1+ k)))
             (dd* z zl a al a al)
             (horner-d h z (1 25) (-1 23) (1 21) (-1 19) (1 17) (-1 15) (1 13))
             (setq l (dk 0))
@@ -1223,7 +1223,7 @@
       (setq ul z)
       (setq n 0)
       (loop while (d> u (d* s (du #x3A50000000000000))) do
-        (setq n (+ n 1))
+        (setq n (1+ n))
         (dd*d u ul u ul (d* x2 (dk 2)))
         (setq c (d* (d* u (dk 2)) (d/ x2l (d* x2 (dk 2)))))
         (setq ul (d+ ul c))
@@ -1281,7 +1281,7 @@
         (dd/ g gl g gl h l)
         (dd+d h l g gl a)
         (setq gl (dk 0))
-        (setq n (- n 1)))
+        (setq n (1- n)))
       (setq g one)
       (dd/ h l g gl h l)
       (set-k c cl :invsqrtpi)
@@ -1402,7 +1402,7 @@
         (setq y (i-d k))
         (two-sum g gl x y)
         (dd* p pl p pl g gl)
-        (setq k (+ k 1)))
+        (setq k (1+ k)))
       (setq y (i-d n))
       (two-sum y yl x y)
       (setq h (lc-__xm_stirling y yl (addr l)))

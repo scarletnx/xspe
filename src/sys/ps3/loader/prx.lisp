@@ -153,7 +153,7 @@
                       (aref *prx-seg-filesz* k) (wrap 32 filesz)
                       (aref *prx-seg-type* k) (guest-ref elf64-phdr type ph)
                       (aref *prx-seg-flags* k) (guest-ref elf64-phdr flags ph)))
-              (setq nseg (max nseg (+ i 1)))
+              (setq nseg (max nseg (1+ i)))
               (guest-move at (+ elf off) (wrap 32 filesz))
               (guest-zero (+ at filesz) (wrap 32 (- memsz filesz)))))))
       (setf (aref *prx-seg-count* slot) nseg)

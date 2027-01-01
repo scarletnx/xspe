@@ -867,7 +867,7 @@
                (a-lt-b (fp-bv-lt a-aln b-aln))
                (eq-ab (fp-bv-eq a-aln b-aln))
                (diff-sign (fp-mux a-lt-b s-lo s-hi))
-               (diff-v (fp-bv-mux a-lt-b (fp-bva-sub b-aln a-aln (+ aw 1)) (fp-bva-sub a-aln b-aln (+ aw 1)) (+ aw 1)))
+               (diff-v (fp-bv-mux a-lt-b (fp-bva-sub b-aln a-aln (1+ aw)) (fp-bva-sub a-aln b-aln (1+ aw)) (1+ aw)))
                (diff-arr (fp-bv-make aw (lambda (i) (fp-bv-bit diff-v i)))))
           (multiple-value-bind (diff-norm lz) (fp-bv-clz diff-arr)
             (let* ((diff-e (fp-bva-sub e-hi lz nil))

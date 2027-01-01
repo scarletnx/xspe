@@ -112,7 +112,7 @@
            (declare (type :size lo used n off i) (type "map_allocator" a) (type (:ptr (:ptr T)) fresh))
            (loop while (< i n) do
              ("construct_at" (p+ fresh i) (null-ptr))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (setq i 0)
            (loop while (< i (@ "slots_")) do
              (let ((b (deref (p+ (@ "map_") i))))
@@ -120,7 +120,7 @@
                (if (and (>= i lo) (< i (+ lo used)))
                    (op "=" (deref (p+ fresh (+ off (- i lo)))) b)
                    (when (not (nullp b)) ("traits::deallocate" (@ "alloc_") b "block"))))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (when (not (nullp (@ "map_"))) ("map_traits::deallocate" a (@ "map_") (@ "slots_")))
            (op "=" (@ "map_") fresh)
            (op "=" (@ "slots_") n)
@@ -132,7 +132,7 @@
            (loop while (< i (@ "slots_")) do
              (when (not (nullp (deref (p+ (@ "map_") i))))
                ("traits::deallocate" (@ "alloc_") (deref (p+ (@ "map_") i)) "block"))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (when (not (nullp (@ "map_"))) ("map_traits::deallocate" a (@ "map_") (@ "slots_")))
            (op "=" (@ "map_") (null-ptr))
            (op "=" (@ "slots_") 0)
@@ -258,11 +258,11 @@
            (declare (type :size i))
            (loop while (< i (@ "slots_")) do
              (when (and (not (nullp (deref (p+ (@ "map_") i))))
-                        (or (< (+ i 1) (truncate (+ (@ "start_") "block") "block"))
+                        (or (< (1+ i) (truncate (+ (@ "start_") "block") "block"))
                             (>= (* i "block") (+ (@ "start_") (@ "size_")))))
                ("traits::deallocate" (@ "alloc_") (deref (p+ (@ "map_") i)) "block")
                (op "=" (deref (p+ (@ "map_") i)) (null-ptr)))
-             (setq i (+ i 1)))))
+             (setq i (1+ i)))))
 
        (:method "operator[]" ((n :size)) "reference" ()
          (ret (deref (mcall this "slot" (+ (@ "start_") n)))))
@@ -326,7 +326,7 @@
            (if (< i (truncate (cast :ptrdiff (@ "size_")) 2))
                (progn
                  (mcall this "emplace_front" (expand (tcall "forward" (Args) args)))
-                 ("rotate" (mcall this "begin") (op "+" (mcall this "begin") 1) (op "+" (mcall this "begin") (+ i 1))))
+                 ("rotate" (mcall this "begin") (op "+" (mcall this "begin") 1) (op "+" (mcall this "begin") (1+ i))))
                (progn
                  (mcall this "emplace_back" (expand (tcall "forward" (Args) args)))
                  ("rotate" (op "+" (mcall this "begin") i) (op "-" (mcall this "end") 1) (mcall this "end"))))
@@ -340,7 +340,7 @@
            (declare (type :ptrdiff i) (type :size old k) (type T v))
            (loop while (< k n) do
              (mcall this "emplace_back" v)
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
            ("rotate" (op "+" (mcall this "begin") i) (op "+" (mcall this "begin") old) (mcall this "end"))
            (ret (op "+" (mcall this "begin") i))))
        (:method "insert" ((position "const_iterator") (first I) (last I)) "iterator"
@@ -369,21 +369,21 @@
                (let ((k i))
                  (declare (type :ptrdiff k))
                  (loop while (> k 0) do
-                   (setq k (- k 1))
+                   (setq k (1- k))
                    (op "=" (op "[]" (deref this) (+ k n)) ("move" (op "[]" (deref this) k))))
                  (setq k 0)
                  (loop while (< k n) do
                    (mcall this "pop_front")
-                   (setq k (+ k 1))))
+                   (setq k (1+ k))))
                (let ((k i))
                  (declare (type :ptrdiff k))
                  (loop while (< (+ k n) (cast :ptrdiff (@ "size_"))) do
                    (op "=" (op "[]" (deref this) k) ("move" (op "[]" (deref this) (+ k n))))
-                   (setq k (+ k 1)))
+                   (setq k (1+ k)))
                  (setq k 0)
                  (loop while (< k n) do
                    (mcall this "pop_back")
-                   (setq k (+ k 1)))))
+                   (setq k (1+ k)))))
            (ret (op "+" (mcall this "begin") i))))
        (:method "erase" ((position "const_iterator")) "iterator" ()
          (ret (mcall this "erase" position (op "+" position 1))))

@@ -50,7 +50,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (mn10300-stop cpu) 0) (= (mn10300-exc cpu) 0))
-                 do (,step cpu) (setq k (+ k 1)))
+                 do (,step cpu) (setq k (1+ k)))
            k))
        (defun ,start (cpu pc sp)
          "start CPU at PC with stack pointer SP and clean architectural state"

@@ -220,11 +220,11 @@
 (defun fusk-log2 (v)
   "K when V is 2^K, else -1"
   (declare (type s64 v))
-  (if (or (<= v 0) (/= (logand v (- v 1)) 0))
+  (if (or (<= v 0) (/= (logand v (1- v)) 0))
       -1
       (let ((k 0))
         (declare (type s32 k))
-        (loop while (> v 1) do (setq v (ash v -1) k (+ k 1)))
+        (loop while (> v 1) do (setq v (ash v -1) k (1+ k)))
         k)))
 
 ;;; ---- pattern fusions: the match ---------------------------------------------------------
@@ -259,7 +259,7 @@
   (declare (type s32 q b0 b1 b2 b3 b4 b5) (type u32 ni))
   (let ((at (* +fusk-maxp+ q)))
     (declare (type s32 at))
-    (setf (fuskg bind at) b0 (fuskg bind (+ at 1)) b1 (fuskg bind (+ at 2)) b2
+    (setf (fuskg bind at) b0 (fuskg bind (1+ at)) b1 (fuskg bind (+ at 2)) b2
           (fuskg bind (+ at 3)) b3 (fuskg bind (+ at 4)) b4 (fuskg bind (+ at 5)) b5
           (fuskg ninter q) ni))
   0)
@@ -420,7 +420,7 @@
             (let ((b (fuskg bind (+ (* +fusk-maxp+ q) l))))
               (declare (type s32 b))
               (when (and (>= b 0) (fusk-bind-first q l) (fusk-inner-ok b))
-                (setf (fuskg pat-b (+ (* +fusk-maxp+ q) nb)) b nb (+ nb 1))))))))
+                (setf (fuskg pat-b (+ (* +fusk-maxp+ q) nb)) b nb (1+ nb))))))))
     (setf (fuskg pat-ok q) ok (fuskg pat-nb q) nb)
     0))
 
@@ -470,7 +470,7 @@
     (setf (fuskg cone-st st) root sp 1)
     (block cone
       (loop while (> sp 0)
-            do (setq sp (- sp 1))
+            do (setq sp (1- sp))
                (let ((x (fuskg cone-st (+ st sp))) (seen nil))
                  (declare (type s32 x))
                  (when (fusk-cut-has c x) (setq seen t))
@@ -478,10 +478,10 @@
                    (dotimes (i n) (when (= (fuskg cone (+ out i)) x) (setq seen t))))
                  (unless seen
                    (when (= n +fusk-cone+) (return-from cone -1))
-                   (setf (fuskg cone (+ out n)) x n (+ n 1))
+                   (setf (fuskg cone (+ out n)) x n (1+ n))
                    (dotimes (k 3)
                      (when (and (>= (fusk-arg x k) 0) (< sp +fusk-cone-stack+))
-                       (setf (fuskg cone-st (+ st sp)) (fusk-arg x k) sp (+ sp 1)))))))
+                       (setf (fuskg cone-st (+ st sp)) (fusk-arg x k) sp (1+ sp)))))))
       n)))
 
 ;; kernel: one item per J
@@ -496,9 +496,9 @@
   (declare (type u32 r nt))
   (let ((u 0))
     (declare (type u32 u))
-    (loop while (and (< u nt) (not (fusk-cut-same (+ +fusk-cut-tmp+ u) r))) do (setq u (+ u 1)))
+    (loop while (and (< u nt) (not (fusk-cut-same (+ +fusk-cut-tmp+ u) r))) do (setq u (1+ u)))
     (if (and (= u nt) (< nt +fusk-maxcut+))
-        (progn (fusk-cut-copy r (+ +fusk-cut-tmp+ nt)) (+ nt 1))
+        (progn (fusk-cut-copy r (+ +fusk-cut-tmp+ nt)) (1+ nt))
         nt)))
 
 (defun fusk-cuts (i)
@@ -598,7 +598,7 @@
 (defun fusk-push (x sp)
   (declare (type s32 x) (type u32 sp))
   (setf (fuskg stack sp) x)
-  (+ sp 1))
+  (1+ sp))
 
 (defun fusk-take (i)
   "the cover of the tree at root I, from the choices: each node's cost, fusion and root -> 0"
@@ -606,7 +606,7 @@
   (let ((sp (fusk-push i 0)))
     (declare (type u32 sp))
     (loop while (> sp 0)
-          do (setq sp (- sp 1))
+          do (setq sp (1- sp))
              (let ((x (fuskg stack sp)) (ch (fuskg choice (fuskg stack sp))))
                (declare (type s32 x) (type u32 ch))
                (cond ((= ch +fusk-plain+)
@@ -692,8 +692,8 @@
                        (when (and (< oa i) (= (fuskg isk oa) 0))
                          (let ((m 0))
                            (declare (type u32 m))
-                           (loop while (and (< m nk) (/= (fuskg kids m) oa)) do (setq m (+ m 1)))
-                           (when (= m nk) (setf (fuskg kids nk) oa nk (+ nk 1)))))))))))
+                           (loop while (and (< m nk) (/= (fuskg kids m) oa)) do (setq m (1+ m)))
+                           (when (= m nk) (setf (fuskg kids nk) oa nk (1+ nk)))))))))))
     nk))
 
 (defun fusk-need (i nk c)
@@ -711,12 +711,12 @@
     (loop for a from 1 below nk
           do (let ((b a))
                (declare (type s32 b))
-               (loop while (and (> b 0) (> (- (fuskg cn b) (fuskg hold b)) (- (fuskg cn (- b 1)) (fuskg hold (- b 1)))))
+               (loop while (and (> b 0) (> (- (fuskg cn b) (fuskg hold b)) (- (fuskg cn (1- b)) (fuskg hold (1- b)))))
                      do (let ((tc (fuskg cn b)) (th (fuskg hold b)))
                           (declare (type s32 tc th))
-                          (setf (fuskg cn b) (fuskg cn (- b 1)) (fuskg cn (- b 1)) tc
-                                (fuskg hold b) (fuskg hold (- b 1)) (fuskg hold (- b 1)) th)
-                          (setq b (- b 1))))))
+                          (setf (fuskg cn b) (fuskg cn (1- b)) (fuskg cn (1- b)) tc
+                                (fuskg hold b) (fuskg hold (1- b)) (fuskg hold (1- b)) th)
+                          (setq b (1- b))))))
     (dotimes (j nk)
       (when (> (+ held (fuskg cn j)) need) (setq need (+ held (fuskg cn j))))
       (setq held (+ held (fuskg hold j))))
@@ -856,7 +856,7 @@
         (progn
           (setf (fuskg pop p) op (fuskg pfp p) 0 (fuskg pisbool p) 0 (fuskg pa (* 3 p)) a0
                 (fuskg pa (+ (* 3 p) 1)) a1 (fuskg pa (+ (* 3 p) 2)) a2 (fuskg pki p) ki (fuskg pkr p) 0d0
-                (fuskg npat) (+ p 1))
+                (fuskg npat) (1+ p))
           p))))
 
 (fuse-entry fusg-pattern-float "pattern_float" (p fp isbool bits)
@@ -877,7 +877,7 @@
         (progn
           (setf (fuskg lut q) lut (fuskg price q) (fusk-float price) (fuskg np q) np (fuskg pat-root q) pat-root
                 (fuskg users q) users (fuskg makers q) makers (fuskg price64 q) 0.0 (fuskg latency q) -1.0
-                (fuskg contract q) 0 (fuskg nfl) (+ q 1))
+                (fuskg contract q) 0 (fuskg nfl) (1+ q))
           (dotimes (k +fusk-maxp+)
             (setf (fuskg pkind (+ (* +fusk-maxp+ q) k)) 0 (fuskg pbits (+ (* +fusk-maxp+ q) k)) 0
                   (fuskg psgn (+ (* +fusk-maxp+ q) k)) 0))

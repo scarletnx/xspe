@@ -145,16 +145,16 @@
            (let ((c (rd8 (+ addr i))))
              (cond ((= c 0) nil)
                    ((>= k (- +path-max+ 2)) (setq bad 1))
-                   (t (wr8 (+ b k) c) (setq k (+ k 1)))))))
+                   (t (wr8 (+ b k) c) (setq k (1+ k)))))))
       (4 (dotimes (i (floor size 2))
            (let ((c (rd16 (+ addr (* 2 i)))))
              (cond ((= c 0) nil)
                    ((>= k (- +path-max+ 2)) (setq bad 1))
-                   (t (wr8 (+ b k) (if (< c 128) c 63)) (setq k (+ k 1)))))))
+                   (t (wr8 (+ b k) (if (< c 128) c 63)) (setq k (1+ k)))))))
       (2 (when (> size 0) (setq bad 1)))
       (t (setq bad 1)))
     ;; no ".." component reaches the host
-    (dotimes (i (if (> k 1) (- k 1) 0))
+    (dotimes (i (if (> k 1) (1- k) 0))
       (when (and (= (rd8 (+ b i)) 46) (= (rd8 (+ b i 1)) 46)) (setq bad 1)))
     (if (= bad 1) 0 (if (= k 0) 1 k))))
 
@@ -176,7 +176,7 @@
 (defun archive-slot (handle)
   "the archive slot of an archive handle (u64), 32 for none"
   (declare (type u64 handle))
-  (if (and (>= handle 1) (<= handle +fs-slots+) (/= (aref *ar-id* (- handle 1)) 0)) (- handle 1) +fs-slots+))
+  (if (and (>= handle 1) (<= handle +fs-slots+) (/= (aref *ar-id* (1- handle)) 0)) (1- handle) +fs-slots+))
 
 (defctr-command "snx::ctr::fs_wire" #x80E "CloseArchive"
   :args ((archive u64))
@@ -197,7 +197,7 @@
                 " bytes: it takes a binary one of 16 (a title ID, a media type, a word): not found")
            +fs-slots+)
           ((= a +fs-slots+) a)
-          (t (setf (aref *ar-id* a) (+ id 1) (aref *ar-title* a) (if (= id +ncch-archive+) (rd64 paddr) 0))
+          (t (setf (aref *ar-id* a) (1+ id) (aref *ar-title* a) (if (= id +ncch-archive+) (rd64 paddr) 0))
              ;; save data is there from its first opening
              (when (= id 4)
                (let ((n (archive-root 4 0)))
@@ -212,7 +212,7 @@
   (let ((a (archive-open (in 1) (in 2) (in 5) (in 3))))
     (if (= a +fs-slots+)
         +fs-not-found+
-        (progn (out 2 (+ a 1)) (out 3 0) +ok+))))
+        (progn (out 2 (1+ a)) (out 3 0) +ok+))))
 
 ;;; ---- files ---------------------------------------------------------------------------------------
 
@@ -227,7 +227,7 @@
           (if (= o 0)
               +r-out-of-memory+
               (progn
-                (setf (aref *f-kind* f) kind (aref *f-host* f) host (aref *f-ar* f) ar (ob o) (+ f 1))
+                (setf (aref *f-kind* f) kind (aref *f-host* f) host (aref *f-ar* f) ar (ob o) (1+ f))
                 (setq *fs-opens* (+ *fs-opens* 1))
                 (let ((h (obj-handle o)))
                   (out 2 #x10) (out 3 h)
@@ -357,7 +357,7 @@
                    +r-out-of-memory+
                    (progn
                      (guest-move (+ *fs-paths* (* d +path-max+)) *fs-buf* n)
-                     (setf (aref *d-len* d) n (aref *d-index* d) 0 (ob o) (+ d 1))
+                     (setf (aref *d-len* d) n (aref *d-index* d) 0 (ob o) (1+ d))
                      (let ((h (obj-handle o))) (out 2 #x10) (out 3 h) (if (= h 0) +r-out-of-handles+ +ok+)))))))))
 
 ;; ControlArchive, GetFormatInfo, FormatSaveData: nothing to do on the host's directories
@@ -493,10 +493,10 @@
                              (let ((p (+ path (aref *d-len* d))))
                                (when (< (+ (aref *d-len* d) n 1) +path-max+)
                                  (wr8 p 47)
-                                 (guest-move (+ p 1) *fs-name* n)
+                                 (guest-move (1+ p) *fs-name* n)
                                  (wr64 (+ e #x220) (max 0 (host-fs-stat path (+ (aref *d-len* d) n 1)))))))
                            (setf (aref *d-index* d) (+ (aref *d-index* d) 1))
-                           (setq got (+ got 1))))))
+                           (setq got (1+ got))))))
           (out 0 #x08010082) (out 1 0) (out 2 got) (out 3 desc) (out 4 ea))))
   nil)
 (eval-when (:compile-toplevel :load-toplevel :execute)

@@ -47,7 +47,7 @@
 ;; Type-0 (register write), Type-2 (filler), and Type-3 control-flow packets
 (definsn pm4 type-0 "00 count:14 reg:16"
   (:asm "type0" reg count)
-  (let ((a (lvp-pkt-a cpu)) (n (+ count 1)))
+  (let ((a (lvp-pkt-a cpu)) (n (1+ count)))
     (declare (type u32 a n))
     (dotimes (i n)
       (when (< (+ reg i) 65536)
@@ -173,7 +173,7 @@
 (defpm4 dispatch-indirect #x16
   (let ((at (if (= n 3) (addr64 (arg 0) (arg 1)) (wrap 32 (+ (lvp-indirect-base lvp) (arg 0))))))
     (setf (lvp-dispatch-x lvp) (mem-read 32 at :le) (lvp-dispatch-y lvp) (mem-read 32 (+ at 4) :le)
-          (lvp-dispatch-z lvp) (mem-read 32 (+ at 8) :le) (pm4-reg lvp #x2E00) (arg (- n 1))
+          (lvp-dispatch-z lvp) (mem-read 32 (+ at 8) :le) (pm4-reg lvp #x2E00) (arg (1- n))
           (lvp-dispatches lvp) (+ (lvp-dispatches lvp) 1))
     (pm4-event lvp +pm4-event-dispatch+)))
 

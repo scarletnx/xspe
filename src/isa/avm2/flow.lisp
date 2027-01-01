@@ -59,7 +59,7 @@
                 (aref (avm2-vals cpu) (avm2-lp cpu)) rv-val
                 (avm2-halt cpu) +halt-return+))
         (let ((fl (avm2-fl cpu)))
-          (setf (avm2-depth cpu) (- d 1)
+          (setf (avm2-depth cpu) (1- d)
                 (avm2-lp cpu) (wrap 16 (aref (avm2-vals cpu) (wrap 16 (+ fl +link-lp+))))
                 (avm2-sp cpu) (wrap 16 (aref (avm2-vals cpu) (wrap 16 (+ fl +link-sp+))))
                 (avm2-sc cpu) (wrap 16 (aref (avm2-vals cpu) (wrap 16 (+ fl +link-sc+))))

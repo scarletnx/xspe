@@ -150,9 +150,9 @@
     (when (and (< csum-start len) (<= (+ cso 2) len))
       (let ((sum 0) (i csum-start))
         (declare (type u32 sum i))
-        (loop while (< (+ i 1) len) do
+        (loop while (< (1+ i) len) do
           (setq sum (+ sum (logior (ash (vn-buf-rd8 d +st-tx-buf+ i) 8)
-                                   (vn-buf-rd8 d +st-tx-buf+ (+ i 1))))
+                                   (vn-buf-rd8 d +st-tx-buf+ (1+ i))))
                 i (+ i 2)))
         (when (< i len)
           (setq sum (+ sum (ash (vn-buf-rd8 d +st-tx-buf+ i) 8))))
@@ -161,7 +161,7 @@
         (let ((cs (logand (lognot sum) #xFFFF)))
           (declare (type u32 cs))
           (vn-buf-wr8 d +st-tx-buf+ cso (logand (ash cs -8) #xFF))
-          (vn-buf-wr8 d +st-tx-buf+ (+ cso 1) (logand cs #xFF))))))
+          (vn-buf-wr8 d +st-tx-buf+ (1+ cso) (logand cs #xFF))))))
   nil)
 
 ;;; ---- RX delivery & filtering ([VIRTIO12] 5.1.6.3-5.1.6.4) -----------------------------------
@@ -239,7 +239,7 @@
                       (declare (type u64 c2) (type u32 o2 ch2))
                       (dotimes (i ch2)
                         (vio-out8 d i (vn-buf-rd8 d +st-rx-buf+ (+ sent i))))
-                      (setq sent (+ sent ch2) nbufs (+ nbufs 1))
+                      (setq sent (+ sent ch2) nbufs (1+ nbufs))
                       (vio-push d q c2 ch2))
                     (setq more 0)))
               (when (/= nb-addr 0)
@@ -269,7 +269,7 @@
         (let ((chain (vio-chain d))
               (ilen (wrap 32 (min (vio-in-len d) #xFFFFFFFF))))
           (declare (type u64 chain) (type u32 ilen))
-          (setq left (- left 1))
+          (setq left (1- left))
           (when (> ilen hlen)
             (let ((flags (vio-in8 d 0))
                   (csum-start (wrap 32 (vio-vin16 d 6)))
@@ -298,7 +298,7 @@
               (olen (wrap 32 (min (vio-out-len d) #xFFFFFFFF)))
               (ack +vn-ctrl-err+))
           (declare (type u64 chain) (type u32 ilen olen ack))
-          (setq left (- left 1))
+          (setq left (1- left))
           (when (and (>= ilen 2) (>= olen 1))
             (let ((cls (vio-in8 d 0)) (cmd (vio-in8 d 1)))
               (declare (type u32 cls cmd))

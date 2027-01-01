@@ -247,7 +247,7 @@
                        ;; the new stack: an IST entry, the TSS's RSPn for an inner level, else the same
                        (nsp (cond ((/= ist 0)
                                    (progn (setf (i386-sysacc s) 1)
-                                          (prog1 (lm-read64 (wrap 64 (+ (i386-trb s) #x24 (* 8 (- ist 1)))))
+                                          (prog1 (lm-read64 (wrap 64 (+ (i386-trb s) #x24 (* 8 (1- ist)))))
                                             (setf (i386-sysacc s) 0))))
                                   ((< ncpl cpl)
                                    (progn (setf (i386-sysacc s) 1)

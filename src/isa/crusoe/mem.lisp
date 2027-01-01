@@ -48,7 +48,7 @@
                 (aref (crusoe-sb-val cpu) cnt) val
                 (aref (crusoe-sb-space cpu) cnt) space
                 (aref (crusoe-sb-width cpu) cnt) width
-                (crusoe-sb-count cpu) (+ cnt 1)))
+                (crusoe-sb-count cpu) (1+ cnt)))
         (if (= space +sel-psr+)
             (setf (aref (crusoe-psr-cells cpu) (logand (ash addr -2) 63)) val)
             (cond ((= width 0) (crusoe-mem-w8 cpu addr (logand val #xFF)))

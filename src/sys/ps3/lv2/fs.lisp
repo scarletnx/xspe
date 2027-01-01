@@ -277,7 +277,7 @@
 (defun fs-ufs2-put-u32 (buf pos len off v)
   (declare (type (unsigned-byte 32) buf len v) (type (unsigned-byte 64) pos off))
   (fs-ufs2-put-u8 buf pos len off (ldb (byte 8 24) v))
-  (fs-ufs2-put-u8 buf pos len (+ off 1) (ldb (byte 8 16) v))
+  (fs-ufs2-put-u8 buf pos len (1+ off) (ldb (byte 8 16) v))
   (fs-ufs2-put-u8 buf pos len (+ off 2) (ldb (byte 8 8) v))
   (fs-ufs2-put-u8 buf pos len (+ off 3) (ldb (byte 8 0) v))
   nil)
@@ -398,16 +398,16 @@
       (return-from fs-normal-path len))
     (loop while (< i len) do
       (if (= (mem-read 8 (+ ea i)) ascii-slash)
-          (setq i (+ i 1))
+          (setq i (1+ i))
           (let ((j i))
             (declare (type (unsigned-byte 32) j))
-            (loop while (and (< j len) (/= (mem-read 8 (+ ea j)) ascii-slash)) do (setq j (+ j 1)))
+            (loop while (and (< j len) (/= (mem-read 8 (+ ea j)) ascii-slash)) do (setq j (1+ j)))
             (cond ((and (= (- j i) 1) (= (mem-read 8 (+ ea i)) ascii-dot)) nil)
                   ((and (= (- j i) 2) (= (mem-read 8 (+ ea i)) ascii-dot) (= (mem-read 8 (+ ea i 1)) ascii-dot))
                    (when (= n 0) (return-from fs-normal-path #xFFFFFFFF))
                    ;; back to the last component's slash
-                   (setq n (- n 1))
-                   (loop while (/= (mem-read 8 (+ out n)) ascii-slash) do (setq n (- n 1))))
+                   (setq n (1- n))
+                   (loop while (/= (mem-read 8 (+ out n)) ascii-slash) do (setq n (1- n))))
                   (t (mem-write 8 (+ out n) ascii-slash)
                      (lib:guest-move (+ out n 1) (+ ea i) (- j i))
                      (setq n (+ n 1 (- j i)))))
@@ -513,7 +513,7 @@
    file in *DISC-...*, or DISC-NOT-FOUND; DISC-NONE otherwise"
   (declare (type (unsigned-byte 32) ea len))
   (if (fs-under-mount ea len "/dev_bdvd")
-      (if (<= len (+ fs-bdvd-len 1))
+      (if (<= len (1+ fs-bdvd-len))
           (disc-lookup ea 0)                                  ; the root
           (disc-lookup (+ ea fs-bdvd-len 1) (- len fs-bdvd-len 1)))
       disc-none))
@@ -730,10 +730,10 @@
       (cond ((/= codec 0)
              (return-from fs-open (fs-open-own fs-fd-flash codec codec-image-size (wrap 32 flags) fd)))
             ((and (/= font 0) (not (flash-dump-has path len)))
-             (let ((size (flash-font-size (- font 1))))
+             (let ((size (flash-font-size (1- font))))
                (return-from fs-open (if (< size 0)
                                         (flash-font-missing path len)
-                                        (fs-open-own fs-fd-font (- font 1) size (wrap 32 flags) fd)))))))
+                                        (fs-open-own fs-fd-font (1- font) size (wrap 32 flags) fd)))))))
     (when (/= err cell_ok) (return-from fs-open (fs-refusal err path len)))
     (let ((slot fs-fd-max))
       (dotimes (i fs-fd-max)
@@ -791,7 +791,7 @@
     (dotimes (i (length *fs-fd-disc*))
       (when (and (>= (aref *fs-fd-host* i) 0) (= (aref *fs-fd-closing* i) 0)
                  (= (aref *fs-fd-disc* i) fs-fd-edata))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (deflv2 "sys_fs_close" ; fd
@@ -982,7 +982,7 @@
       (return-from hle cell_ok))
     (let ((font (flash-font path len)))
       (unless (or (= font 0) (flash-dump-has path len))
-        (let ((size (flash-font-size (- font 1))))
+        (let ((size (flash-font-size (1- font))))
           (when (< size 0) (return-from hle (flash-font-missing path len)))
           (fs-write-stat sb (logior cell_fs_s_ifreg #o444) size 0)
           (return-from hle cell_ok))))
@@ -1314,7 +1314,7 @@
       (let* ((s *fs-aio-head*) (aio (aref *fs-aio-ea* s)) (func (aref *fs-aio-func* s))
              (xid (aref *fs-aio-xid* s)) (e (fs-aio-io cpu aio (aref *fs-aio-type* s))))
         (declare (type (unsigned-byte 32) s aio func xid e))
-        (setq *fs-aio-head* (mod (+ s 1) fs-aio-max) *fs-aio-count* (- *fs-aio-count* 1))
+        (setq *fs-aio-head* (mod (1+ s) fs-aio-max) *fs-aio-count* (- *fs-aio-count* 1))
         (hle-tail-call cpu func (hle-thunk-address (hle-index "sys_fs" "_xspe_fs_aio_thread"))
                        aio (wrap 64 (sext 32 e)) xid *fs-aio-size*))))
 
@@ -1572,7 +1572,7 @@
   (declare (type (unsigned-byte 32) path len))
   (let ((n 1))
     (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n len) (/= (mem-read 8 (+ path n)) ascii-slash)) do (setq n (+ n 1)))
+    (loop while (and (< n len) (/= (mem-read 8 (+ path n)) ascii-slash)) do (setq n (1+ n)))
     n))
 
 ;; T when the LEN-byte device name at EA is exactly the string literal S
@@ -1585,7 +1585,7 @@
     (cond ((= len 0) cell_einval)
           ((and (= len 1) (= (mem-read 8 path) ascii-slash)) cell_enotsup)
           ((> len cell_fs_max_mp_length) cell_enametoolong)
-          ((or (/= (mem-read 8 path) ascii-slash) (= (mem-read 8 (+ path 1)) ascii-slash)) cell_einval)
+          ((or (/= (mem-read 8 path) ascii-slash) (= (mem-read 8 (1+ path)) ascii-slash)) cell_einval)
           (t
            (let ((n (fs-device-len path len)) (free 0))
              (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) free))
@@ -1609,7 +1609,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (i fs-mnt-max n)
-      (when (/= (aref *fs-mnt-used* i) 0) (setq n (+ n 1))))))
+      (when (/= (aref *fs-mnt-used* i) 0) (setq n (1+ n))))))
 
 (deflv2 841 "sys_fs_get_mount_info_size" ((len u32))
   (if (= len 0)
@@ -1632,7 +1632,7 @@
             (mem-write 8 (+ e #x40 k) (aref *fs-mnt-dev* (+ (* i 64) k))))
           (when (/= (aref *fs-mnt-ro* i) 0)
             (mem-write 32 (+ e #x90) #x10000000))
-          (setq written (+ written 1)))))
+          (setq written (1+ written)))))
     (mem-write 64 out-len written)
     cell_ok))
 
@@ -1648,7 +1648,7 @@
     (cond ((= len 0) cell_einval)
           ((and (= len 1) (= (mem-read 8 path) ascii-slash)) cell_enotsup)
           ((> len cell_fs_max_mp_length) cell_enametoolong)
-          ((or (/= (mem-read 8 path) ascii-slash) (= (mem-read 8 (+ path 1)) ascii-slash)) cell_einval)
+          ((or (/= (mem-read 8 path) ascii-slash) (= (mem-read 8 (1+ path)) ascii-slash)) cell_einval)
           (t
            (let ((n (fs-device-len path len)))
              (cond ((fs-device= path n "/dev_hdd1")

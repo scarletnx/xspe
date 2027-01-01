@@ -47,7 +47,7 @@
       (eacx2-snorm ("EAC_RG_SNORM") :rg16 core::eac-rg11-snorm-texel (w0 w1 w2 w3 x y) :snorm t))
     "the codecs, by number from 1")
 
-  (defun texdec-row (kind) (nth (- kind 1) *texdecs*))
+  (defun texdec-row (kind) (nth (1- kind) *texdecs*))
   (defun texdec-out (row) (third row))
   (defun texdec-fn (row) (fourth row))
   (defun texdec-args (row) (fifth row))
@@ -144,8 +144,8 @@
     (loop for s from 6 downto 0 do
       (let* ((tw (ash 1 s))
              (th (ash 64 (- s)))
-             (gx (floor (+ blocks-x (- tw 1)) tw))
-             (gy (floor (+ blocks-y (- th 1)) th))
+             (gx (floor (+ blocks-x (1- tw)) tw))
+             (gy (floor (+ blocks-y (1- th)) th))
              (slots (* (the (unsigned-byte 64) gx) tw (the (unsigned-byte 64) gy) th)))
         (declare (type u32 tw th gx gy) (type (unsigned-byte 64) slots))
         (when (< slots best-slots)
@@ -159,4 +159,4 @@
 (defun texdec-recip-18 (d)
   "Reciprocal ceil(2^18 / D) for exact unsigned division (x * recip) >> 18 over x in [0..16395], D in {4,5,6,8,10,12}."
   (declare (type u32 d))
-  (if (= d 0) 0 (floor (+ 262144 (- d 1)) d)))
+  (if (= d 0) 0 (floor (+ 262144 (1- d)) d)))

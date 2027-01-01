@@ -172,7 +172,7 @@
 (defun mtx-dot (g row x y z w)
   "XF row ROW (four words) times (X Y Z W)"
   (declare (type flipper g) (type u32 row) (type single-float x y z w))
-  (+ (* (xf-float g row) x) (* (xf-float g (+ row 1)) y) (* (xf-float g (+ row 2)) z) (* (xf-float g (+ row 3)) w)))
+  (+ (* (xf-float g row) x) (* (xf-float g (1+ row)) y) (* (xf-float g (+ row 2)) z) (* (xf-float g (+ row 3)) w)))
 
 (defun channel-color (g c vtx)
   "colour channel C (0 or 1) of a vertex whose colour is VTX"
@@ -208,9 +208,9 @@
     (when (gx-flag VCD_LOW position-matrix vcd) (setq pmi (ldb (byte 6 0) (aref (fl-buf g) 0)) at 1))
     (when (/= (logand vcd #x1FE) 0)
       (dotimes (n 8)
-        (when (logbitp (+ 1 n) vcd)
+        (when (logbitp (1+ n) vcd)
           (setf (aref tmi n) (ldb (byte 6 0) (aref (fl-buf g) (logand at 255))))
-          (setq at (+ at 1)))))
+          (setq at (1+ at)))))
     ;; the position
     (when (/= (ldb (byte 2 9) vcd) 0)
       (let* ((p (attr-place g 0 at)) (mem (ldb (byte 1 32) p)) (pa (ldb (byte 32 0) p))
@@ -275,7 +275,7 @@
                 (declare (type u32 c))
                 (when (= kind 3) (setq c (aref (fl-vc1 g) slot)))
                 (setf (aref (fl-vt g) o) (/ (float (ch c 0) 1.0) 255.0)
-                      (aref (fl-vt g) (+ o 1)) (/ (float (ch c 1) 1.0) 255.0)
+                      (aref (fl-vt g) (1+ o)) (/ (float (ch c 1) 1.0) 255.0)
                       (aref (fl-vt g) (+ o 2)) 1.0))
               (progn
                 (cond ((= src 0) (setq sa px sb py sc pz))
@@ -299,5 +299,5 @@
                             (q2 (mtx-dot g (+ prow 8) s tt q 1.0)))
                         (declare (type single-float s2 t2 q2))
                         (setq s s2 tt t2 q q2))))
-                  (setf (aref (fl-vt g) o) s (aref (fl-vt g) (+ o 1)) tt (aref (fl-vt g) (+ o 2)) q))))))))
+                  (setf (aref (fl-vt g) o) s (aref (fl-vt g) (1+ o)) tt (aref (fl-vt g) (+ o 2)) q))))))))
   nil)

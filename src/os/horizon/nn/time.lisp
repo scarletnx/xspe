@@ -208,7 +208,7 @@
   (cond ((or (nntime-name-is a "UTC") (nntime-name-is a "Etc/UTC")
              (nntime-name-is a "GMT") (nntime-name-is a "Etc/GMT"))
          0)
-        ((and (= (wr8 a) 69) (= (wr8 (+ a 1)) 116) (= (wr8 (+ a 2)) 99) (= (wr8 (+ a 3)) 47)
+        ((and (= (wr8 a) 69) (= (wr8 (1+ a)) 116) (= (wr8 (+ a 2)) 99) (= (wr8 (+ a 3)) 47)
               (= (wr8 (+ a 4)) 71) (= (wr8 (+ a 5)) 77) (= (wr8 (+ a 6)) 84)) ; "Etc/GMT"
          (let ((sgn (wr8 (+ a 7))) (d0 (wr8 (+ a 8))) (d1 (wr8 (+ a 9))))
            (declare (type (unsigned-byte 8) sgn d0 d1))
@@ -273,13 +273,13 @@
   (declare (type (signed-byte 32) idx) (type (unsigned-byte 64) dst))
   (dotimes (k +nntime-loc-size+) (ww8 (+ dst k) 0))
   (if (= idx 0)
-      (progn (ww8 dst 85) (ww8 (+ dst 1) 84) (ww8 (+ dst 2) 67)) ; "UTC"
+      (progn (ww8 dst 85) (ww8 (1+ dst) 84) (ww8 (+ dst 2) 67)) ; "UTC"
       (let* ((h (- 13 idx))
              (neg (< h 0))
              (ah (if neg (- h) h)))
         (declare (type (signed-byte 32) h ah))
         ;; "Etc/GMT"
-        (ww8 dst 69) (ww8 (+ dst 1) 116) (ww8 (+ dst 2) 99) (ww8 (+ dst 3) 47)
+        (ww8 dst 69) (ww8 (1+ dst) 116) (ww8 (+ dst 2) 99) (ww8 (+ dst 3) 47)
         (ww8 (+ dst 4) 71) (ww8 (+ dst 5) 77) (ww8 (+ dst 6) 84)
         (ww8 (+ dst 7) (if neg 45 43))
         (if (>= ah 10)
@@ -605,7 +605,7 @@
     (when (and (/= *nntime-count* 0) (>= index 0))
       (loop while (and (< n max) (< (+ index n) +nntime-zones+)) do
         (nntime-write-zone-name (+ index n) (+ out (* n +nntime-loc-size+)))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     (ww32 count (ldb (byte 32 0) n)))
   nil)
 

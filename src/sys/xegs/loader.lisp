@@ -35,7 +35,7 @@
           *cart-bank* 0
           *cart-bank-mask* (let ((nb (ash n -13)))
                              (declare (type u32 nb))
-                             (if (> nb 1) (wrap 8 (- nb 1)) 0)))
+                             (if (> nb 1) (wrap 8 (1- nb)) 0)))
     ;; Entry vector from fixed top 8 KiB bank (BFFE..BFFFh = last 2 bytes - 4)
     (when (>= n 6)
       (let ((e (logior (mem-read 8 (+ +cart-rom+ (- n 6)))
@@ -51,7 +51,7 @@
   (setq *cart-size* 0 *cart-kind* +cart-none+ *cart-on* 0 *cart-bank* 0 *entry-addr* #x2000)
   (cond
     ;; Atari DOS .XEX (FF FF ...)
-    ((and (= (mem-read 8 buf) #xFF) (= (mem-read 8 (+ buf 1)) #xFF))
+    ((and (= (mem-read 8 buf) #xFF) (= (mem-read 8 (1+ buf)) #xFF))
      (let ((pos 2) (first-start #x2000) (have-first 0))
        (declare (type u32 pos) (type u16 first-start) (type u8 have-first))
        (loop while (<= (+ pos 4) len) do
@@ -70,7 +70,7 @@
              (dotimes (i cnt)
                (when (< pos len)
                  (mem-write 8 (+ +ram+ (wrap 16 (+ s i))) (mem-read 8 (+ buf pos)))
-                 (setq pos (+ pos 1)))))))
+                 (setq pos (1+ pos)))))))
        (let ((runad (logior (mem-read 8 (+ +ram+ #x02E0))
                             (ash (mem-read 8 (+ +ram+ #x02E1)) 8))))
          (declare (type u16 runad))
@@ -78,7 +78,7 @@
      0)
     ;; Atari800 .CAR header ("CART" at offset 0..3, 16-byte header)
     ((and (>= len 20)
-          (= (mem-read 8 buf) #x43) (= (mem-read 8 (+ buf 1)) #x41)
+          (= (mem-read 8 buf) #x43) (= (mem-read 8 (1+ buf)) #x41)
           (= (mem-read 8 (+ buf 2)) #x52) (= (mem-read 8 (+ buf 3)) #x54))
      (let* ((ctype (logior (ash (mem-read 8 (+ buf 4)) 24)
                            (ash (mem-read 8 (+ buf 5)) 16)

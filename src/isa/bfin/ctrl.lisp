@@ -106,14 +106,14 @@
                   (setq sp (wrap 32 (- sp 4)))
                   (set-mem 32 sp (reg d k))
                   (when (= k dr) (return))
-                  (setq k (- k 1)))))
+                  (setq k (1- k)))))
             (when (= p 1)
               (let ((k 5))
                 (loop
                   (setq sp (wrap 32 (- sp 4)))
                   (set-mem 32 sp (reg p k))
                   (when (= k pr) (return))
-                  (setq k (- k 1)))))
+                  (setq k (1- k)))))
             (set-reg p 6 sp))
           ;; Pop: P[pr] up to P5, then R[dr] up to R7 (reverse of push)
           (let ((sp (reg p 6)))
@@ -123,14 +123,14 @@
                   (set-reg p k (mem 32 sp))
                   (setq sp (wrap 32 (+ sp 4)))
                   (when (= k 5) (return))
-                  (setq k (+ k 1)))))
+                  (setq k (1+ k)))))
             (when (= d 1)
               (let ((k dr))
                 (loop
                   (set-reg d k (mem 32 sp))
                   (setq sp (wrap 32 (+ sp 4)))
                   (when (= k 7) (return))
-                  (setq k (+ k 1)))))
+                  (setq k (1+ k)))))
             (set-reg p 6 sp)))))
 
 ;;; ---- ccMV (16-bit: IF CC / IF !CC dst = src) ------------------------------

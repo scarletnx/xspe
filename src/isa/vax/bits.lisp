@@ -31,7 +31,7 @@
                (bit-field (reg r n) pos size)
                (if (>= n 14)
                    (progn (unpredictable +unpred-field+) 0)
-                   (bit-field (logior (reg r n) (ash (reg r (+ n 1)) 32)) pos size)))))
+                   (bit-field (logior (reg r n) (ash (reg r (1+ n)) 32)) pos size)))))
         (t
          (let* ((p (sext 32 pos)) (a (wrap 32 (+ (loc-val base) (ash p -3)))) (o (wrap 3 p))
                 (nb (ash (+ o size 7) -3)) (v 0))
@@ -54,9 +54,9 @@
                (set-reg r n (deposit v size pos (reg r n)))
                (if (>= n 14)
                    (unpredictable +unpred-field+)
-                   (let ((x (deposit v size pos (logior (reg r n) (ash (reg r (+ n 1)) 32)))))
+                   (let ((x (deposit v size pos (logior (reg r n) (ash (reg r (1+ n)) 32)))))
                      (set-reg r n (wrap 32 x))
-                     (set-reg r (+ n 1) (bit-field x 32 32)))))
+                     (set-reg r (1+ n) (bit-field x 32 32)))))
            0))
         (t
          (let* ((p (sext 32 pos)) (a (wrap 32 (+ (loc-val base) (ash p -3)))) (o (wrap 3 p))
@@ -74,7 +74,7 @@
      (if (field-bad pos size base)
          (raise :reserved-operand)
          (let* ((f (mcall field-read pos size base))
-                (r ,(if signed `(if (and (/= size 0) (= (bit-at f (- size 1)) 1)) (wrap 32 (- f (ash 1 size))) f) 'f)))
+                (r ,(if signed `(if (and (/= size 0) (= (bit-at f (1- size)) 1)) (wrap 32 (- f (ash 1 size))) f) 'f)))
            (exit-if-raised)
            (put dst r)
            (set-reg-fields psl n (msb 32 r) z (zbit r) v 0 c 0)))))
@@ -88,7 +88,7 @@
      (if (field-bad pos size base)
          (raise :reserved-operand)
          (let* ((f (mcall field-read pos size base))
-                (r ,(if signed `(if (and (/= size 0) (= (bit-at f (- size 1)) 1)) (wrap 32 (- f (ash 1 size))) f) 'f)))
+                (r ,(if signed `(if (and (/= size 0) (= (bit-at f (1- size)) 1)) (wrap 32 (- f (ash 1 size))) f) 'f)))
            (exit-if-raised)
            (cc-cmp 32 r src)))))
 
@@ -111,7 +111,7 @@
          (let ((f (mcall field-read startpos size base)) (k 0) (found 0))
            (exit-if-raised)
            (loop while (and (< k size) (= found 0))
-                 do (if (= (bit-at f k) ,want) (setq found 1) (setq k (+ k 1))))
+                 do (if (= (bit-at f k) ,want) (setq found 1) (setq k (1+ k))))
            (put findpos (wrap 32 (+ startpos k)))
            (set-reg-fields psl n 0 z (- 1 found) v 0 c 0)))))
 

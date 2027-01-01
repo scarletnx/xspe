@@ -467,7 +467,7 @@
         (dotimes (k (wrap 32 (- end (aref *gpuchan-landed* i)))) (th1x-incr *host1x* i))
         (setf (aref *gpuchan-landed* i) end)))
     (setq *gpuchan-waits* (aref *gpuchan-more* slot)
-          *gpuchan-first* (logand (+ slot 1) (- +gpuchan-batches+ 1)) *gpuchan-n* (- *gpuchan-n* 1)))
+          *gpuchan-first* (logand (1+ slot) (- +gpuchan-batches+ 1)) *gpuchan-n* (- *gpuchan-n* 1)))
   (setq *gpuchan-next* (+ *soc-us* +gpuchan-poll-us+)
         ;; it may have written memory and raised host1x's line
         *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))

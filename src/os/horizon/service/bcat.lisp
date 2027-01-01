@@ -93,7 +93,7 @@
     (dotimes (i bcat-tasks-max)
       (when (and (= (aref *bcat-task-used* i) 1) (= (aref *bcat-task-sys* i) sys) (< written cap))
         (ww64 (+ buf (* written 8)) (aref *bcat-task-tid* i))
-        (setq written (+ written 1))))
+        (setq written (1+ written))))
     (out-put out-raw 4 written))
   rc-ok)
 

@@ -320,7 +320,7 @@
       (when (or (>= n +spu-unit-most+) (>= (+ first (* 4 n)) +spu-unit-code-bytes+)) (return))
       (setq *rec-insn-pc* (+ first (* 4 n)) *rec-insn-index* n)
       (unless (spu-unit-native (spu-unit-word (+ first (* 4 n))) nil) (return))
-      (setq n (+ n 1)))
+      (setq n (1+ n)))
     (when (= n 0) (return-from spu-unit-write (values 0 0 0)))
     (setq *rec-pos* 0 *rec-dirty* 0 *rec-npool* 0 *rec-nfix* 0 *rec-spu-ntable* 0 *spu-unit-block-n* 0)
     ;; is that much left?
@@ -587,7 +587,7 @@
           (t (let ((slot (spu-unit-word (+ pc 4))))
                (declare (type u32 slot))
                (setq *rec-insn-pc* (code-pc (+ pc 4)) *rec-two-ways* 0)
-               (if (and (= (spu-unit-branch-kind slot) 0) (spu-unit-native slot nil) (= *rec-two-ways* 0)) (+ kind 1) 0))))))
+               (if (and (= (spu-unit-branch-kind slot) 0) (spu-unit-native slot nil) (= *rec-two-ways* 0)) (1+ kind) 0))))))
 
 (defun spu-unit-scan (pc)
   "the piece from PC on: where blocks begin, along what runs next and along the branches"
@@ -619,7 +619,7 @@
                       ;; behind it: where a condition does not hold, and where a call comes back to
                       (when (or (= u 3) (spu-unit-links-p w)) (spu-unit-leads (+ at 8))))
                     (return))
-                  (setq at (code-pc (+ at 4)) n (+ n 1))
+                  (setq at (code-pc (+ at 4)) n (1+ n))
                   (when (spu-unit-begins-p at) (return))
                   ;; one that is long is two
                   (when (>= n (- +spu-unit-most+ 2)) (spu-unit-leads at) (return))))))))
@@ -646,7 +646,7 @@
     (loop
       (setq *rec-insn-index* n unit (spu-unit-at at))
       (when (/= unit 1) (return))
-      (setq n (+ n 1) at (code-pc (+ at 4)))
+      (setq n (1+ n) at (code-pc (+ at 4)))
       (when (or (spu-unit-begins-p at) (>= n (- +spu-unit-most+ 2))) (return)))
     (setq plain n)
     (when (> unit 1) (setq n (+ n 2)))
@@ -668,7 +668,7 @@
       (when (> unit 1)
         (setq *rec-insn-pc* at *rec-insn-index* plain)
         (spu-unit-branch (spu-unit-word at) t)
-        (setq kept (aref *rec-kept* 0) *rec-insn-pc* (code-pc (+ at 4)) *rec-insn-index* (+ plain 1))
+        (setq kept (aref *rec-kept* 0) *rec-insn-pc* (code-pc (+ at 4)) *rec-insn-index* (1+ plain))
         (spu-unit-native (spu-unit-word *rec-insn-pc*) t))
       (setq *rec-reserved* 0)
       (rec-flush-dirty))

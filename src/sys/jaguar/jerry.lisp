@@ -88,12 +88,12 @@
 
 (defun jerry-sram-r16 (off)
   (declare (type u32 off))
-  (logior (ash (aref *dsp-sram* off) 8) (aref *dsp-sram* (+ off 1))))
+  (logior (ash (aref *dsp-sram* off) 8) (aref *dsp-sram* (1+ off))))
 
 (defun jerry-sram-w16 (off v)
   (declare (type u32 off) (type u16 v))
   (setf (aref *dsp-sram* off) (ldb (byte 8 8) v)
-        (aref *dsp-sram* (+ off 1)) (ldb (byte 8 0) v))
+        (aref *dsp-sram* (1+ off)) (ldb (byte 8 0) v))
   nil)
 
 ;; The DSP's SRAM lies in the middle of the registers: its line stands first. JERRY-READ16 and JERRY-WRITE16 take

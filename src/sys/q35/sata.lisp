@@ -121,7 +121,7 @@
     (if (or (<= n 0) (= (dev.storage.ahci:ahci-set-disk h port p (wrap 32 n)) 0))
         (say 0 "q35: --hd" (text letter 1) "'s image " (text p (max n 0)) " cannot be opened: no disk there")
         (progn
-          (dev.storage.ahci:ahci-set-overlay h port (ash (+ k 1) +overlay-span-bits+))
+          (dev.storage.ahci:ahci-set-overlay h port (ash (1+ k) +overlay-span-bits+))
           (dev.storage.ahci:ahci-store h port k p (wrap 32 n) (aref *opt-hd-rw* k))
           (say 1 "q35: --hd" (text letter 1) " on AHCI " (udec (floor k 6)) " port " (udec port)))))
   nil)
@@ -132,8 +132,8 @@
   (let ((top 0))
     (declare (type u32 top))
     (dotimes (k +sata-disks+)
-      (unless (= (aref *opt-hd* k) +no-arg+) (setq top (+ k 1))))
-    (host-wmem-reserve (max +wide-bits-min+ (+ +overlay-span-bits+ (integer-length (+ top 1))))))
+      (unless (= (aref *opt-hd* k) +no-arg+) (setq top (1+ k))))
+    (host-wmem-reserve (max +wide-bits-min+ (+ +overlay-span-bits+ (integer-length (1+ top))))))
   nil)
 
 (defun sata-open ()
@@ -141,7 +141,7 @@
   (let ((top 0))
     (declare (type u32 top))
     (dotimes (k +sata-disks+)
-      (unless (= (aref *opt-hd* k) +no-arg+) (setq top (+ k 1))))
+      (unless (= (aref *opt-hd* k) +no-arg+) (setq top (1+ k))))
     (unless (= top 0)
       ;; disk N's overlay at (N + 1) << 38 and its written bits 128 GiB above (main.lisp reserved the space to the
       ;; last disk's end before RAM was touched: WIDE-RESERVE)

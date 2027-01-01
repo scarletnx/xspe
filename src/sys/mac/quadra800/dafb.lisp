@@ -62,7 +62,7 @@
       (t
        (setf (aref *dafb-clut* idx) (logior (logand cur #xFFFF00) c))
        (setq *clut-chan* 0
-             *clut-idx* (wrap 8 (+ idx 1))))))
+             *clut-idx* (wrap 8 (1+ idx))))))
   nil)
 
 (defun dafb-sense-read ()
@@ -243,7 +243,7 @@
                    (declare (type u32 row-bytes stride end-byte))
                    (setq *dafb-unpacked* 0
                          *dafb-frame-words* (min 262144 (ash (+ end-byte 3) -2))
-                         *dafb-line-mode* (+ d 1))
+                         *dafb-line-mode* (1+ d))
                    (dotimes (y +screen-h+)
                      (setq *dafb-line-row* (min (+ *dafb-base* (* y stride)) +vram-size+))
                      (dafb-rows-line y)))))))))

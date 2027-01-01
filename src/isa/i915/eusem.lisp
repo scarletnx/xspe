@@ -189,7 +189,7 @@
   (let ((w (logand a 31)) (o (logand b 31)))
     (if (= w 0) 0
         (let ((raw (logand (ash c (- o)) (- (ash 1 w) 1))))
-          (if (logbitp (- w 1) raw) (logior raw (wrap 32 (ash -1 w))) raw)))))
+          (if (logbitp (1- w) raw) (logior raw (wrap 32 (ash -1 w))) raw)))))
 
 ;; Float rounding / fraction / interpolation / NaN-propagating compare / 3-src conditional select
 (defi915-sem "frc.f" (a) :u32 (:u32) :host nil :emit ("frc" 0 0 "f") (fsub :f32 :rne a (fround-int :f32 :rdn a)))
@@ -302,7 +302,7 @@
 (defi915-sem "nenop" () :u32 () :cost 2 :host nil 0)
 (defi915-sem "illegal" () :u32 () :cost 2 :host nil (undefined-behavior))
 (defi915-sem "sync" (fc) :u32 (:u32) :cost 2 :host nil (progn fc 0))
-(defi915-sem "wait" (nreg) :u32 (:u32) :cost 2 :host nil (if (> nreg 0) (- nreg 1) 0))
+(defi915-sem "wait" (nreg) :u32 (:u32) :cost 2 :host nil (if (> nreg 0) (1- nreg) 0))
 
 ;; Shared-function messages: send / sendc / sends / sendsc / sendg / sendgc
 (defi915-sem "send" (sfid desc) :u32 (:u32 :u32) :cost 20 :host nil (logior (ash sfid 28) (logand desc #x0FFFFFFF)))

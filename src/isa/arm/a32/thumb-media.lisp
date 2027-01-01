@@ -44,10 +44,10 @@
 ;;; ---- saturation, parallel arithmetic, packing --------------------------------------------
 ;; sh 1 with a shift of 0 is the 16 form's encoding, taken first
 (deft32 ssat-t1 (unless-pc (rd rn)
-                  (ssat-op rd rn (+ sat-imm 1) (if (= sh 1) 2 0) (imm-shift-amount (* 2 sh) (t32-amount)))))
+                  (ssat-op rd rn (1+ sat-imm) (if (= sh 1) 2 0) (imm-shift-amount (* 2 sh) (t32-amount)))))
 (deft32 usat-t1 (unless-pc (rd rn)
                   (ssat-op rd rn sat-imm (if (= sh 1) 2 0) (imm-shift-amount (* 2 sh) (t32-amount)) :unsigned t)))
-(deft32 ssat16-t1 (unless-pc (rd rn) (ssat16-op rd rn (+ sat-imm 1))))
+(deft32 ssat16-t1 (unless-pc (rd rn) (ssat16-op rd rn (1+ sat-imm))))
 (deft32 usat16-t1 (unless-pc (rd rn) (ssat16-op rd rn sat-imm :unsigned t)))
 (deft32 qadd-t1 (unless-pc (rd rn rm) (qadd-op rd rm rn)))
 (deft32 qsub-t1 (unless-pc (rd rn rm) (qadd-op rd rm rn :sub t)))

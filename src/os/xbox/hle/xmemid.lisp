@@ -56,14 +56,14 @@
 (defun pa-live (id)
   "the slot of the live physical allocation ID, -1 when it is not"
   (declare (type u64 id))
-  (if (and (>= id 1) (<= id +pa-max+) (/= (aref *pa-pages* (- id 1)) 0)) (- id 1) -1))
+  (if (and (>= id 1) (<= id +pa-max+) (/= (aref *pa-pages* (1- id)) 0)) (1- id) -1))
 
 (defun pa-mapped (slot)
   "how many mappings the physical allocation SLOT has"
   (declare (type u32 slot))
   (let ((n 0))
     (declare (type u32 n))
-    (dotimes (m +pm-max+) (when (= (aref *pm-id* m) (+ slot 1)) (setq n (+ n 1))))
+    (dotimes (m +pm-max+) (when (= (aref *pm-id* m) (1+ slot)) (setq n (1+ n))))
     n))
 
 (defun xmem-page-enum (size)
@@ -87,7 +87,7 @@
                     (guest-zero a (wrap 32 (* n +granule+)))
                     (setf (aref *pa-first* slot) (wrap 32 (ash (- a +phys-base+) -16)) (aref *pa-pages* slot) (wrap 32 n)
                           (aref *pa-size* slot) (wrap 32 (xmem-page-enum ull-page-size)))
-                    (mem-write 64 p-out-phys-id (+ slot 1) :le)
+                    (mem-write 64 p-out-phys-id (1+ slot) :le)
                     0)))))))
 
 (defxhle "xgameruntime.dll" "XMemFreePhysical"
@@ -121,7 +121,7 @@
                          (dotimes (k n)
                            (setf (aref *vg-state* (+ g0 k)) +vg-reserved+ (aref *vg-protect* (+ g0 k)) 0)
                            (vg-map-page (wrap 32 (+ g0 k)) (wrap 32 (+ p0 k))))
-                         (setf (aref *pm-id* m) (+ slot 1) (aref *pm-pages* m) (wrap 32 n) (aref *pm-va* m) a
+                         (setf (aref *pm-id* m) (1+ slot) (aref *pm-pages* m) (wrap 32 n) (aref *pm-va* m) a
                                (aref *pm-page* m) (wrap 32 p0))
                          (mem-write 64 pp-out-virtual a :le)
                          0)))))))))
@@ -153,8 +153,8 @@
       +e-pointer+
       (let ((live 0) (maps 0))
         (declare (type u32 live maps))
-        (dotimes (i +pa-max+) (when (/= (aref *pa-pages* i) 0) (setq live (+ live 1))))
-        (dotimes (m +pm-max+) (when (/= (aref *pm-id* m) 0) (setq maps (+ maps 1))))
+        (dotimes (i +pa-max+) (when (/= (aref *pa-pages* i) 0) (setq live (1+ live))))
+        (dotimes (m +pm-max+) (when (/= (aref *pm-id* m) 0) (setq maps (1+ maps))))
         (mem-write 64 p-out-stats (xmem-physical-bytes) :le)
         (mem-write 64 (+ p-out-stats 8) live :le)
         (mem-write 64 (+ p-out-stats 16) (xmem-mapped-bytes) :le)

@@ -172,7 +172,7 @@
 (defun flash-address (cmd)
   "CMD, a command's first half, came with its address: the page and the byte in it"
   (declare (type u32 cmd))
-  (setq *flash-first* (wrap 8 (+ cmd 1)) *flash-target* *hw-nand-addr1* *flash-column* (min *hw-nand-addr0* +flash-row+))
+  (setq *flash-first* (wrap 8 (1+ cmd)) *flash-target* *hw-nand-addr1* *flash-column* (min *hw-nand-addr0* +flash-row+))
   nil)
 
 (defun flash-answer (len b0 b1 b2 b3)

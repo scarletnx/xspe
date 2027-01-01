@@ -147,14 +147,14 @@
 (defun xskip (k end)
   "past the blanks from K"
   (declare (type u32 k end))
-  (loop (when (or (>= k end) (not (xblank-p (xc k)))) (return k)) (setq k (+ k 1))))
+  (loop (when (or (>= k end) (not (xblank-p (xc k)))) (return k)) (setq k (1+ k))))
 
 (defun xline-next (k)
   "the start of the line after the one at K"
   (declare (type u32 k))
   (loop (when (>= k *xt-len*) (return *xt-len*))
-        (when (= (aref *xt* k) 10) (return (+ k 1)))
-        (setq k (+ k 1))))
+        (when (= (aref *xt* k) 10) (return (1+ k)))
+        (setq k (1+ k))))
 
 (defun xline-end (k)
   "where the line at K ends, its comment cut: at ; or //, or at # first on the line; blanks before it too"
@@ -165,15 +165,15 @@
         first
         (progn
           (loop (let ((c (xc e)))
-                  (when (or (= c 10) (= c 59) (and (= c 47) (= (xc (+ e 1)) 47))) (return))
-                  (setq e (+ e 1))))
-          (loop (when (or (<= e k) (not (xblank-p (xc (- e 1))))) (return)) (setq e (- e 1)))
+                  (when (or (= c 10) (= c 59) (and (= c 47) (= (xc (1+ e)) 47))) (return))
+                  (setq e (1+ e))))
+          (loop (when (or (<= e k) (not (xblank-p (xc (1- e))))) (return)) (setq e (1- e)))
           e))))
 
 (defun xname-end (k end)
   "the end of the name at K"
   (declare (type u32 k end))
-  (loop (when (or (>= k end) (not (xname-char-p (xc k)))) (return k)) (setq k (+ k 1))))
+  (loop (when (or (>= k end) (not (xname-char-p (xc k)))) (return k)) (setq k (1+ k))))
 
 (defun xsame-p (a alen b blen)
   "are the text's names at A and B (of ALEN and BLEN bytes) the same?"
@@ -183,13 +183,13 @@
          (declare (type u32 k))
          (loop (when (>= k alen) (return t))
                (unless (= (xc (+ a k)) (xc (+ b k))) (return nil))
-               (setq k (+ k 1))))))
+               (setq k (1+ k))))))
 
 (defun xword-is (k end literal-len c0 c1 c2 c3 c4)
   "is the text at K (to END) the directive of LITERAL-LEN bytes C0... (lower case)?"
   (declare (type u32 k end literal-len c0 c1 c2 c3 c4))
   (and (= (- end k) literal-len)
-       (= (xlower (xc k)) c0) (or (< literal-len 2) (= (xlower (xc (+ k 1))) c1))
+       (= (xlower (xc k)) c0) (or (< literal-len 2) (= (xlower (xc (1+ k))) c1))
        (or (< literal-len 3) (= (xlower (xc (+ k 2))) c2)) (or (< literal-len 4) (= (xlower (xc (+ k 3))) c3))
        (or (< literal-len 5) (= (xlower (xc (+ k 4))) c4))))
 
@@ -199,7 +199,7 @@
 (defun xsay-text (a b)
   "the text from A to B"
   (declare (type u32 a b))
-  (loop (when (>= a b) (return)) (host-write-char (xc a)) (setq a (+ a 1)))
+  (loop (when (>= a b) (return)) (host-write-char (xc a)) (setq a (1+ a)))
   nil)
 
 ;;; ---- numbers, operands -------------------------------------------------------------------------
@@ -209,14 +209,14 @@
   (declare (type u32 a b))
   (let ((neg 0) (base 10) (v 0) (digits 0))
     (declare (type u8 neg base) (type u64 v) (type u32 digits))
-    (when (and (< a b) (= (xc a) 45)) (setq neg 1 a (+ a 1)))
-    (when (and (< (+ a 1) b) (= (xc a) 48) (= (xlower (xc (+ a 1))) 120)) (setq base 16 a (+ a 2)))
+    (when (and (< a b) (= (xc a) 45)) (setq neg 1 a (1+ a)))
+    (when (and (< (1+ a) b) (= (xc a) 48) (= (xlower (xc (1+ a))) 120)) (setq base 16 a (+ a 2)))
     (loop (when (>= a b) (return))
           (let* ((c (xlower (xc a)))
                  (d (cond ((xdigit-p c) (- c 48)) ((and (>= c 97) (<= c 102)) (- c 87)) (t 255))))
             (declare (type u32 c d))
             (when (>= d base) (return-from xnumber nil))
-            (setq v (wrap 64 (+ (* v base) d)) digits (+ digits 1) a (+ a 1))))
+            (setq v (wrap 64 (+ (* v base) d)) digits (1+ digits) a (1+ a))))
     (when (= digits 0) (return-from xnumber nil))
     (setq *xnum* (if (= neg 1) (wrap 64 (- 0 v)) v))
     t))
@@ -228,7 +228,7 @@
     (declare (type u32 k))
     (loop (when (>= k *xnlabels*) (return #xFFFFFFFF))
           (when (xsame-p (aref *xlab-at* k) (aref *xlab-len* k) a (- b a)) (return k))
-          (setq k (+ k 1)))))
+          (setq k (1+ k)))))
 
 (defun xoperand (a b)
   "the operand from A to B into the next of *XOP-V* -> T, or NIL after the error"
@@ -236,7 +236,7 @@
   (when (>= *xnops* +xops-max+)
     (xerror (host-write-string "more than 8 operands"))
     (return-from xoperand nil))
-  (let ((s (if (or (= (xc a) 37) (= (xc a) 36)) (+ a 1) a))   ; % or $ before a register
+  (let ((s (if (or (= (xc a) 37) (= (xc a) 36)) (1+ a) a))   ; % or $ before a register
         (lab (xlabel a b)))
     (declare (type u32 s lab))
     (setf (aref *xop-label* *xnops*) 0)
@@ -246,7 +246,7 @@
           ;; a register: letters, then its number
           ((and (< s b) (xletter-p (xc s))
                 (let ((k s)) (declare (type u32 k))
-                  (loop (when (or (>= k b) (not (xletter-p (xc k)))) (return)) (setq k (+ k 1)))
+                  (loop (when (or (>= k b) (not (xletter-p (xc k)))) (return)) (setq k (1+ k)))
                   (and (< k b) (xdigit-p (xc k)) (xnumber k b))))
            (setf (aref *xop-v* *xnops*) *xnum*))
           (t (xerror (host-write-string "'") (xsay-text a b)
@@ -260,12 +260,12 @@
 (defun xmnemonic-is (e a b)
   "is the text from A to B (any case) mnemonic E of the tables?"
   (declare (type u32 e a b))
-  (let ((m (aref rec::*rec-xasm-off* e)) (mend (aref rec::*rec-xasm-off* (+ e 1))))
+  (let ((m (aref rec::*rec-xasm-off* e)) (mend (aref rec::*rec-xasm-off* (1+ e))))
     (declare (type u32 m mend))
     (and (= (- mend m) (- b a))
          (loop (when (>= a b) (return t))
                (unless (= (xlower (xc a)) (aref rec::*rec-xasm-chars* m)) (return nil))
-               (setq a (+ a 1) m (+ m 1))))))
+               (setq a (1+ a) m (1+ m))))))
 
 (defun xencode (e pc a b)
   "mnemonic E of the tables with *XOP-V*'s operands at PC (its text from A to B) -> the word, or #xFFFFFFFF00000000
@@ -282,12 +282,12 @@
                     (aref *xop-v* k))))
         (declare (type u64 d v) (type u8 rel align nbits))
         (unless (= (logand v (- (ash 1 align) 1)) 0)
-          (xerror (format t "operand ~D of " (+ k 1))
+          (xerror (format t "operand ~D of " (1+ k))
                   (xsay-text a b) (format t " must be a multiple of ~D" (ash 1 align)))
           (return #xFFFFFFFF00000000))
         ;; its value as it is or as a negative number in NBITS bits: nothing beyond is dropped
         (unless (or (= (ash v (- 0 nbits)) 0) (= (ash (sext 64 v) (- 1 nbits)) -1))
-          (xerror (format t "operand ~D of " (+ k 1))
+          (xerror (format t "operand ~D of " (1+ k))
                   (xsay-text a b) (format t " does not fit its ~D bits" nbits))
           (return #xFFFFFFFF00000000))
         (dotimes (p 3)
@@ -296,13 +296,13 @@
             (declare (type u32 piece src width dst))
             (unless (= width 0)
               (setq w (logior w (ash (logand (ash v (- 0 src)) (- (ash 1 width) 1)) dst))))))
-        (setq k (+ k 1))))))
+        (setq k (1+ k))))))
 
 (defun xassemble (a b pc)
   "the instruction from A to B at PC -> its word, or #xFFFFFFFF00000000 after the error"
   (declare (type u32 a b) (type u64 pc))
   (let* ((me (let ((k a)) (declare (type u32 k))
-               (loop (when (or (>= k b) (xblank-p (xc k))) (return k)) (setq k (+ k 1)))))
+               (loop (when (or (>= k b) (xblank-p (xc k))) (return k)) (setq k (1+ k)))))
          (k (xskip me b)))
     (declare (type u32 me k))
     (when (= rec::+rec-xasm-given+ 0)
@@ -311,11 +311,11 @@
     ;; the operands
     (setq *xnops* 0)
     (loop
-      (loop (when (or (>= k b) (not (xsep-p (xc k)))) (return)) (setq k (+ k 1)))
+      (loop (when (or (>= k b) (not (xsep-p (xc k)))) (return)) (setq k (1+ k)))
       (when (>= k b) (return))
       (let ((s k))
         (declare (type u32 s))
-        (loop (when (or (>= k b) (xsep-p (xc k))) (return)) (setq k (+ k 1)))
+        (loop (when (or (>= k b) (xsep-p (xc k))) (return)) (setq k (1+ k)))
         (unless (xoperand s k) (return-from xassemble #xFFFFFFFF00000000))))
     ;; the mnemonic with as many operands
     (let ((e 0) (named 0))
@@ -330,7 +330,7 @@
           (setq named 1)
           (when (= (aref rec::*rec-xasm-count* e) *xnops*)
             (return (xencode e pc a b))))
-        (setq e (+ e 1))))))
+        (setq e (1+ e))))))
 
 ;;; ---- the file, in two passes -------------------------------------------------------------------
 
@@ -360,10 +360,10 @@
               (setf (aref *xlab-at* *xnlabels*) k (aref *xlab-len* *xnlabels*) (- ne k)
                     (aref *xlab-addr* *xnlabels*) (wrap 64 (+ *xorg* (* 4 count))))
               (setq *xnlabels* (+ *xnlabels* 1)))
-            (setq k (xskip (+ ne 1) le))))
+            (setq k (xskip (1+ ne) le))))
         (when (< k le)
           (let ((de (let ((j k)) (declare (type u32 j))
-                      (loop (when (or (>= j le) (xblank-p (xc j))) (return j)) (setq j (+ j 1))))))
+                      (loop (when (or (>= j le) (xblank-p (xc j))) (return j)) (setq j (1+ j))))))
             (declare (type u32 de))
             (cond
               ((xdirective-p k de ".org")
@@ -377,11 +377,11 @@
                (let ((j de))
                  (declare (type u32 j))
                  (loop
-                   (loop (when (or (>= j le) (not (xsep-p (xc j)))) (return)) (setq j (+ j 1)))
+                   (loop (when (or (>= j le) (not (xsep-p (xc j)))) (return)) (setq j (1+ j)))
                    (when (>= j le) (return))
                    (let ((s j))
                      (declare (type u32 s))
-                     (loop (when (or (>= j le) (xsep-p (xc j))) (return)) (setq j (+ j 1)))
+                     (loop (when (or (>= j le) (xsep-p (xc j))) (return)) (setq j (1+ j)))
                      (unless (and (xnumber s j) (or (= (ash *xnum* -32) 0) (= (ash (sext 64 *xnum*) -31) -1)))
                        (xerror (host-write-string "'") (xsay-text s j) (host-write-string "' is no 32-bit word"))
                        (return-from xpass nil))
@@ -392,7 +392,7 @@
                        (setf (aref rec::*rec-xwords* count) (wrap 32 *xnum*)
                              (aref *xword-line* count) k (aref *xword-lno* count) *xlno*
                              (aref *xword-raw* count) 1))
-                     (setq count (+ count 1))))))
+                     (setq count (1+ count))))))
               ((= (xc k) 46)
                (xerror (host-write-string "unknown directive ") (xsay-text k de))
                (return nil))
@@ -407,7 +407,7 @@
                    (setf (aref rec::*rec-xwords* count) (wrap 32 w)
                          (aref *xword-line* count) k (aref *xword-lno* count) *xlno*
                          (aref *xword-raw* count) 0)))
-               (setq count (+ count 1))))))
+               (setq count (1+ count))))))
         (setq *xwords* count)
         (setq ls (xline-next ls))))))
 
@@ -470,7 +470,7 @@
       (xguest-line (+ first i) (wrap 64 (+ pc (* 4 i))))
       (if (logbitp i mask) (host-write-string ", native]") (host-write-string ", interpreted]"))
       (host-newline)
-      (xhost-range (aref marks i) (aref marks (+ i 1))))
+      (xhost-range (aref marks i) (aref marks (1+ i))))
     (format t "; the end: the guest's pc and the count stored, the next block~%")
     (xhost-range (aref marks n) pool)
     (when (< pool end)

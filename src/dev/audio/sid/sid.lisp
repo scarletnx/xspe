@@ -144,7 +144,7 @@
   (:branch (:while (= (aref *sid-lfsr* v) 0)) (:set (aref *sid-lfsr* v) #x7FFFF8)))
 
 (defvoice sid-sync (v 3)                ; hard sync, after every phase has moved: V0 <- V2, V1 <- V0, V2 <- V1
-  (:while (and (logbitp 1 (aref *sid-regs* (+ (* v 7) 4))) (= (aref *sid-msb-rise* (if (= v 0) 2 (- v 1))) 1)))
+  (:while (and (logbitp 1 (aref *sid-regs* (+ (* v 7) 4))) (= (aref *sid-msb-rise* (if (= v 0) 2 (1- v))) 1)))
   (:set (aref *sid-acc* v) 0))
 
 (defvoice sid-envelope (v 3)            ; states: 1 attack, 2 decay and sustain, 0 release
@@ -158,12 +158,12 @@
   (:branch (:while (= st 1))            ; the attack, linear to 255
            (:branch (:while (= e 255)) (:set (aref *sid-env-state* v) 2))
            (:branch (:while (< e 255))
-                    (:set (aref *sid-env* v) (+ e 1))
+                    (:set (aref *sid-env* v) (1+ e))
                     (:branch (:while (= e 254)) (:set (aref *sid-env-state* v) 2))))
   ;; down to the sustain level (its nibble * 17) or, released, to 0, slower as the level falls
   (:while (and (/= st 1) (> e (if (= st 2) (* (logand (ash sr -4) #x0F) 17) 0))))
   (:every (sid-exp-div e) :up (aref *sid-env-exp* v))
-  (:set (aref *sid-env* v) (- e 1)))
+  (:set (aref *sid-env* v) (1- e)))
 
 ;;; ---- the waves, the filter and the volume ----------------------------------------------------------------
 
@@ -176,7 +176,7 @@
         (pw u16 (logior (aref *sid-regs* (+ (* v 7) 2)) (ash (logand (aref *sid-regs* (+ (* v 7) 3)) #x0F) 8)))
         (route u8 (aref *sid-regs* #x17)) (mode u8 (aref *sid-regs* #x18)))
   (:let (top u16 (ash acc -12))         ; ring modulation: the triangle folds by the top bit of the voice before, too
-        (fold u32 (if (logbitp 2 ctrl) (logxor acc (aref *sid-acc* (if (= v 0) 2 (- v 1)))) acc)))
+        (fold u32 (if (logbitp 2 ctrl) (logxor acc (aref *sid-acc* (if (= v 0) 2 (1- v)))) acc)))
   (:and (aref *sid-wave* v)
         ((logbitp 4 ctrl) :ramp (logand (ash (if (logbitp 23 fold) (logxor top #xFFF) top) 1) #xFFF))
         ((logbitp 5 ctrl) :wave top)

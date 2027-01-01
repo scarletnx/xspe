@@ -203,7 +203,7 @@
              (spu-dp (max 1 (or (cdr (assoc :dispatch spu-op-costs)) (getf spu-e :per-item-cost) 1)))
              (ratio (+ (* (- 1.0d0 vec-frac) (/ (float ppu-sc 1d0) spu-dp))
                        (* vec-frac (/ (float ppu-dp 1d0) spu-dp))))
-             (k-ppu-ns (max (+ k-spu-ns 1) (round (* k-spu-ns ratio)))))
+             (k-ppu-ns (max (1+ k-spu-ns) (round (* k-spu-ns ratio)))))
         (list :cache-line cache-line
               :ls-bytes ls-bytes
               :mfc-max-dma mfc-max-dma
@@ -699,7 +699,7 @@
 (define-spu-own)
 (defmacro two-words (pc) `(logior (ash (the u64 (glue "WORD" ,pc)) 32) (glue "WORD" (+ ,pc 4))))
 
-(defun program-at (k) (declare (type u32 k)) (wrap 32 (+ +programs+ (* +room+ (- k 1)))))
+(defun program-at (k) (declare (type u32 k)) (wrap 32 (+ +programs+ (* +room+ (1- k)))))
 
 (defun too-long-p (pc max)
   "has the block at PC, where there is code, more than MAX instructions? Its other words are inside it; one of the caller's behind
@@ -714,15 +714,15 @@
   (let ((best 0) (least (+ +code-words+ 1)) (made 0) (a #xFFFFFFFF) (z 0))
     (declare (type u32 best least made a z))
     (dotimes (k *spu-count*)
-      (let ((p (program-at (+ k 1))) (n 0) (m 0) (lo #xFFFFFFFF) (hi 0))
+      (let ((p (program-at (1+ k))) (n 0) (m 0) (lo #xFFFFFFFF) (hi 0))
         (declare (type u32 p n m lo hi))
         (dotimes (i +code-words+)
           (when (logbitp (logand i 31) (mem-read 32 (+ p (glue-n "MADE-OF") (* 4 (ash i -5)))))
-            (setq m (+ m 1))
+            (setq m (1+ m))
             (when (/= (mem-read 32 (+ p (glue-n "WORDS") (* 4 i))) (glue "WORD" (* 4 i)))
-              (setq n (+ n 1) hi (* 4 i))
+              (setq n (1+ n) hi (* 4 i))
               (when (= lo #xFFFFFFFF) (setq lo (* 4 i))))))
-        (when (< n least) (setq best (+ k 1) least n made m a lo z hi))))
+        (when (< n least) (setq best (1+ k) least n made m a lo z hi))))
     (when (/= best 0)
       (tell 1 "a new program " (udec (+ *spu-count* 1)) ": number " (udec best) " differs least, in " (udec least) " of its " (udec made) " words, from "
             (hex a 3) " to " (hex z 3))))
@@ -736,9 +736,9 @@
   (let ((best 0) (most 0))
     (declare (type u32 best most))
     (dotimes (i *spu-count*)
-      (let ((n (+ (head (program-at (+ i 1)) "INSNS") 1)))
+      (let ((n (+ (head (program-at (1+ i)) "INSNS") 1)))
         (declare (type u32 n))
-        (when (and (> n most) (glue "HOLDS-P" (program-at (+ i 1)))) (setq best (+ i 1) most n))))
+        (when (and (> n most) (glue "HOLDS-P" (program-at (1+ i)))) (setq best (1+ i) most n))))
     (when (/= best 0)
       (setq *spu-now* best)
       ;; the writer's functions are for the one asked last
@@ -916,9 +916,9 @@
   (let ((pieces 0) (blocks 0) (insns 0) (loads 0) (stores 0) (full 0) (bytes 0))
     (declare (type u32 pieces blocks insns loads stores full bytes))
     (dotimes (i *spu-count*)
-      (let* ((p (program-at (+ i 1))) (used (head p "USED")) (pc (head p "PIECES")) (in (head p "INSNS")) (out (head p "FULL")))
+      (let* ((p (program-at (1+ i))) (used (head p "USED")) (pc (head p "PIECES")) (in (head p "INSNS")) (out (head p "FULL")))
         (declare (type u32 p used pc in out))
-        (tell 1 "program " (udec (+ i 1)) ": used to " (hex used 5) ", may use to " (hex (head p "ROOM") 5) ", pieces " (udec pc)
+        (tell 1 "program " (udec (1+ i)) ": used to " (hex used 5) ", may use to " (hex (head p "ROOM") 5) ", pieces " (udec pc)
               ", instructions " (udec in) ", left out " (udec out))
         (setq bytes (+ bytes (- used (spu-n "SPU-PROGRAM"))) pieces (+ pieces pc) blocks (+ blocks (head p "BLOCKS"))
               insns (+ insns in) loads (+ loads (head p "LOADS")) stores (+ stores (head p "STORES")) full (+ full out))))

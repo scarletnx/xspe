@@ -68,9 +68,9 @@
          (xi (truncate x)) (yi (truncate y))
          (xf (- x (float xi 1.0))) (yf (- y (float yi 1.0)))
          (g0 (* (pt-rand2 xi yi) (+ xf yf)))
-         (g1 (* (pt-rand2 (+ xi 1) yi) (+ xf yf -1.0)))
-         (g2 (* (pt-rand2 xi (+ yi 1)) (+ xf yf -1.0)))
-         (g3 (* (pt-rand2 (+ xi 1) (+ yi 1)) (+ xf yf -2.0)))
+         (g1 (* (pt-rand2 (1+ xi) yi) (+ xf yf -1.0)))
+         (g2 (* (pt-rand2 xi (1+ yi)) (+ xf yf -1.0)))
+         (g3 (* (pt-rand2 (1+ xi) (1+ yi)) (+ xf yf -2.0)))
          (xn (pt-lookup lut 0 xf)) (yn (pt-lookup lut 0 yf)))
     (declare (type single-float x y xf yf g0 g1 g2 g3 xn yn) (type u32 xi yi))
     (+ (* (+ (* g0 (- 1.0 xn)) (* g1 xn)) (- 1.0 yn)) (* (+ (* g2 (- 1.0 xn)) (* g3 xn)) yn))))
@@ -82,7 +82,7 @@
     (declare (type single-float offset) (type u32 i))
     (case mode
       (1 (* offset (float (mod (floor i 2) 2) 1.0)))
-      (2 (* offset (float (mod (floor (+ i 1) 2) 2) 1.0)))
+      (2 (* offset (float (mod (floor (1+ i) 2) 2) 1.0)))
       (otherwise 0.0))))
 
 (defun pt-clamp (x mode)

@@ -326,7 +326,7 @@
 
 (defun slot-on-p (o s)
   (declare (type xhci o) (type u32 s))
-  (and (>= s 1) (<= s +xhci-slots+) (logbitp (- s 1) (xhci-slots o))))
+  (and (>= s 1) (<= s +xhci-slots+) (logbitp (1- s) (xhci-slots o))))
 
 (defun enable-slot (o)
   "Enable Slot ([XHCI] 4.6.3): the lowest slot not enabled up to MaxSlotsEn -> its ID, or 0"
@@ -334,8 +334,8 @@
   (let ((s 0) (top (min +xhci-slots+ (logand (xhci-r o +r-config+) #xFF))))
     (declare (type u32 s top))
     (dotimes (j top)
-      (when (and (= s 0) (not (logbitp j (xhci-slots o)))) (setq s (+ j 1))))
-    (unless (= s 0) (setf (xhci-slots o) (logior (xhci-slots o) (ash 1 (- s 1)))))
+      (when (and (= s 0) (not (logbitp j (xhci-slots o)))) (setq s (1+ j))))
+    (unless (= s 0) (setf (xhci-slots o) (logior (xhci-slots o) (ash 1 (1- s)))))
     s))
 
 (defun slot-answer (o slot cc)
@@ -356,7 +356,7 @@
     (if (= k 0) +cc-no-slots+ (logior +cc-success+ (ash k 8)))))
 (definsn trb disable-slot "slot:8 -------- 001010 ----------"
   (if (slot-on-p o slot)
-      (progn (setf (xhci-slots o) (logand (xhci-slots o) (lognot (ash 1 (- slot 1)))))
+      (progn (setf (xhci-slots o) (logand (xhci-slots o) (lognot (ash 1 (1- slot)))))
              (logior +cc-success+ (ash slot 8)))
       (slot-answer o slot +cc-success+)))
 (definsn trb address-device "slot:8 -------- 001011 bsr:1 ---------" (:doc "no device answers")
@@ -395,11 +395,11 @@
                (dev-refuse o 6 "xhci: the command ring still has TRBs after 16384: its service stops there")
                (setq go-on 0))
               ((= (ldb (byte 6 10) d3) +trb-link+)
-               (setq visits (- visits 1))
+               (setq visits (1- visits))
                (setf (xhci-cmd-dq o) (logand (rd64 o a) #xFFFFFFFFFFFFFFF0))
                (when (logbitp 1 d3) (setf (xhci-rcs o) (logxor (xhci-rcs o) 1))))
               (t
-               (setq visits (- visits 1))
+               (setq visits (1- visits))
                (let ((r (command o d3)))
                  (declare (type u32 r))
                  (if (= r 0)

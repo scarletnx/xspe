@@ -661,7 +661,7 @@
                                 (and drs (getf eu :mem-reads) (member (getf eu :queue) drs :test #'equal)))
                         (add-edge u b)))))
                 ;; Subsequent cache/memory readers (and cross-queue writers) stay after B
-                (loop for v from (+ b 1) below n do
+                (loop for v from (1+ b) below n do
                   (let ((ev (aref effs v)))
                     (when (or (and invs (intersection invs (getf ev :cache-reads) :test #'equal))
                               (and fls isa

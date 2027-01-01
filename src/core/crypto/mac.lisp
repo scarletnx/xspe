@@ -158,7 +158,7 @@
   "*CMAC-K* doubled in GF(2^128): shifted left one bit, #x87 in the low byte when the top bit left"
   (let ((carry (ldb (byte 1 7) (aref *cmac-k* 0))))
     (dotimes (i 15)
-      (setf (aref *cmac-k* i) (wrap 8 (logior (ash (aref *cmac-k* i) 1) (ldb (byte 1 7) (aref *cmac-k* (+ i 1)))))))
+      (setf (aref *cmac-k* i) (wrap 8 (logior (ash (aref *cmac-k* i) 1) (ldb (byte 1 7) (aref *cmac-k* (1+ i)))))))
     (setf (aref *cmac-k* 15) (wrap 8 (logxor (ash (aref *cmac-k* 15) 1) (if (= carry 1) #x87 0)))))
   nil)
 
@@ -179,7 +179,7 @@
         (let* ((at (+ (* 16 b) i))
                (m (cond ((< at n) (mem-read 8 (+ ea at))) ((= at n) #x80) (t 0))))
           (setf (aref *aes-state* i)
-                (logxor (aref *cmac-x* i) m (if (= b (- blocks 1)) (aref *cmac-k* i) 0)))))
+                (logxor (aref *cmac-x* i) m (if (= b (1- blocks)) (aref *cmac-k* i) 0)))))
       (aes-encrypt-state)
       (dotimes (i 16) (setf (aref *cmac-x* i) (aref *aes-state* i)))))
   (dotimes (i 16) (setf (aref out i) (aref *cmac-x* i)))

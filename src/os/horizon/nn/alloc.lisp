@@ -127,7 +127,7 @@
 
 (defun align-up (x a)
   (declare (type (unsigned-byte 64) x a))
-  (logand (+ x (- a 1)) (lognot (- a 1))))
+  (logand (+ x (1- a)) (lognot (1- a))))
 
 (defun alloc-map ()
   "the pages up to the bump pointer Normal RW in the process's memory map, as ScarletNX maps them
@@ -164,7 +164,7 @@
     ;; the class: room for the header, the alignment's slack beyond it, and N
     (loop while (and (<= c alloc-class-max)
                      (< (ash 1 c) (+ n (alloc-head c) (if (> a (alloc-head c)) (- a (alloc-head c)) 0))))
-          do (setq c (+ c 1)))
+          do (setq c (1+ c)))
     (if (or (> c alloc-class-max) (> n (ash 1 alloc-class-max)))
         0
         (let ((b (alloc-block c)))
@@ -244,7 +244,7 @@
             (setq dp (+ dp 8) rem (- rem 8)))
           (loop while (> rem 0) do
             (span-write 8 dp 0)
-            (setq dp (+ dp 1) rem (- rem 1))))
+            (setq dp (1+ dp) rem (1- rem))))
         (let ((d p))
           (declare (type (unsigned-byte 64) d))
           (loop while (>= rem 32) do
@@ -258,7 +258,7 @@
             (setq d (+ d 8) rem (- rem 8)))
           (loop while (> rem 0) do
             (ww8 d 0)
-            (setq d (+ d 1) rem (- rem 1))))))
+            (setq d (1+ d) rem (1- rem))))))
   nil)
 
 (defun alloc-copy (to from n)
@@ -282,7 +282,7 @@
             (setq dp (+ dp 8) sp (+ sp 8) rem (- rem 8)))
           (loop while (> rem 0) do
             (span-write 8 dp (span-read 8 sp))
-            (setq dp (+ dp 1) sp (+ sp 1) rem (- rem 1))))
+            (setq dp (1+ dp) sp (1+ sp) rem (1- rem))))
         (let ((d to) (s from))
           (declare (type (unsigned-byte 64) d s))
           (loop while (>= rem 32) do
@@ -296,7 +296,7 @@
             (setq d (+ d 8) s (+ s 8) rem (- rem 8)))
           (loop while (> rem 0) do
             (ww8 d (wr8 s))
-            (setq d (+ d 1) s (+ s 1) rem (- rem 1))))))
+            (setq d (1+ d) s (1+ s) rem (1- rem))))))
   nil)
 
 (defun alloc-resize (p size)
@@ -314,7 +314,7 @@
 
 (defun pow2-p (a)
   (declare (type (unsigned-byte 64) a))
-  (and (/= a 0) (= (logand a (- a 1)) 0)))
+  (and (/= a 0) (= (logand a (1- a)) 0)))
 
 ;; the free of P: a live block back, a foreign one to the function's own code
 (defun alloc-free-or-own (cpu p)
@@ -406,18 +406,18 @@
   :family alloc :ret :addr :args ((s :addr))
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
-    (loop while (/= (wr8 (+ s n)) 0) do (setq n (+ n 1)))
-    (let ((p (alloc-take (+ n 1) 16 0)))
+    (loop while (/= (wr8 (+ s n)) 0) do (setq n (1+ n)))
+    (let ((p (alloc-take (1+ n) 16 0)))
       (declare (type (unsigned-byte 64) p))
-      (when (/= p 0) (alloc-copy p s (+ n 1)))
+      (when (/= p 0) (alloc-copy p s (1+ n)))
       p)))
 
 (defhook alloc-strndup "strndup"
   :family alloc :ret :addr :args ((s :addr) (max :u64))
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
-    (loop while (and (< n max) (/= (wr8 (+ s n)) 0)) do (setq n (+ n 1)))
-    (let ((p (alloc-take (+ n 1) 16 0)))
+    (loop while (and (< n max) (/= (wr8 (+ s n)) 0)) do (setq n (1+ n)))
+    (let ((p (alloc-take (1+ n) 16 0)))
       (declare (type (unsigned-byte 64) p))
       (when (/= p 0) (alloc-copy p s n) (ww8 (+ p n) 0))
       p)))
@@ -560,7 +560,7 @@
   (let ((h #xCBF29CE484222325) (n 0))
     (declare (type (unsigned-byte 64) h n))
     (loop while (and (< n 256) (/= (wr8 (+ a n)) 0))
-          do (setq h (wrap 64 (* (logxor h (wr8 (+ a n))) #x100000001B3)) n (+ n 1)))
+          do (setq h (wrap 64 (* (logxor h (wr8 (+ a n))) #x100000001B3)) n (1+ n)))
     (setq *alloc-sym-len* n)
     h))
 
@@ -693,7 +693,7 @@
         (cond ((= (logand w #x7C000000) #x14000000) ; b, bl
                (let ((to (alloc-branch-to a w 0 26)) (link (logbitp 31 w)))
                  (declare (type (unsigned-byte 64) to))
-                 (cond ((alloc-calls-delete-p to) (setq deletes (+ deletes 1)))
+                 (cond ((alloc-calls-delete-p to) (setq deletes (1+ deletes)))
                        ((or link (<= to a)) (return-from alloc-vector-shape nil))
                        ((> to furthest) (setq furthest to)))
                  (unless link (setq ends 1))))
@@ -773,17 +773,17 @@
                (setq followed 1 pc (alloc-branch-to pc w 0 26) *alloc-made-known* 0 step nil))
               ((= (logand w #xFE000000) #xD6000000) ; br, blr, ret
                (if (and (= (logand (ash w -21) 15) 2) (= n 0) (> np 0))
-                   (progn (setq np (- np 1) pc (aref *alloc-pending* np) step nil))
+                   (progn (setq np (1- np) pc (aref *alloc-pending* np) step nil))
                    (return)))
               ((= (logand w #xFC000000) #x94000000) ; bl
                (return)))
         (when step
           (cond ((or (= (logand w #x7E000000) #x34000000) (= (logand w #xFF000010) #x54000000))
                  (setf (aref *alloc-pending* np) (alloc-branch-to pc w 5 19))
-                 (setq np (+ np 1)))
+                 (setq np (1+ np)))
                 ((= (logand w #x7E000000) #x36000000)
                  (setf (aref *alloc-pending* np) (alloc-branch-to pc w 5 14))
-                 (setq np (+ np 1))))
+                 (setq np (1+ np))))
           ;; lookup_step
           (let* ((rn (ldb (byte 5 5) w)) (rk (ldb (byte 5 16) w)) (to (alloc-written-mask w))
                  (hit (and (= (logand w #xFFE00C00) #xF8600800) (logbitp rk l-offset)))
@@ -801,11 +801,11 @@
           (let ((a (alloc-made-step pc w)) (k 0))
             (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) k))
             (when (/= a 0)
-              (loop while (and (< k n) (/= (aref *alloc-sigs* (+ sig-off k)) a)) do (setq k (+ k 1)))
+              (loop while (and (< k n) (/= (aref *alloc-sigs* (+ sig-off k)) a)) do (setq k (1+ k)))
               (when (and (= k n) (< n +alloc-copy-loads+))
                 (setf (aref *alloc-sigs* (+ sig-off n)) a)
-                (setq n (+ n 1)))))
-          (setq pc (+ pc 4) i (+ i 1)))))
+                (setq n (1+ n)))))
+          (setq pc (+ pc 4) i (1+ i)))))
     (when (= *alloc-del-end* 0) (setq *alloc-del-end* pc))
     n))
 
@@ -824,7 +824,7 @@
         (when (/= a 0)
           (let ((k 0))
             (declare (type (unsigned-byte 32) k))
-            (loop while (and (< k n) (/= (aref *alloc-sigs* (+ sig-off k)) a)) do (setq k (+ k 1)))
+            (loop while (and (< k n) (/= (aref *alloc-sigs* (+ sig-off k)) a)) do (setq k (1+ k)))
             (when (< k n)
               (setf (aref *alloc-seen* k) at)
               (let ((all 1))
@@ -842,7 +842,7 @@
                         (setq skipped 1)))
                     (when (= skipped 0)
                       (when (= count 0) (setq *alloc-copy-first* pc))
-                      (setq count (+ count 1))))))))))
+                      (setq count (1+ count))))))))))
       (setq pc (+ pc 4)))
     count))
 
@@ -913,7 +913,7 @@
       (setf (aref *alloc-val-obj* (+ vbase i)) 0
             (aref *alloc-val-tbl* (+ vbase i)) 0
             (aref *alloc-val-ask* (+ vbase i)) 0))
-    (dotimes (k 31) (setf (aref *alloc-val-reg* (+ rbase k)) (+ k 1)))
+    (dotimes (k 31) (setf (aref *alloc-val-reg* (+ rbase k)) (1+ k)))
     (setf (aref *alloc-val-reg* (+ rbase 31)) 0)
     (setq *alloc-walk-furthest* addr)
     (loop while (and (< a end) (alloc-in-module-p a 4)) do
@@ -936,13 +936,13 @@
             (when (and (or (< to addr) (>= to end)) (> depth 0)
                        (or (= by-block 0) (= (aref *alloc-val-reg* rbase) 1))
                        (alloc-in-module-p to 4))
-              (let ((hit (alloc-object-call-impl to 0 by-block (- depth 1))))
+              (let ((hit (alloc-object-call-impl to 0 by-block (1- depth))))
                 (setq *alloc-walk-furthest* saved-furthest)
                 (when hit (return-from alloc-object-call-impl t))))))
         (cond ((or (= (logand w #xFC000000) #x94000000) (and (>= b 0) (/= (logand (ash w -21) 1) 0)))
                (let ((given 0) (nv (if (< made +alloc-walk-values+) made 0)))
                  (declare (type (unsigned-byte 8) given) (type (unsigned-byte 32) nv))
-                 (when (< made +alloc-walk-values+) (setq made (+ made 1)))
+                 (when (< made +alloc-walk-values+) (setq made (1+ made)))
                  (loop for r from 1 below 8 do
                    (when (= (aref *alloc-val-reg* (+ rbase r)) 1) (setq given 1)))
                  (dotimes (r 19) (setf (aref *alloc-val-reg* (+ rbase r)) 0))
@@ -958,7 +958,7 @@
                (let ((base (aref *alloc-val-reg* (+ rbase n)))
                      (to (if (< made +alloc-walk-values+) made 0)))
                  (declare (type (unsigned-byte 32) base to))
-                 (when (< made +alloc-walk-values+) (setq made (+ made 1)))
+                 (when (< made +alloc-walk-values+) (setq made (1+ made)))
                  (setf (aref *alloc-val-obj* (+ vbase to)) (if (= imm 0) base 0)
                        (aref *alloc-val-tbl* (+ vbase to))
                        (if (and (/= base 0) (/= (aref *alloc-val-obj* (+ vbase base)) 0)) base 0)
@@ -968,7 +968,7 @@
                  (when (logbitp r gone)
                    (let ((nv (if (< made +alloc-walk-values+) made 0)))
                      (declare (type (unsigned-byte 32) nv))
-                     (when (< made +alloc-walk-values+) (setq made (+ made 1)))
+                     (when (< made +alloc-walk-values+) (setq made (1+ made)))
                      (setf (aref *alloc-val-reg* (+ rbase r)) nv))))))
         (when (or (>= made +alloc-walk-values+) (alloc-walk-ends-p w a end b))
           (return)))
@@ -1041,14 +1041,14 @@
                 (cond ((and (>= kind 1) (<= kind 17))
                        (when (/= ssz 0)
                          (setf (aref *alloc-skip-lo* nskip) a (aref *alloc-skip-hi* nskip) (+ a ssz))
-                         (setq nskip (+ nskip 1))))
+                         (setq nskip (1+ nskip))))
                       ((and (>= kind 20) (<= kind 31))
                        (let* ((off (* nsig +alloc-copy-loads+))
                               (n (alloc-delete-loads a off))
                               (hi (if (> *alloc-del-end* (+ a ssz)) *alloc-del-end* (+ a ssz))))
                          (declare (type (unsigned-byte 32) off n) (type (unsigned-byte 64) hi))
                          (setf (aref *alloc-skip-lo* nskip) a (aref *alloc-skip-hi* nskip) hi)
-                         (setq nskip (+ nskip 1))
+                         (setq nskip (1+ nskip))
                          (when (and (/= *alloc-del-lookup* 0) (>= n 2) (< nsig 12))
                            (let ((dup nil))
                              (dotimes (k nsig)
@@ -1056,7 +1056,7 @@
                                  (setq dup t) (return)))
                              (unless dup
                                (setf (aref *alloc-nloads* nsig) n)
-                               (setq nsig (+ nsig 1)))))))))))))
+                               (setq nsig (1+ nsig)))))))))))))
       (let ((tlo (+ base (aref *mod-text* mod-idx)))
             (thi (+ base (aref *mod-text* mod-idx) (aref *mod-text-size* mod-idx))))
         (declare (type (unsigned-byte 64) tlo thi))

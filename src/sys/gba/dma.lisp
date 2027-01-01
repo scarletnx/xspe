@@ -75,7 +75,7 @@
       (let* ((from-cart (if (>= s #x08000000) 1 0)) (to-cart (if (>= d #x08000000) 1 0))
              (read-seq (if (and (= first 1) (= from-cart 1)) 0 1))
              (write-seq (if (and (= first 1) (= to-cart 1) (= from-cart 0)) 0 1))
-             (from (logand s (lognot (- step 1)))) (to (logand d (lognot (- step 1)))))
+             (from (logand s (lognot (1- step)))) (to (logand d (lognot (1- step)))))
         (declare (type u8 from-cart to-cart read-seq write-seq) (type u32 from to))
         (when (or (= from-cart 1) (= to-cart 1))
           (setq first 0)

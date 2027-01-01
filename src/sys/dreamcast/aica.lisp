@@ -392,7 +392,7 @@
                    (let ((b (mem-read 8 (+ +aica-ram+ (logand (+ sa (ash pos -1)) #x001FFFFF)))))
                      (declare (type u8 b))
                      (adpcm-decode aica (if (logbitp 0 pos) (ash b -4) b) last step)
-                     (setq pos (+ pos 1))))
+                     (setq pos (1+ pos))))
                  (setf (aref *aica-adpcm-pos* ch) pos
                        (aref *aica-adpcm-last* ch) last
                        (aref *aica-adpcm-step* ch) step)
@@ -469,13 +469,13 @@
   (:branch (:while (< val tgt))
            (:set (aref *aica-feg-val* ch) (min tgt (+ val step)))
            (:while (and (= (aref *aica-feg-val* ch) tgt) (< st 2)))
-           (:set (aref *aica-feg-state* ch) (+ st 1)))
+           (:set (aref *aica-feg-state* ch) (1+ st)))
   (:branch (:while (> val tgt))
            (:set (aref *aica-feg-val* ch) (max tgt (- val step)))
            (:while (and (= (aref *aica-feg-val* ch) tgt) (< st 2)))
-           (:set (aref *aica-feg-state* ch) (+ st 1)))
+           (:set (aref *aica-feg-state* ch) (1+ st)))
   (:branch (:while (and (= val tgt) (< st 2)))
-           (:set (aref *aica-feg-state* ch) (+ st 1))))
+           (:set (aref *aica-feg-state* ch) (1+ st))))
 
 (defvoices aica-filter-envelope (aica-feg) :args ((ch u32)))
 
@@ -524,7 +524,7 @@
          (exp 0))
     (declare (type u32 sign exp) (type s32 v mag))
     (loop while (and (< exp 3) (= (logand mag #x400000) 0)) do
-      (setq mag (ash mag 1) exp (+ exp 1)))
+      (setq mag (ash mag 1) exp (1+ exp)))
     (let* ((sh (- 11 exp))
            (mant (logand (ash v (- sh)) #xFFF)))
       (declare (type s32 sh) (type u32 mant))
@@ -563,7 +563,7 @@
     (dotimes (step 128)
       (let* ((mi (ash step 2))
              (w0 (aref *aica-dsp-mpro* mi))
-             (w1 (aref *aica-dsp-mpro* (+ mi 1)))
+             (w1 (aref *aica-dsp-mpro* (1+ mi)))
              (w2 (aref *aica-dsp-mpro* (+ mi 2)))
              (w3 (aref *aica-dsp-mpro* (+ mi 3))))
         (declare (type u32 mi w0 w1 w2 w3))
@@ -650,7 +650,7 @@
                                   (aica-dsp-unpack16 raw))))
                     (declare (type u16 raw) (type s32 val))
                     (setf (aref *aica-dsp-mems* iwa) val)))))))))
-    (setq *aica-dsp-mdec* (logand (- mdec 1) #xFFFF)))
+    (setq *aica-dsp-mdec* (logand (1- mdec) #xFFFF)))
   nil)
 
 ;;; ---------------------------------------------------------------------------

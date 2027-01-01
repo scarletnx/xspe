@@ -99,19 +99,19 @@
       (setf (aref *jni-ref-kind* i) kind
             (aref *jni-ref-ptr* i) ptr
             (aref *jni-ref-len* i) len)
-      (return-from jni-alloc-ref (+ i 1)))))
+      (return-from jni-alloc-ref (1+ i)))))
 
 (defun jni-ref-valid-p (ref want-kind)
   (declare (type u64 ref) (type u8 want-kind))
   (and (>= ref 1) (<= ref +jni-max-refs+)
-       (= (aref *jni-ref-kind* (wrap 32 (- ref 1))) want-kind)))
+       (= (aref *jni-ref-kind* (wrap 32 (1- ref))) want-kind)))
 
 (defun jni-new-string-utf (utf-va)
   "JNI NewStringUTF(env, utf) -> jstring handle (or 0 on OOM/NULL)."
   (declare (type u64 utf-va))
   (when (= utf-va 0) (return-from jni-new-string-utf 0))
   (let* ((len (wrap 32 (min (wmem-cstr-len utf-va) 4095)))
-         (buf (android-malloc (+ len 1))))
+         (buf (android-malloc (1+ len))))
     (declare (type u32 len) (type u64 buf))
     (when (= buf 0) (return-from jni-new-string-utf 0))
     (dotimes (i len)
@@ -134,7 +134,7 @@
 (defun jni-get-int-region (arr start len dst-va)
   (declare (type u64 arr start len dst-va))
   (when (and (jni-ref-valid-p arr +jni-ref-intarray+) (/= dst-va 0))
-    (let* ((slot (wrap 32 (- arr 1)))
+    (let* ((slot (wrap 32 (1- arr)))
            (base (aref *jni-ref-ptr* slot))
            (alen (aref *jni-ref-len* slot)))
       (declare (type u32 slot alen) (type u64 base))
@@ -148,7 +148,7 @@
 (defun jni-set-int-region (arr start len src-va)
   (declare (type u64 arr start len src-va))
   (when (and (jni-ref-valid-p arr +jni-ref-intarray+) (/= src-va 0))
-    (let* ((slot (wrap 32 (- arr 1)))
+    (let* ((slot (wrap 32 (1- arr)))
            (base (aref *jni-ref-ptr* slot))
            (alen (aref *jni-ref-len* slot)))
       (declare (type u32 slot alen) (type u64 base))

@@ -152,7 +152,7 @@
 (defun bsd-obj-freed (o)
   (declare (type (unsigned-byte 32) o))
   (dotimes (i bsd-slots)
-    (when (= (aref *bsd-owner* i) (+ o 1)) (bsd-release i)))
+    (when (= (aref *bsd-owner* i) (1+ o)) (bsd-release i)))
   (bsd-wake)
   nil)
 
@@ -164,7 +164,7 @@
   (if (or (< fd 0) (>= fd bsd-max-fd))
       bsd-slots
       (dotimes (i bsd-slots bsd-slots)
-        (when (and (= (aref *bsd-owner* i) (+ self 1)) (= (aref *bsd-fd* i) fd)) (return i)))))
+        (when (and (= (aref *bsd-owner* i) (1+ self)) (= (aref *bsd-fd* i) fd)) (return i)))))
 
 (defun bsd-find-socket (fd)
   "the network state's socket id of open bsd descriptor FD, or +net-fail+ when no open session holds FD"
@@ -195,7 +195,7 @@
           (unless shared (net-close id))
           (ipc-say 1 "bsd: no free descriptor")
           (- bsd-emfile))
-        (progn (setf (aref *bsd-owner* s) (+ self 1) (aref *bsd-fd* s) fd (aref *bsd-sock* s) id)
+        (progn (setf (aref *bsd-owner* s) (1+ self) (aref *bsd-fd* s) fd (aref *bsd-sock* s) id)
                fd))))
 
 (defun bsd-net (v)
@@ -271,7 +271,7 @@
   (net-addr-none)
   (if (or (= a 0) (< n 8))
       (- bsd-einval)
-      (let ((fam (wr8 (+ a 1))) (port (bsd-be (+ a 2) 2)))
+      (let ((fam (wr8 (1+ a))) (port (bsd-be (+ a 2) 2)))
         (declare (type (unsigned-byte 32) fam port))
         (cond ((or (= fam 0) (= fam bsd-af-inet)) (net-addr-v4 (bsd-be (+ a 4) 4) port) 0)
               ((and (= fam bsd-af-inet6) (>= n 24))
@@ -291,7 +291,7 @@
         (declare (type (unsigned-byte 32) top b))
         (dotimes (i 28) (mem-write 8 (+ b i) 0))
         (mem-write 8 b full)
-        (mem-write 8 (+ b 1) (if v6 bsd-af-inet6 bsd-af-inet))
+        (mem-write 8 (1+ b) (if v6 bsd-af-inet6 bsd-af-inet))
         (mem-write 8 (+ b 2) (ldb (byte 8 8) *net-port*))
         (mem-write 8 (+ b 3) (ldb (byte 8 0) *net-port*))
         (if v6
@@ -312,7 +312,7 @@
   (let ((i 0))
     (declare (type (unsigned-byte 32) i))
     (loop while (<= (+ i 8) n) do (mem-write 64 (+ flat i) (wr64 (+ a i)) :le) (setq i (+ i 8)))
-    (loop while (< i n) do (mem-write 8 (+ flat i) (wr8 (+ a i))) (setq i (+ i 1))))
+    (loop while (< i n) do (mem-write 8 (+ flat i) (wr8 (+ a i))) (setq i (1+ i))))
   nil)
 
 (defun bsd-from-flat (a flat n)
@@ -321,7 +321,7 @@
   (let ((i 0))
     (declare (type (unsigned-byte 32) i))
     (loop while (<= (+ i 8) n) do (ww64 (+ a i) (mem-read 64 (+ flat i) :le)) (setq i (+ i 8)))
-    (loop while (< i n) do (ww8 (+ a i) (mem-read 8 (+ flat i))) (setq i (+ i 1))))
+    (loop while (< i n) do (ww8 (+ a i) (mem-read 8 (+ flat i))) (setq i (1+ i))))
   nil)
 
 (declaim (type (unsigned-byte 64) *bsd-addr-len*))
@@ -566,7 +566,7 @@
                             ((= (aref *net-poll-id* i) +net-sockets+) (setq bad 1) +net-pollnval+)
                             (t (bsd-poll-out (aref *net-poll-got* i) want)))))
             (declare (type (signed-byte 32) fd) (type (unsigned-byte 32) want rev))
-            (unless (= rev 0) (setq n (+ n 1)))
+            (unless (= rev 0) (setq n (1+ n)))
             (when (/= oa 0)
               (ww32 (+ oa (* 8 i)) (wrap 32 fd))
               (ww32 (+ oa (* 8 i) 4) (logior want (ash rev 16))))))
@@ -623,12 +623,12 @@
                                                             ((= j 1) (logior +net-pollout+ +net-pollhup+ +net-pollerr+))
                                                             (t +net-pollpri+)))
                                        0))
-                          (setq n (+ n 1))
+                          (setq n (1+ n))
                           (let ((a (aref outs (* 2 j))) (size (aref outs (+ 1 (* 2 j)))))
                             (declare (type (unsigned-byte 64) a size))
                             (when (and (/= a 0) (< (ash fd -3) size))
                               (ww8 (+ a (ash fd -3)) (logior (wr8 (+ a (ash fd -3))) (ash 1 (logand fd 7)))))))))
-                    (setq k (+ k 1)))))
+                    (setq k (1+ k)))))
               (bsd-poll-wait n (if (/= (wr8 (+ tv 16)) 0)
                                    #xFFFFFFFFFFFFFFFF
                                    (+ (* 1000000 (wr64 tv)) (wr64 (+ tv 8))))))))))

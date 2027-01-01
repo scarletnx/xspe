@@ -207,7 +207,7 @@
                      (logior (ash frac (- c)) (if (= (ldb (byte c 0) frac) 0) 0 1))))
               (code (ash g -3)))
          (declare (type (unsigned-byte 64) frac g) (type (signed-byte 32) x c code))
-         (when (or (> (logand g 7) 4) (and (= (logand g 7) 4) (logbitp 0 code))) (setq code (+ code 1)))
+         (when (or (> (logand g 7) 4) (and (= (logand g 7) 4) (logbitp 0 code))) (setq code (1+ code)))
          (when (>= x -7) (setq code (+ code (* (+ x 8) 8) -8)))
          (cond ((or (> x 7) (> code #x7F)) (if (/= sat 0) (logior s #x7F) #x80))
                ((= code 0) 0)

@@ -155,7 +155,7 @@
 (defun ro-session (self pid)
   "the commands' check: the process's id, and its registered session -> the result"
   (declare (type (unsigned-byte 32) self) (type (unsigned-byte 64) pid))
-  (if (and (= pid +process-id+) (= *ro-owner* (+ self 1))) rc-ok rc-ro-invalid-process))
+  (if (and (= pid +process-id+) (= *ro-owner* (1+ self))) rc-ok rc-ro-invalid-process))
 
 (defun ro-kind (self)
   "the NRR kind of SELF's session: 1 (JitPlugin) for ro:1, 0 (User) for ldr:ro"
@@ -349,7 +349,7 @@
               (say 0 "nx: ldr:ro: the module table is full (" (udec +max-modules+)
                    " rows): an NRO loads with no row, and a trace names no address in it")))
           (setf (aref *nro-base* k) v (aref *nro-src* k) src (aref *nro-size* k) size (aref *nro-bss* k) bss
-                (aref *nro-bss-size* k) bss-size (aref *nro-row* k) (if (< row 0) 0 (wrap 32 (+ row 1))))
+                (aref *nro-bss-size* k) bss-size (aref *nro-row* k) (if (< row 0) 0 (wrap 32 (1+ row))))
           (setq *ro-loaded* v)
           (say 1 "nx: ldr:ro: an NRO of " (hex size 1) " bytes and a BSS of " (hex bss-size 1) " at " (hex v 10))
           rc-ok))))
@@ -409,7 +409,7 @@
   :handles ((process copy))
   (cond ((or (not (info-process-handle-p process)) (/= pid +process-id+)) rc-ro-invalid-process)
         ((/= *ro-owner* 0) rc-ro-invalid-session)
-        (t (setq *ro-owner* (+ self 1)) rc-ok)))
+        (t (setq *ro-owner* (1+ self)) rc-ok)))
 
 (defipc-command "nn::ro::detail::IRoInterface" 10 "RegisterProcessModuleInfo"
   :args ((pid pid) (nrr-address u64) (nrr-size u64))
@@ -423,7 +423,7 @@
 (defun ldr-obj-freed (o)
   "the process's session goes: its NROs and NRRs go with it"
   (declare (type (unsigned-byte 32) o))
-  (when (= *ro-owner* (+ o 1))
+  (when (= *ro-owner* (1+ o))
     (dotimes (k ro-nro-max) (unless (= (aref *nro-base* k) 0) (ro-nro-drop k)))
     (dotimes (k ro-nrr-max) (unless (= (aref *nrr-map* k) 0) (ro-nrr-drop k)))
     (setq *ro-owner* 0))

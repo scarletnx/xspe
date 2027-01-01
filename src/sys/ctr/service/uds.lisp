@@ -122,7 +122,7 @@
 (defun uds-static-in (word)
   "the address of the static buffer whose descriptor is word WORD of the request, 0 when it is none"
   (declare (type u32 word))
-  (if (= (logand (in word) #xF) 2) (in (+ word 1)) 0))
+  (if (= (logand (in word) #xF) 2) (in (1+ word)) 0))
 
 (defun uds-connected-p () (or (= *uds-status* 6) (= *uds-status* 9)))
 
@@ -181,7 +181,7 @@
           (t (guest-zero net #x108)
              (guest-move net src n)
              ;; the host's address: 02:53 and the console's IPv4 address, the loopback's [SCARLETNX]
-             (wr8 net 2) (wr8 (+ net 1) #x53) (wr8 (+ net 2) #x7F) (wr8 (+ net 3) 0) (wr8 (+ net 4) 0) (wr8 (+ net 5) 1)
+             (wr8 net 2) (wr8 (1+ net) #x53) (wr8 (+ net 2) #x7F) (wr8 (+ net 3) 0) (wr8 (+ net 4) 0) (wr8 (+ net 5) 1)
              (when (= (rd8 (+ net 6)) 0) (wr8 (+ net 6) 11))
              (wr8 (+ net 12) #x00) (wr8 (+ net 13) #x1F) (wr8 (+ net 14) #x32) (wr8 (+ net 15) #x15)
              (wr8 (+ net 28) 1)
@@ -288,7 +288,7 @@
     (cond ((not (uds-connected-p)) (ipc-error +uds-not-connected+))
           ((or (= node 0) (= node *uds-own*)
                (and (/= node #xFFFF) (not (logbitp 1 flags))
-                    (or (> node 16) (not (logbitp (- node 1) *uds-mask*)))))
+                    (or (> node 16) (not (logbitp (1- node) *uds-mask*)))))
            (ipc-error +uds-not-found+))
           ((> size #x5C6) (ipc-error +uds-too-large+))
           (t (setq *uds-sent* (+ *uds-sent* 1)) (uds-reply 1 0))))
@@ -336,7 +336,7 @@
              (#x0B (uds-reply 13 0) (uds-status-out))
              (#x0D (let ((node (logand (in 1) #xFFFF)))     ; GetNodeInformation(the node)
                      (declare (type u32 node))
-                     (if (and (>= node 1) (<= node 16) (logbitp (- node 1) *uds-mask*))
+                     (if (and (>= node 1) (<= node 16) (logbitp (1- node) *uds-mask*))
                          (progn (uds-reply 11 0) (guest-move (+ *cb* 8) *uds-area* 40))
                          (ipc-error +uds-not-found+))))
              (#x0E (ipc-error +uds-no-beacon+))                ; DecryptBeaconData: no beacon came

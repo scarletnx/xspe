@@ -36,7 +36,7 @@
   (:feature :iq2000)
   (:asm rt lo16 base)
   (let ((addr (logandc2 (iq-ea base lo16) 3)))
-    (iq-set-gr (logand (+ rt 1) 31) (mem 32 addr))
+    (iq-set-gr (logand (1+ rt) 31) (mem 32 addr))
     (iq-set-gr rt (mem 32 (logand (+ addr 4) #xFFFFFFFF)))))
 
 (defiq sdw (:i 56 base rt lo16)
@@ -44,4 +44,4 @@
   (:asm rt lo16 base)
   (let ((addr (logandc2 (iq-ea base lo16) 3)))
     (set-mem 32 (logand (+ addr 4) #xFFFFFFFF) (iq-gr rt))
-    (set-mem 32 addr (iq-gr (logand (+ rt 1) 31)))))
+    (set-mem 32 addr (iq-gr (logand (1+ rt) 31)))))

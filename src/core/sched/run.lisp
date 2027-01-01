@@ -155,10 +155,10 @@
       (if (os-call-p slot)
           (let ((r 0))
             (setq *sched-in* sched-in-call r (os-call slot))
-            (unless (= r 0) (setq *sched-stop* r *sched-stop-slot* (+ slot 1))))
+            (unless (= r 0) (setq *sched-stop* r *sched-stop-slot* (1+ slot))))
           (progn
             (setq *sched-in* sched-in-code ran (os-step slot (- budget n)))
-            (when (os-fault-p slot) (setq *sched-stop* sched-stop-exception *sched-stop-slot* (+ slot 1)))))
+            (when (os-fault-p slot) (setq *sched-stop* sched-stop-exception *sched-stop-slot* (1+ slot)))))
       (setq n (+ n ran) *sched-steps* (wrap 64 (+ *sched-steps* ran))))
     (setq *sched-in* sched-in-none)
     n))

@@ -48,7 +48,7 @@
         (progn
           (setf (aref (r700-stk-kind st) sp) +r700-stk-branch+
                 (aref (r700-stk-active st) sp) (r700-active st)
-                (r700-sp st) (+ sp 1))
+                (r700-sp st) (1+ sp))
           1))))
 
 (defun r700-stk-push-loop (st)
@@ -66,7 +66,7 @@
                 (aref (r700-stk-loop-step st) sp) (r700-cur-loop-step st)
                 (aref (r700-stk-flags st) sp) (logior (r700-cur-loop-dx10 st)
                                                       (ash (r700-cur-loop-has-al st) 1))
-                (r700-sp st) (+ sp 1))
+                (r700-sp st) (1+ sp))
           1))))
 
 (defun r700-stk-push-call (st ret-pc)
@@ -82,7 +82,7 @@
                 (aref (r700-stk-ret-pc st) sp) ret-pc
                 (aref (r700-stk-call-depth st) sp) (r700-call-depth st)
                 (aref (r700-stk-flags st) sp) (r700-in-fs st)
-                (r700-sp st) (+ sp 1))
+                (r700-sp st) (1+ sp))
           1))))
 
 (defun r700-stk-pop-n (st count)
@@ -92,7 +92,7 @@
     (let ((sp (r700-sp st)))
       (declare (type u32 sp))
       (when (= sp 0) (return-from r700-stk-pop-n 0))
-      (let ((top (- sp 1)))
+      (let ((top (1- sp)))
         (declare (type u32 top))
         (setf (r700-active st) (aref (r700-stk-active st) top)
               (aref (r700-stk-kind st) top) +r700-stk-empty+
@@ -118,7 +118,7 @@
     (declare (type u32 sp))
     (if (= sp 0)
         +r700-active+
-        (aref (r700-stk-active st) (- sp 1)))))
+        (aref (r700-stk-active st) (1- sp)))))
 
 (defun r700-do-else-invert (st)
   "Invert active <-> inactive-branch if the lane was active as of the last surviving PUSH."
@@ -175,7 +175,7 @@
                   (declare (type u32 off))
                   (setf (r700-exp-pix-mask st) (logior (r700-exp-pix-mask st) (ash 1 slot)))
                   (when (/= sx 7) (setf (aref arr off) (r700-exp-swizzle-elem st gpr sx)))
-                  (when (/= sy 7) (setf (aref arr (+ off 1)) (r700-exp-swizzle-elem st gpr sy)))
+                  (when (/= sy 7) (setf (aref arr (1+ off)) (r700-exp-swizzle-elem st gpr sy)))
                   (when (/= sz 7) (setf (aref arr (+ off 2)) (r700-exp-swizzle-elem st gpr sz)))
                   (when (/= sw 7) (setf (aref arr (+ off 3)) (r700-exp-swizzle-elem st gpr sw)))))
                ((= slot 61)
@@ -191,7 +191,7 @@
                  (declare (type u32 pos off))
                  (setf (r700-exp-pos-mask st) (logior (r700-exp-pos-mask st) (ash 1 pos)))
                  (when (/= sx 7) (setf (aref arr off) (r700-exp-swizzle-elem st gpr sx)))
-                 (when (/= sy 7) (setf (aref arr (+ off 1)) (r700-exp-swizzle-elem st gpr sy)))
+                 (when (/= sy 7) (setf (aref arr (1+ off)) (r700-exp-swizzle-elem st gpr sy)))
                  (when (/= sz 7) (setf (aref arr (+ off 2)) (r700-exp-swizzle-elem st gpr sz)))
                  (when (/= sw 7) (setf (aref arr (+ off 3)) (r700-exp-swizzle-elem st gpr sw))))))
             ;; EXPORT_PARAM (2): PARAM0..31 (array_base 0..31)
@@ -202,7 +202,7 @@
                  (setf (r700-exp-param-mask st)
                        (wrap 32 (logior (r700-exp-param-mask st) (ash 1 slot))))
                  (when (/= sx 7) (setf (aref arr off) (r700-exp-swizzle-elem st gpr sx)))
-                 (when (/= sy 7) (setf (aref arr (+ off 1)) (r700-exp-swizzle-elem st gpr sy)))
+                 (when (/= sy 7) (setf (aref arr (1+ off)) (r700-exp-swizzle-elem st gpr sy)))
                  (when (/= sz 7) (setf (aref arr (+ off 2)) (r700-exp-swizzle-elem st gpr sz)))
                  (when (/= sw 7) (setf (aref arr (+ off 3)) (r700-exp-swizzle-elem st gpr sw)))))))))))
   nil)
@@ -256,14 +256,14 @@
          (dw (* pc 2))
          (plen (r700-prog-len st)))
     (declare (type u32 pc dw plen))
-    (when (>= (+ dw 1) plen)
+    (when (>= (1+ dw) plen)
       (r700-fault st 0 0)
       (return-from r700-step +r700-status-fault+))
     (let* ((prog (r700-prog st))
            (w0 (aref prog dw))
-           (w1 (aref prog (+ dw 1)))
+           (w1 (aref prog (1+ dw)))
            (kind (r700-cf-kind w1))
-           (next-pc (+ pc 1))
+           (next-pc (1+ pc))
            (eop 0))
       (declare (type u32 w0 w1 next-pc) (type s32 kind) (type u8 eop))
       (setf (r700-steps st) (+ (r700-steps st) 1))
@@ -391,7 +391,7 @@
                       (declare (type u32 sp))
                       (if (= sp 0)
                           (r700-fault st w0 w1)
-                          (let ((top (- sp 1)))
+                          (let ((top (1- sp)))
                             (declare (type u32 top))
                             (setf (r700-active st) (aref (r700-stk-active st) top)
                                   (r700-al st) (aref (r700-stk-al st) top)
@@ -485,9 +485,9 @@
              (20                                         ; CF_INST_RETURN
               (let ((sp (r700-sp st)))
                 (declare (type u32 sp))
-                (if (or (= sp 0) (/= (aref (r700-stk-kind st) (- sp 1)) +r700-stk-call+))
+                (if (or (= sp 0) (/= (aref (r700-stk-kind st) (1- sp)) +r700-stk-call+))
                     (r700-fault st w0 w1)
-                    (let ((top (- sp 1)))
+                    (let ((top (1- sp)))
                       (declare (type u32 top))
                       (setq next-pc (aref (r700-stk-ret-pc st) top))
                       (setf (r700-active st) (aref (r700-stk-active st) top)

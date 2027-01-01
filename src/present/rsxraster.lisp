@@ -417,7 +417,7 @@
               (host-newline)
               (setq n 0))
             (return))
-          (setq n (+ (* 10 n) (- b 48)) k (+ k 1))))
+          (setq n (+ (* 10 n) (- b 48)) k (1+ k))))
       (setq *rsxr-refuse-nth* n)))
   nil)
 
@@ -920,7 +920,7 @@
            (let ((m (mod i (* 2 d))))
              (declare (type s32 m))
              (wrap 32 (if (< m d) m (- (* 2 d) 1 m)))))
-          (t (wrap 32 (max 0 (min (- d 1) i)))))))
+          (t (wrap 32 (max 0 (min (1- d) i)))))))
 
 (defun rsxr-ref-byte (n)
   "a texel's byte as the texture unit gives it: the half nearest to N / 255 (SHADE-TEXEL)"
@@ -1200,10 +1200,10 @@
       (let ((vo (rsxr-vp-out-of-slot s)))
         (declare (type u32 vo))
         (setq vp-outs (logior vp-outs (ash 1 vo))
-              in-mask (logior in-mask (ash 1 (+ 1 s)))
+              in-mask (logior in-mask (ash 1 (1+ s)))
               out-mask (logior out-mask (ash 1 (rsxr-vp-outmask-bit s))))
         (dotimes (c 4)
-          (setq st (grv "output" st (grv "input" :imm (+ (* 4 (+ 1 s)) c)) :imm (+ (* 4 vo) c))))))
+          (setq st (grv "output" st (grv "input" :imm (+ (* 4 (1+ s)) c)) :imm (+ (* 4 vo) c))))))
     (grv-root st)
     (let ((ni (isel::grvrsx-vp-compile 0 vp-outs)))
       (declare (type u32 ni))
@@ -1229,7 +1229,7 @@
         (declare (type u32 idx))
         (when (= idx #xFFFFFFFF) (return-from rsxr-fp-lookup #xFFFFFFFF))
         (when (= (aref *rsxr-p-hash* idx) h) (return-from rsxr-fp-lookup idx))
-        (setq b (logand (+ b 1) (- +rsxr-p-ht+ 1)))))
+        (setq b (logand (1+ b) (- +rsxr-p-ht+ 1)))))
     #xFFFFFFFF))
 
 (defun rsxr-fp-insert (h idx)
@@ -1240,7 +1240,7 @@
       (when (= (aref *rsxr-p-ht* b) #xFFFFFFFF)
         (setf (aref *rsxr-p-ht* b) idx)
         (return-from rsxr-fp-insert nil))
-      (setq b (logand (+ b 1) (- +rsxr-p-ht+ 1)))))
+      (setq b (logand (1+ b) (- +rsxr-p-ht+ 1)))))
   nil)
 
 (defun rsxr-remap-fp-inputs ()
@@ -1421,7 +1421,7 @@
     (dotimes (i npix)
       (let* ((at (+ base (* 4 i)))
              (r (sw-unorm-int (aref *sw-color* at) 8))
-             (g (sw-unorm-int (aref *sw-color* (+ at 1)) 8))
+             (g (sw-unorm-int (aref *sw-color* (1+ at)) 8))
              (b (sw-unorm-int (aref *sw-color* (+ at 2)) 8))
              (a (sw-unorm-int (aref *sw-color* (+ at 3)) 8))
              (argb (logior (ash a 24) (ash r 16) (ash g 8) b)))
@@ -1500,7 +1500,7 @@
                            (at (+ base (* 4 (+ p0 k)))))
                       (declare (type u32 px at))
                       (setf (aref *sw-color* at)       (/ (float (ldb (byte 8 16) px) 1.0) 255.0)
-                            (aref *sw-color* (+ at 1)) (/ (float (ldb (byte 8 8) px) 1.0) 255.0)
+                            (aref *sw-color* (1+ at)) (/ (float (ldb (byte 8 8) px) 1.0) 255.0)
                             (aref *sw-color* (+ at 2)) (/ (float (ldb (byte 8 0) px) 1.0) 255.0)
                             (aref *sw-color* (+ at 3)) (/ (float (ldb (byte 8 24) px) 1.0) 255.0))))
                   (incf row rh)))))
@@ -1514,7 +1514,7 @@
                (at (+ base (* 4 i))))
           (declare (type u32 px at))
           (setf (aref *sw-color* at)       (/ (float (ldb (byte 8 16) px) 1.0) 255.0)
-                (aref *sw-color* (+ at 1)) (/ (float (ldb (byte 8 8) px) 1.0) 255.0)
+                (aref *sw-color* (1+ at)) (/ (float (ldb (byte 8 8) px) 1.0) 255.0)
                 (aref *sw-color* (+ at 2)) (/ (float (ldb (byte 8 0) px) 1.0) 255.0)
                 (aref *sw-color* (+ at 3)) (/ (float (ldb (byte 8 24) px) 1.0) 255.0)))))
     (setq *rsxr-readbacks* (wrap 32 (+ *rsxr-readbacks* 1))
@@ -1678,11 +1678,11 @@
             (declare (type u32 eo el))
             (cond
               ((= (+ eo el) a)
-               (setq a eo sz (+ sz el) n (- n 1) merged 1)
+               (setq a eo sz (+ sz el) n (1- n) merged 1)
                (when (< i n)
                  (setf (aref foff i) (aref foff n) (aref flen i) (aref flen n))))
               ((= (+ a sz) eo)
-               (setq sz (+ sz el) n (- n 1) merged 1)
+               (setq sz (+ sz el) n (1- n) merged 1)
                (when (< i n)
                  (setf (aref foff i) (aref foff n) (aref flen i) (aref flen n))))
               (t (incf i)))))))
@@ -1698,7 +1698,7 @@
                 (loop while (< i n) do
                   (if (= (+ (aref foff i) (aref flen i)) next)
                       (progn
-                        (setq next (aref foff i) n (- n 1) pulled 1)
+                        (setq next (aref foff i) n (1- n) pulled 1)
                         (when (< i n)
                           (setf (aref foff i) (aref foff n) (aref flen i) (aref flen n))))
                       (incf i)))))))
@@ -1733,7 +1733,7 @@
         (declare (type u32 out rem))
         (if (= rem 0)
             (progn
-              (setq n (- n 1))
+              (setq n (1- n))
               (when (< best n)
                 (setf (aref foff best) (aref foff n) (aref flen best) (aref flen n)))
               (if (= depth 0) (setq *rsxr-sf-nfree* n) (setq *rsxr-df-nfree* n)))
@@ -2204,7 +2204,7 @@
     ;; Pack assembled triangle vertices into IO vertex buffer ([+RSXR-VTX-IO+, VTX-LIM)) in batched chunks
     ;; and append <=255-vertex DRAW_ARRAYS packets into *RSXR-FIFO* without stalling per draw.
     (let* ((nvary (aref *rsxr-p-nvary* prog))
-           (stride (* 16 (+ 1 nvary)))
+           (stride (* 16 (1+ nvary)))
            (vtx-lim (min *rsxr-io-len* +rsxr-rb-io+))
            (io-room (if (> vtx-lim +rsxr-vtx-io+) (- vtx-lim +rsxr-vtx-io+) 0))
            (max-tris (floor io-room (* 3 stride))))
@@ -2667,7 +2667,7 @@
   (when (= *rsxr-pr-batch-n* 0) (return-from rsxr-pr-emit-batch nil))
   (let* ((fp *rsxr-pr-b-fp*)
          (nvary *rsxr-pr-b-nvary*)
-         (stride (* 16 (+ 1 nvary)))
+         (stride (* 16 (1+ nvary)))
          (vp-base (* nvary 2048))
          (vp-nw (aref *rsxr-vp-nwords* nvary))
          (vcount *rsxr-pr-batch-n*))
@@ -3208,7 +3208,7 @@
           (declare (type u32 c cend))
           (loop while (<= c cend) do
             (setq xmask (logior xmask (ash 1 (logand c 15)))
-                  c (+ c 1)))))
+                  c (1+ c)))))
     (logior (if top xmask 0) (if bot (ash xmask 16) 0))))
 
 (defun present-raster-upload (x y w h at)
@@ -3410,7 +3410,7 @@
       (rsxr-io-write32 (+ at 68) (f32-bits u-inv))
       (rsxr-io-write32 (+ at 72) (f32-bits v-per))
       (rsxr-io-write32 (+ at 76) (f32-bits v-inv)))
-    (setq *rsxr-pr-vtx-pos* (+ at (* 16 (+ 1 nvary)))
+    (setq *rsxr-pr-vtx-pos* (+ at (* 16 (1+ nvary)))
           *rsxr-pr-batch-n* (+ *rsxr-pr-batch-n* 1)))
   nil)
 
@@ -3423,7 +3423,7 @@
   (let* ((nverts (cond ((= kind 1) 3)
                        ((= kind 2) (if (= tri-mask 3) 6 3))
                        (t 6)))
-         (vbytes (* nverts 16 (+ 1 nvary))))
+         (vbytes (* nverts 16 (1+ nvary))))
     (declare (type u32 nverts vbytes))
     ;; Flush active batch when pipeline/state changes or DRAW_ARRAYS packet (255 verts) fills
     (when (and (> *rsxr-pr-batch-n* 0)
@@ -3562,8 +3562,8 @@
            (scw (max 0 (min (- 1024 scx) (gfx-ref g scissor 0 width))))
            (sch (max 0 (min (- 512 scy) (gfx-ref g scissor 0 height))))
            ;; Rectangles exclude their bottom-right corner (x1, y1); polygons/lines include up to xmax/ymax
-           (bx1 (if (= kind 4) xmax (+ xmax 1)))
-           (by1 (if (= kind 4) ymax (+ ymax 1)))
+           (bx1 (if (= kind 4) xmax (1+ xmax)))
+           (by1 (if (= kind 4) ymax (1+ ymax)))
            (x0 (max xmin scx)) (y0 (max ymin scy))
            (x1 (min bx1 (+ scx scw))) (y1 (min by1 (+ scy sch))))
       (declare (type s32 scx scy scw sch bx1 by1 x0 y0 x1 y1))
@@ -3639,9 +3639,9 @@
                         draw-cx0 (if (> (+ cx cn) 1024) 0 cx)
                         draw-cy0 cy
                         draw-cx1 (if (> (+ cx cn) 1024) 1024 (+ cx cn))
-                        draw-cy1 (min 512 (+ cy 1))))
+                        draw-cy1 (min 512 (1+ cy))))
                 ;; Refuse CLUT self-overlap (PS1 snapshots CLUT before drawing, while RSX samples live color VRAM)
-                (when (= (rsxr-pr-rect-overlaps-p x0 y0 x1 y1 cx cy (+ cx cn) (+ cy 1)) 1)
+                (when (= (rsxr-pr-rect-overlaps-p x0 y0 x1 y1 cx cy (+ cx cn) (1+ cy)) 1)
                   (return-from present-raster-draw (rsxr-pr-refuse)))
                 ;; Sync GPU-drawn color pixels into raw VRAM only if this 4/8-bit page overlaps GPU draws
                 (when (and (= *rsxr-pr-raw-dirty* 1)
@@ -3655,7 +3655,7 @@
                                                          px py (+ px pw) (+ py 256)) 1)
                              (and (> cn 0)
                                   (= (rsxr-pr-rect-overlaps-p *rsxr-pr-bx0* *rsxr-pr-by0* *rsxr-pr-bx1* *rsxr-pr-by1*
-                                                              cx cy (+ cx cn) (+ cy 1)) 1))))
+                                                              cx cy (+ cx cn) (1+ cy)) 1))))
                 (rsxr-pr-emit-batch)
                 (setq isa.rsx:*rsx-hd-tex-dirty* 1)))))
         ;; Decode semi-transparency combine mode -> blend scale & RSX ROP factors

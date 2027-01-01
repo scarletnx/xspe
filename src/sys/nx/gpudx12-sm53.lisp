@@ -49,7 +49,7 @@
                                (isel::mxdxil-out-reg x)) 0)
          0
          (progn (unless (= a 0) (mx-load-shader-part a code ent end 0 0 half))
-                (mx-load-shader-part b code ent end k (* k half) half) (setf (isel::mxdxil-parts x) (+ k 1)) 1))
+                (mx-load-shader-part b code ent end k (* k half) half) (setf (isel::mxdxil-parts x) (1+ k)) 1))
      (if (or (/= (mx-sph4-read b *mx-dx12-sph4-b*) 0) (/= (mx-load-code128 b code (* k half) half) 0)
              (and (= a 0) (= (isel::mxdxil-setup-sph4 x *mx-dx12-sph4-b* stage 1) 0))
              (and (/= a 0) (or (/= (mx-sph4-read a *mx-dx12-sph4-a*) 0) (/= (mx-load-code128 a code 0 half) 0)
@@ -219,7 +219,7 @@
                     (setf (isel::mxdxil-why x) 254)))))))
     (let* ((pl (aref (isel::mxdxil-part-last x) 0))
            (wb (if (or (= h 0) (= pl 0)) (min 256 (max 16 (* 2 loaded)))
-                   (min 16384 (* (isel::mx-dx12-sm53 2 4) (+ pl 1)))))
+                   (min 16384 (* (isel::mx-dx12-sm53 2 4) (1+ pl)))))
            (idx (present:present-dx12gfx-store-prog
                  code 0 stage key (mxgfx-program-hash code wb 0 0)
                  h (logior (logand (isel::mxdxil-bank-mask x) #x3FFFF)

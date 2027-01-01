@@ -70,7 +70,7 @@
             (when (= (cdc16-stop cpu) +stop-run+)
               (let* ((p (insn-pc))
                      (w1 (word p))
-                     (w2 (word (+ p 1)))
+                     (w2 (word (1+ p)))
                      (insn (logior (ash (the (unsigned-byte 48) w1) 32)
                                    (ash (the (unsigned-byte 48) w2) 16)
                                    (word (+ p 2)))))
@@ -91,7 +91,7 @@
             (let ((at (+ #x100 (* 4 (logand line 15)))))
               (set-word-raw at (logior (ash (cdc16-ovf cpu) 15) (wrap 15 (cdc16-pc cpu))))
               (setf (cdc16-ovf cpu) 0 (cdc16-ien cpu) 0 (cdc16-ienp cpu) 0
-                    (cdc16-pc cpu) (+ at 1) (cdc16-npc cpu) (+ at 1))))
+                    (cdc16-pc cpu) (1+ at) (cdc16-npc cpu) (1+ at))))
           nil)
         (defun ,(cdc16-sym isa "RUN") (cpu stop max)
           "steps until P is STOP, a stop, a refusal or MAX steps -> the steps"
@@ -103,7 +103,7 @@
                         (/= (cdc16-stop cpu) +stop-run+) (>= n max))
                 (return n))
               (,(cdc16-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))
+              (setq n (1+ n)))))
         (defun ,(cdc16-sym isa "STEP-SYS") (cpu)
           "System-mode step: polls 16-level IRQ controller, fetches via page MMU, enforces jump-to-protected check."
           (declare (type cdc16 cpu))
@@ -114,7 +114,7 @@
             (with-isa (,isa)
               (let* ((p (insn-pc))
                      (w1 (cdc16-sys-read cpu p))
-                     (w2 (cdc16-sys-read cpu (+ p 1)))
+                     (w2 (cdc16-sys-read cpu (1+ p)))
                      (insn (logior (ash (the (unsigned-byte 48) w1) 32)
                                    (ash (the (unsigned-byte 48) w2) 16)
                                    (cdc16-sys-read cpu (+ p 2)))))
@@ -141,7 +141,7 @@
                         (/= (cdc16-stop cpu) +stop-run+) (>= n max))
                 (return n))
               (,(cdc16-sym isa "STEP-SYS") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 (defmacro define-cdc16-cpus ()
   `(progn ,@(loop for m in (cdc16-models) append (cdc16-cpu-forms m))))

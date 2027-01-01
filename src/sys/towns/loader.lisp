@@ -21,12 +21,12 @@
 
 (defun stg-u16 (base off)
   (declare (type u32 base off))
-  (logior (stg-u8 base off) (ash (stg-u8 base (+ off 1)) 8)))
+  (logior (stg-u8 base off) (ash (stg-u8 base (1+ off)) 8)))
 
 (defun stg-u32 (base off)
   (declare (type u32 base off))
   (logior (stg-u8 base off)
-          (ash (stg-u8 base (+ off 1)) 8)
+          (ash (stg-u8 base (1+ off)) 8)
           (ash (stg-u8 base (+ off 2)) 16)
           (ash (stg-u8 base (+ off 3)) 24)))
 
@@ -39,7 +39,7 @@
          (hdr-paras (stg-u16 base 8))
          (hdr-size (* hdr-paras 16))
          (file-end (if (= pages 0) len
-                       (if (= rem-bytes 0) (* pages 512) (+ (* (- pages 1) 512) rem-bytes))))
+                       (if (= rem-bytes 0) (* pages 512) (+ (* (1- pages) 512) rem-bytes))))
          (img-end (min len file-end))
          (esp (stg-u32 base #x10))
          (eip (stg-u32 base #x14))

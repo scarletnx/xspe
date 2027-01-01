@@ -56,8 +56,8 @@
 
 (defun dx12-stream-ensure-binding (slot g)
   (declare (type u32 slot) (type core:gfx g))
-  (when (>= (+ slot 1) (core:gfx-ref g vertex-binding count))
-    (setf (core:gfx-ref g vertex-binding count) (+ slot 1)))
+  (when (>= (1+ slot) (core:gfx-ref g vertex-binding count))
+    (setf (core:gfx-ref g vertex-binding count) (1+ slot)))
   0)
 
 (defun dx12-stream-create-pipeline (desc &optional (s *dx12-stream*))
@@ -119,8 +119,8 @@
                   (core:gfx-ref g vertex-attribute i format) (dx12-read a "Dx12InputElementDesc" e :format)
                   (core:gfx-ref g vertex-attribute i offset) (dx12-read a "Dx12InputElementDesc" e :aligned-byte-offset))
             (dx12-stream-ensure-binding slot g))))
-      (setf (dxs-pipe-count s) (+ idx 1))
-      (+ idx 1))))
+      (setf (dxs-pipe-count s) (1+ idx))
+      (1+ idx))))
 
 (define-gfx-pipeline-copy-fn dx12-stream-apply-pipeline-gfx
   :doc "Copy baked graphics pipeline fields from SRC PSO into DST core:gfx.")
@@ -129,7 +129,7 @@
   (declare (type u32 pso) (type dx12-stream s))
   (when (and (> pso 0) (<= pso (dxs-pipe-count s)))
     (let ((dst (dxs-gfx s)))
-      (dx12-stream-apply-pipeline-gfx (aref (dxs-pipes s) (- pso 1)) dst)
+      (dx12-stream-apply-pipeline-gfx (aref (dxs-pipes s) (1- pso)) dst)
       (setf (core:gfx-pipeline-handle dst) pso (dxs-current-pso s) pso (dxs-pso-dirty s) 1)))
   0)
 

@@ -44,7 +44,7 @@
    the half is not seen [ACCURACYCOIN \"NMI at VBlank end\": enabled on the cycle VBlank ends, the NMI comes when
    the flag clears on the cycle's last master clock, not when it clears a dot earlier]"
   (declare (type u8 after))
-  (master-step (- after 1))
+  (master-step (1- after))
   (when (and (= *nmi-line* 1) (= *nmi-seen* 0)) (setf (m6502-nmi *cpu*) 1))
   (setq *nmi-seen* *nmi-line*)
   ;; the IRQ line's level, taken at the same point: an MMC3 IRQ raised by a dot on the cycle's last master clock is
@@ -208,7 +208,7 @@
                  (read-cycle a)
                  (setq due 0))
           (progn (write-cycle #x2004 (dma-read-cycle (logior (ash *dma-page* 8) i) a))
-                 (setq i (+ i 1)))))
+                 (setq i (1+ i)))))
     ;; one due at the end goes on past it
     (when (and (= due 0) (dmc-due-p)) (setq due (max *dmc-dma-at* (+ *cycles* 1))))
     (when (/= due 0) (dmc-finish a due)))

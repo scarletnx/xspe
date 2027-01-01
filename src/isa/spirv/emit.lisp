@@ -74,7 +74,7 @@
                         (declare (type (unsigned-byte 32) i))
                         (if (< i ,cap)
                             (progn (setf (aref (,arr m) i) word)
-                                   (setf (,n m) (+ i 1)))
+                                   (setf (,n m) (1+ i)))
                             (setf (spvm-overflow m) 1)))
                       nil)))
                *spv-sections*)))

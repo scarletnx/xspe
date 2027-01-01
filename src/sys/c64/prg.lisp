@@ -20,24 +20,24 @@
           (let ((b (mem-read 8 (+ +ram+ (logand (+ load-addr pos) #xFFFF)))))
             (declare (type u8 b))
             (cond ((= b #x9E)           ; BASIC SYS token
-                   (setq found 1 pos (+ pos 1))
+                   (setq found 1 pos (1+ pos))
                    (return))
                   ((= b 0) (return))
-                  (t (setq pos (+ pos 1))))))
+                  (t (setq pos (1+ pos))))))
         (if (= found 0)
             0
             (progn
               ;; Skip spaces after SYS token
               (loop while (and (< pos limit)
                                (= (mem-read 8 (+ +ram+ (logand (+ load-addr pos) #xFFFF))) #x20))
-                    do (setq pos (+ pos 1)))
+                    do (setq pos (1+ pos)))
               (let ((digits 0))
                 (declare (type u8 digits))
                 (loop while (< pos limit) do
                   (let ((b (mem-read 8 (+ +ram+ (logand (+ load-addr pos) #xFFFF)))))
                     (declare (type u8 b))
                     (if (and (>= b #x30) (<= b #x39))
-                        (setq val (+ (* val 10) (- b #x30)) digits 1 pos (+ pos 1))
+                        (setq val (+ (* val 10) (- b #x30)) digits 1 pos (1+ pos))
                         (return))))
                 (if (and (= digits 1) (<= val #xFFFF)) val 0)))))))
 
@@ -46,7 +46,7 @@
   (declare (type u32 buf size))
   (if (< size 3)
       (progn (say 0 "c64: PRG file is smaller than 3 bytes") fmt-e-format)
-      (let* ((load-addr (logior (mem-read 8 buf) (ash (mem-read 8 (+ buf 1)) 8)))
+      (let* ((load-addr (logior (mem-read 8 buf) (ash (mem-read 8 (1+ buf)) 8)))
              (len (- size 2)))
         (declare (type u16 load-addr) (type u32 len))
         (if (> (+ load-addr len) #x10000)

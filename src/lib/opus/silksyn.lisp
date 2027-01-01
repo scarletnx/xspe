@@ -43,7 +43,7 @@
       (declare (type (unsigned-byte 32) sum))
       (dotimes (j d)
         (setq sum (wrap 32 (+ sum (* (aref in (- p j)) (aref a (+ a-at j)))))))   ; silk_SMLABB_ovflw
-      (let ((res (sext 32 (- (ash (aref in (+ p 1)) 12) sum))))                   ; silk_SUB32_ovflw
+      (let ((res (sext 32 (- (ash (aref in (1+ p)) 12) sum))))                   ; silk_SUB32_ovflw
         (declare (type (signed-byte 32) res))
         (setf (aref out ix) (sat16 (ash (+ res 2048) -12))))))
   (dotimes (i d) (setf (aref out i) 0)))
@@ -113,7 +113,7 @@
                 (let ((r (fit (signed-byte 32) (+ (aref exc (+ exc-at i)) (fit (signed-byte 32) (ash pred 1))))))
                   (setf (aref res i) r
                         (aref sltp-q15 sltp-at) (fit (signed-byte 32) (ash r 1)))
-                  (setq sltp-at (+ sltp-at 1))))))
+                  (setq sltp-at (1+ sltp-at))))))
           (setq res-from-exc 0))
         ;; 4.2.7.9.2: the LPC synthesis and the gain
         (let ((xq-k (+ xq (* k sub))) (pred0 (ash order -1)))

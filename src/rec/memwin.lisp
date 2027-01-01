@@ -124,7 +124,7 @@
   (rec-guard-miss (rec-emit-code-line-check addr base shift table t1 t2))
   (when (and (> bytes 1) (or (= pre-marked 0) (> bytes pre-marked)))
     (let ((grain (ash 1 shift))
-          (last (- bytes 1))
+          (last (1- bytes))
           (off (ash 1 shift)))
       (declare (type u32 grain last off))
       (loop while (< off last) do
@@ -140,7 +140,7 @@
     (let ((span (if (= store 1) store-span load-span)))
       (declare (type u32 span))
       (when (> span 0)
-        (rec-emit-mask-u32 t1 ea (- span 1))
+        (rec-emit-mask-u32 t1 ea (1- span))
         (rec-guard-miss (rec-emit-cmp-u32-branch t1 (- span bytes) 2)))))
   nil)
 

@@ -204,7 +204,7 @@
      (declare (type u64 len))
      (let ((il (integer-length len)))
        (declare (type u32 il))
-       (if (= il 0) 0 (min (- +gp-hist-buckets+ 1) (- il 1)))))
+       (if (= il 0) 0 (min (- +gp-hist-buckets+ 1) (1- il)))))
 
    (defun gp-flush-state (st)
      "commit any open quiet stretch in ST to its log2 histogram and reset stretch-cur"
@@ -328,7 +328,7 @@
        ;; Prefer staying locked to the active cycle distance MD if it still matches PC.
        (if (and (> md 0) (<= md lim) (= (aref rpc (logand (+ head (- +gp-ring-size+ md)) +gp-ring-mask+)) pc))
            (setq d md
-                 mrun (if (<= mrun +gp-max-loop+) (+ mrun 1) mrun))
+                 mrun (if (<= mrun +gp-max-loop+) (1+ mrun) mrun))
            (progn
              (loop for k from 1 to lim do
                (when (= (aref rpc (logand (+ head (- +gp-ring-size+ k)) +gp-ring-mask+)) pc)
@@ -389,8 +389,8 @@
        (setf (aref rpc head) pc
              (aref rfl head) flags
              (aref ras head) asig
-             (gp-ring-head st) (logand (+ head 1) +gp-ring-mask+)
-             (gp-ring-len st) (if (< rlen +gp-ring-size+) (+ rlen 1) rlen)))
+             (gp-ring-head st) (logand (1+ head) +gp-ring-mask+)
+             (gp-ring-len st) (if (< rlen +gp-ring-size+) (1+ rlen) rlen)))
      nil)
 
    (defun gp-record-halt (st count others-quiet)
@@ -546,7 +546,7 @@
              (when (= best +gp-loop-slots+) (return))
              (setq used (logior used (ash 1 best)))
              (host-write-string "  loop #")
-             (host-write-udec (+ rank 1))
+             (host-write-udec (1+ rank))
              (host-write-string " pc=")
              (host-write-hex (aref lpc best) hex-digits)
              (host-write-string " class=")

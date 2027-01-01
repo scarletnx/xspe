@@ -51,7 +51,7 @@
 (defun mbz-peek32 (addr)
   (declare (type u32 addr))
   (let ((b0 (mblaze-map-peek8 addr))
-        (b1 (mblaze-map-peek8 (wrap 32 (+ addr 1))))
+        (b1 (mblaze-map-peek8 (wrap 32 (1+ addr))))
         (b2 (mblaze-map-peek8 (wrap 32 (+ addr 2))))
         (b3 (mblaze-map-peek8 (wrap 32 (+ addr 3)))))
     (declare (type u8 b0 b1 b2 b3))

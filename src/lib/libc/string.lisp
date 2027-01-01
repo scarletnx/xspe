@@ -13,7 +13,7 @@
     (declare (type libc-size i))
     (loop while (< i n) do
       (set-uc d i (uc s i))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     d))
 
 (deflibc "memccpy" ((d :obj) (s :obj) (c :int) (n :size)) :obj (:clause "7.26.2.2")
@@ -21,8 +21,8 @@
     (declare (type libc-size i) (type libc-uchar stop))
     (loop while (< i n) do
       (set-uc d i (uc s i))
-      (when (= (uc s i) stop) (ret (p+ d (+ i 1))))
-      (setq i (+ i 1)))
+      (when (= (uc s i) stop) (ret (p+ d (1+ i))))
+      (setq i (1+ i)))
     (null-ptr)))
 
 ;; as if the N characters at S went first to an array of their own: from the last down when D begins inside S
@@ -33,11 +33,11 @@
         (progn
           (setq i n)
           (loop while (> i 0) do
-            (setq i (- i 1))
+            (setq i (1- i))
             (set-uc d i (uc s i))))
         (loop while (< i n) do
           (set-uc d i (uc s i))
-          (setq i (+ i 1))))
+          (setq i (1+ i))))
     d))
 
 (deflibc "strcpy" ((d :str) (s :str)) :str (:clause "7.26.2.4")
@@ -45,7 +45,7 @@
     (declare (type libc-size i))
     (loop while (/= (uc s i) 0) do
       (set-uc d i (uc s i))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (set-uc d i 0)
     d))
 
@@ -55,10 +55,10 @@
     (declare (type libc-size i))
     (loop while (and (< i n) (/= (uc s i) 0)) do
       (set-uc d i (uc s i))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (loop while (< i n) do
       (set-uc d i 0)
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     d))
 
 ;;; ---- concatenation (7.26.3) ------------------------------------------------------------------------------------
@@ -73,7 +73,7 @@
     (declare (type libc-str e) (type libc-size i))
     (loop while (and (< i n) (/= (uc s i) 0)) do
       (set-uc e i (uc s i))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (set-uc e i 0)
     d))
 
@@ -86,14 +86,14 @@
       (setq x (uc a i))
       (setq y (uc b i))
       (when (/= x y) (ret (compare-result x y)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     0))
 
 (deflibc "strcmp" ((a :str) (b :str)) :int (:clause "7.26.4.2")
   (let ((i 0) (x (uc a 0)) (y (uc b 0)))
     (declare (type libc-size i) (type libc-uchar x y))
     (loop while (and (/= x 0) (= x y)) do
-      (setq i (+ i 1))
+      (setq i (1+ i))
       (setq x (uc a i))
       (setq y (uc b i)))
     (compare-result x y)))
@@ -110,7 +110,7 @@
       (setq y (uc b i))
       (when (/= x y) (ret (compare-result x y)))
       (when (= x 0) (ret 0))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     0))
 
 ;; the "C" locale transforms nothing. The result is the transformed length; D is written only when it all fits
@@ -127,7 +127,7 @@
     (declare (type libc-size i) (type libc-uchar want))
     (loop while (< i n) do
       (when (= (uc s i) want) (ret (p+ s i)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (null-ptr)))
 
 ;; the terminating null character is part of the string
@@ -136,14 +136,14 @@
     (declare (type libc-size i) (type libc-uchar want))
     (loop while (/= (uc s i) want) do
       (when (= (uc s i) 0) (ret (null-ptr)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (p+ s i)))
 
 (deflibc "strcspn" ((s :str) (set :str)) :size (:clause "7.26.5.4")
   (let ((i 0))
     (declare (type libc-size i))
     (loop while (and (/= (uc s i) 0) (nullp (lc-strchr set (uc s i)))) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))
 
 (deflibc "strpbrk" ((s :str) (set :str)) :str (:clause "7.26.5.5")
@@ -156,14 +156,14 @@
     (declare (type libc-size i) (type libc-uchar want) (type libc-str last))
     (loop while (/= (uc s i) 0) do
       (when (= (uc s i) want) (setq last (p+ s i)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (if (= want 0) (p+ s i) last)))
 
 (deflibc "strspn" ((s :str) (set :str)) :size (:clause "7.26.5.7")
   (let ((i 0))
     (declare (type libc-size i))
     (loop while (and (/= (uc s i) 0) (not (nullp (lc-strchr set (uc s i))))) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))
 
 ;; the first place where NEEDLE's characters, without its null character, are; an empty one is at HAY
@@ -172,7 +172,7 @@
     (declare (type libc-size n i))
     (loop while (/= (lc-strncmp (p+ hay i) needle n) 0) do
       (when (= (uc hay i) 0) (ret (null-ptr)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (p+ hay i)))
 
 ;; one step of strtok and strtok_r: the token from P (not null), the place for the next call stored by the form
@@ -204,7 +204,7 @@
     (declare (type libc-size i) (type libc-uchar value))
     (loop while (< i n) do
       (set-uc s i value)
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     s))
 
 ;; as memset, and the stores are made even where nothing reads them again
@@ -213,12 +213,12 @@
     (declare (type libc-size i) (type libc-uchar value))
     (loop while (< i n) do
       (vset-uc s i value)
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     s))
 
 (deflibc "strlen" ((s :str)) :size (:clause "7.26.6.4")
   (let ((i 0))
     (declare (type libc-size i))
     (loop while (/= (uc s i) 0) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))

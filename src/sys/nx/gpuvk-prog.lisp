@@ -195,7 +195,7 @@
                            (aref *mx-vk-ref-wlo* n) wlo
                            (aref *mx-vk-ref-whi* n) whi
                            (aref *mx-vk-ref-count* n) 1
-                           *mx-vk-ref-n* (+ n 1)))
+                           *mx-vk-ref-n* (1+ n)))
                    (setq *mx-vk-ref-overflow* (+ *mx-vk-ref-overflow* 1))))
              nil)
 
@@ -578,7 +578,7 @@
                              (when (= h 0) (setf (,(slot "WHY") x) 254))))))))
              (let* ((pl (aref (,(slot "PART-LAST") x) 0))
                     (wb (if (or (= h 0) (= pl 0)) (min 256 (max 16 (* 2 loaded)))
-                            (min 16384 (* ,(if sm86 4 2) (+ pl 1)))))
+                            (min 16384 (* ,(if sm86 4 2) (1+ pl)))))
                     (idx (present:progs-store code 0 stage key (mx-program-hash code wb 0 0) code (* 4 wb) h
                                               (logior (logand (,(slot "BANK-MASK") x) #x3FFFF)
                                                       (ash (the (unsigned-byte 64) (logand (,(slot "TEX-USED") x) #xFF)) 18)
@@ -704,7 +704,7 @@
                                   (u (- (integer-length lsb) 1))
                                   (w (present::progs-unit idx u)))
                              (declare (type (unsigned-byte 32) lsb u w))
-                             (setq um (logand um (- um 1)))
+                             (setq um (logand um (1- um)))
                              (setf (gfx-ref *mx-gfx* texture u address) 0)
                              (if (= (mx-vk-unit p ch stage idx u w) 0)
                                  (setq tex-mask (logior tex-mask (ash 1 u)))

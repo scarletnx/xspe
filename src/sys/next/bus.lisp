@@ -41,7 +41,7 @@
 (defun next-peek16 (a)
   (declare (type u32 a))
   (logior (ash (next-map-peek8 a) 8)
-          (next-map-peek8 (wrap 32 (+ a 1)))))
+          (next-map-peek8 (wrap 32 (1+ a)))))
 
 (defun next-peek32 (a)
   (declare (type u32 a))

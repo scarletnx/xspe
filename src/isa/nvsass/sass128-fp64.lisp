@@ -13,11 +13,11 @@
   (sm89-check-reg64 rd)
   (let ((r (sm89-fadd :f64 rnd a64 b64)))
     (set-reg gpr rd (wrap 32 r))
-    (unless (= rd 255) (set-reg gpr (wrap 8 (+ rd 1)) (bit-field r 32 32)))))
+    (unless (= rd 255) (set-reg gpr (wrap 8 (1+ rd)) (bit-field r 32 32)))))
 
 (defmacro defsm89-f64-form (name doc exec-fn extra-args kind &optional reg2)
   "Define a 64-bit binary FP64 instruction form (DADD-* or DSETP-*)."
-  (let* ((a-expr '(sm89-fmod :f64 (f64-pair (reg gpr ra) (reg gpr (wrap 8 (+ ra 1)))) a-abs a-neg))
+  (let* ((a-expr '(sm89-fmod :f64 (f64-pair (reg gpr ra) (reg gpr (wrap 8 (1+ ra)))) a-abs a-neg))
          (b-expr (ecase kind
                    (:reg `(sm89-fmod :f64 (f64-pair (reg gpr ,reg2) (reg gpr (wrap 8 (+ ,reg2 1)))) c-abs c-neg))
                    (:imm '(ash imm 32))
@@ -122,8 +122,8 @@
                 (cond
                   ((= bop 3) (raise :illegal))
                   ((or (= cmp 0) (= cmp 15)) (raise :not-described))
-                  (t (let* ((a (fmod :f64 (f64-pair (reg gpr ra) (reg gpr (if (= ra 255) 255 (wrap 8 (+ ra 1))))) a-abs a-neg))
-                            (b (fmod :f64 (f64-pair (reg gpr rb) (reg gpr (if (= rb 255) 255 (wrap 8 (+ rb 1))))) c-abs c-neg))
+                  (t (let* ((a (fmod :f64 (f64-pair (reg gpr ra) (reg gpr (if (= ra 255) 255 (wrap 8 (1+ ra))))) a-abs a-neg))
+                            (b (fmod :f64 (f64-pair (reg gpr rb) (reg gpr (if (= rb 255) 255 (wrap 8 (1+ rb))))) c-abs c-neg))
                             (c (fcompare-fmt :f64 cmp a b))
                             (pp (pred-at 0 pred-s pred-s-not)))
                        (set-pred pred-d  (pred-combine bop c pp))
@@ -170,7 +170,7 @@
                                      (lo32-p 0)
                                      (t u-q))))
                       (set-reg gpr rd lo)
-                      (when (< rd 254) (set-reg gpr (wrap 8 (+ rd 1)) hi)))))
+                      (when (< rd 254) (set-reg gpr (wrap 8 (1+ rd)) hi)))))
 
               ;; UNVERIFIED: I2F.F32.U64 non-register and signed forms refused per Sail;
               ;; normalized via 32-bit MSB + IEEE-754 rounding so all 4 rounding modes lower to SPIR-V integer tiles.

@@ -224,7 +224,7 @@
 (defun png-span (size start step)
   "the columns (rows) of a pass that starts at START and steps by STEP"
   (declare (type u32 size) (type u8 start step))
-  (if (> size start) (floor (+ (- size start) (- step 1)) step) 0))
+  (if (> size start) (floor (+ (- size start) (1- step)) step) 0))
 
 (defun png-row-bytes (w)
   "the bytes of a row of W pixels, its filter byte not counted"
@@ -300,10 +300,10 @@
          (setq i (+ i 4)))
        (loop while (< i rb) do
          (mem-write 8 (+ x i) (logand (+ (mem-read 8 (+ x i)) (mem-read 8 (- (+ x i) 4))) #xFF))
-         (setq i (+ i 1)))))
+         (setq i (1+ i)))))
     ((= fb 3)
      (let ((a0 (mem-read 8 x))
-           (a1 (mem-read 8 (+ x 1)))
+           (a1 (mem-read 8 (1+ x)))
            (a2 (mem-read 8 (+ x 2)))
            (i 3))
        (declare (type u32 a0 a1 a2 i))
@@ -317,13 +317,13 @@
          (setq i (+ i 3)))
        (loop while (< i rb) do
          (mem-write 8 (+ x i) (logand (+ (mem-read 8 (+ x i)) (mem-read 8 (- (+ x i) 3))) #xFF))
-         (setq i (+ i 1)))))
+         (setq i (1+ i)))))
     (t
      (let ((i fb))
        (declare (type u32 i))
        (loop while (< i rb) do
          (mem-write 8 (+ x i) (logand (+ (mem-read 8 (+ x i)) (mem-read 8 (- (+ x i) fb))) #xFF))
-         (setq i (+ i 1))))))
+         (setq i (1+ i))))))
   nil)
 
 (defun png-unfilter-up (x prev rb)
@@ -343,7 +343,7 @@
       (setq i (+ i 8)))
     (loop while (< i rb) do
       (mem-write 8 (+ x i) (logand (+ (mem-read 8 (+ x i)) (mem-read 8 (+ prev i))) #xFF))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   nil)
 
 (defun png-unfilter-avg (x prev rb fb)
@@ -355,7 +355,7 @@
       (loop while (< i rb) do
         (mem-write 8 (+ x i)
                    (logand (+ (mem-read 8 (+ x i)) (ash (mem-read 8 (- (+ x i) fb)) -1)) #xFF))
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     (return-from png-unfilter-avg nil))
   (let ((head (min rb fb)))
     (declare (type u32 head))
@@ -387,10 +387,10 @@
                     (logand (+ (mem-read 8 (+ x i))
                                (ash (+ (mem-read 8 (- (+ x i) 4)) (mem-read 8 (+ prev i))) -1))
                             #xFF))
-         (setq i (+ i 1)))))
+         (setq i (1+ i)))))
     ((= fb 3)
      (let ((a0 (mem-read 8 x))
-           (a1 (mem-read 8 (+ x 1)))
+           (a1 (mem-read 8 (1+ x)))
            (a2 (mem-read 8 (+ x 2)))
            (i 3))
        (declare (type u32 a0 a1 a2 i))
@@ -407,7 +407,7 @@
                     (logand (+ (mem-read 8 (+ x i))
                                (ash (+ (mem-read 8 (- (+ x i) 3)) (mem-read 8 (+ prev i))) -1))
                             #xFF))
-         (setq i (+ i 1)))))
+         (setq i (1+ i)))))
     (t
      (let ((i fb))
        (declare (type u32 i))
@@ -416,7 +416,7 @@
                     (logand (+ (mem-read 8 (+ x i))
                                (ash (+ (mem-read 8 (- (+ x i) fb)) (mem-read 8 (+ prev i))) -1))
                             #xFF))
-         (setq i (+ i 1))))))
+         (setq i (1+ i))))))
   nil)
 
 (defun png-unfilter-paeth (x prev rb fb)
@@ -465,10 +465,10 @@
                                           (mem-read 8 (+ prev i))
                                           (mem-read 8 (- (+ prev i) 4))))
                             #xFF))
-         (setq i (+ i 1)))))
+         (setq i (1+ i)))))
     ((= fb 3)
-     (let ((a0 (mem-read 8 x)) (a1 (mem-read 8 (+ x 1))) (a2 (mem-read 8 (+ x 2)))
-           (c0 (mem-read 8 prev)) (c1 (mem-read 8 (+ prev 1))) (c2 (mem-read 8 (+ prev 2)))
+     (let ((a0 (mem-read 8 x)) (a1 (mem-read 8 (1+ x))) (a2 (mem-read 8 (+ x 2)))
+           (c0 (mem-read 8 prev)) (c1 (mem-read 8 (1+ prev))) (c2 (mem-read 8 (+ prev 2)))
            (i 3))
        (declare (type u8 a0 a1 a2 c0 c1 c2) (type u32 i))
        (loop while (<= (+ i 3) rb) do
@@ -491,7 +491,7 @@
                                           (mem-read 8 (+ prev i))
                                           (mem-read 8 (- (+ prev i) 3))))
                             #xFF))
-         (setq i (+ i 1)))))
+         (setq i (1+ i)))))
     (t
      (let ((i fb))
        (declare (type u32 i))
@@ -502,7 +502,7 @@
                                           (mem-read 8 (+ prev i))
                                           (mem-read 8 (- (+ prev i) fb))))
                             #xFF))
-         (setq i (+ i 1))))))
+         (setq i (1+ i))))))
   nil)
 
 (defun png-unfilter (row prev rb fb)
@@ -510,7 +510,7 @@
    place; PREV is the previous row's first byte, 0 for the first row; FB the
    bytes of a pixel (at least 1) -> the filter type, 5 or more not one"
   (declare (type u32 row prev rb) (type u8 fb))
-  (let ((f (mem-read 8 row)) (x (+ row 1)))
+  (let ((f (mem-read 8 row)) (x (1+ row)))
     (declare (type u8 f) (type u32 x))
     (case f
       (0 nil)
@@ -552,7 +552,7 @@
                      0 255)))
          (logior (ash (png-level r) 24) (ash (png-level g) 16) (ash (png-level b) 8) a)))
     (3 (let* ((x (png-sample d i 0)) (e (+ *png-plte* (* 3 x))))
-         (logior (ash (mem-read 8 e) 24) (ash (mem-read 8 (+ e 1)) 16) (ash (mem-read 8 (+ e 2)) 8)
+         (logior (ash (mem-read 8 e) 24) (ash (mem-read 8 (1+ e)) 16) (ash (mem-read 8 (+ e 2)) 8)
                  (if (< x *png-trns-n*) (mem-read 8 (+ *png-trns* x)) 255))))
     (4 (let ((l (png-level (png-sample d i 0))))
          (logior (* l #x01010100) (png-level (png-sample d i 1)))))
@@ -611,10 +611,10 @@
                   (png-fail fmt-e-format "row " (udec j) " has filter type " (udec f) ", not 0 to 4")))
               (when (> f 4)
                 (return-from png-decode
-                  (png-fail fmt-e-format "row " (udec j) " of Adam7 pass " (udec (+ p 1)) " has filter type "
+                  (png-fail fmt-e-format "row " (udec j) " of Adam7 pass " (udec (1+ p)) " has filter type "
                             (udec f) ", not 0 to 4")))
               (let ((out (+ dst (* (if (= flip 1) (- *png-height* 1 y) y) pitch)))
-                    (src-row (+ row 1)))
+                    (src-row (1+ row)))
                 (declare (type u32 out src-row))
                 (cond
                   ;; Fast path: non-interlaced 8-bit RGBA (ctype 6)
@@ -659,7 +659,7 @@
                          (dotimes (i w)
                            (mem-write 32 di
                                       (logior (ash (mem-read 8 si) 24)
-                                              (ash (mem-read 8 (+ si 1)) 16)
+                                              (ash (mem-read 8 (1+ si)) 16)
                                               (ash (mem-read 8 (+ si 2)) 8)
                                               a))
                            (setq si (+ si 3) di (+ di 4)))
@@ -669,7 +669,7 @@
                              (mem-write 32 di
                                         (logior a24
                                                 (ash (mem-read 8 si) 16)
-                                                (ash (mem-read 8 (+ si 1)) 8)
+                                                (ash (mem-read 8 (1+ si)) 8)
                                                 (mem-read 8 (+ si 2))))
                              (setq si (+ si 3) di (+ di 4)))))))
                   ;; General path (interlaced Adam7, sub-8-bit, 16-bit, palette, grey, tRNS)
@@ -684,5 +684,5 @@
                               (x (+ (png-x0 p) (* i (png-dx p)))))
                          (mem-write 32 (+ out (* 4 x))
                                     (if (= argb 1) (logior (ash (logand c #xFF) 24) (ash c -8)) c))))))))
-              (setq prev (+ row 1) row (+ row 1 rb))))))))
+              (setq prev (1+ row) row (+ row 1 rb))))))))
   fmt-ok)

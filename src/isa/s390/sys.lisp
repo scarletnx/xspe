@@ -43,7 +43,7 @@
       (set-reg ar r (mem 32 addr))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 (defs390 stam (:since :esa390) (:doc "Store Access Multiple")
   (align-or-spec (ea-bd b1 d1) 3)
@@ -53,7 +53,7 @@
       (set-mem 32 addr (reg ar r))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 (defmacro no-implicit-trace (r v on)
   "the bits ON of control register 12 turn on implicit tracing, whose entries BALR, PC and others would make: refused by name"
@@ -72,7 +72,7 @@
           (set-reg cr r (logior hi v))))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 (defs390 stctl (:since :s370) (:doc "Store Control (32)")
   (privileged)
@@ -83,7 +83,7 @@
       (set-mem 32 addr (wrap 32 (reg cr r)))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 4))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 (defs390 lctlg (:since :zarch) (:doc "Load Control (64)")
   (privileged)
@@ -96,7 +96,7 @@
         (set-reg cr r v))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 8))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 (defs390 stctg (:since :zarch) (:doc "Store Control (64)")
   (privileged)
@@ -107,7 +107,7 @@
       (set-mem 64 addr (reg cr r))
       (setq addr (s390-mask-addr cpu (wrap 64 (+ addr 8))))
       (when (= r r2) (return))
-      (setq r (logand (+ r 1) 15)))))
+      (setq r (logand (1+ r) 15)))))
 
 ;;; ---- Convert to Binary / Convert to Decimal (Packed BCD <-> Binary) --------
 

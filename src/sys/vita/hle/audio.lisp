@@ -79,7 +79,7 @@
 (defun freq-ok (f)
   (declare (type u32 f))
   (or (= f 8000) (= f 11025) (= f 12000) (= f 16000) (= f 22050) (= f 24000) (= f 32000) (= f 44100) (= f 48000)))
-(defun port-of (id) (declare (type u32 id)) (if (and (>= id 1) (<= id 8) (= (aref *ao-open* (- id 1)) 1)) (- id 1) 8))
+(defun port-of (id) (declare (type u32 id)) (if (and (>= id 1) (<= id 8) (= (aref *ao-open* (1- id)) 1)) (1- id) 8))
 
 (defvhle "sceAudioOutOpenPort" :ret :u32 :args ((type :u32) (len :u32) (freq :u32) (mode :u32))
   (cond ((> type 2) +ao-err-invalid-type+)
@@ -95,9 +95,9 @@
                    (setf (aref *ao-open* p) 1 (aref *ao-type* p) type (aref *ao-len* p) len (aref *ao-freq* p) freq
                          (aref *ao-mode* p) mode (aref *ao-vol-l* p) 32768 (aref *ao-vol-r* p) 32768
                          (aref *ao-phase* p) 0 (aref *ao-next* p) 0)
-                   (say 2 "audio: port " (udec (+ p 1)) " type " (udec type) " len " (udec len) " freq " (udec freq)
+                   (say 2 "audio: port " (udec (1+ p)) " type " (udec type) " len " (udec len) " freq " (udec freq)
                         " mode " (udec mode))
-                   (+ p 1)))))))
+                   (1+ p)))))))
 
 (defvhle "sceAudioOutReleasePort" :ret :u32 :args ((id :u32))
   (let ((p (port-of id))) (if (= p 8) +ao-err-invalid-port+ (progn (setf (aref *ao-open* p) 0) 0))))
@@ -114,7 +114,7 @@
       (let ((at (+ start j)))
         ;; a frame not played yet and within the ring
         (when (and (>= at *mix-sent*) (< (- at *mix-sent*) +mix-frames+))
-          (let* ((src (min (- len 1) (floor (* j freq) 48000)))
+          (let* ((src (min (1- len) (floor (* j freq) 48000)))
                  (l (sext 16 (mem-read 16 (+ buf (* src (if (= stereo 1) 4 2))) :le)))
                  (r (if (= stereo 1) (sext 16 (mem-read 16 (+ buf (* src 4) 2) :le)) l))
                  (k (mod at +mix-frames+)))

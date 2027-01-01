@@ -179,23 +179,23 @@
     (declare (type u64 at))
     (when (>= n 4)
       ;; full: the oldest pending goes
-      (dotimes (i 3) (cd-pend-move (+ i 1) i))
+      (dotimes (i 3) (cd-pend-move (1+ i) i))
       (setq n 3))
     (let ((slot n))
       (declare (type u8 slot))
-      (loop while (and (> slot 0) (> (aref *cd-pend-at* (- slot 1)) at)) do
-        (cd-pend-move (- slot 1) slot)
-        (setq slot (- slot 1)))
+      (loop while (and (> slot 0) (> (aref *cd-pend-at* (1- slot)) at)) do
+        (cd-pend-move (1- slot) slot)
+        (setq slot (1- slot)))
       (setf (aref *cd-pend-type* slot) type (aref *cd-pend-cmd* slot) *cd-exec* (aref *cd-pend-len* slot) 0
             (aref *cd-pend-at* slot) at)
-      (setq *cd-npend* (+ n 1))
+      (setq *cd-npend* (1+ n))
       slot)))
 
 (defun cd-push (slot b)
   (declare (type u8 slot) (type u32 b))
   (let ((l (aref *cd-pend-len* slot)))
     (when (< l 16)
-      (setf (aref *cd-pend-bytes* (+ (* 16 slot) l)) (wrap 8 b) (aref *cd-pend-len* slot) (+ l 1))))
+      (setf (aref *cd-pend-bytes* (+ (* 16 slot) l)) (wrap 8 b) (aref *cd-pend-len* slot) (1+ l))))
   nil)
 
 (defun cd-int-stat (type delay)
@@ -218,7 +218,7 @@
     (dotimes (i n)
       (unless (and (= (aref *cd-pend-type* i) type) (= (aref *cd-pend-cmd* i) cmd))
         (unless (= i j) (cd-pend-move i j))
-        (setq j (+ j 1))))
+        (setq j (1+ j))))
     (setq *cd-npend* j)
     (- n j)))
 
@@ -229,7 +229,7 @@
     (setq *cd-if* (logior (logand *cd-if* #x18) (aref *cd-pend-type* 0))
           *cd-rcount* (aref *cd-pend-len* 0) *cd-rpos* 0)
     (dotimes (k 16) (setf (aref *cd-resp* k) (if (< k *cd-rcount*) (aref *cd-pend-bytes* k) 0)))
-    (dotimes (i (- *cd-npend* 1)) (cd-pend-move (+ i 1) i))
+    (dotimes (i (- *cd-npend* 1)) (cd-pend-move (1+ i) i))
     (setq *cd-npend* (- *cd-npend* 1))
     (say 3 "cdrom: INT" (udec (logand *cd-if* 7)) " " (hex (aref *cd-resp* 0) 2) " " (hex (aref *cd-resp* 1) 2)
          " ie " (hex *cd-ie* 2) " at " (udec *now*))
@@ -338,7 +338,7 @@
 ;;; [PSXSPX] "CDROM Controller Command Summary". Without a disc there are only those that need none, and any other is error 80h
 (defcommands cd
   :width 8
-  :items ((k) (if (= k 0) *cd-cmd* (aref *cd-param* (- k 1))))
+  :items ((k) (if (= k 0) *cd-cmd* (aref *cd-param* (1- k))))
   :unknown ((if (= *cdisc-open* 0) (cd-error #x80) (progn (cd-overtake) (cd-error #x40))))
   :doc "the CD-ROM controller's commands, their parameters after them")
 
@@ -484,9 +484,9 @@
                 (cd-push s (cd-stat)) (cd-push s (cdisc-bcd tr)) (cd-push s 1)
                 (cd-push s (cdisc-bcd (cdisc-fad-min rel))) (cd-push s (logior #x80 (cdisc-bcd (cdisc-fad-sec rel))))
                 (cd-push s (cdisc-bcd (cdisc-fad-frame rel))) (cd-push s 0) (cd-push s 0))))
-          (setq *cd-lba* (+ lba 1))
+          (setq *cd-lba* (1+ lba))
           (when (and (logbitp 1 *cd-mode*)
-                     (let ((tr (cd-track-at lba))) (and (< tr *cdisc-tracks*) (>= (+ lba 1) (disc-track-start (+ tr 1))))))
+                     (let ((tr (cd-track-at lba))) (and (< tr *cdisc-tracks*) (>= (1+ lba) (disc-track-start (1+ tr))))))
             ;; AutoPause: INT4 at the end of the track
             (setq *cd-state* 0 *cd-next-sector* ev-never)
             (cd-int-stat 4 0)
@@ -496,7 +496,7 @@
             (cd-int-stat 4 0)
             (return-from cd-sector-event nil)))
         (let ((tr (disc-read-sector lba buf)))
-          (setq *cd-lba* (+ lba 1)
+          (setq *cd-lba* (1+ lba)
                 *cd-last-rt* (if (and (> tr 0) (= (mem-read 8 (+ buf 15)) 2) (logbitp 6 (mem-read 8 (+ buf 18)))) 1 0))
           (case (cd-route (if (and (> tr 0) (= (mem-read 8 (+ buf 15)) 2)) 1 0)
                           (mem-read 8 (+ buf 18)) (mem-read 8 (+ buf 16)) (mem-read 8 (+ buf 17)))
@@ -537,8 +537,8 @@
       0
       (let ((p *cd-data-pos*))
         (if (< p *cd-data-size*)
-            (progn (setq *cd-data-pos* (+ p 1))
-                   (when (= (+ p 1) (if (= *cd-data-size* #x924) #x80C #x800)) (cd-data-taken))
+            (progn (setq *cd-data-pos* (1+ p))
+                   (when (= (1+ p) (if (= *cd-data-size* #x924) #x80C #x800)) (cd-data-taken))
                    (mem-read 8 (+ *cd-data* p)))
             (mem-read 8 (+ *cd-data* (- *cd-data-size* (if (= *cd-data-size* #x800) 8 4))))))))
 

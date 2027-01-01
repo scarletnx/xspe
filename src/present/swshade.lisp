@@ -12,7 +12,7 @@
 ;;;;       *SW-VARYING-INTERP* (a shade-interp code each), *SW-FS-KILLS*, *SW-FS-WRITES-DEPTH*
 ;;;;   (present-sw-vertex gfx w v) vertex V (the vertex number, the vertex offset added) through the
 ;;;;       vertex program on (SW-SHADE W): position to (SW-VS-OUT W 0 c), varying k to (SW-VS-OUT W
-;;;;       (+ k 1) c). SW-FETCH-ATTRS gives the enabled attributes of the abstract state
+;;;;       (1+ k) c). SW-FETCH-ATTRS gives the enabled attributes of the abstract state
 ;;;;   (present-sw-fragment w) -> 1, or 0 (killed): the fragment program on (SW-SHADE W) from the
 ;;;;       interpolated (SW-FS-IN W k c), (SW-FS-X W) ... (SW-FS-FACING W); colour target t to
 ;;;;       (SW-FS-OUT W t c), a depth it writes by SW-FS-SET-DEPTH
@@ -122,9 +122,9 @@
   "say once that texture format CODE is not read here"
   (declare (type u32 code))
   (dotimes (i 8)
-    (when (= (aref *sw-codec-said* i) (+ code 1)) (return))
+    (when (= (aref *sw-codec-said* i) (1+ code)) (return))
     (when (= (aref *sw-codec-said* i) 0)
-      (setf (aref *sw-codec-said* i) (+ code 1))
+      (setf (aref *sw-codec-said* i) (1+ code))
       (host-write-string "present: sw: texture format ") (sw-format-say code) (host-write-string " is not read on the CPU") (host-newline)
       (return)))
   nil)
@@ -369,7 +369,7 @@
                 (aref *sw-va-stride* n) (gs vertex-binding b stride)
                 (aref *sw-va-freq* n) (gs vertex-buffer b frequency)
                 (aref *sw-va-mod* n) (gs vertex-buffer b modulo))
-          (setq n (+ n 1) en (logior en (ash 1 i))))))
+          (setq n (1+ n) en (logior en (ash 1 i))))))
     (setq *sw-va-n* n *sw-va-mask* mask *sw-va-enabled* en))
   nil)
 
@@ -385,7 +385,7 @@
            (ab (* 4 a)))
       (declare (type u8 a) (type u32 f e ea ab) (type (unsigned-byte 128) x))
       (setf (aref (sh-in sh) (+ ab 0)) (ldb (byte 32 96) x)
-            (aref (sh-in sh) (+ ab 1)) (ldb (byte 32 64) x)
+            (aref (sh-in sh) (1+ ab)) (ldb (byte 32 64) x)
             (aref (sh-in sh) (+ ab 2)) (ldb (byte 32 32) x)
             (aref (sh-in sh) (+ ab 3)) (ldb (byte 32 0) x))))
   nil)
@@ -534,8 +534,8 @@
           ((= mode (gfx-code address-mode clamp-to-border)) (if (or (< i 0) (>= i m)) m i))
           ((= mode (gfx-code address-mode mirror-once-clamp-to-border)) (min m (if (< i 0) (- -1 i) i)))
           ((or (= mode (gfx-code address-mode mirror-clamp-to-edge)) (= mode (gfx-code address-mode mirror-once-clamp)))
-           (min (- m 1) (if (< i 0) (- -1 i) i)))
-          (t (min (- m 1) (max 0 i))))))
+           (min (1- m) (if (< i 0) (- -1 i) i)))
+          (t (min (1- m) (max 0 i))))))
 
 ;; the guest's layout: the base level here; a machine's pair defines it again with its levels' places
 (defconstant +sw-no-offset+ #xFFFFFFFFFFFFFFFF)
@@ -555,8 +555,8 @@
         (declare (type u8 codec) (type u32 bytes side bw bh))
         (if (= layout (gfx-code texture-layout morton))
             (* bytes (texfmt-morton-2d (ldb (byte 16 0) x) (ldb (byte 16 0) y)
-                                       (min 16 (integer-length (max 1 (- bw 1))))
-                                       (min 16 (integer-length (max 1 (- bh 1))))))
+                                       (min 16 (integer-length (max 1 (1- bw))))
+                                       (min 16 (integer-length (max 1 (1- bh))))))
             (+ (* y (if (= pitch 0) (* bw bytes) pitch)) (* x bytes))))))
 
 (defun present-sw-texel-offset-3d (format layout width height depth pitch border level levels cube x y z face)
@@ -580,15 +580,15 @@
         (+ (* face face-bytes)
            (if (= layout (gfx-code texture-layout morton))
                (* bytes (texfmt-morton-3d (ldb (byte 16 0) x) (ldb (byte 16 0) y) (ldb (byte 16 0) z)
-                                          (min 16 (integer-length (max 1 (- bw 1))))
-                                          (min 16 (integer-length (max 1 (- bh 1))))
-                                          (min 16 (integer-length (max 1 (- bd 1))))))
+                                          (min 16 (integer-length (max 1 (1- bw))))
+                                          (min 16 (integer-length (max 1 (1- bh))))
+                                          (min 16 (integer-length (max 1 (1- bd))))))
                (+ (* (+ (* z bh) y) row) (* x bytes)))))))
 
 (defun sw-le32 (ea)
   "the little-endian word at guest address EA: a block of the BC codecs is little-endian ([KHDF13])"
   (declare (type u32 ea))
-  (logior (mem-read 8 ea) (ash (mem-read 8 (wrap 32 (+ ea 1))) 8)
+  (logior (mem-read 8 ea) (ash (mem-read 8 (wrap 32 (1+ ea))) 8)
           (ash (mem-read 8 (wrap 32 (+ ea 2))) 16) (ash (mem-read 8 (wrap 32 (+ ea 3))) 24)))
 
 (defun sw-rgba8 (c)
@@ -716,7 +716,7 @@
         (base *sw-bc-top*))
     (declare (type u32 slot base))
     (setq *sw-bc-top* (+ base need)
-          *sw-bc-next-slot* (+ slot 1))
+          *sw-bc-next-slot* (1+ slot))
     (setf (aref *sw-bc-used* slot) 1
           (aref *sw-bc-addr* slot) addr (aref *sw-bc-fmt* slot) fmt
           (aref *sw-bc-layout* slot) layout (aref *sw-bc-w* slot) w
@@ -744,16 +744,16 @@
   (let* ((bw (max 1 (ash (+ w 3) -2)))
          (bh (max 1 (ash (+ h 3) -2)))
          (bbytes (sw-codec-bytes codec))
-         (last-sl (if (> nslices 0) (- nslices 1) 0))
+         (last-sl (if (> nslices 0) (1- nslices) 0))
          (z-last (if (= cube 1) 0 last-sl))
          (fc-last (if (= cube 1) last-sl 0))
          (h0 #xCBF29CE484222325))
     (declare (type u32 bw bh bbytes last-sl z-last) (type u8 fc-last) (type u64 h0))
     (let ((o0 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube 0 0 0 0))
           (o1 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube (ash bw -1) (ash bh -1) 0 0))
-          (o2 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube (- bw 1) (- bh 1) 0 0))
-          (o3 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube 0 (- bh 1) z-last fc-last))
-          (o4 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube (- bw 1) 0 z-last fc-last)))
+          (o2 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube (1- bw) (1- bh) 0 0))
+          (o3 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube 0 (1- bh) z-last fc-last))
+          (o4 (present-sw-texel-offset-3d fmt layout w h ld pitch edge 0 levels cube (1- bw) 0 z-last fc-last)))
       (declare (type u64 o0 o1 o2 o3 o4))
       (setq h0 (sw-bc-fnv-block h0 (wrap 32 (+ addr (if (= o0 +sw-no-offset+) 0 o0))) bbytes))
       (setq h0 (sw-bc-fnv-block h0 (wrap 32 (+ addr (if (= o1 +sw-no-offset+) 0 o1))) bbytes))
@@ -983,7 +983,7 @@
                          (if (>= lv q)
                              (sw-at-level-3d u q s tt r un filt kind)
                              (sw-lerp4 (sw-at-level-3d u lv s tt r un filt kind)
-                                       (sw-at-level-3d u (+ lv 1) s tt r un filt kind) (- l (float lv 1.0))))))
+                                       (sw-at-level-3d u (1+ lv) s tt r un filt kind) (- l (float lv 1.0))))))
                       ;; nearest: d = ceil(lambda + 1/2) - 1, the base level for lambda <= 1/2
                       (t (sw-at-level-3d u (if (<= l 0.5) 0 (min q (- (ceiling (+ l 0.5)) 1))) s tt r un filt kind)))))
       (let ((ctl (aref *sw-tx-control* u)) (texel (aref *sw-tx-texel* u)))

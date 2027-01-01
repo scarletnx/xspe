@@ -236,7 +236,7 @@
 (defun card-rom-word (off)
   (declare (type u32 off))
   (let ((b0 (if (< off *card-rom-len*) (aref *card-rom* off) 0))
-        (b1 (if (< (+ off 1) *card-rom-len*) (aref *card-rom* (+ off 1)) 0))
+        (b1 (if (< (1+ off) *card-rom-len*) (aref *card-rom* (1+ off)) 0))
         (b2 (if (< (+ off 2) *card-rom-len*) (aref *card-rom* (+ off 2)) 0))
         (b3 (if (< (+ off 3) *card-rom-len*) (aref *card-rom* (+ off 3)) 0)))
     (declare (type u8 b0 b1 b2 b3))
@@ -249,7 +249,7 @@
     (cond
       ((= code 0) 0)
       ((= code 7) 1)
-      (t (ash 128 (- code 1))))))
+      (t (ash 128 (1- code))))))
 
 (defun ntrcard-pump-ndma ()
   (let ((prev (+ *ntr-xfer-rem* 1)))
@@ -593,8 +593,8 @@
       (let ((w (aref *nspi-fifo-w* bus)))
         (declare (type u8 w))
         (setf (aref *nspi-fifo* (+ (* bus 16) w)) val)
-        (setf (aref *nspi-fifo-w* bus) (logand (+ w 1) #xF))
-        (setf (aref *nspi-fifo-n* bus) (+ n 1)))))
+        (setf (aref *nspi-fifo-w* bus) (logand (1+ w) #xF))
+        (setf (aref *nspi-fifo-n* bus) (1+ n)))))
   nil)
 
 (defun nspi-fifo-pop (bus)
@@ -606,8 +606,8 @@
         (let* ((r (aref *nspi-fifo-r* bus))
                (v (aref *nspi-fifo* (+ (* bus 16) r))))
           (declare (type u8 r) (type u32 v))
-          (setf (aref *nspi-fifo-r* bus) (logand (+ r 1) #xF))
-          (setf (aref *nspi-fifo-n* bus) (- n 1))
+          (setf (aref *nspi-fifo-r* bus) (logand (1+ r) #xF))
+          (setf (aref *nspi-fifo-n* bus) (1- n))
           v))))
 
 (defun codec-soft-reset ()
@@ -674,7 +674,7 @@
       (declare (type u8 b))
       (if (and (= *codec-page* #xFB) (= r #x01))
           (setq *codec-fb-idx* (if (< *codec-fb-idx* 51) (+ *codec-fb-idx* 1) 0))
-          (setq *codec-reg* (logand (+ r 1) #x7F)))
+          (setq *codec-reg* (logand (1+ r) #x7F)))
       b)))
 
 (defun codec-write-byte (b)
@@ -682,7 +682,7 @@
   (let ((r (logand *codec-reg* #x7F)))
     (declare (type u8 r))
     (codec-map-write8 r b)
-    (setq *codec-reg* (logand (+ r 1) #x7F)))
+    (setq *codec-reg* (logand (1+ r) #x7F)))
   nil)
 
 (defun codec-queue-read (bus)
@@ -729,7 +729,7 @@
         (nspi-fifo-push
          1
          (logior (aref *nvram-mem* a)
-                 (ash (aref *nvram-mem* (logand (+ a 1) #xFF)) 8)
+                 (ash (aref *nvram-mem* (logand (1+ a) #xFF)) 8)
                  (ash (aref *nvram-mem* (logand (+ a 2) #xFF)) 16)
                  (ash (aref *nvram-mem* (logand (+ a 3) #xFF)) 24))))))
   nil)
@@ -964,7 +964,7 @@
     (declare (type u8 progress) (type u32 iters))
     (loop while (and (= progress 1) (< iters 65536)) do
       (setq progress 0
-            iters (+ iters 1))
+            iters (1+ iters))
       (let ((start (if (logbitp 31 *ndma-gcnt*) (logand *ndma-rr* 7) 0)))
         (declare (type u8 start))
         (dotimes (k 8)
@@ -980,17 +980,17 @@
                    (ndma-step-ch ch 4)
                    (setq progress 1)
                    (when (logbitp 31 *ndma-gcnt*)
-                     (setq *ndma-rr* (logand (+ ch 1) 7))))
+                     (setq *ndma-rr* (logand (1+ ch) 7))))
                   ((and (= mode 9) (> *aes-rcnt* 0))
                    (ndma-step-ch ch *aes-rcnt*)
                    (setq progress 1)
                    (when (logbitp 31 *ndma-gcnt*)
-                     (setq *ndma-rr* (logand (+ ch 1) 7))))
+                     (setq *ndma-rr* (logand (1+ ch) 7))))
                   ((= mode 10)
                    (ndma-step-ch ch 0)
                    (setq progress 1)
                    (when (logbitp 31 *ndma-gcnt*)
-                     (setq *ndma-rr* (logand (+ ch 1) 7))))))))))))
+                     (setq *ndma-rr* (logand (1+ ch) 7))))))))))))
   (setq *ndma-busy* 0)
   nil)
 
@@ -1148,12 +1148,12 @@
     (loop while (and (= done 0) (< steps 4096))
           do (let ((op (lle-read8 arm9-p pc)))
                (declare (type u8 op))
-               (setq steps (+ steps 1))
+               (setq steps (1+ steps))
                (cond
                  ((= op #x00) ; DMAEND
                   (setq done 1))
                  ((= op #xBC) ; DMAMOV rd, imm32
-                  (let ((rd (lle-read8 arm9-p (wrap 32 (+ pc 1))))
+                  (let ((rd (lle-read8 arm9-p (wrap 32 (1+ pc))))
                         (imm (logior (lle-read8 arm9-p (wrap 32 (+ pc 2)))
                                      (ash (lle-read8 arm9-p (wrap 32 (+ pc 3))) 8)
                                      (ash (lle-read8 arm9-p (wrap 32 (+ pc 4))) 16)
@@ -1173,10 +1173,10 @@
                       (dotimes (j bsz)
                         (setf (aref *pl330-fifo* (logand fifo-w #xFF))
                               (lle-read8 arm9-p (wrap 32 (+ sar j))))
-                        (setq fifo-w (logand (+ fifo-w 1) #xFF)))
+                        (setq fifo-w (logand (1+ fifo-w) #xFF)))
                       (when (= inc 1)
                         (setq sar (wrap 32 (+ sar bsz)))))
-                    (setq pc (wrap 32 (+ pc 1)))))
+                    (setq pc (wrap 32 (1+ pc)))))
                  ((or (= op #x08) (= op #x09) (= op #x0B)) ; DMAST
                   (let ((inc (logand (ash ccr -14) 1))
                         (dsz (ash 1 (logand (ash ccr -15) 7)))
@@ -1186,19 +1186,19 @@
                       (dotimes (j dsz)
                         (lle-write8 arm9-p (wrap 32 (+ dar j))
                                     (aref *pl330-fifo* (logand fifo-r #xFF)))
-                        (setq fifo-r (logand (+ fifo-r 1) #xFF)))
+                        (setq fifo-r (logand (1+ fifo-r) #xFF)))
                       (when (= inc 1)
                         (setq dar (wrap 32 (+ dar dsz)))))
-                    (setq pc (wrap 32 (+ pc 1)))))
+                    (setq pc (wrap 32 (1+ pc)))))
                  ((or (= op #x20) (= op #x22)) ; DMALP
-                  (let ((iter (lle-read8 arm9-p (wrap 32 (+ pc 1)))))
+                  (let ((iter (lle-read8 arm9-p (wrap 32 (1+ pc)))))
                     (declare (type u8 iter))
                     (if (= op #x22)
                         (setq lc1 iter)
                         (setq lc0 iter))
                     (setq pc (wrap 32 (+ pc 2)))))
                  ((or (= op #x38) (= op #x3C)) ; DMALPEND
-                  (let ((back (lle-read8 arm9-p (wrap 32 (+ pc 1)))))
+                  (let ((back (lle-read8 arm9-p (wrap 32 (1+ pc)))))
                     (declare (type u8 back))
                     (if (= op #x3C)
                         (if (> lc1 0)
@@ -1208,7 +1208,7 @@
                             (setq lc0 (- lc0 1) pc (wrap 32 (- pc back)))
                             (setq pc (wrap 32 (+ pc 2)))))))
                  ((= op #x34) ; DMASEV
-                  (let ((ev (logand (ash (lle-read8 arm9-p (wrap 32 (+ pc 1))) -3) 31)))
+                  (let ((ev (logand (ash (lle-read8 arm9-p (wrap 32 (1+ pc))) -3) 31)))
                     (declare (type u32 ev))
                     (setf (aref *cdma-int-ris* idx)
                           (logior (aref *cdma-int-ris* idx) (ash 1 ev)))

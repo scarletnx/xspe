@@ -114,7 +114,7 @@
                  (declare (type u32 nl))
                  (setq pos (+ pos 4 (* nl 4)))))
               ((= htype +hunk-end+)
-               (setq cur (+ cur 1)))
+               (setq cur (1+ cur)))
               (t (return-from load-hunk fmt-e-unsupported))))))
       (setq *ami-entry* (aref *hunk-addr* 0)
             *ami-hunks-loaded* nhunks

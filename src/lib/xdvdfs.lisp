@@ -81,7 +81,7 @@
   "read the entry at byte OFF of the directory at LBA (SIZE bytes) to *XDVD-BUF* -> T, or NIL when OFF is
    past the table or the bytes there are padding (all FFH or all 0)"
   (declare (type u32 lba size off))
-  (when (>= (+ off 14) (+ size 1)) (return-from xdvd-node nil))
+  (when (>= (+ off 14) (1+ size)) (return-from xdvd-node nil))
   (let* ((b *xdvd-buf*) (room (- xdvd-sector (mod off xdvd-sector))) (n (min room 269)))
     (declare (type u32 b room n))
     (unless (= (xdvd-read-at (+ (* lba xdvd-sector) off) n b) 0) (return-from xdvd-node nil))
@@ -127,7 +127,7 @@
         (when (= c 0) (return 0))
         (let ((next (if (< c 0) (xdvd-left) (xdvd-right))))
           (unless (xdvd-child-p next) (return fmt-e-notfound))
-          (setq off (* 4 next) steps (+ steps 1)))))))
+          (setq off (* 4 next) steps (1+ steps)))))))
 
 (defun xdvd-lookup (path len)
   "the file whose path (LEN bytes at PATH, parts separated by '\\' or '/') names -> 0 with the
@@ -139,12 +139,12 @@
       (let ((end start))
         (declare (type u32 end))
         (loop while (and (< end len) (/= (mem-read 8 (+ path end)) 92) (/= (mem-read 8 (+ path end)) 47))
-              do (setq end (+ end 1)))
+              do (setq end (1+ end)))
         (when (> end start)
           (when (= (logand attr xdvd-attr-dir) 0) (return-from xdvd-lookup fmt-e-notfound))
           (unless (= (xdvd-find lba size (+ path start) (- end start)) 0) (return-from xdvd-lookup fmt-e-notfound))
           (setq lba *xdvd-file-lba* size *xdvd-file-size* attr *xdvd-file-attr*))
-        (setq start (+ end 1))))
+        (setq start (1+ end))))
     (setq *xdvd-file-lba* lba *xdvd-file-size* size *xdvd-file-attr* attr)
     0))
 
@@ -156,17 +156,17 @@
     (declare (type u32 sp k))
     (setf (aref *xdvd-stack* 0) 0)
     (loop while (> sp 0) do
-      (setq sp (- sp 1))
+      (setq sp (1- sp))
       (let ((off (* 4 (aref *xdvd-stack* sp))))
         (declare (type u32 off))
         (when (xdvd-node lba size off)
           (when (= k index) (return-from xdvd-entry 0))
-          (setq k (+ k 1))
+          (setq k (1+ k))
           (let ((l (xdvd-left)) (r (xdvd-right)))
             (when (and (xdvd-child-p r) (< sp xdvd-stack-max))
-              (setf (aref *xdvd-stack* sp) r) (setq sp (+ sp 1)))
+              (setf (aref *xdvd-stack* sp) r) (setq sp (1+ sp)))
             (when (and (xdvd-child-p l) (< sp xdvd-stack-max))
-              (setf (aref *xdvd-stack* sp) l) (setq sp (+ sp 1)))))))
+              (setf (aref *xdvd-stack* sp) l) (setq sp (1+ sp)))))))
     fmt-e-notfound))
 
 (defun xdvd-read (lba size off n ea)

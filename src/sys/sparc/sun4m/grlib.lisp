@@ -47,7 +47,7 @@
         (pil 0))
     (declare (type u32 active) (type u8 pil))
     (dotimes (i 15)
-      (let ((lvl (+ i 1)))
+      (let ((lvl (1+ i)))
         (declare (type u8 lvl))
         (when (logbitp lvl active) (setq pil lvl))))
     pil))

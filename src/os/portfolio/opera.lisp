@@ -48,13 +48,13 @@
   (when (and (= (portfolio-disc-read 0 *pf-sector* 12) 12) (= (pf-s8 *pf-sector*) 0) (= (pf-s8 (+ *pf-sector* 11)) 0))
     (let ((ff 0))
       (declare (type u32 ff))
-      (dotimes (i 10) (when (= (pf-s8 (+ *pf-sector* 1 i)) #xFF) (setq ff (+ ff 1))))
+      (dotimes (i 10) (when (= (pf-s8 (+ *pf-sector* 1 i)) #xFF) (setq ff (1+ ff))))
       (when (= ff 10) (setq *pf-raw* 1))))
   (if (= (pf-read-block 0 *pf-sector*) 0)
       1
       (let ((b *pf-sector*) (z 0))
         (declare (type u32 b z))
-        (dotimes (i 5) (when (= (pf-s8 (+ b 1 i)) #x5A) (setq z (+ z 1))))
+        (dotimes (i 5) (when (= (pf-s8 (+ b 1 i)) #x5A) (setq z (1+ z))))
         (cond
           ((or (/= (pf-s8 b) 1) (/= z 5))
            (say 0 "portfolio: the image has no Opera volume header")
@@ -106,10 +106,10 @@
                          *pf-ent-block* (pf-s32 (+ e 68))
                          found 1 go 0))
                   (t
-                   (setq off (+ off 68 (* 4 (+ last 1))))
+                   (setq off (+ off 68 (* 4 (1+ last))))
                    (when (/= (logand flags +opera-last-in-dir+) 0) (setq end-of-dir 1 go 0))
                    (when (/= (logand flags +opera-last-in-block+) 0) (setq go 0))))))))
-      (setq k (+ k 1)))
+      (setq k (1+ k)))
     (when (and (= found 0) (= end-of-dir 0) (< k blocks))
       (pf-refuse "a directory of " (udec blocks) " blocks is not implemented (" (udec +opera-dir-max+) " at most)"))
     found))
@@ -122,7 +122,7 @@
     (loop while (and (= ok 1) (< at len)) do
       (let ((end at))
         (declare (type u32 end))
-        (loop while (and (< end len) (/= (pf-r8 (+ path end)) 47)) do (setq end (+ end 1)))
+        (loop while (and (< end len) (/= (pf-r8 (+ path end)) 47)) do (setq end (1+ end)))
         (if (= (pf-find-in-dir dir blocks (+ path at) (- end at)) 0)
             (setq ok 0)
             (progn
@@ -130,5 +130,5 @@
                 (if (= (logand *pf-ent-flags* #xFF) +opera-directory+)
                     (setq dir *pf-ent-block* blocks *pf-ent-blocks*)
                     (setq ok 0)))
-              (setq at (+ end 1))))))
+              (setq at (1+ end))))))
     (if (and (= ok 1) (> len 0)) 1 0)))

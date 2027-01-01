@@ -287,7 +287,7 @@
   (let ((idx *gd-slot-n*))
     (declare (type u32 idx))
     (setf (aref *gd-slots* idx) (isa.dxil:dxil-emit-alloca *gd-m* isa.dxil:+ty-i32+))
-    (setq *gd-slot-n* (+ idx 1))
+    (setq *gd-slot-n* (1+ idx))
     idx))
 
 (defun gd-slot-stride (ty)
@@ -316,7 +316,7 @@
           (setq *gd-int64* 1)
           (isa.dxil:dxil-set-uses-i64 m)
           (isa.dxil:dxil-emit-store m (aref *gd-slots* si) lo)
-          (isa.dxil:dxil-emit-store m (aref *gd-slots* (+ si 1)) hi))
+          (isa.dxil:dxil-emit-store m (aref *gd-slots* (1+ si)) hi))
         (isa.dxil:dxil-emit-store m (aref *gd-slots* si) (gd-to-i32 val ty))))
   nil)
 
@@ -325,7 +325,7 @@
   (let ((m *gd-m*))
     (if (= ty isa.dxil:+ty-i64+)
         (let* ((lo (isa.dxil:dxil-emit-load m isa.dxil:+ty-i32+ (aref *gd-slots* si)))
-               (hi (isa.dxil:dxil-emit-load m isa.dxil:+ty-i32+ (aref *gd-slots* (+ si 1))))
+               (hi (isa.dxil:dxil-emit-load m isa.dxil:+ty-i32+ (aref *gd-slots* (1+ si))))
                (lo64 (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+ lo))
                (hi64 (isa.dxil:dxil-emit-cast m (gd-inst-code "zext") isa.dxil:+ty-i64+ hi))
                (hi-shl (isa.dxil:dxil-emit-binop m (gd-inst-code "shl") isa.dxil:+ty-i64+ hi64
@@ -371,7 +371,7 @@
   (declare (type u32 x))
   (let* ((m *gd-m*) (k (aref *grv-kind* x)) (n (aref *grv-nargs* x)) (imm (grv-imm-of x))
          (lds-p (= (grv-p-atomic-lds-p k) 1)) (cas-p (= (grv-p-atomic-cas-p k) 1))
-         (a (gd-val (grv-arg-of x (if cas-p (- n 3) (- n 2))))) (v (gd-val (grv-arg-of x (- n 1))))
+         (a (gd-val (grv-arg-of x (if cas-p (- n 3) (- n 2))))) (v (gd-val (grv-arg-of x (1- n))))
          (cmp (if cas-p (gd-val (grv-arg-of x (- n 2))) 0)) (op (grv-p-atomic-op k imm)))
     (declare (type u32 k n imm a v cmp op))
     (if lds-p
@@ -925,7 +925,7 @@
       (when (or (>= x end) (/= *grvdxil-why* 0)) (return))
       (when (and (= (aref *grv-region* x) r) (grv-live-p x) (= (aref *grv-p-absorbed* x) 0))
         (gd-node x))
-      (setq x (+ x 1))))
+      (setq x (1+ x))))
   nil)
 
 (defun gd-begin-stage (stage)

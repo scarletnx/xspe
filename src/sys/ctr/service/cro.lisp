@@ -123,7 +123,7 @@
   (let ((k 0))
     (declare (type u32 k))
     (loop while (and (< (+ k 3) size) (= *cro-failed* 0)) do (cro-w32 (+ to k) (rd32 (+ from k))) (setq k (+ k 4)))
-    (loop while (and (< k size) (= *cro-failed* 0)) do (cro-w8 (+ to k) (rd8 (+ from k))) (setq k (+ k 1))))
+    (loop while (and (< k size) (= *cro-failed* 0)) do (cro-w8 (+ to k) (rd8 (+ from k))) (setq k (1+ k))))
   (= *cro-failed* 0))
 
 (defun cro-zero (to size)
@@ -131,7 +131,7 @@
   (let ((k 0))
     (declare (type u32 k))
     (loop while (and (< (+ k 3) size) (= *cro-failed* 0)) do (cro-w32 (+ to k) 0) (setq k (+ k 4)))
-    (loop while (and (< k size) (= *cro-failed* 0)) do (cro-w8 (+ to k) 0) (setq k (+ k 1))))
+    (loop while (and (< k size) (= *cro-failed* 0)) do (cro-w8 (+ to k) 0) (setq k (1+ k))))
   (= *cro-failed* 0))
 
 ;;; ---- the header and its tables -------------------------------------------------------------------
@@ -164,7 +164,7 @@
   (declare (type u32 at most))
   (let ((n 0) (r 0))
     (declare (type u32 n r))
-    (loop while (and (= r 0) (< n most)) do (when (= (rd8 (+ at n)) 0) (setq r (+ n 1))) (setq n (+ n 1)))
+    (loop while (and (= r 0) (< n most)) do (when (= (rd8 (+ at n)) 0) (setq r (1+ n))) (setq n (1+ n)))
     (setq *cro-name-at* at)
     r))
 
@@ -176,7 +176,7 @@
   "the name at NAME, which header field STRINGS's table must hold -> its size (0: none), its address in
    *CRO-NAME-AT*"
   (declare (type u32 m name strings))
-  (let ((first (cro-f m strings)) (size (cro-f m (+ strings 1))))
+  (let ((first (cro-f m strings)) (size (cro-f m (1+ strings))))
     (declare (type u32 first size))
     (if (or (< name first) (>= (- name first) size)) 0 (cro-name name (- size (- name first))))))
 
@@ -192,7 +192,7 @@
 
 (defun cro-file-name-p (m name strings)
   (declare (type u32 m name strings))
-  (let ((first (cro-f m strings)) (size (cro-f m (+ strings 1))))
+  (let ((first (cro-f m strings)) (size (cro-f m (1+ strings))))
     (declare (type u32 first size))
     (and (>= name first) (< (- name first) size) (/= (cro-name (+ m name) (- size (- name first))) 0))))
 
@@ -208,12 +208,12 @@
 (defun cro-file-batch-p (m batch table)
   "T when BATCH (a file offset) starts a batch of TABLE's relocations that ends in it"
   (declare (type u32 m batch table))
-  (let ((first (cro-f m table)) (count (cro-f m (+ table 1))) (ends nil))
+  (let ((first (cro-f m table)) (count (cro-f m (1+ table))) (ends nil))
     (declare (type u32 first count))
     (when (and (>= batch first) (= (mod (- batch first) 12) 0) (< (floor (- batch first) 12) count))
       (let ((i (floor (- batch first) 12)))
         (declare (type u32 i))
-        (loop while (< i count) do (when (/= (rd8 (+ m first (* 12 i) 5)) 0) (setq ends t)) (setq i (+ i 1)))))
+        (loop while (< i count) do (when (/= (rd8 (+ m first (* 12 i) 5)) 0) (setq ends t)) (setq i (1+ i)))))
     ends))
 
 (defun cro-validate (m size crs)
@@ -230,7 +230,7 @@
       (dotimes (k 17)
         (let ((f (+ +f-code-offset+ (* 2 k))))
           (declare (type u32 f))
-          (unless (cro-file-range-p file (cro-f m f) (cro-f m (+ f 1)) (cro-record f)) (return-from v nil))))
+          (unless (cro-file-range-p file (cro-f m f) (cro-f m (1+ f)) (cro-record f)) (return-from v nil))))
       (when (or (= segments 0) (> segments 16)) (return-from v nil))
       (dotimes (i segments)
         (let* ((at (+ m (cro-entry m +f-segments+ i))) (off (rd32 at)) (bytes (rd32 (+ at 4))) (type (rd32 (+ at 8))))
@@ -257,7 +257,7 @@
             (return-from v nil))))
       (dotimes (k 3)
         (let* ((table (case k (0 +f-external+) (1 +f-internal+) (t +f-static+)))
-               (first (cro-f m table)) (count (cro-f m (+ table 1))))
+               (first (cro-f m table)) (count (cro-f m (1+ table))))
           (declare (type u32 table first count))
           (dotimes (i count)
             (let* ((at (+ m first (* 12 i))) (type (rd8 (+ at 4))))
@@ -267,12 +267,12 @@
                 (return-from v nil))
               (when (and (/= table +f-static+) (not (cro-file-tag-p m (rd32 at) (if (= type 0) 1 4)))) (return-from v nil))
               (when (and (= table +f-internal+) (>= (rd8 (+ at 5)) segments)) (return-from v nil))))
-          (when (and (> count 0) (/= table +f-internal+) (= (rd8 (+ m first (* 12 (- count 1)) 5)) 0))
+          (when (and (> count 0) (/= table +f-internal+) (= (rd8 (+ m first (* 12 (1- count)) 5)) 0))
             (return-from v nil))))
       (dotimes (k 3)
         (let ((table (case k (0 +f-import-named+) (1 +f-import-indexed+) (t +f-import-anonymous+))))
           (declare (type u32 table))
-          (dotimes (i (cro-f m (+ table 1)))
+          (dotimes (i (cro-f m (1+ table)))
             (let ((at (+ m (cro-entry m table i))))
               (declare (type u32 at))
               (when (and (= table +f-import-named+) (not (cro-file-name-p m (rd32 at) +f-import-strings+)))
@@ -285,7 +285,7 @@
           (dotimes (j 2)
             (let* ((table (if (= j 1) +f-import-anonymous+ +f-import-indexed+)) (pair (+ at 4 (* 8 j)))
                    (off (rd32 pair)) (count (rd32 (+ pair 4))) (first (cro-f m table))
-                   (bytes (* 8 (cro-f m (+ table 1)))))
+                   (bytes (* 8 (cro-f m (1+ table)))))
               (declare (type u32 table pair off count first bytes))
               (when (and (> count 0) (or (< off first) (> (- off first) bytes) (/= (mod (- off first) 8) 0)
                                          (> count (floor (- bytes (- off first)) 8))))
@@ -316,7 +316,7 @@
       (if (< off +cro-header+)
           (setq r t)
           (dotimes (k 15)
-            (let* ((f (+ +f-module-name+ (* 2 k))) (first (- (cro-f m f) m)) (bytes (* (cro-f m (+ f 1)) (cro-record f))))
+            (let* ((f (+ +f-module-name+ (* 2 k))) (first (- (cro-f m f) m)) (bytes (* (cro-f m (1+ f)) (cro-record f))))
               (when (and (> bytes 0) (< off (+ first bytes)) (< first (+ off 4))) (setq r t))))))
     r))
 
@@ -440,7 +440,7 @@
       (let ((f (+ +f-code-offset+ (* 2 k))))
         (declare (type u32 f))
         (unless (cro-rebase-word m (cro-faddr m f) 0 #x100000000) (return-from h nil))
-        (when (> (+ (cro-f m f) (* (cro-f m (+ f 1)) (cro-record f))) (+ m size)) (return-from h nil))))
+        (when (> (+ (cro-f m f) (* (cro-f m (1+ f)) (cro-record f))) (+ m size)) (return-from h nil))))
     t))
 
 (defun cro-rebase-segments (m size data data-size bss bss-size)
@@ -496,8 +496,8 @@
       (let ((at (cro-entry m +f-import-modules+ i)))
         (declare (type u32 at))
         ;; an import module with no entries of a kind points at its table's end: that end is in the bound
-        (unless (and (cro-rebase-word m at strings send) (cro-rebase-word m (+ at 4) ix (+ ix-end 1))
-                     (cro-rebase-word m (+ at 12) an (+ an-end 1)))
+        (unless (and (cro-rebase-word m at strings send) (cro-rebase-word m (+ at 4) ix (1+ ix-end))
+                     (cro-rebase-word m (+ at 12) an (1+ an-end)))
           (setq ok nil))))
     ok))
 
@@ -513,7 +513,7 @@
           (let ((at (cro-entry m t2 i)))
             (declare (type u32 at))
             (unless (= (rd32 (+ at 4)) 0)
-              (unless (cro-rebase-word m (+ at 4) table (+ end 1)) (setq ok nil))
+              (unless (cro-rebase-word m (+ at 4) table (1+ end)) (setq ok nil))
               (when (and (= t2 +f-import-named+) (not (cro-rebase-word m at strings send))) (setq ok nil)))))))
     ok))
 
@@ -526,7 +526,7 @@
       (when (= count 0) (return-from r t))
       (let ((unresolved (cro-tag m (cro-f m +f-on-unresolved+))))
         (declare (type u32 unresolved))
-        (when (= (rd8 (+ (cro-entry m +f-external+ (- count 1)) 5)) 0) (return-from r nil))
+        (when (= (rd8 (+ (cro-entry m +f-external+ (1- count)) 5)) 0) (return-from r nil))
         (dotimes (i count)
           (let* ((at (cro-entry m +f-external+ i)) (target (cro-relocation-address m at)))
             (declare (type u32 at target))
@@ -854,7 +854,7 @@
       (let ((f +f-module-name+))
         (declare (type u32 f))
         (loop while (< f barrier)
-              do (setq end (max end (+ (cro-f m f) (* (cro-f m (+ f 1)) (cro-record f))))) (setq f (+ f 2))))
+              do (setq end (max end (+ (cro-f m f) (* (cro-f m (1+ f)) (cro-record f))))) (setq f (+ f 2))))
       (let ((kept (* #x1000 (ceiling end #x1000))))
         (dotimes (i (cro-f m +f-segment-num+))
           (let* ((at (cro-entry m +f-segments+ i)) (type (rd32 (+ at 8))) (base (rd32 at)) (size (rd32 (+ at 4))))
@@ -865,7 +865,7 @@
           (cro-set-f m +f-magic+ +cro-fixd+)
           (let ((f barrier))
             (declare (type u32 f))
-            (loop while (< f +f-fix0+) do (cro-set-f m f end) (cro-set-f m (+ f 1) 0) (setq f (+ f 2)))))
+            (loop while (< f +f-fix0+) do (cro-set-f m f end) (cro-set-f m (1+ f) 0) (setq f (+ f 2)))))
         (cro-set-f m +f-fixed-size+ (- kept m))
         (- kept m)))))
 

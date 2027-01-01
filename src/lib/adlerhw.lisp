@@ -36,7 +36,7 @@
                   a (+ a sum8)))
           (setq k (+ k 8) pos (+ pos 8)))
         (loop while (< k chunk) do
-          (setq a (+ a (mem-read 8 (+ ea pos))) b (+ b a) k (+ k 1) pos (+ pos 1)))
+          (setq a (+ a (mem-read 8 (+ ea pos))) b (+ b a) k (1+ k) pos (1+ pos)))
         (setq a (mod a 65521) b (mod b 65521))))
     (logior (ash b 16) a)))
 
@@ -69,7 +69,7 @@
            (wts-lo (loop repeat m append (loop for i from 16 downto 9 collect i)))
            (wts-hi (loop repeat m append (loop for i from 8 downto 1 collect i)))
            (ds-lo (loop for j below m append (subseq ds (* 16 j) (+ (* 16 j) 8))))
-           (ds-hi (loop for j below m append (subseq ds (+ (* 16 j) 8) (* 16 (+ j 1)))))
+           (ds-hi (loop for j below m append (subseq ds (+ (* 16 j) 8) (* 16 (1+ j)))))
            (ones8 (make-list (* 16 m) :initial-element 1))
            (zeros64 (make-list (* 2 m) :initial-element 0))
            (zeros16 (make-list (* 8 m) :initial-element 0))
@@ -106,16 +106,16 @@
                             (declare (type (unsigned-byte 16) ,@u16s2))
                             (multiple-value-setq ,bs (adler-pad-u16-acc ,@bs ,@u16s2))))))))
                (setq p (wrap 32 (+ p ,block-bytes))
-                     it (- it 1))))
+                     it (1- it))))
            (let* ((chunk-bytes (ash iters ,shift))
                   ,@(loop for j below m
-                          collect `(,(nth j sums) (+ ,@(subseq as (* 4 j) (* 4 (+ j 1))))))
+                          collect `(,(nth j sums) (+ ,@(subseq as (* 4 j) (* 4 (1+ j))))))
                   (sum-a (+ ,@sums))
                   (sum-p (+ ,@ps))
                   (sum-b (+ ,@bs))
                   (cross ,(if (= m 1)
                               0
-                              `(+ ,@(loop for j below (- m 1)
+                              `(+ ,@(loop for j below (1- m)
                                           for weight = (- m 1 j)
                                           collect (if (= weight 1)
                                                       (nth j sums)

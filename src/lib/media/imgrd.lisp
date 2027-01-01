@@ -102,7 +102,7 @@
   "Check that a W x H RGBA picture fits in SIZE bytes with row stride PITCH."
   (declare (type u32 w h pitch) (type u64 size))
   (if (and (<= (* 4 w) pitch)
-           (<= (+ (* (- h 1) pitch) (* 4 w)) size))
+           (<= (+ (* (1- h) pitch) (* 4 w)) size))
       fmt-ok
       (img-fail "image" fmt-e-space "a " (udec w) "x" (udec h)
                 " picture does not fit " (udec size) " bytes with rows of " (udec pitch))))
@@ -124,7 +124,7 @@
                   (if (> next 2147483647)
                       (setq overflow 1)
                       (setq acc next))))
-              (setq at (+ at 1)))
+              (setq at (1+ at)))
             (return))))
     (setq *img-at* at)
     (cond ((= at pos) -1)

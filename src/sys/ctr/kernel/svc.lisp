@@ -303,7 +303,7 @@
                    (setq best i)))
                (if (= best 32)
                    (setq go nil)
-                   (progn (wake best +ok+ 0) (setq left (- left 1)))))))
+                   (progn (wake best +ok+ 0) (setq left (1- left)))))))
   nil)
 
 (defun svc-arbitrate-address ()
@@ -316,7 +316,7 @@
           ((not (ctr-range-mapped-p addr 4)) +r-invalid-address+)
           (t (let ((m (rd32 addr)))
                (when (< (sext 32 m) (sext 32 value))
-                 (when (or (= type 2) (= type 4)) (wr32 addr (wrap 32 (- m 1))))
+                 (when (or (= type 2) (= type 4)) (wr32 addr (wrap 32 (1- m))))
                  (setf (aref *t-arb-addr* *cur*) addr (aref *t-arb-obj* *cur*) o (aref *t-wait-n* *cur*) 0)
                  (block-current +w-arbiter+ (if (>= type 3) (deadline (u64-of (r 4) (r 5))) 0)))
                +ok+)))))
@@ -369,7 +369,7 @@
 
 (defun put-u64 (lo-reg value)
   (declare (type u32 lo-reg) (type u64 value))
-  (setf (aref (arm-r *cpu*) lo-reg) (wrap 32 value) (aref (arm-r *cpu*) (+ lo-reg 1)) (ash value -32))
+  (setf (aref (arm-r *cpu*) lo-reg) (wrap 32 value) (aref (arm-r *cpu*) (1+ lo-reg)) (ash value -32))
   nil)
 
 (defun svc-get-handle-info ()
@@ -463,7 +463,7 @@
     (declare (type u32 n used))
     (cond ((logbitp 31 (r 1)) +ok+)
           ((and (> n 0) (not (ctr-range-mapped-p (r 0) n))) +r-invalid-address+)
-          (t (loop while (and (< used n) (/= (rd8 (+ (r 0) used)) 0)) do (setq used (+ used 1)))
+          (t (loop while (and (< used n) (/= (rd8 (+ (r 0) used)) 0)) do (setq used (1+ used)))
              (when (> used 0)
                (if (and (= used +debug-text-max+) (> (r 1) used))
                    (say 1 "ctr: debug: " (text (r 0) used) " (cut: " (udec used) " of its " (udec (r 1)) " bytes)")

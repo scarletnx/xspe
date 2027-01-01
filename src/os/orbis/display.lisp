@@ -83,7 +83,7 @@
   (setq *dsp-vblanks* (+ *dsp-vblanks* 1) *dsp-since-flip* (+ *dsp-since-flip* 1))
   (if (and (> *dsp-q-count* 0) (> *dsp-since-flip* *dsp-rate*))
       (let ((h *dsp-q-head*))
-        (setq *dsp-q-head* (mod (+ h 1) +dsp-queue+) *dsp-q-count* (- *dsp-q-count* 1) *dsp-since-flip* 0)
+        (setq *dsp-q-head* (mod (1+ h) +dsp-queue+) *dsp-q-count* (- *dsp-q-count* 1) *dsp-since-flip* 0)
         (display-flip (aref *dsp-q-index* h) (aref *dsp-q-arg* h))
         1)
       0))

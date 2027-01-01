@@ -105,7 +105,7 @@
   (declare (type u32 k))
   (let ((at *cia-contents*) (r 0))
     (declare (type u64 at) (type u32 r))
-    (dotimes (i (+ k 1))
+    (dotimes (i (1+ k))
       (let* ((c (+ *cia-tmd* *cia-body* #x9C4 (* i #x30))) (index (be16 (+ c 4)))
              (present (logbitp (- 7 (logand index 7)) (rd8 (+ *cia-h* #x20 (ash index -3))))))
         (declare (type u32 c index))

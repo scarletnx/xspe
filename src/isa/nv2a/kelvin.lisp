@@ -137,7 +137,7 @@
                          (when (or (= n 0) (/= cx0 px) (/= cy0 py) (/= cw pw) (/= ch ph))
                            (setf (gs scissor n x) cx0 (gs scissor n y) cy0
                                  (gs scissor n width) cw (gs scissor n height) ch)
-                           (setq px cx0 py cy0 pw cw ph ch n (+ n 1)))))))))
+                           (setq px cx0 py cy0 pw cw ph ch n (1+ n)))))))))
              (if (= n 0)
                  (setf (gs scissor count) 1 (gs scissor 0 x) 0 (gs scissor 0 y) 0
                        (gs scissor 0 width) 0 (gs scissor 0 height) 0)
@@ -290,12 +290,12 @@
   (nv2a-derive-window-clip nv2a))
 (defmethod-kel NV097_SET_WINDOW_CLIP_HORIZONTAL (#x02C0 8 4) (value i)
   "writing slot I propagates VALUE to slots I..7 ([XEMU] pgraph.c)"
-  (do ((s i (+ s 1))) ((>= s 8))
+  (do ((s i (1+ s))) ((>= s 8))
     (setf (kreg NV097_SET_WINDOW_CLIP_HORIZONTAL s) value))
   (nv2a-derive-window-clip nv2a))
 (defmethod-kel NV097_SET_WINDOW_CLIP_VERTICAL (#x02E0 8 4) (value i)
   "writing slot I propagates VALUE to slots I..7 ([XEMU] pgraph.c)"
-  (do ((s i (+ s 1))) ((>= s 8))
+  (do ((s i (1+ s))) ((>= s 8))
     (setf (kreg NV097_SET_WINDOW_CLIP_VERTICAL s) value))
   (nv2a-derive-window-clip nv2a))
 
@@ -351,11 +351,11 @@
                                       (kreg NV097_SET_TRANSFORM_DATA 2) (kreg NV097_SET_TRANSFORM_DATA 3)))
         (dotimes (r 192)
           (let ((b (* 4 r)))
-            (shade-set-const sh r (vec4-bits (aref c b) (aref c (+ b 1)) (aref c (+ b 2)) (aref c (+ b 3))))))
+            (shade-set-const sh r (vec4-bits (aref c b) (aref c (1+ b)) (aref c (+ b 2)) (aref c (+ b 3))))))
         (nvp-run sh (nv2a-program nv2a) value)
         (dotimes (r 192)
           (let ((b (* 4 r)) (v (shade-const sh r)))
-            (setf (aref c b) (vec4-ref v 0) (aref c (+ b 1)) (vec4-ref v 1)
+            (setf (aref c b) (vec4-ref v 0) (aref c (1+ b)) (vec4-ref v 1)
                   (aref c (+ b 2)) (vec4-ref v 2) (aref c (+ b 3)) (vec4-ref v 3)))))))
 
 (defun nv2a-run-vertex-program (nv2a sh)
@@ -366,12 +366,12 @@
         (start (min 135 (kreg NV097_SET_TRANSFORM_PROGRAM_START))))
     (dotimes (r 192)
       (let ((b (* 4 r)))
-        (shade-set-const sh r (vec4-bits (aref c b) (aref c (+ b 1)) (aref c (+ b 2)) (aref c (+ b 3))))))
+        (shade-set-const sh r (vec4-bits (aref c b) (aref c (1+ b)) (aref c (+ b 2)) (aref c (+ b 3))))))
     (nvp-run sh (nv2a-program nv2a) start)
     (when (/= (kreg NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN) 0)
       (dotimes (r 192)
         (let ((b (* 4 r)) (v (shade-const sh r)))
-          (setf (aref c b) (vec4-ref v 0) (aref c (+ b 1)) (vec4-ref v 1)
+          (setf (aref c b) (vec4-ref v 0) (aref c (1+ b)) (vec4-ref v 1)
                 (aref c (+ b 2)) (vec4-ref v 2) (aref c (+ b 3)) (vec4-ref v 3))))))
   nil)
 
@@ -515,7 +515,7 @@
         (kel-refuse nv2a #xB00 "NV097_SET_TRANSFORM_PROGRAM past slot 135 (the program has 136)")
         (progn
           (setf (aref (nv2a-program nv2a) (+ (* 4 slot) (logand i 3))) value)
-          (when (= (logand i 3) 3) (setf (kreg NV097_SET_TRANSFORM_PROGRAM_LOAD) (+ slot 1)))))))
+          (when (= (logand i 3) 3) (setf (kreg NV097_SET_TRANSFORM_PROGRAM_LOAD) (1+ slot)))))))
 
 (defmethod-kel NV097_SET_TRANSFORM_CONSTANT (#x0B80 32 4) (value i)
   (let ((row (kreg NV097_SET_TRANSFORM_CONSTANT_LOAD)))
@@ -523,7 +523,7 @@
         (kel-refuse nv2a #xB80 "NV097_SET_TRANSFORM_CONSTANT past constant 191 (there are 192)")
         (progn
           (setf (const-word row (logand i 3)) value)
-          (when (= (logand i 3) 3) (setf (kreg NV097_SET_TRANSFORM_CONSTANT_LOAD) (+ row 1)))))))
+          (when (= (logand i 3) 3) (setf (kreg NV097_SET_TRANSFORM_CONSTANT_LOAD) (1+ row)))))))
 
 (defun nv2a-program-identity (nv2a)
   "the vertex program's identity: 0 for the fixed path (EXECUTION_MODE 0), else a 64-bit FNV-1a hash of
@@ -539,7 +539,7 @@
               (setq h (wrap 64 (* (logxor h (aref (nv2a-program nv2a) (+ (* 4 s) k))) #x100000001B3))))
             (if (or (/= (logand (aref (nv2a-program nv2a) (+ (* 4 s) 3)) 1) 0) (>= s 135))
                 (setq done 1)
-                (setq s (+ s 1)))))
+                (setq s (1+ s)))))
         h)))
 
 ;;; ---- textures ------------------------------------------------------------------------------------
@@ -780,7 +780,7 @@
   (when (= i 0) (nv2a-vertex-done nv2a)))
 (defmethod-kel NV097_SET_VERTEX_DATA4S_M (#x1980 32 4) (value i)
   (let ((a (ash i -1)) (h (* 2 (logand i 1))))
-    (nv2a-attr-set nv2a a h (nv2a-attr-s16 value)) (nv2a-attr-set nv2a a (+ h 1) (nv2a-attr-s16 (ash value -16)))
+    (nv2a-attr-set nv2a a h (nv2a-attr-s16 value)) (nv2a-attr-set nv2a a (1+ h) (nv2a-attr-s16 (ash value -16)))
     (when (and (= a 0) (= h 2)) (nv2a-vertex-done nv2a))))
 
 ;;; ---- draws ---------------------------------------------------------------------------------------
@@ -847,7 +847,7 @@
   (let ((n (nv2a-inline-count nv2a)))
     (if (>= n 65536)
         (kel-refuse nv2a #x1818 "a draw of more than 65536 inline words or indices")
-        (setf (aref (nv2a-inline nv2a) n) v (nv2a-inline-count nv2a) (+ n 1))))
+        (setf (aref (nv2a-inline nv2a) n) v (nv2a-inline-count nv2a) (1+ n))))
   nil)
 
 (defmethod-kel NV097_ARRAY_ELEMENT16 #x1800 (value)

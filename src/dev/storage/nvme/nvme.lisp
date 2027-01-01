@@ -334,7 +334,7 @@
   (declare (type nvme o) (type u64 a) (type u32 n))
   (if (in-mem-p o a n)
       (let ((k (nvme-seg-n o)))
-        (setf (aref (nvme-seg-addr o) k) a (aref (nvme-seg-len o) k) n (nvme-seg-n o) (+ k 1))
+        (setf (aref (nvme-seg-addr o) k) a (aref (nvme-seg-len o) k) n (nvme-seg-n o) (1+ k))
         +sc-ok+)
       (progn (master-abort o a) +sc-transfer+)))
 
@@ -346,7 +346,7 @@
   (block map
     (let* ((ps (page-size o)) (c (nvme-cdw o))
            (prp1 (logior (aref c 6) (ash (aref c 7) 32))) (prp2 (logior (aref c 8) (ash (aref c 9) 32)))
-           (n1 (min len (- ps (logand prp1 (- ps 1))))) (left (- len n1)) (st 0))
+           (n1 (min len (- ps (logand prp1 (1- ps))))) (left (- len n1)) (st 0))
       (declare (type u64 prp1 prp2) (type u32 ps n1 left st))
       (when (> len +nvme-xfer-max+) (return-from map +sc-field+))
       (when (= len 0) (return-from map +sc-ok+))
@@ -355,7 +355,7 @@
       (when (/= st 0) (return-from map st))
       (cond ((= left 0) +sc-ok+)
             ((<= left ps)
-             (if (/= (logand prp2 (- ps 1)) 0) +sc-prp-offset+ (seg-add o prp2 left)))
+             (if (/= (logand prp2 (1- ps)) 0) +sc-prp-offset+ (seg-add o prp2 left)))
             ((/= (logand prp2 7) 0) +sc-prp-offset+)
             (t
              (let ((lp prp2))
@@ -366,9 +366,9 @@
                    (return-from map +sc-transfer+))
                  (let ((e (rd64 o lp)))
                    (declare (type u64 e))
-                   (if (/= (logand e (- ps 1)) 0)
+                   (if (/= (logand e (1- ps)) 0)
                        (return-from map +sc-prp-offset+)
-                       (if (and (= (logand lp (- ps 1)) (- ps 8)) (> left ps))
+                       (if (and (= (logand lp (1- ps)) (- ps 8)) (> left ps))
                            (setq lp e)            ; the last entry of a list page: the next page of the list
                            (let ((n (min left ps)))
                              (declare (type u32 n))
@@ -390,7 +390,7 @@
         (setq k (+ k m))
         (setf (nvme-seg-off o) (+ (nvme-seg-off o) m))
         (when (= (nvme-seg-off o) (aref (nvme-seg-len o) i))
-          (setf (nvme-seg-i o) (+ i 1) (nvme-seg-off o) 0)))))
+          (setf (nvme-seg-i o) (1+ i) (nvme-seg-off o) 0)))))
   nil)
 
 (defun from-host (o ea n)
@@ -406,7 +406,7 @@
         (setq k (+ k m))
         (setf (nvme-seg-off o) (+ (nvme-seg-off o) m))
         (when (= (nvme-seg-off o) (aref (nvme-seg-len o) i))
-          (setf (nvme-seg-i o) (+ i 1) (nvme-seg-off o) 0)))))
+          (setf (nvme-seg-i o) (1+ i) (nvme-seg-off o) 0)))))
   nil)
 
 ;;; ---- the buffer -----------------------------------------------------------------------------------
@@ -447,10 +447,10 @@
   (declare (type nvme o) (type u32 cid sf))
   (setf (nvme-err-count o) (wrap 64 (+ (nvme-err-count o) 1)))
   (loop for k from 3 downto 1 do
-    (setf (aref (nvme-e-count o) k) (aref (nvme-e-count o) (- k 1))
-          (aref (nvme-e-lba o) k) (aref (nvme-e-lba o) (- k 1))
-          (aref (nvme-e-id o) k) (aref (nvme-e-id o) (- k 1)) (aref (nvme-e-sf o) k) (aref (nvme-e-sf o) (- k 1))
-          (aref (nvme-e-nsid o) k) (aref (nvme-e-nsid o) (- k 1))))
+    (setf (aref (nvme-e-count o) k) (aref (nvme-e-count o) (1- k))
+          (aref (nvme-e-lba o) k) (aref (nvme-e-lba o) (1- k))
+          (aref (nvme-e-id o) k) (aref (nvme-e-id o) (1- k)) (aref (nvme-e-sf o) k) (aref (nvme-e-sf o) (1- k))
+          (aref (nvme-e-nsid o) k) (aref (nvme-e-nsid o) (1- k))))
   (setf (aref (nvme-e-count o) 0) (nvme-err-count o) (aref (nvme-e-lba o) 0) (nvme-err-lba o)
         (aref (nvme-e-id o) 0) (logior (nvme-sqid o) (ash cid 16)) (aref (nvme-e-sf o) 0) sf
         (aref (nvme-e-nsid o) 0) (aref (nvme-cdw o) 1)
@@ -476,10 +476,10 @@
       (let* ((e (aref (nvme-ev o) k)) (kind (logand e 7)))
         (declare (type u32 e kind))
         (if (logbitp kind (nvme-ev-mask o))
-            (setq k (+ k 1))
+            (setq k (1+ k))
             (let ((cid (aref (nvme-aer-cid o) 0)))
               (declare (type u32 cid))
-              (dotimes (j (- (nvme-aer-n o) 1)) (setf (aref (nvme-aer-cid o) j) (aref (nvme-aer-cid o) (+ j 1))))
+              (dotimes (j (- (nvme-aer-n o) 1)) (setf (aref (nvme-aer-cid o) j) (aref (nvme-aer-cid o) (1+ j))))
               (setf (nvme-aer-n o) (- (nvme-aer-n o) 1))
               (dotimes (j (- (nvme-ev-n o) k 1)) (setf (aref (nvme-ev o) (+ k j)) (aref (nvme-ev o) (+ k j 1))))
               (setf (nvme-ev-n o) (- (nvme-ev-n o) 1)
@@ -521,9 +521,9 @@
           (wr32 o (+ a 4) 0)
           (wr32 o (+ a 8) (logior (aref (nvme-sq-head o) sq) (ash sq 16)))
           (wr32 o (+ a 12) (logior cid (ash (aref (nvme-cq-phase o) q) 16) (ash sf 17)))
-          (if (= (+ tail 1) (aref (nvme-cq-size o) q))
+          (if (= (1+ tail) (aref (nvme-cq-size o) q))
               (setf (aref (nvme-cq-tail o) q) 0 (aref (nvme-cq-phase o) q) (logxor (aref (nvme-cq-phase o) q) 1))
-              (setf (aref (nvme-cq-tail o) q) (+ tail 1)))
+              (setf (aref (nvme-cq-tail o) q) (1+ tail)))
           (when (= (aref (nvme-cq-ien o) q) 1) (signal-vector o (aref (nvme-cq-iv o) q))))))
   nil)
 
@@ -629,7 +629,7 @@
          (acq (logior (breg o +r-acq+) (ash (breg o +r-acq-hi+) 32))))
     (declare (type u32 cc aqa mps ps) (type u64 asq acq))
     (if (or (> mps 4) (/= (ldb (byte 3 4) cc) 0) (/= (ldb (byte 3 11) cc) 0) (= (ldb (byte 12 0) aqa) 0)
-            (= (ldb (byte 12 16) aqa) 0) (/= (logand asq (- ps 1)) 0) (/= (logand acq (- ps 1)) 0))
+            (= (ldb (byte 12 16) aqa) 0) (/= (logand asq (1- ps)) 0) (/= (logand acq (1- ps)) 0))
         (progn
           (dev-refuse o +rf-start+ "nvme: the controller cannot start (CSTS.CFS set): CC.MPS " (udec mps)
                       " (0 to 4), CC.CSS " (udec (ldb (byte 3 4) cc)) " (0), CC.AMS " (udec (ldb (byte 3 11) cc))

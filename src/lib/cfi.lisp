@@ -108,7 +108,7 @@
       (let ((b (mem-read 8 a)))
         (declare (type u8 b))
         (when (< shift 64) (setq v (logior v (wrap 64 (ash (logand b #x7F) shift)))))
-        (setq a (wrap 32 (+ a 1)) shift (+ shift 7) go (logbitp 7 b))))
+        (setq a (wrap 32 (1+ a)) shift (+ shift 7) go (logbitp 7 b))))
     (setq *cfi-next* a)
     v))
 
@@ -120,7 +120,7 @@
     (loop while go do
       (setq b (mem-read 8 a))
       (when (< shift 64) (setq v (logior v (wrap 64 (ash (logand b #x7F) shift)))))
-      (setq a (wrap 32 (+ a 1)) shift (+ shift 7) go (logbitp 7 b)))
+      (setq a (wrap 32 (1+ a)) shift (+ shift 7) go (logbitp 7 b)))
     (when (and (< shift 64) (logbitp 6 b))
       (setq v (logior v (wrap 64 (ash #xFFFFFFFFFFFFFFFF shift)))))
     (setq *cfi-next* a)
@@ -170,7 +170,7 @@
    fixed-size entries -> FMT-OK, or FMT-E-UNSUPPORTED (no table, or one of LEB128 entries)"
   (declare (type u32 hdr))
   (setq *cfi-hdr* hdr *cfi-fde-count* 0 *cfi-odd* 0)
-  (let ((ver (mem-read 8 hdr)) (fenc (mem-read 8 (+ hdr 1))) (cenc (mem-read 8 (+ hdr 2)))
+  (let ((ver (mem-read 8 hdr)) (fenc (mem-read 8 (1+ hdr))) (cenc (mem-read 8 (+ hdr 2)))
         (tenc (mem-read 8 (+ hdr 3))))
     (declare (type u8 ver fenc cenc tenc))
     (cond ((/= ver 1) fmt-e-format)
@@ -202,10 +202,10 @@
       ((/= (le32 body) 0) fmt-e-format)
       (t
        (setq ver (mem-read 8 (+ body 4)) aug (wrap 32 (+ body 5)) a aug)
-       (loop while (/= (mem-read 8 a) 0) do (setq a (wrap 32 (+ a 1))))
-       (setq a (wrap 32 (+ a 1)))
+       (loop while (/= (mem-read 8 a) 0) do (setq a (wrap 32 (1+ a))))
+       (setq a (wrap 32 (1+ a)))
        ;; "eh": a pointer of the old GCC's ([LSB-EH] 10.6.1.1, EH Data)
-       (when (and (= (mem-read 8 aug) 101) (= (mem-read 8 (+ aug 1)) 104)) (setq a (wrap 32 (+ a 8))))
+       (when (and (= (mem-read 8 aug) 101) (= (mem-read 8 (1+ aug)) 104)) (setq a (wrap 32 (+ a 8))))
        (setq *cfi-caf* (wrap 32 (cfi-uleb a)))
        (setq *cfi-daf* (sext 32 (cfi-sleb *cfi-next*)))
        (if (= ver 1)
@@ -213,18 +213,18 @@
            (setq *cfi-ra* (wrap 32 (cfi-uleb *cfi-next*)) a *cfi-next*))
        (cond
          ((= (mem-read 8 aug) 122)        ; 'z': the augmentation data's length, then a field per letter
-          (let* ((dlen (wrap 32 (cfi-uleb a))) (d *cfi-next*) (dend (wrap 32 (+ d dlen))) (p (wrap 32 (+ aug 1))))
+          (let* ((dlen (wrap 32 (cfi-uleb a))) (d *cfi-next*) (dend (wrap 32 (+ d dlen))) (p (wrap 32 (1+ aug))))
             (declare (type u32 dlen d dend p))
             (setq zaug 1)
             (loop while (/= (mem-read 8 p) 0) do
               (case (mem-read 8 p)
-                (76 (setq *cfi-lsda-enc* (mem-read 8 d) d (wrap 32 (+ d 1))))                      ; L
+                (76 (setq *cfi-lsda-enc* (mem-read 8 d) d (wrap 32 (1+ d))))                      ; L
                 (80 (setq *cfi-pers-enc* (mem-read 8 d))                                           ; P
-                 (setq *cfi-pers* (cfi-ptr (wrap 32 (+ d 1)) *cfi-pers-enc* 0) d *cfi-next*))
-                (82 (setq *cfi-fde-enc* (mem-read 8 d) d (wrap 32 (+ d 1))))                       ; R
+                 (setq *cfi-pers* (cfi-ptr (wrap 32 (1+ d)) *cfi-pers-enc* 0) d *cfi-next*))
+                (82 (setq *cfi-fde-enc* (mem-read 8 d) d (wrap 32 (1+ d))))                       ; R
                 (83 (setq *cfi-signal* 1))                                                         ; S
                 (otherwise nil))                                                                   ; B, G: no data
-              (setq p (wrap 32 (+ p 1))))
+              (setq p (wrap 32 (1+ p))))
             (setq *cfi-cie-insn* dend)))
          ((= (mem-read 8 aug) 0) (setq *cfi-cie-insn* a))
          (t (setq zaug 2)))
@@ -286,7 +286,7 @@
   "the row from *CFI-LOC*: the CFA rule now (a row at the same address replaced) -> NIL, or T when full"
   (let ((n *cfi-nrows*))
     (declare (type u32 n))
-    (when (and (> n 0) (= (aref *cfi-row-pc* (- n 1)) *cfi-loc*)) (setq n (- n 1)))
+    (when (and (> n 0) (= (aref *cfi-row-pc* (1- n)) *cfi-loc*)) (setq n (1- n)))
     (if (>= n +cfi-rows+)
         t
         (progn
@@ -294,7 +294,7 @@
                 (aref *cfi-row-off* n) *cfi-cfa-off* (aref *cfi-row-expr* n) *cfi-cfa-expr*)
           (when (and (= *cfi-cfa-expr* 0) (= *cfi-cfa-reg* *cfi-sp*) (> *cfi-cfa-off* *cfi-max-off*))
             (setq *cfi-max-off* *cfi-cfa-off*))
-          (setq *cfi-nrows* (+ n 1))
+          (setq *cfi-nrows* (1+ n))
           nil))))
 
 (defun cfi-save (reg off)
@@ -323,7 +323,7 @@
     (loop while (and (< a end) (not full)) do
       (let* ((op (mem-read 8 a)) (hi (ash op -6)) (lo (logand op #x3F)))
         (declare (type u8 op hi lo))
-        (setq a (wrap 32 (+ a 1)))
+        (setq a (wrap 32 (1+ a)))
         (cond
           ((= hi 1) (setq full (cfi-row-put)) (setq *cfi-loc* (wrap 32 (+ *cfi-loc* (* lo *cfi-caf*)))))
           ((= hi 2) (cfi-save lo (* (cfi-uoff a) *cfi-daf*)) (setq a *cfi-next*))
@@ -334,7 +334,7 @@
              (0 nil)                                                       ; nop
              (1 (setq full (cfi-row-put)) (setq *cfi-loc* (cfi-ptr a *cfi-fde-enc* 0) a *cfi-next*))  ; set_loc
              (2 (setq full (cfi-row-put))
-              (setq *cfi-loc* (wrap 32 (+ *cfi-loc* (* (mem-read 8 a) *cfi-caf*))) a (wrap 32 (+ a 1))))
+              (setq *cfi-loc* (wrap 32 (+ *cfi-loc* (* (mem-read 8 a) *cfi-caf*))) a (wrap 32 (1+ a))))
              (3 (setq full (cfi-row-put))
               (setq *cfi-loc* (wrap 32 (+ *cfi-loc* (* (le16 a) *cfi-caf*))) a (wrap 32 (+ a 2))))
              (4 (setq full (cfi-row-put))
@@ -354,7 +354,7 @@
                         (dotimes (i +cfi-regs+)
                           (setf (aref *cfi-st-rule* (+ (* d +cfi-regs+) i)) (aref *cfi-rule* i)
                                 (aref *cfi-st-rule-off* (+ (* d +cfi-regs+) i)) (aref *cfi-rule-off* i)))
-                        (setq *cfi-depth* (+ d 1)))))
+                        (setq *cfi-depth* (1+ d)))))
              (#xB (if (= *cfi-depth* 0)                                    ; restore_state
                       (setq *cfi-odd* 1)
                       (let ((d (- *cfi-depth* 1)))
@@ -426,16 +426,16 @@
    the type table's encoding and offset, the call-site encoding and the table's length -> FMT-OK"
   (declare (type u32 lsda))
   (setq *cfi-odd* 0)
-  (let ((lpenc (mem-read 8 lsda)) (a (wrap 32 (+ lsda 1))))
+  (let ((lpenc (mem-read 8 lsda)) (a (wrap 32 (1+ lsda))))
     (declare (type u8 lpenc) (type u32 a))
     (setq *lsda-lp* *cfi-lo*)
     (when (/= lpenc +dw-eh-pe-omit+) (setq *lsda-lp* (cfi-ptr a lpenc 0) a *cfi-next*))
     (let ((tenc (mem-read 8 a)))
       (declare (type u8 tenc))
-      (setq a (wrap 32 (+ a 1)))
+      (setq a (wrap 32 (1+ a)))
       (when (/= tenc +dw-eh-pe-omit+) (cfi-uleb a) (setq a *cfi-next*)))
     (setq *lsda-cs-enc* (mem-read 8 a))
-    (let ((len (wrap 32 (cfi-uleb (wrap 32 (+ a 1))))))
+    (let ((len (wrap 32 (cfi-uleb (wrap 32 (1+ a))))))
       (declare (type u32 len))
       (setq *lsda-cs* *cfi-next* *lsda-cs-end* (wrap 32 (+ *cfi-next* len))))
     (if (= *cfi-odd* 0) fmt-ok fmt-e-unsupported)))

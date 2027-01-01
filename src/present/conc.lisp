@@ -223,8 +223,8 @@
     (if (< nc +cc-max-clusters+)
         (let ((at nc))
           (declare (type u32 at))
-          (loop while (and (> at 0) (> speed (aref (ccrt-cl-speed tbl) (- at 1)))) do
-            (let ((from (- at 1)))
+          (loop while (and (> at 0) (> speed (aref (ccrt-cl-speed tbl) (1- at)))) do
+            (let ((from (1- at)))
               (declare (type u32 from))
               (setf (aref (ccrt-cl-id tbl) at) (aref (ccrt-cl-id tbl) from)
                     (aref (ccrt-cl-cores tbl) at) (aref (ccrt-cl-cores tbl) from)
@@ -233,7 +233,7 @@
           (setf (aref (ccrt-cl-id tbl) at) id
                 (aref (ccrt-cl-cores tbl) at) c
                 (aref (ccrt-cl-speed tbl) at) speed
-                (ccrt-nclusters tbl) (+ nc 1)))
+                (ccrt-nclusters tbl) (1+ nc)))
         (let ((last (- +cc-max-clusters+ 1)))
           (declare (type u32 last))
           (setf (aref (ccrt-cl-cores tbl) last) (+ (aref (ccrt-cl-cores tbl) last) c))))

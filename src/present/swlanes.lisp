@@ -118,7 +118,7 @@
                 inmask (aref *swl-vp-inmask* c)
                 hit 1)
           (return))
-        (setq b (logand (+ b 1) ht-mask))))
+        (setq b (logand (1+ b) ht-mask))))
     (when (= hit 0)
       (if (= (present-grv-vp-graph) 1)
           (progn
@@ -137,7 +137,7 @@
               (aref *swl-vp-hash* idx) h
               (aref *swl-vp-entry-of* idx) found
               (aref *swl-vp-inmask* idx) inmask
-              *swl-vp-n* (+ idx 1))))
+              *swl-vp-n* (1+ idx))))
     (setq *swl-vp-entry* found *swl-vp-act-mask* inmask)
     (unless (= found isel::+grv-none+)
       (let ((na 0))
@@ -145,7 +145,7 @@
         (dotimes (a 16)
           (when (logbitp a inmask)
             (setf (aref *swl-vp-act-attr* na) a)
-            (setq na (+ na 1))))
+            (setq na (1+ na))))
         (setq *swl-vp-act-n* na))
       (present-grv-vp-constants *swl-banks*)))
   nil)
@@ -169,7 +169,7 @@
           (setq found (aref *swl-fp-entry-of* c)
                 hit 1)
           (return))
-        (setq b (logand (+ b 1) ht-mask))))
+        (setq b (logand (1+ b) ht-mask))))
     (when (= hit 0)
       (setq found (if (= (present-grv-fp-graph) 1) (isel::grvx64-compile) isel::+grv-none+))
       (if (= found isel::+grv-none+)
@@ -185,7 +185,7 @@
         (setf (aref *swl-fp-ht* b) idx
               (aref *swl-fp-hash* idx) h
               (aref *swl-fp-entry-of* idx) found
-              *swl-fp-n* (+ idx 1))))
+              *swl-fp-n* (1+ idx))))
     (setq *swl-fp-entry* found)
     (unless (= found isel::+grv-none+)
       (present-grv-fp-constants *swl-banks*)
@@ -229,7 +229,7 @@
         (let ((ab (* 4 (aref *swl-vp-act-attr* s))))
           (declare (type u32 ab))
           (setf (aref f (+ (* 8 (+ ab 0)) l)) (aref (sh-in sh) (+ ab 0))
-                (aref f (+ (* 8 (+ ab 1)) l)) (aref (sh-in sh) (+ ab 1))
+                (aref f (+ (* 8 (1+ ab)) l)) (aref (sh-in sh) (1+ ab))
                 (aref f (+ (* 8 (+ ab 2)) l)) (aref (sh-in sh) (+ ab 2))
                 (aref f (+ (* 8 (+ ab 3)) l)) (aref (sh-in sh) (+ ab 3))))))
     (setf (aref f isel::+gf-ctl+) m (aref f (+ isel::+gf-ctl+ 1)) m (aref f isel::+gf-param+) (present-grv-vp-param))

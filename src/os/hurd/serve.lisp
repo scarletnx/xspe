@@ -17,7 +17,7 @@
   (let ((slot (position what '(:reply :thread :task :host :proc :root :cwd :stdin :stdout :stderr))))
     (unless slot
       (error "os.hurd: no port ~S" what))
-    (+ (* 256 (+ slot 1)) 3)))
+    (+ (* 256 (1+ slot)) 3)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defconstant +fd-slot+ 8 "the slot of descriptor 0")
@@ -251,7 +251,7 @@
                               (declare (type u32 i))
                               (loop while (< i (msg-align ,cnt)) do
                                 (mem-write 8 (wrap 32 (+ ,symbol i)) 0)
-                                (setq i (wrap 32 (+ i 1)))))
+                                (setq i (wrap 32 (1+ i)))))
                            encode)))
                   ((= count 1)
                    (push `(,symbol 0) bindings)

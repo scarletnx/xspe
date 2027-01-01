@@ -50,7 +50,7 @@
   (declare (type (unsigned-byte 32) ea most))
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n most) (/= (mem-read 16 (+ ea (* 2 n))) 0)) do (setq n (+ n 1)))
+    (loop while (and (< n most) (/= (mem-read 16 (+ ea (* 2 n))) 0)) do (setq n (1+ n)))
     n))
 
 (defun osk-answer (init most)
@@ -91,7 +91,7 @@
       ((and (> *process-sdk-version* #x26FFFF) (logtest (guest-ref osk-param prohibit param) #xFFFFEFF4))
        cell_oskdialog_error_param)
       ;; the first panel, when it is among the allowed ones, is one panel
-      ((and (logtest allow first) (or (logtest first (wrap 32 (- first 1))) (logtest first osk-panels-none)))
+      ((and (logtest allow first) (or (logtest first (wrap 32 (1- first))) (logtest first osk-panels-none)))
        cell_oskdialog_error_param)
       ((= *osk-loaded* 1) cell_sysutil_error_status)
       (t
@@ -141,7 +141,7 @@
              (i (+ (* 6 (min type 8)) (cond ((> lines 1079) 0) ((> lines 719) 2) (t 4)))))
         (declare (type (unsigned-byte 32) lines i))
         (mem-write 16 width (if (> type 8) 0 (aref *osk-size* i)))
-        (mem-write 16 height (if (> type 8) 0 (aref *osk-size* (+ i 1))))
+        (mem-write 16 height (if (> type 8) 0 (aref *osk-size* (1+ i))))
         cell_ok)))
 
 ;;; ---- how it looks: kept by nobody, as nothing is drawn ----

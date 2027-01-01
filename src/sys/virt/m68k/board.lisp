@@ -70,7 +70,7 @@
     (declare (type u8 ipl))
     (dotimes (i 6)
       (when (/= (logand (aref *pic-pending* i) (aref *pic-enabled* i)) 0)
-        (setq ipl (+ i 1))))
+        (setq ipl (1+ i))))
     (setf (m68k-irq *cpu*) ipl
           (m68k-ivec *cpu*) +ivec-autovector+))
   nil)
@@ -89,7 +89,7 @@
   (let ((n 0) (v x))
     (declare (type u32 n v))
     (loop while (/= v 0)
-          do (setq v (logand v (wrap 32 (- v 1))) n (+ n 1)))
+          do (setq v (logand v (wrap 32 (1- v))) n (1+ n)))
     n))
 
 (defun gf-pic-read32 (pic off)
@@ -281,7 +281,7 @@
 
 (defun isa.m68k:m68k-bus-read16 (a)
   (declare (type u32 a))
-  (if (< (+ a 1) *ram-size*)
+  (if (< (1+ a) *ram-size*)
       (mem-read 16 a :be)
       (ldb (byte 16 (* 8 (- 2 (logand a 2)))) (m68k-mmio-read32 (logand a #xFFFFFFFC)))))
 
@@ -300,7 +300,7 @@
 
 (defun isa.m68k:m68k-bus-write16 (a v)
   (declare (type u32 a) (type u16 v))
-  (if (< (+ a 1) *ram-size*)
+  (if (< (1+ a) *ram-size*)
       (mem-write 16 a v :be)
       (m68k-mmio-write32 (logand a #xFFFFFFFC) (ash v (* 8 (- 2 (logand a 2))))))
   nil)
@@ -314,7 +314,7 @@
 
 (defun isa.m68k:m68k-bus-peek16 (a)
   (declare (type u32 a))
-  (if (< (+ a 1) *ram-size*) (mem-read 16 a :be) 0))
+  (if (< (1+ a) *ram-size*) (mem-read 16 a :be) 0))
 
 (defun isa.m68k:m68k-bus-iack (level ivec)
   (declare (type (unsigned-byte 8) level) (type (unsigned-byte 16) ivec) (ignore level))

@@ -133,7 +133,7 @@
                    (let ((s (isa.x86:x86-step c)))
                      (setf (aref *cpu-trail* (wrap 4 *cpu-trail-n*)) pc
                            *cpu-trail-n* (wrap 32 (+ *cpu-trail-n* 1)))
-                     (setq k (+ k 1))
+                     (setq k (1+ k))
                      (unless (or (= s isa.x86:+x86-ok+) (and (= s isa.x86:+x86-fault+) (= (cpu-fault) 1)))
                        (say-stop s)
                        (when (= *exit-code* 0)

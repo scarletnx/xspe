@@ -80,7 +80,7 @@
         ((and (= (aref *mc-has* p) 1) (/= (aref *mc-size* p) (aref *mc-saved-size* p)))
          (setf (aref *mc-on* p) 0
                *mc-wait* 60)
-         (say 0 "card: the card in slot " (udec (+ p 1))
+         (say 0 "card: the card in slot " (udec (1+ p))
               " is not as it was when the state was made: it stays as it is now, and the game finds that it was changed")
          1)
         (t 0)))
@@ -386,7 +386,7 @@
   (let ((b (mc-read-at slot))
         (a (aref *mc-addr* slot)))
     (declare (type u8 b) (type u32 a))
-    (setf (aref *mc-addr* slot) (logior (logandc2 a #x1FF) (logand (+ a 1) #x1FF)))
+    (setf (aref *mc-addr* slot) (logior (logandc2 a #x1FF) (logand (1+ a) #x1FF)))
     b))
 
 (defun mc-unlock-step (slot received)
@@ -436,7 +436,7 @@
       (dotimes (k imm-count)
         (setf (aref *mc-data* (+ base (logand addr mask)))
               (aref *mc-prog-buf* (+ pb (logand k #x7F))))
-        (setq addr (logior (logandc2 addr #x1FF) (logand (+ addr 1) #x1FF))))
+        (setq addr (logior (logandc2 addr #x1FF) (logand (1+ addr) #x1FF))))
       (setf (aref *mc-addr* slot) addr
             (aref *mc-dirty* slot) 1)))
   (setf (aref *mc-dma-wr* slot) 0)

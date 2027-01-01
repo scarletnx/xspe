@@ -57,14 +57,14 @@
   (let ((ea (logand a #xFFFE)))
     (declare (type u32 ea))
     (logior (ash (tms9900-read8 ea) 8)
-            (tms9900-read8 (+ ea 1)))))
+            (tms9900-read8 (1+ ea)))))
 
 (defun tms9900-write16 (a v)
   (declare (type u32 a) (type u16 v))
   (let ((ea (logand a #xFFFE)))
     (declare (type u32 ea))
     (tms9900-write8 ea (logand (ash v -8) #xFF))
-    (tms9900-write8 (+ ea 1) (logand v #xFF)))
+    (tms9900-write8 (1+ ea) (logand v #xFF)))
   nil)
 
 (defun tms9900-cru-read (bit-addr)

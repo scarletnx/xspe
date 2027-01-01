@@ -227,7 +227,7 @@
           (declare (type u32 next-page wrapped-next crc addr))
           ;; 4-byte DP8390 RX header: RSR, next page, total-lo, total-hi
           (ne-sram-write8 n addr rsr)
-          (ne-sram-write8 n (+ addr 1) wrapped-next)
+          (ne-sram-write8 n (1+ addr) wrapped-next)
           (ne-sram-write8 n (+ addr 2) (logand total #xFF))
           (ne-sram-write8 n (+ addr 3) (logand (ash total -8) #xFF))
           ;; Payload + pad + 4-byte FCS
@@ -242,7 +242,7 @@
                 (when (>= cur-addr (ash pstop 8))
                   (setq cur-addr (+ (ash pstart 8) (- cur-addr (ash pstop 8)))))
                 (ne-sram-write8 n cur-addr byte))
-              (setq off (+ off 1))))
+              (setq off (1+ off))))
           (setf (ne2000-curr n) wrapped-next
                 (ne2000-rsr n) rsr
                 (ne2000-isr n) (logior (ne2000-isr n) +isr-prx+)
@@ -369,7 +369,7 @@
 (defmacro def-ne-p1-arrays ()
   `(progn
      ,@(loop for k below 6 collect
-         `(defdevreg ne2000 ,(intern (format nil "P1-PAR~D" k) :dev.net.ne2000) ,(+ 1 k)
+         `(defdevreg ne2000 ,(intern (format nil "P1-PAR~D" k) :dev.net.ne2000) ,(1+ k)
             :when (= (ne-ps n) 1) :access :ro
             :read (aref (ne2000-par n) ,k)
             :write ((setf (aref (ne2000-par n) ,k) (logand v #xFF)))))

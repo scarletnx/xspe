@@ -72,7 +72,7 @@
            get)
           (t (setf (rsa-behind (rsx-ahead rsx)) behind)
              (dotimes (i count behind)
-               (rsx-method rsx (ldb (byte 16 0) (* 4 (+ method (if (= ni 1) 0 i)))) (rsx-fifo-word rsx get (+ i 1)))
+               (rsx-method rsx (ldb (byte 16 0) (* 4 (+ method (if (= ni 1) 0 i)))) (rsx-fifo-word rsx get (1+ i)))
                (unless (= (rsx-status rsx) +rsx-running+)
                  (return get)))))))
 (define-commands rsx-fifo :run rsx-run-header)
@@ -101,7 +101,7 @@
             (rsa-left a) 0 (rsa-return a) (rsx-call-return rsx)))
     (let* ((own (rsx-ahead-running a))    ; the running command's words, and its arguments, have left the queue
            (words (+ own +rsx-ahead-most+))
-           (methods (+ (if (= own 0) 0 (- own 1)) (- +rsx-ahead-methods+ +rsx-ahead-piece+)))
+           (methods (+ (if (= own 0) 0 (1- own)) (- +rsx-ahead-methods+ +rsx-ahead-piece+)))
            (piece t))                     ; does a piece begin at FRONT?
       (declare (type u32 own words methods))
       (loop until (or (= (rsa-front a) put)
@@ -148,7 +148,7 @@
          (let ((n (rsx-ahead-running a)))
            (setf (rsa-head a) (mod (+ (rsa-head a) n) +rsx-ahead-ring+)
                  (rsa-count a) (- (rsa-count a) n)
-                 (rsa-methods a) (- (rsa-methods a) (if (= n 0) 0 (- n 1)))
+                 (rsa-methods a) (- (rsa-methods a) (if (= n 0) 0 (1- n)))
                  (rsa-get a) next)))
         ((/= (rsa-get a) next) (setf (rsa-count a) 0)))      ; else it was filled while the command ran
   nil)
@@ -191,7 +191,7 @@
           (unless (= (rsx-status rsx) +rsx-running+)
             (return))
           (when (> (rsa-count ahead) 0) (rsx-ahead-ran ahead get next))
-          (setq get next n (+ n 1))
+          (setq get next n (1+ n))
           ;; A final GET equal to PUT must follow publication even at a periodic update.
           ;; Never advance GET past a queued ZPASS GET_REPORT before its result is published.
           (when (and (= (mod n +rsx-get-every+) 0) (/= get put) (= *rsx-zpass-n* 0))
@@ -321,7 +321,7 @@
            (off (+ origin (* 4 pos)))
            (cmd (aref vec pos)))
       (multiple-value-bind (command fields) (command-of 'rsx-fifo cmd)
-        (flet ((one (kind &rest more) (values (list* :kind kind :offset off :words 1 more) (+ pos 1)))
+        (flet ((one (kind &rest more) (values (list* :kind kind :offset off :words 1 more) (1+ pos)))
                (target () (ash (getf fields :target) 2)))
           (case command
             ((jump old-jump) (one :jump :target (target) :old-form (eq command 'old-jump)))
@@ -337,7 +337,7 @@
                           len))
                  (t
                   (let ((args (loop for i below count collect (aref vec (+ pos 1 i)))))
-                    (values (list :kind (if ni :ni :method) :offset off :words (+ 1 count)
+                    (values (list :kind (if ni :ni :method) :offset off :words (1+ count)
                                   :address addr :method (rsx-method-name-at addr) :args args)
                             (+ pos 1 count)))))))
             (t (one :invalid :raw cmd)))))))

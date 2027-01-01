@@ -109,7 +109,7 @@
   (let* ((src (mem-read 32 (+ o #x10) :le)) (ord (mem-read 32 (+ o #x1C) :le)) (fs (mem-read 32 (+ o #x20) :le))
          (fl (mem-read 32 (+ o #x2C) :le)) (paths (* src (if (= ord 1) 6 36)))
          (delay (* (/ (float (bits-f32 (mem-read 32 (+ o #x28) :le)) 1d0) (float (bits-f32 (mem-read 32 (+ o #x24) :le)) 1d0)) 48000d0))
-         (cap (let ((i (fcvt-to-int :f64 :rtz (f64-bits delay) 0 #xFFFFFFFF))) (if (< (float i 1d0) delay) (+ i 1) i)))
+         (cap (let ((i (fcvt-to-int :f64 :rtz (f64-bits delay) 0 #xFFFFFFFF))) (if (< (float i 1d0) delay) (1+ i) i)))
          (b (+ (* src 1024) (* paths (+ (* 32 (+ ord 2)) 8928)))))
     (setq b (+ b (if (= fs 256) 2048 (* 4 fs)) (* 4 cap src)))
     (setq b (+ b (logand b 15)))
@@ -163,7 +163,7 @@
           (let ((s (- +ap-systems+ 1 i)))
             (when (/= (ap-sys (aref *aps-h* s)) +ap-systems+)
               (when (and (/= out 0) (< n (wrap 32 cap))) (mem-write 64 (+ out (* 8 n)) (aref *aps-h* s) :le))
-              (setq n (+ n 1)))))
+              (setq n (1+ n)))))
         n)))
 ;; SystemInfo (48 bytes): memory, its size, index, frame samples, 1, max sources, materials, paths a
 ;; source, speed
@@ -265,7 +265,7 @@
                  (dotimes (k +ap-objects+)
                    (when (and (/= (aref *apo-h* k) 0) (= (aref *apo-kind* k) +ap-path+) (= (aref *apo-parent* k) i))
                      (setf (aref *apo-h* k) 0)))
-                 (dotimes (k +ap-sources+) (when (= (aref *apr-obj* k) (+ i 1)) (setf (aref *apr-obj* k) 0))))
+                 (dotimes (k +ap-sources+) (when (= (aref *apr-obj* k) (1+ i)) (setf (aref *apr-obj* k) 0))))
                (setf (aref *apo-h* i) 0)
                0))))
 (defhle "libSceAudioPropagation" "sceAudioPropagationRoomCreate" :ret :i32 :args ((h :u64) (out :addr)) (ap-create h +ap-room+ out))
@@ -296,7 +296,7 @@
 (defun ap-src (o)
   "a source object's slot, 512 when none"
   (declare (type u64 o))
-  (let ((k +ap-sources+)) (dotimes (i +ap-sources+) (when (= (aref *apr-obj* i) (+ o 1)) (setq k i))) k))
+  (let ((k +ap-sources+)) (dotimes (i +ap-sources+) (when (= (aref *apr-obj* i) (1+ o)) (setq k i))) k))
 (defhle "libSceAudioPropagation" "sceAudioPropagationSourceCreate" :ret :i32 :args ((h :u64) (out :addr))
   (let ((s (ap-sys h)) (k +ap-sources+))
     (dotimes (i +ap-sources+) (when (and (= k +ap-sources+) (= (aref *apr-obj* i) 0)) (setq k i)))
@@ -305,13 +305,13 @@
           (t (let ((o (ap-new s +ap-source+ 0 0 out)) (made 0))
                (if (= o +ap-objects+)
                    +ap-full+
-                   (progn (dotimes (p 36) (when (< (ap-new s +ap-path+ o p 0) +ap-objects+) (setq made (+ made 1))))
+                   (progn (dotimes (p 36) (when (< (ap-new s +ap-path+ o p 0) +ap-objects+) (setq made (1+ made))))
                           (if (< made 36)
                               (progn (ap-destroy h (aref *apo-h* o) +ap-source+) +ap-full+)
                               (let ((b (* 20 k)))
-                                (setf (aref *apr-obj* k) (+ o 1))
+                                (setf (aref *apr-obj* k) (1+ o))
                                 (dotimes (w 20) (setf (aref *apr-info* (+ b w)) 0))
-                                (setf (aref *apr-info* b) (wrap 32 h) (aref *apr-info* (+ b 1)) (ash h -32)
+                                (setf (aref *apr-info* b) (wrap 32 h) (aref *apr-info* (1+ b)) (ash h -32)
                                       (aref *apr-info* (+ b 8)) #x3F800000 (aref *apr-info* (+ b 10)) 3
                                       (aref *apr-info* (+ b 11)) #x42C80000 (aref *apr-info* (+ b 12)) #x3F800000
                                       (aref *apr-info* (+ b 13)) #x3F800000 (aref *apr-info* (+ b 14)) #x3F800000
@@ -448,12 +448,12 @@
                  #xFFFFFFFD
                  (let ((k (+ (* 8 (wrap 32 cat)) s)))
                    (setf (aref *ap-reports* k) fn)
-                   (when (/= out 0) (mem-write 64 out (+ k 1) :le))
+                   (when (/= out 0) (mem-write 64 out (1+ k) :le))
                    0))))))
 (defhle "libSceAudioPropagation" "sceAudioPropagationReportUnregisterHandler" :ret :i32 :args ((h :addr))
-  (if (or (< h 1) (> h 16) (= (aref *ap-reports* (- h 1)) 0))
+  (if (or (< h 1) (> h 16) (= (aref *ap-reports* (1- h)) 0))
       #xFFFFFFFF
-      (progn (setf (aref *ap-reports* (- h 1)) 0) 0)))
+      (progn (setf (aref *ap-reports* (1- h)) 0) 0)))
 ;; (category handle result operation function format ...): a report to the handlers (none called here)
 (defhle "libSceAudioPropagation" "sceAudioPropagationReportApi" :ret :i32 :args ((cat :u32) (handle :u64) (result :i32) (operation :i32) (function :addr) (format :addr)) :variadic 1 (if (>= (wrap 32 cat) 2) +ap-arg+ 0))
 

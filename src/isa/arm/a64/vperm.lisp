@@ -19,9 +19,9 @@
 (defmacro by-imm5 ((&rest esizes) &body body)
   `(cond
      ,@(loop for (es k) in '((8 0) (16 1) (32 2) (64 3))
-             collect `((= (bit-field imm5 0 ,(+ k 1)) ,(ash 1 k))
+             collect `((= (bit-field imm5 0 ,(1+ k)) ,(ash 1 k))
                        ,(if (member es esizes)
-                            `(let ((index (ash imm5 ,(- (+ k 1))))) ,@(sublis (list (cons 'esize es)) body))
+                            `(let ((index (ash imm5 ,(- (1+ k))))) ,@(sublis (list (cons 'esize es)) body))
                             '(raise :illegal))))
      (t (raise :illegal))))
 
@@ -62,7 +62,7 @@
 (defmacro zip (part)
   `(vsized (0 1 2 3)
      (a64-vmap esize ((a rn :raw) (b rm :raw))
-       (let ((k (+ (ash e -1) (* ,part (ash (* (+ q 1) ,(list 'floor 64 'esize)) -1)))))
+       (let ((k (+ (ash e -1) (* ,part (ash (* (1+ q) ,(list 'floor 64 'esize)) -1)))))
          (if (= (logand e 1) 0) (el esize a k) (el esize b k))))))
 (defa64 zip1-advsimd (:doc "zip1") (zip 0))
 (defa64 zip2-advsimd (:doc "zip2") (zip 1))

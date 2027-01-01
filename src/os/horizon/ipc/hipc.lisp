@@ -144,7 +144,7 @@
     (when (< n 8)
       (let ((slot (+ (* list 8) n)))
         (setf (aref *rq-buf-addr* slot) addr (aref *rq-buf-size* slot) size
-              (aref *rq-buf-flags* slot) flags (aref *rq-nbuf* list) (+ n 1)))))
+              (aref *rq-buf-flags* slot) flags (aref *rq-nbuf* list) (1+ n)))))
   nil)
 
 (defun parse-hipc ()
@@ -233,7 +233,7 @@
   (if (< *rp-nobj* 8)
       (progn (setf (aref *rp-obj* *rp-nobj*) o) (setq *rp-nobj* (+ *rp-nobj* 1)))
       (progn (ipc-say 1 "ipc: more than 8 objects in a reply, one dropped")
-             (when (> o 0) (obj-unref (- o 1)))))
+             (when (> o 0) (obj-unref (1- o)))))
   nil)
 
 (defun out-put (off n v)
@@ -276,25 +276,25 @@
           do (let ((o (aref *rp-obj* i)))
                (setf (aref *rp-obj* i) 0)              ; the domain or the session has its reference from here
                (if dom
-                   (progn (setf (aref *rp-ids* nids) (if (= o 0) 0 (dom-add (- (aref *ses-dom* *rq-ses*) 1) (- o 1))))
-                          (setq nids (+ nids 1)))
-                   (let ((h (if (= o 0) 0 (session-new (- o 1)))))
+                   (progn (setf (aref *rp-ids* nids) (if (= o 0) 0 (dom-add (- (aref *ses-dom* *rq-ses*) 1) (1- o))))
+                          (setq nids (1+ nids)))
+                   (let ((h (if (= o 0) 0 (session-new (1- o)))))
                      (setf (aref *rp-moves* nmove) h)
-                     (setq nmove (+ nmove 1))
+                     (setq nmove (1+ nmove))
                      (when (and (= h 0) (/= o 0))
                        ;; the sessions of the objects before it go with their handles
                        (loop while (> nmove 0)
-                             do (setq nmove (- nmove 1))
+                             do (setq nmove (1- nmove))
                                 (when (/= (aref *rp-moves* nmove) 0) (handle-close (aref *rp-moves* nmove))))
                        (setq *rp-rc* rc-out-of-handles)
                        (drop-outputs))))
-               (setq i (+ i 1))))
+               (setq i (1+ i))))
     (dotimes (k *rp-nmove*)
       (setf (aref *rp-moves* nmove) (aref *rp-move* k))
-      (setq nmove (+ nmove 1)))
+      (setq nmove (1+ nmove)))
     (loop while (> nmove 15)                           ; the special header counts 15 at most
           do (ipc-say 1 "ipc: more than 15 move handles in a reply, the rest dropped")
-             (setq nmove (- nmove 1))
+             (setq nmove (1- nmove))
              (when (/= (aref *rp-moves* nmove) 0) (handle-close (aref *rp-moves* nmove))))
     (when (or (> *rp-ncopy* 0) (> nmove 0)) (setq off (+ 12 (* 4 (+ *rp-ncopy* nmove)))))
     (setq start (if (= *rq-tipc* 1) off (logand (+ off 15) (lognot 15)))

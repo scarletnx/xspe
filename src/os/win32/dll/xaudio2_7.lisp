@@ -78,7 +78,7 @@
                   (d3-slot ,v 1 (xa-th "$xa$AddRef"))
                   (d3-slot ,v 2 (xa-th "$xa$Release"))
                   (d3-slot ,v ,base (xa-th "$xa$NoopOk"))
-                  (d3-slot ,v ,(+ base 1) (xa-th "$xa$NoopVoid"))
+                  (d3-slot ,v ,(1+ base) (xa-th "$xa$NoopVoid"))
                   (d3-slot ,v ,(+ base 2) (xa-th "$xa$CreateSourceVoice"))
                   (d3-slot ,v ,(+ base 3) (xa-th "$xa$CreateSubmixVoice"))
                   (d3-slot ,v ,(+ base 4) (xa-th "$xa$CreateMasteringVoice"))
@@ -217,7 +217,7 @@
                      sr (if (>= ch 2) (* (float (the s32 (sext 16 (mem-read 16 (+ base 2) :le))) 1.0) (/ 1.0 32768.0)) sl)))
               ((= bits 8)
                (setq sl (* (float (- (the s32 (mem-read 8 base)) 128) 1.0) (/ 1.0 128.0))
-                     sr (if (>= ch 2) (* (float (- (the s32 (mem-read 8 (+ base 1))) 128) 1.0) (/ 1.0 128.0)) sl))))
+                     sr (if (>= ch 2) (* (float (- (the s32 (mem-read 8 (1+ base))) 128) 1.0) (/ 1.0 128.0)) sl))))
         (audio-put (* sl gain) (* sr gain))))
     frames))
 
@@ -251,7 +251,7 @@
 
 (defwin32-stdcall "$xa$Release" :ret :u64 :args ((this :addr))
   (if (= this 0) 0
-      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (- c 1) 0)))
+      (let* ((c (mem-read 64 (+ this 16) :le)) (n (if (> c 0) (1- c) 0)))
         (mem-write 64 (+ this 16) n :le) n)))
 
 (defwin32-stdcall "$xa$NoopOk" :ret :u64 :args ((this :addr)) +xa-s-ok+)

@@ -108,12 +108,12 @@
                             (cond ((= cur +mtc-unset+) (setf (mtcs r-bind (+ b0 val)) s))
                                   ((/= (mtcs s-id cur) (mtcs s-id s)) (setq code +mtc-fail+))))
                           (setq code +mtc-fail+))
-                      (setq s (mtcs s-next s) p (+ p 1)))
+                      (setq s (mtcs s-next s) p (1+ p)))
                      ((= tag +mtc-open+)
                       ;; UNIFY decides this part: the rest may still fail
                       (setq open 1 s (mtcs s-next s) p (mtcs p-next p)))
                      ((and (= (mtcs s-tag s) tag) (= (mtcs s-val s) val))
-                      (setq s (+ s 1) p (+ p 1)))
+                      (setq s (1+ s) p (1+ p)))
                      (t (setq code +mtc-fail+)))))
     (when (and (= code +mtc-match+) (= open 1)) (setq code +mtc-ask+))
     (setf (mtcs r-code item) code)
@@ -159,7 +159,7 @@
     (declare (type u32 i))
     (if (>= i +mtc-pool+)
         (progn (setf (mtcs failed) +mtc-full-pool+) +mtc-unset+)
-        (progn (setf (mtcs p-tag i) tag (mtcs p-val i) val (mtcs p-next i) (+ i 1) (mtcs npool) (+ i 1))
+        (progn (setf (mtcs p-tag i) tag (mtcs p-val i) val (mtcs p-next i) (1+ i) (mtcs npool) (1+ i))
                i))))
 
 (mtc-entry mtcg-skip "skip" (i next)
@@ -176,7 +176,7 @@
     (declare (type u32 r))
     (if (or (>= r +mtc-rows+) (> nvars +mtc-maxv+))
         (progn (setf (mtcs failed) +mtc-full-rows+) +mtc-unset+)
-        (progn (setf (mtcs c-root r) root (mtcs c-nvars r) nvars (mtcs nrows) (+ r 1))
+        (progn (setf (mtcs c-root r) root (mtcs c-nvars r) nvars (mtcs nrows) (1+ r))
                r))))
 
 (mtc-entry mtcg-batch "batch" ()
@@ -192,8 +192,8 @@
     (declare (type u32 i))
     (if (>= i +mtc-subj+)
         (progn (setf (mtcs failed) +mtc-full-subj+) +mtc-unset+)
-        (progn (setf (mtcs s-tag i) tag (mtcs s-val i) val (mtcs s-id i) id (mtcs s-next i) (+ i 1)
-                     (mtcs nsubj) (+ i 1))
+        (progn (setf (mtcs s-tag i) tag (mtcs s-val i) val (mtcs s-id i) id (mtcs s-next i) (1+ i)
+                     (mtcs nsubj) (1+ i))
                i))))
 
 (mtc-entry mtcg-part-skip "part_skip" (i next)
@@ -210,7 +210,7 @@
     (declare (type u32 i))
     (if (>= i +mtc-items+)
         (progn (setf (mtcs failed) +mtc-full-items+) +mtc-unset+)
-        (progn (setf (mtcs i-row i) row (mtcs i-node i) node (mtcs nitems) (+ i 1))
+        (progn (setf (mtcs i-row i) row (mtcs i-node i) node (mtcs nitems) (1+ i))
                i))))
 
 (mtc-entry mtcg-run "run" ()
@@ -220,7 +220,7 @@
     (dotimes (i n)
       (mtck-item i))
     (dotimes (i n)
-      (when (/= (mtcs r-code i) +mtc-fail+) (setq hits (+ hits 1))))
+      (when (/= (mtcs r-code i) +mtc-fail+) (setq hits (1+ hits))))
     hits))
 
 (mtc-entry mtcg-hit "hit" (item)
@@ -228,7 +228,7 @@
   (declare (type u32 item))
   (let ((i item) (n (mtcs nitems)))
     (declare (type u32 i n))
-    (loop while (and (< i n) (= (mtcs r-code i) +mtc-fail+)) do (setq i (+ i 1)))
+    (loop while (and (< i n) (= (mtcs r-code i) +mtc-fail+)) do (setq i (1+ i)))
     i))
 
 (mtc-entry mtcg-code "code" (item)

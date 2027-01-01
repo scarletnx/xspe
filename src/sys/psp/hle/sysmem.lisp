@@ -32,12 +32,12 @@
       0
       (progn
         (let ((j *mb-count*))
-          (loop while (> j (+ i 1)) do
-            (setf (aref *mb-start* j) (aref *mb-start* (- j 1)) (aref *mb-size* j) (aref *mb-size* (- j 1))
-                  (aref *mb-used* j) (aref *mb-used* (- j 1)))
-            (setq j (- j 1))))
-        (setf (aref *mb-start* (+ i 1)) (+ (aref *mb-start* i) offset)
-              (aref *mb-size* (+ i 1)) (- (aref *mb-size* i) offset) (aref *mb-used* (+ i 1)) 0
+          (loop while (> j (1+ i)) do
+            (setf (aref *mb-start* j) (aref *mb-start* (1- j)) (aref *mb-size* j) (aref *mb-size* (1- j))
+                  (aref *mb-used* j) (aref *mb-used* (1- j)))
+            (setq j (1- j))))
+        (setf (aref *mb-start* (1+ i)) (+ (aref *mb-start* i) offset)
+              (aref *mb-size* (1+ i)) (- (aref *mb-size* i) offset) (aref *mb-used* (1+ i)) 0
               (aref *mb-size* i) offset)
         (setq *mb-count* (+ *mb-count* 1))
         1)))
@@ -45,12 +45,12 @@
 ;; run I+1 merged into run I
 (defun mb-merge (i)
   (declare (type u32 i))
-  (setf (aref *mb-size* i) (+ (aref *mb-size* i) (aref *mb-size* (+ i 1))))
-  (let ((j (+ i 1)))
-    (loop while (< (+ j 1) *mb-count*) do
-      (setf (aref *mb-start* j) (aref *mb-start* (+ j 1)) (aref *mb-size* j) (aref *mb-size* (+ j 1))
-            (aref *mb-used* j) (aref *mb-used* (+ j 1)))
-      (setq j (+ j 1))))
+  (setf (aref *mb-size* i) (+ (aref *mb-size* i) (aref *mb-size* (1+ i))))
+  (let ((j (1+ i)))
+    (loop while (< (1+ j) *mb-count*) do
+      (setf (aref *mb-start* j) (aref *mb-start* (1+ j)) (aref *mb-size* j) (aref *mb-size* (1+ j))
+            (aref *mb-used* j) (aref *mb-used* (1+ j)))
+      (setq j (1+ j))))
   (setq *mb-count* (- *mb-count* 1))
   nil)
 
@@ -68,7 +68,7 @@
               ((= low 1) (if (= (mb-split k n) 0) 0 (progn (setf (aref *mb-used* k) 1) (aref *mb-start* k))))
               (t (if (= (mb-split k (- (aref *mb-size* k) n)) 0)
                      0
-                     (progn (setf (aref *mb-used* (+ k 1)) 1) (aref *mb-start* (+ k 1)))))))))
+                     (progn (setf (aref *mb-used* (1+ k)) 1) (aref *mb-start* (1+ k)))))))))
 
 ;; the block at A given back -> 1, or 0 when no block starts there
 (defun user-free (a)
@@ -80,8 +80,8 @@
         0
         (progn
           (setf (aref *mb-used* k) 0)
-          (when (and (< (+ k 1) *mb-count*) (= (aref *mb-used* (+ k 1)) 0)) (mb-merge k))
-          (when (and (> k 0) (= (aref *mb-used* (- k 1)) 0)) (mb-merge (- k 1)))
+          (when (and (< (1+ k) *mb-count*) (= (aref *mb-used* (1+ k)) 0)) (mb-merge k))
+          (when (and (> k 0) (= (aref *mb-used* (1- k)) 0)) (mb-merge (1- k)))
           1))))
 
 (defun mb-free-total ()

@@ -20,7 +20,7 @@
   (branch-to imm32))
 
 (defbeam allocate
-  (let ((new-e (logand (- (+ (reg e) 4096) (+ rd 1)) 4095)))
+  (let ((new-e (logand (- (+ (reg e) 4096) (1+ rd)) 4095)))
     (declare (type (unsigned-byte 16) new-e))
     (setf (aref (beam-stack cpu) new-e) (reg cp))
     (dotimes (i rd)

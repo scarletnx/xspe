@@ -102,7 +102,7 @@
            (phase (aref *aout-phase* h)))
       (declare (type u64 grain rate fmt ch is-flt sb fb vbase) (type double-float step phase))
       (let ((g0 (/ (float (aref *aout-vol* vbase) 1f0) 32768f0))
-            (g1 (/ (float (aref *aout-vol* (+ vbase 1)) 1f0) 32768f0))
+            (g1 (/ (float (aref *aout-vol* (1+ vbase)) 1f0) 32768f0))
             (g2 (/ (float (aref *aout-vol* (+ vbase 2)) 1f0) 32768f0))
             (g3 (/ (float (aref *aout-vol* (+ vbase 3)) 1f0) 32768f0))
             (g4 (/ (float (aref *aout-vol* (+ vbase 4)) 1f0) 32768f0))
@@ -187,7 +187,7 @@
  "a port of TYPE opened -> its handle, or PORT_FULL"
   (declare (type u64 type grain rate format))
   (let ((h 0))
-    (dotimes (k 8) (when (and (= h 0) (= (aref *aout-grain* (+ k 1)) 0)) (setq h (+ k 1))))
+    (dotimes (k 8) (when (and (= h 0) (= (aref *aout-grain* (1+ k)) 0)) (setq h (1+ k))))
     (if (= h 0)
         +aout-error-port-full+
         (progn (setf (aref *aout-grain* h) grain (aref *aout-rate* h) rate (aref *aout-type* h) type
@@ -373,7 +373,7 @@
 
 (defhle "libSceAudioOut" "sceAudioOutGetInfoOpenNum" :ret :i32 :args ()
   (let ((n 0))
-    (dotimes (k 8) (when (/= (aref *aout-grain* (+ k 1)) 0) (setq n (+ n 1))))
+    (dotimes (k 8) (when (/= (aref *aout-grain* (1+ k)) 0) (setq n (1+ n))))
     n))
 
 (defhle "libSceAudioOut" "sceAudioOutPtOpen" :ret :i32 :args ((user :i32) (type :i32) (index :i32) (len :u32) (freq :u32) (param :u32))
@@ -497,7 +497,7 @@
  "a port opened -> its handle, or the error"
   (declare (type u64 type index len freq p))
   (let ((h 0))
-    (dotimes (k 8) (when (and (= h 0) (= (aref *ain-grain* (+ k 1)) 0)) (setq h (+ k 1))))
+    (dotimes (k 8) (when (and (= h 0) (= (aref *ain-grain* (1+ k)) 0)) (setq h (1+ k))))
     (cond ((and (/= len 256) (/= len 128)) +ain-error-invalid-size+)
           ((and (/= freq 48000) (/= freq 16000)) +ain-error-invalid-freq+)
           ((> (wrap 32 type) 5) +ain-error-invalid-type+)
@@ -608,7 +608,7 @@
 ;; (type device mute): types 1..7 but 5
 (defhle "libSceAudioIn" "sceAudioInSetDeviceMuteStatus" :ret :i32 :args ((type :i32) (dev :u64) (mute :i32))
   (let ((i (logand type #x7FFFFFFF)))
-    (if (or (= i 0) (> (- i 1) 6) (= (logand (ash #x6F (- 1 i)) 1) 0))
+    (if (or (= i 0) (> (1- i) 6) (= (logand (ash #x6F (- 1 i)) 1) 0))
         +ain-error-invalid-device+
         (progn (setf (aref *ain-mute* i) (if (= (wrap 32 mute) 0) 0 1)) 0))))
 ;; (type device level ...): level 0..100, types 1..4
@@ -626,7 +626,7 @@
   (cond ((and (/= (wrap 32 len) 256) (/= (wrap 32 len) 128)) +ain-error-invalid-size+)
         ((and (/= (wrap 32 freq) 48000) (/= (wrap 32 freq) 16000)) +ain-error-invalid-freq+)
         (t (let ((h 0))
-             (dotimes (k 4) (when (and (= h 0) (= (aref *ain-vmic-used* (+ k 1)) 0)) (setq h (+ k 1))))
+             (dotimes (k 4) (when (and (= h 0) (= (aref *ain-vmic-used* (1+ k)) 0)) (setq h (1+ k))))
              (if (= h 0)
                  +ain-error-port-full+
                  (progn (setf (aref *ain-vmic-used* h) 1 (aref *ain-vmic-mute* h) 0) h))))))
@@ -646,7 +646,7 @@
   0)
 (defhle "libSceAudioIn" "sceAudioInSetUserMute" :ret :i32 :args ((type :i32) (dev :u64) (mute :i32))
   (let ((i (logand type #x7FFFFFFF)))
-    (if (or (= i 0) (> (- i 1) 6) (= (logand (ash #x6F (- 1 i)) 1) 0))
+    (if (or (= i 0) (> (1- i) 6) (= (logand (ash #x6F (- 1 i)) 1) 0))
         +ain-error-invalid-device+
         (progn (setf (aref *ain-mute* i) (if (= (wrap 32 mute) 0) 0 1)) 0))))
 
@@ -654,7 +654,7 @@
 
 (defhle "libSceAudioIn" "sceAudioInCountPorts" :ret :i32 :args ((type :i16) (index :i16) (arg3 :i16) (arg4 :i32))
   (let ((n 0))
-    (dotimes (k 8) (when (/= (aref *ain-grain* (+ k 1)) 0) (setq n (+ n 1))))
+    (dotimes (k 8) (when (/= (aref *ain-grain* (1+ k)) 0) (setq n (1+ n))))
     n))
 (defhle "libSceAudioIn" "sceAudioInExtOpen" :ret :i32 :args ((user :i32) (type :u32) (index :u32) (len :u32) (freq :u32) (param :u32))
   (ain-open type index (wrap 32 len) (wrap 32 freq) (wrap 32 param)))

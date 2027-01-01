@@ -79,7 +79,7 @@
   (declare (type u32 addr))
   (with-isa (stm8)
     (let ((b2 (mem 8 (logand addr #xFFFFFF)))
-          (b1 (mem 8 (logand (+ addr 1) #xFFFFFF)))
+          (b1 (mem 8 (logand (1+ addr) #xFFFFFF)))
           (b0 (mem 8 (logand (+ addr 2) #xFFFFFF))))
       (declare (type u8 b2 b1 b0))
       (logior (ash (the u32 b2) 16) (ash (the u32 b1) 8) (the u32 b0)))))

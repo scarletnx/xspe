@@ -94,7 +94,7 @@
                         (t #x20))))
         (declare (type u64 got))
         (mem-write 16 (+ p 6) got :le)
-        (unless (= got 0) (setq ready (+ ready 1)))))
+        (unless (= got 0) (setq ready (1+ ready)))))
     (cond ((or (> ready 0) (and (= infinite 0) (= usec 0)) (= (thread-timed-out-p) 1)) (onet-woken) ready)
           ((= (thread-block +wait-net+ 0 (if (= infinite 1) 0 usec)) 1) 0)
           (t ready))))

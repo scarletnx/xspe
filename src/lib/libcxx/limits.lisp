@@ -20,7 +20,7 @@
         (declare (type I v) (type :int n))
         (loop while (/= v 0) do
           (setq v (truncate v 2))
-          (setq n (+ n 1)))
+          (setq n (1+ n)))
         (ret n)))
     (:function "__digits10" () :int (:clause "[numeric.limits.members]" :template ((:type I)) :consteval t)
       (let ((v (max-of I))
@@ -28,7 +28,7 @@
         (declare (type I v) (type :int n))
         (loop while (/= v 0) do
           (setq v (truncate v 10))
-          (setq n (+ n 1)))
+          (setq n (1+ n)))
         (ret n)))
     (:class "numeric_limits" (:clause "[numeric.limits]" :template ((:type T)))
       (:public

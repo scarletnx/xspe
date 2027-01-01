@@ -252,14 +252,14 @@
      ,@(loop for (fmt bits kind) in rows
              append (loop for n from 1 to 4
                           collect `(deftexfmt ,(intern (format nil "GXM-ATTR-~D-~D" fmt n) :isa.gxm)
-                                       (:code ,(+ #x15300 (* 4 fmt) (- n 1)) :usage (:vertex)
-                                        :channels ,(append (subseq '(x y z w) 0 n) (subseq '(0 0 1) (min 3 (- n 1))))
+                                       (:code ,(+ #x15300 (* 4 fmt) (1- n)) :usage (:vertex)
+                                        :channels ,(append (subseq '(x y z w) 0 n) (subseq '(0 0 1) (min 3 (1- n))))
                                         :props (:endian :little))
                                      ,@(loop for c in (subseq '(x y z w) 0 n) collect `(,bits (,c ,bits ,kind))))))
      (defun gxm-attribute-format (fmt n)
        "the core format code of SceGxmAttributeFormat FMT with N components, 0 when there is none"
        (declare (type u32 fmt n))
-       (if (and (<= fmt 10) (>= n 1) (<= n 4)) (+ #x15300 (* 4 fmt) (- n 1)) 0))
+       (if (and (<= fmt 10) (>= n 1) (<= n 4)) (+ #x15300 (* 4 fmt) (1- n)) 0))
      (defun gxm-attribute-bytes (fmt)
        (declare (type u32 fmt))
        (case fmt ,@(loop for (fmt bits) in rows collect `(,fmt ,(/ bits 8))) (otherwise 4)))))

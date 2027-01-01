@@ -78,7 +78,7 @@
 (defmacro irjp-to (a)
   `(let ((to (wrap 16 (mword ,a))))
      (set-mword to (wrap 16 (next-p)))
-     (jump (+ to 1))))
+     (jump (1+ to))))
 (defu12 irjp (irjp-to (yp)))
 (defu12 irjpb (irjp-to (ypb)))
 (defu12 jp (jump (yp)))
@@ -96,7 +96,7 @@
 (defu12 rjp
   (let ((a (yp)))
     (set-mword a (wrap 16 (next-p)))
-    (jump (+ a 1))))
+    (jump (1+ a))))
 
 ;;; ---- Table 1.2-7 and 1.2-8: conditional jumps ----------------------------------------------
 ;;;
@@ -233,7 +233,7 @@
   (let ((v (reg a)) (n 0))
     (declare (type (unsigned-byte 64) v) (type (unsigned-byte 8) n))
     (loop while (and (< n k) (= (bit-at v 35) (bit-at v 34)))
-          do (setq v (rotl 36 v 1) n (+ n 1)))
+          do (setq v (rotl 36 v 1) n (1+ n)))
     (set-reg a v)
     (set-mword #o17 (- k n))
     (setf (u1219-us cpu) (+ (u1219-us cpu) (* 2 (floor n 4))))))
@@ -290,7 +290,7 @@
   `(let* ((tac (mword (+ (insn-pc) 1))) (cur (mword (+ (insn-pc) 2))) (cw (u1219-bcw k ,kind)))
      (chan)
      (set-mword cw tac)
-     (set-mword (+ cw 1) cur)
+     (set-mword (1+ cw) cur)
      (start-buffer ,kind)
      (branch-to (+ (insn-pc) 3))))
 (defmacro start-buffer (kind)

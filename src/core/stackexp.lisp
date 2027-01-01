@@ -146,7 +146,7 @@
                    (unless (assoc off bytes) (push (cons off (byte-stack-unwrap (fourth e))) bytes))))
                 (t (return-from byte-stack-result nil)))))
       (when (and delta (<= 1 (length bytes) 2))
-        (let ((lo (cdr (assoc (byte-stack-signed (- delta 1)) bytes)))
+        (let ((lo (cdr (assoc (byte-stack-signed (1- delta)) bytes)))
               (hi (cdr (assoc (byte-stack-signed (- delta 2)) bytes))))
           (cond ((null lo) nil)
                 ((= (length bytes) 1) (list (first stack) (second stack) lo 8 delta))

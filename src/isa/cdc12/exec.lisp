@@ -74,7 +74,7 @@
                         (>= n max))
                 (return n))
               (,(cdc12-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))
+              (setq n (1+ n)))))
         (defun ,(cdc12-sym isa "STEP-SYS") (cpu)
           "System-mode step: advances 160-A buffer channel & delivers interrupts before stepping."
           (declare (type cdc12 cpu))
@@ -96,7 +96,7 @@
                         (>= n max))
                 (return n))
               (,(cdc12-sym isa "STEP-SYS") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 (defmacro define-cdc12-cpus ()
   `(progn ,@(loop for m in (cdc12-models) append (cdc12-cpu-forms m))))

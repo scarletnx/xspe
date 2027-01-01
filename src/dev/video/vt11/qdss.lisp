@@ -140,11 +140,11 @@
         (declare (type u32 cnt addr))
         (loop while (and (> cnt 0) (< moved max-words)) do
           (let ((lo (dev-dma-read8 addr))
-                (hi (dev-dma-read8 (logand (+ addr 1) #x3FFFFF))))
+                (hi (dev-dma-read8 (logand (1+ addr) #x3FFFFF))))
             (declare (type u8 lo hi) (ignorable lo hi))
             (setq addr (logand (+ addr 2) #x3FFFFF)
-                  cnt (- cnt 1)
-                  moved (+ moved 1))))
+                  cnt (1- cnt)
+                  moved (1+ moved))))
         (setf (qdss-dma-addr-lo q) (wrap 16 (logand addr #xFFFF))
               (qdss-dma-addr-hi q) (wrap 16 (ldb (byte 6 16) addr))
               (qdss-dma-count q) (wrap 16 cnt)
@@ -204,7 +204,7 @@
   :write ((let ((idx (logand (qdss-lut-index q) #xFF)))
             (declare (type u32 idx))
             (setf (aref (qdss-lut-b-arr q) idx) (wrap 8 (logand written #xFF))
-                  (qdss-lut-index q) (wrap 16 (logand (+ idx 1) #xFF))))))
+                  (qdss-lut-index q) (wrap 16 (logand (1+ idx) #xFF))))))
 
 ;; DMA template engine
 (defdevreg qdss dma-csr     #x100 :reset #x0080

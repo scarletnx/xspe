@@ -273,7 +273,7 @@
   (declare (type u64 i))
   (cond ((= i 0) *cbc-arg-name*)
         ((or (= *cbc-arg-rest* #xFFFFFFFF) (> i #xFFFF)) #xFFFFFFFF)
-        (t (wrap 32 (+ *cbc-arg-rest* (- i 1))))))
+        (t (wrap 32 (+ *cbc-arg-rest* (1- i))))))
 
 ;; the reference (what the evaluator and ECL run): write to fds 1 and 2, getpid, map from a bump
 ;; pointer at 1 GiB, and no argument and no environment; every other call -ENOSYS, said each time

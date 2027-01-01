@@ -220,7 +220,7 @@
           ((= d (+ 80 *mode3-len*)) (setq *ppu-mode* 0) (stat-update) (ppu-hblank)))
     (when (and (= *ly* 153) (= d 4)) (stat-update))
     (when (and (= *ly* 144) (= d 4) (= *m2-at-144* 1)) (setq *m2-at-144* 0) (stat-update))
-    (setq d (+ d 1))
+    (setq d (1+ d))
     (when (= d 456)
       (setq d 0 *ly* (+ *ly* 1))
       (cond ((= *ly* 144) (setq *ppu-mode* 1 *m2-at-144* (if (= +gb-color+ 1) 0 1)) (irq-request +irq-vblank+) (frame-end))

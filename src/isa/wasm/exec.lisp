@@ -141,11 +141,11 @@
     (loop
       (let ((b (wasm-fetch-u8)))
         (declare (type u32 b))
-        (setq v (logior v (wrap 64 (ash (logand b 127) shift))) n (+ n 1) shift (+ shift 7))
+        (setq v (logior v (wrap 64 (ash (logand b 127) shift))) n (1+ n) shift (+ shift 7))
         (when (< b 128)
           ;; the last byte's bits past BITS are zero, or copies of the sign ([WASM3] 5.2.2)
           (when (= n most)
-            (let* ((over (- bits (* 7 (- most 1)) signed)) (top (ash b (- over))))
+            (let* ((over (- bits (* 7 (1- most)) signed)) (top (ash b (- over))))
               (declare (type u32 over top))
               (unless (or (= top 0) (and (= signed 1) (= top (ash 127 (- over))))) (setq *wasm-bad* 1))))
           (when (and (= signed 1) (< shift 64) (logbitp 6 b))

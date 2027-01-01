@@ -57,7 +57,7 @@
          (when (not (nullp (@ "data_"))) (op "=" (deref (p+ (@ "data_") n)) (make CharT))))
        ;; storage of CAP characters and the null, the text moved to it
        (:method "regrow" ((cap :size)) :void (:constexpr t)
-         (let ((fresh ("alloc_traits::allocate" (@ "alloc_") (+ cap 1))))
+         (let ((fresh ("alloc_traits::allocate" (@ "alloc_") (1+ cap))))
            (declare (type (:ptr CharT) fresh))
            (scall Traits "copy" fresh (mcall this "data") (@ "size_"))
            (mcall this "release")
@@ -87,7 +87,7 @@
                    (mcall this "terminate" n))
                  (let ((cap (if (> n (@ "cap_")) (mcall this "grown" n) (@ "cap_"))))
                    (declare (type :size cap))
-                   (let ((fresh ("alloc_traits::allocate" (@ "alloc_") (+ cap 1))))
+                   (let ((fresh ("alloc_traits::allocate" (@ "alloc_") (1+ cap))))
                      (declare (type (:ptr CharT) fresh))
                      (scall Traits "copy" fresh base pos)
                      (scall Traits "copy" (p+ fresh pos) s n2)
@@ -875,8 +875,8 @@
         (loop while (< i n) do
           (unless (call pred (op "[]" c i))
             (op "=" (op "[]" c k) (op "[]" c i))
-            (setq k (+ k 1)))
-          (setq i (+ i 1)))
+            (setq k (1+ k)))
+          (setq i (1+ i)))
         (mcall c "resize" k)
         (ret (- n k))))
     (:function "erase" ((c (:ref ("basic_string" CharT Traits Allocator))) (value (:ref (:const U))))
@@ -888,8 +888,8 @@
         (loop while (< i n) do
           (unless (op "==" (op "[]" c i) value)
             (op "=" (op "[]" c k) (op "[]" c i))
-            (setq k (+ k 1)))
-          (setq i (+ i 1)))
+            (setq k (1+ k)))
+          (setq i (1+ i)))
         (mcall c "resize" k)
         (ret (- n k))))
     (:alias "string" (:clause "[string.syn]") ("basic_string" :char))
@@ -984,7 +984,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
                     (("basic_string" :char8 ("char_traits" :char8) A)) :key :struct)
@@ -995,7 +995,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
                     (("basic_string" :char16 ("char_traits" :char16) A)) :key :struct)
@@ -1006,7 +1006,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
                     (("basic_string" :char32 ("char_traits" :char32) A)) :key :struct)
@@ -1017,7 +1017,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:class "hash" (:clause "[basic.string.hash]" :template ((:type A)) :specializes
                     (("basic_string" :wchar ("char_traits" :wchar) A)) :key :struct)
@@ -1028,7 +1028,7 @@
           (loop while (< i (mcall s "size")) do
             ;; unsigned arithmetic wraps; hash<string> and hash<string_view> agree, as [basic.string.hash] asks
             (setq h (+ (* h 31) (cast :size (op "[]" s i))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (ret h))))
     (:namespace "literals"
       (:namespace "string_literals"

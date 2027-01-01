@@ -49,7 +49,7 @@
         (progn (say 0 "vita: thread " (udec i) " calls the guest from the HLE " (udec top) " deep: refused") 0)
         (let ((s (+ (* i +cont-depth+) top)))
           (setf (aref *cont-kind* s) kind (aref *cont-ret* s) ret (aref *cont-a* s) a (aref *cont-b* s) b
-                (aref *cont-top* i) (+ top 1))
+                (aref *cont-top* i) (1+ top))
           (setf (gr 0) a0 (gr 1) a1 (gr 2) a2 (gr 3) a3 (gr 14) (kit-thunk +k-resume+))
           (cpu-jump addr)
           (setq *cpu-pc-set* 1)

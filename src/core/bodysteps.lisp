@@ -36,7 +36,7 @@
     "float.lisp's words that a body keeps, though each is a macro")
 
   (defparameter *body-words*
-    '(((1+ a) (+ a 1)) ((1- a) (- a 1))
+    '(((1+ a) (1+ a)) ((1- a) (1- a))
       ((min a b) (if (< b a) b a)) ((max a b) (if (< a b) b a))
       ((abs a) (if (< a 0) (- a) a))
       ((sext :w a) (- (logxor (logand a (mask w)) (top w)) (top w))))

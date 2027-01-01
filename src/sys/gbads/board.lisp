@@ -127,8 +127,8 @@
   "CPU C runs now: the running CPU's IME, IE and IF kept, C's taken"
   (declare (type u8 c))
   (let ((o (* 3 *running-cpu*)) (n (* 3 c)))
-    (setf (aref *irq-bank* o) *ime* (aref *irq-bank* (+ o 1)) *ie* (aref *irq-bank* (+ o 2)) *if*)
-    (setq *ime* (aref *irq-bank* n) *ie* (aref *irq-bank* (+ n 1)) *if* (aref *irq-bank* (+ n 2)) *running-cpu* c))
+    (setf (aref *irq-bank* o) *ime* (aref *irq-bank* (1+ o)) *ie* (aref *irq-bank* (+ o 2)) *if*)
+    (setq *ime* (aref *irq-bank* n) *ie* (aref *irq-bank* (1+ n)) *if* (aref *irq-bank* (+ n 2)) *running-cpu* c))
   nil)
 
 (defun board-irq-raise-cpu (c bit)

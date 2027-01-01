@@ -107,23 +107,23 @@
 
 (defun tpm-be16 (buf off)
   (declare (type (simple-array u8 (4096)) buf) (type u32 off))
-  (logior (ash (aref buf off) 8) (aref buf (+ off 1))))
+  (logior (ash (aref buf off) 8) (aref buf (1+ off))))
 
 (defun tpm-be32 (buf off)
   (declare (type (simple-array u8 (4096)) buf) (type u32 off))
-  (logior (ash (aref buf off) 24) (ash (aref buf (+ off 1)) 16)
+  (logior (ash (aref buf off) 24) (ash (aref buf (1+ off)) 16)
           (ash (aref buf (+ off 2)) 8) (aref buf (+ off 3))))
 
 (defun tpm-put-be16 (buf off v)
   (declare (type (simple-array u8 (4096)) buf) (type u32 off v))
   (setf (aref buf off) (ldb (byte 8 8) v)
-        (aref buf (+ off 1)) (ldb (byte 8 0) v))
+        (aref buf (1+ off)) (ldb (byte 8 0) v))
   nil)
 
 (defun tpm-put-be32 (buf off v)
   (declare (type (simple-array u8 (4096)) buf) (type u32 off v))
   (setf (aref buf off) (ldb (byte 8 24) v)
-        (aref buf (+ off 1)) (ldb (byte 8 16) v)
+        (aref buf (1+ off)) (ldb (byte 8 16) v)
         (aref buf (+ off 2)) (ldb (byte 8 8) v)
         (aref buf (+ off 3)) (ldb (byte 8 0) v))
   nil)

@@ -143,7 +143,7 @@
   (let ((n *thunk-count*))
     (declare (type u32 n))
     (dotimes (i n)
-      (let ((slot (+ i 1)))
+      (let ((slot (1+ i)))
         (declare (type u32 slot))
         (when (and (< slot +max-thunks+)
                    (= (aref *thunk-lib* slot) lib-id)
@@ -193,7 +193,7 @@
         (when (< *dbg-len* +dbg-cap+)
           (setf (aref *dbg-buf* *dbg-len*) ch)
           (setq *dbg-len* (+ *dbg-len* 1)))
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     i))
 
 (defun x360-cstr-len (va)
@@ -208,7 +208,7 @@
     (loop
       (when (or (>= n 4096) (= (mem-read 16 (wrap 32 (+ va (* n 2)))) 0))
         (return n))
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))
 
 (defun krnl-set-r3 (cpu val)
   (declare (type ppu cpu) (type u64 val))
@@ -401,7 +401,7 @@
     (let ((len (x360-cstr-len cstr)))
       (declare (type u32 len))
       (mem-write 16 p-str (wrap 16 len))
-      (mem-write 16 (+ p-str 2) (wrap 16 (if (= cstr 0) 0 (+ len 1))))
+      (mem-write 16 (+ p-str 2) (wrap 16 (if (= cstr 0) 0 (1+ len))))
       (mem-write 32 (+ p-str 4) cstr)))
   0)
 

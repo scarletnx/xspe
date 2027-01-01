@@ -43,7 +43,7 @@
     (setf (aref (rx-r cpu) 0) (wrap 32 (+ (aref (rx-r cpu) 0) (ash adj 2))))
     (loop while (and (<= r rd2) (< r 16)) do
       (setf (aref (rx-r cpu) (logand r 15)) (rx-pop cpu 2))
-      (setq r (+ r 1)))
+      (setq r (1+ r)))
     (setf (rx-npc cpu) (rx-pop cpu 2))))
 
 (defrx rte (:doc "Return from Exception (pop PC and PSW)")

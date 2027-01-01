@@ -687,7 +687,7 @@
                 (wrap 32 (+ #x7FFFFFFF (ash x -31)))
                 (let ((r (fround-int :f32 :rdn x)))
                   (let ((i (wrap 32 (fcvt-to-int :f32 :rtz r #x-80000000 #x7FFFFFFF))))
-                    (if (/= (fle :f32 (fconst :f32 0.5) (fsub :f32 :rne x r)) 0) (wrap 32 (+ i 1)) i)))))))
+                    (if (/= (fle :f32 (fconst :f32 0.5) (fsub :f32 :rne x r)) 0) (wrap 32 (1+ i)) i)))))))
 
 ;; The product has 27 bits: rounded in binary32 and then to an integer, B801h gave -16400 where a card gives -16399
 ;; (rdna_half_gpu). 1.5 * 2^23 added in the same step has the last place at 1, so that this one rounding is the integer's.
@@ -711,7 +711,7 @@
                 (wrap 32 (+ #x7FFFFFFF (ash x -31)))
                 (let ((r (fround-int :f32 :rdn x)))
                   (let ((i (wrap 32 (fcvt-to-int :f32 :rtz r #x-80000000 #x7FFFFFFF))))
-                    (if (/= (fle :f32 (fconst :f32 0.5) (fsub :f32 :rne x r)) 0) (wrap 32 (+ i 1)) i)))))))
+                    (if (/= (fle :f32 (fconst :f32 0.5) (fsub :f32 :rne x r)) 0) (wrap 32 (1+ i)) i)))))))
 (defrdnasem-hand v_cvt_flr_i32_f32 32 "[RDNA1ISA] 12.8 V_CVT_FLR_I32_F32: floor(S0.f)"
   (rdna-d (let ((x (rdna-s 0)))
             (if (/= (funord :f32 x x) 0)

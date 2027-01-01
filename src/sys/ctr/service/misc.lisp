@@ -35,13 +35,13 @@
          (wr32 ea #x42780000) (wr32 (+ ea 4) #x43908000) (wr32 (+ ea 8) #x4299999A) (wr32 (+ ea 12) #x4238522D)
          (wr32 (+ ea 16) #x41200000) (wr32 (+ ea 20) #x40A00000) (wr32 (+ ea 24) #x425E51EC)
          (wr32 (+ ea 28) #x41AC8F5C))))
-    (#x00050001 (wr8 (+ ea 1) 2))                ; BacklightControls
+    (#x00050001 (wr8 (1+ ea) 2))                ; BacklightControls
     (#x00070001 (wr8 ea 1))                      ; SoundOutputMode: stereo
     (#x000A0000 (put-literal-16 ea))             ; the user's name
-    (#x000A0001 (wr8 ea 11) (wr8 (+ ea 1) 7))    ; birthday
+    (#x000A0001 (wr8 ea 11) (wr8 (1+ ea) 7))    ; birthday
     (#x000A0002 (wr8 ea 1))                      ; language: English
     (#x000B0000 (wr8 (+ ea 2) 2) (wr8 (+ ea 3) 49)) ; country: the United States
-    (#x000D0000 (wr8 ea #x7F) (wr8 (+ ea 1) #x7F)) ; EULA 127.127
+    (#x000D0000 (wr8 ea #x7F) (wr8 (1+ ea) #x7F)) ; EULA 127.127
     (#x000F0004 (wr8 ea 1))                      ; the model: 3DS XL
     (#x00110000 (wr8 ea 1))
     ((#x00030001 #x00050009 #x00090000 #x00090001 #x00090002 #x000B0001 #x000B0002 #x000B0003 #x000C0000

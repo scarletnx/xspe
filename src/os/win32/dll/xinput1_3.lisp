@@ -125,7 +125,7 @@
                    (progn
                      (guest-zero caps (if (= extended 1) 28 20))
                      (mem-write 8 caps 1)                      ; XINPUT_DEVTYPE_GAMEPAD
-                     (mem-write 8 (+ caps 1) 1)                ; XINPUT_DEVSUBTYPE_GAMEPAD
+                     (mem-write 8 (1+ caps) 1)                ; XINPUT_DEVSUBTYPE_GAMEPAD
                      (mem-write 16 (+ caps 2) 0 :le)           ; Flags
                      (mem-write 16 (+ caps 4) #xF3FF :le)      ; Gamepad.wButtons
                      (mem-write 8 (+ caps 6) #xFF)             ; bLeftTrigger
@@ -155,7 +155,7 @@
                    +xi-err-not-connected+
                    (progn
                      (mem-write 8 battery 1)       ; BATTERY_TYPE_WIRED
-                     (mem-write 8 (+ battery 1) 3) ; BATTERY_LEVEL_FULL
+                     (mem-write 8 (1+ battery) 3) ; BATTERY_LEVEL_FULL
                      +xi-err-success+)))))))
 
 (defun xi-get-keystroke-impl (index reserved keystroke)

@@ -32,7 +32,7 @@
       ;; First pass: find packet length (up to 8 words, stopping at P=1)
       (loop
         (let ((w (frv-fetch cur)))
-          (setq n (+ n 1))
+          (setq n (1+ n))
           (setq cur (wrap 32 (+ cur 4)))
           (when (or (/= (logand w #x80000000) 0) (>= n 8))
             (return))))

@@ -486,7 +486,7 @@
                 (string= (symbol-name (first (second (fn-lambda-of (car form))))) "CPU"))
            (let ((lam (fn-lambda-of (car form))))
              (list* 'let (mapcar #'list (second lam) (mapcar (lambda (a) (fn-inline-calls a depth)) (cdr form)))
-                    (mapcar (lambda (b) (fn-inline-calls b (- depth 1))) (cddr lam)))))
+                    (mapcar (lambda (b) (fn-inline-calls b (1- depth))) (cddr lam)))))
           (t (cons (car form) (mapcar (lambda (a) (fn-inline-calls a depth)) (cdr form))))))
 
   (defun fn-call-inline (isa form)
@@ -589,7 +589,7 @@
                                (consp (cdr x)) (eq (car (cdr x)) (second key)))
                       (let* ((info (core:find-call (second key))) (raw (cdr x))
                              (ph (intern (format nil "FN-CALL-~D" k) :isel)))
-                        (setq k (+ k 1))
+                        (setq k (1+ k))
                         (dolist (sl (append (core:call-reads-slots info) (core::call-reads-regs info)))
                           (dolist (o others)
                             (let ((pl (car o)))
@@ -1115,16 +1115,16 @@
                                    (push (list :k (floor (- (first e) org) bytes) :regs (second e) :others (third e)
                                                :stores (if lst (append stores (list :loop)) stores) :conds (fourth e)
                                                :rows (append rows lrows)
-                                               :steps (+ steps 1) :pl nil :pb nil :traps traps)
+                                               :steps (1+ steps) :pl nil :pb nil :traps traps)
                                          todo))
                                  ;; the loop's stores, in their place: a read after them is refused
                                  (when lst (setq stores (append stores (list :loop))))
                                  (setq regs r others o conds c rows (append rows lrows)
-                                       k (+ back (if delayed 2 1)) steps (+ steps 1))))
+                                       k (+ back (if delayed 2 1)) steps (1+ steps))))
                              (let ((pc (+ org (* k bytes))))
                                (multiple-value-bind (r o st next nnext load tr called)
                                    (exec k regs others stores pl conds)
-                                 (setq regs r others o stores (append stores st) steps (+ steps 1)
+                                 (setq regs r others o stores (append stores st) steps (1+ steps)
                                        pl load traps (append traps tr))
                                  (let ((c nil))
                                    (cond (pb
@@ -1140,9 +1140,9 @@
                                               (return-from fn-walk (values nil (format nil "a branch at ~X to ~X: not a forward one to a word" pc to))))
                                             (floor (- to org) bytes)))
                                      (if (null c)
-                                         (setq k (+ k 1))   ; the delay slot is next
+                                         (setq k (1+ k))   ; the delay slot is next
                                          (ecase (first c)
-                                           (:fall (setq k (+ k 1)))
+                                           (:fall (setq k (1+ k)))
                                            (:jump
                                             ;; a jump that writes the link register is a call
                                             (when called
@@ -1273,7 +1273,7 @@
                        ;; :insn-bytes: PowerPC's blr goes to LR with its low two bits clear)
                        (let* ((next (getf p :next))
                               (ra (if (and (integerp ib) (> ib 1))
-                                      (cons 'and (append conds (list (list '= (list 'logand link (- ib 1)) 0))))
+                                      (cons 'and (append conds (list (list '= (list 'logand link (1- ib)) 0))))
                                       assume))
                               (a (if (and (integerp aw) (< aw width)) (list 'wrap aw next) next))
                               (b (if (and (integerp aw) (< aw width)) (list 'wrap aw link) link)))

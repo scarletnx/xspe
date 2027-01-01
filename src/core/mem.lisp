@@ -34,13 +34,13 @@
 (defun gpu-page-shift (bytes)
   "Log2 of a host protection page. Reject non-power-of-two masks before using them."
   (declare (type (unsigned-byte 64) bytes))
-  (unless (and (>= bytes 4096) (<= bytes #x80000000) (= (logand bytes (- bytes 1)) 0))
+  (unless (and (>= bytes 4096) (<= bytes #x80000000) (= (logand bytes (1- bytes)) 0))
     (host-write-string "gpu: invalid host page size, using 4096 bytes")
     (host-newline)
     (return-from gpu-page-shift 12))
   (let ((shift 0))
     (declare (type (unsigned-byte 8) shift))
-    (loop while (> bytes 1) do (setq bytes (ash bytes -1) shift (+ shift 1)))
+    (loop while (> bytes 1) do (setq bytes (ash bytes -1) shift (1+ shift)))
     shift))
 
 (defhost host-mem-read8 ((ea (unsigned-byte 32))) (unsigned-byte 8)
@@ -51,7 +51,7 @@
   nil)
 
 (defhost host-mem-read16 ((ea (unsigned-byte 32))) (unsigned-byte 16)
-  (logior (ash (host-mem-read8 ea) 8) (host-mem-read8 (ldb (byte 32 0) (+ ea 1)))))
+  (logior (ash (host-mem-read8 ea) 8) (host-mem-read8 (ldb (byte 32 0) (1+ ea)))))
 (defhost host-mem-read32 ((ea (unsigned-byte 32))) (unsigned-byte 32)
   (logior (ash (host-mem-read16 ea) 16) (host-mem-read16 (ldb (byte 32 0) (+ ea 2)))))
 (defhost host-mem-read64 ((ea (unsigned-byte 32))) (unsigned-byte 64)
@@ -61,7 +61,7 @@
 
 (defhost host-mem-write16 ((ea (unsigned-byte 32)) (value (unsigned-byte 16))) nil
   (host-mem-write8 ea (ldb (byte 8 8) value))
-  (host-mem-write8 (ldb (byte 32 0) (+ ea 1)) (ldb (byte 8 0) value)))
+  (host-mem-write8 (ldb (byte 32 0) (1+ ea)) (ldb (byte 8 0) value)))
 (defhost host-mem-write32 ((ea (unsigned-byte 32)) (value (unsigned-byte 32))) nil
   (host-mem-write16 ea (ldb (byte 16 16) value))
   (host-mem-write16 (ldb (byte 32 0) (+ ea 2)) (ldb (byte 16 0) value)))
@@ -104,7 +104,7 @@
   (setf (aref (guest-wide-page ea) (logand ea 4095)) value)
   nil)
 (defhost host-wmem-read16 ((ea (unsigned-byte 64))) (unsigned-byte 16)
-  (logior (host-wmem-read8 ea) (ash (host-wmem-read8 (ldb (byte 64 0) (+ ea 1))) 8)))
+  (logior (host-wmem-read8 ea) (ash (host-wmem-read8 (ldb (byte 64 0) (1+ ea))) 8)))
 (defhost host-wmem-read32 ((ea (unsigned-byte 64))) (unsigned-byte 32)
   (logior (host-wmem-read16 ea) (ash (host-wmem-read16 (ldb (byte 64 0) (+ ea 2))) 16)))
 (defhost host-wmem-read64 ((ea (unsigned-byte 64))) (unsigned-byte 64)
@@ -113,7 +113,7 @@
   (logior (host-wmem-read64 ea) (ash (host-wmem-read64 (ldb (byte 64 0) (+ ea 8))) 64)))
 (defhost host-wmem-write16 ((ea (unsigned-byte 64)) (value (unsigned-byte 16))) nil
   (host-wmem-write8 ea (ldb (byte 8 0) value))
-  (host-wmem-write8 (ldb (byte 64 0) (+ ea 1)) (ldb (byte 8 8) value)))
+  (host-wmem-write8 (ldb (byte 64 0) (1+ ea)) (ldb (byte 8 8) value)))
 (defhost host-wmem-write32 ((ea (unsigned-byte 64)) (value (unsigned-byte 32))) nil
   (host-wmem-write16 ea (ldb (byte 16 0) value))
   (host-wmem-write16 (ldb (byte 64 0) (+ ea 2)) (ldb (byte 16 16) value)))
@@ -202,7 +202,7 @@
           do (let ((a (+ to i)))
                (if (and (= (logand a 4095) 0) (<= (+ i 4096) size))
                    (progn (remhash (ash a -12) *guest-wide-memory*) (setq i (+ i 4096)))
-                   (progn (host-wmem-write8 a 0) (setq i (+ i 1))))))
+                   (progn (host-wmem-write8 a 0) (setq i (1+ i))))))
     nil))
 
 (defhost host-wmem-copy-from-flat ((dst (unsigned-byte 64)) (src (unsigned-byte 32)) (n (unsigned-byte 32)))
@@ -749,7 +749,7 @@
                      (,pg ,(if (getf f :aligned)
                                `(wrap 64 (ash 1 (logand (ash ,ad ,(- sh)) 63)))
                                `(logior (wrap 64 (ash 1 (logand (ash ,ad ,(- sh)) 63)))
-                                        (wrap 64 (ash 1 (logand (ash (ldb (byte ,bits 0) (+ ,ad ,(- k 1))) ,(- sh)) 63)))))))
+                                        (wrap 64 (ash 1 (logand (ash (ldb (byte ,bits 0) (+ ,ad ,(1- k))) ,(- sh)) 63)))))))
                 (set-reg ,(getf f :written) (logior (reg ,(getf f :written)) ,pg))
                 (set-reg ,(getf f :wanted) (logand (reg ,(getf f :pages)) ,pg))
                 (smem-write ,(getf m :slot) ,bits ,n ,ad ,v ,(mem-order-key (getf m :order) env)
@@ -1012,7 +1012,7 @@
                (setq h (logxor h (ash h -32)) i (+ i 8))))
     (loop while (< i bytes)
           do (setq h (ldb (byte 64 0) (* (logxor h (host-mem-read8 (ldb (byte 32 0) (+ ea i)))) #x100000001B3))
-                   i (+ i 1)))
+                   i (1+ i)))
     h))
 ;; BYTES of guest memory at EA become zero: what a machine's power on (or a
 ;; clear) gives. The host chooses how: a write of zeros, or pages that it
@@ -1027,7 +1027,7 @@
                    (let ((p (gethash (ash a -12) *guest-memory*)))
                      (when p (dotimes (k 4096) (setf (aref p k) 0)))
                      (setq i (+ i 4096)))
-                   (progn (host-mem-write8 a 0) (setq i (+ i 1))))))
+                   (progn (host-mem-write8 a 0) (setq i (1+ i))))))
     nil))
 
 ;; BYTES of guest memory move from SRC to DST, handling overlapping ranges safely.
@@ -1037,7 +1037,7 @@
     (if (and (> dst src) (< (- dst src) bytes))
         (let ((i bytes))
           (loop while (> i 0) do
-            (setq i (- i 1))
+            (setq i (1- i))
             (host-mem-write8 (ldb (byte 32 0) (+ dst i))
                              (host-mem-read8 (ldb (byte 32 0) (+ src i))))))
         (dotimes (i bytes)
@@ -1159,7 +1159,7 @@
                    "the N bytes from physical P were written (CODE-LINE-CHECK for each line they touch)"
                    (declare (type (unsigned-byte 64) p n))
                    (when (and (> n 0) (< p ,end) (> (+ p n) ,base))
-                     (let ((last (min (+ p n -1) ,(- end 1))))
+                     (let ((last (min (+ p n -1) ,(1- end))))
                        (loop for a of-type (unsigned-byte 64) from (logandc2 (max p ,base) ,(1- (ash 1 line-shift))) to last
                              by ,(ash 1 line-shift)
                              do (,check a))))

@@ -251,7 +251,7 @@
   "Return ceil(COUNT * 1000 / WIDTH) in millicycles."
   (declare (type u32 count width))
   (if (= width 0) 0
-      (truncate (+ (* count 1000) (- width 1)) width)))
+      (truncate (+ (* count 1000) (1- width)) width)))
 
 (defun risc86-analyze-quads (cpu start-pc max-quads gen out)
   "Analyze OpQuad sequence in CPU from START-PC (at most MAX-QUADS quads) for Zen GEN (1..5).
@@ -287,13 +287,13 @@ reciprocal throughput (millicycles) into OUT; returns OUT."
                  (pipe (risc86-uop-pipe w)))
             (declare (type u64 w) (type u8 pipe))
             (when (/= pipe +pipe-none+)
-              (setq uops (+ uops 1)
+              (setq uops (1+ uops)
                     pmask (logior pmask (risc86-pipe-port-mask pipe gen)))
               (case pipe
-                (#.+pipe-alu+     (setq n-alu (+ n-alu 1)))
-                (#.+pipe-alu-rux+ (setq n-rux (+ n-rux 1)))
+                (#.+pipe-alu+     (setq n-alu (1+ n-alu)))
+                (#.+pipe-alu-rux+ (setq n-rux (1+ n-rux)))
                 (#.+pipe-shift+   (setq n-sh  (+ n-sh  1)))
-                (#.+pipe-adc+     (setq n-adc (+ n-adc 1)))
+                (#.+pipe-adc+     (setq n-adc (1+ n-adc)))
                 (#.+pipe-br+      (setq n-br  (+ n-br  1)))
                 (#.+pipe-ld+      (setq n-ld  (+ n-ld  1)))
                 (#.+pipe-st+      (setq n-st  (+ n-st  1)))
@@ -318,7 +318,7 @@ reciprocal throughput (millicycles) into OUT; returns OUT."
                 (when (= pipe +pipe-ms+)
                   (setq dep (risc86-max-u32 dep ms-ready)))
                 (when (/= ss 0)
-                  (setq ss-syncs (+ ss-syncs 1)))
+                  (setq ss-syncs (1+ ss-syncs)))
                 (let ((done (+ dep lat)))
                   (declare (type u32 done))
                   (setq crit (risc86-max-u32 crit done))
@@ -331,7 +331,7 @@ reciprocal throughput (millicycles) into OUT; returns OUT."
                     (setq ms-ready done))))
               (when (= pipe +pipe-br+)
                 (setq br-hit 1 br-tgt (logand (risc86-reg-imm16 w) #x1FFF))))))
-        (setq quads (+ quads 1))
+        (setq quads (1+ quads))
         (if (/= br-hit 0)
             (setq pc br-tgt)
             (let* ((seq (aref seqs pc))

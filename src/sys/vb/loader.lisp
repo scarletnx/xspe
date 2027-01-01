@@ -18,7 +18,7 @@
       fmt-e-format
       (let ((mask (vb-calc-rom-mask size)))
         (declare (type u32 mask))
-        (dotimes (i (+ mask 1))
+        (dotimes (i (1+ mask))
           (mem-write 8 (+ +rom+ i) (if (< i size) (mem-read 8 (+ buf i)) 0)))
         (setq *rom-size* size
               *rom-mask* mask

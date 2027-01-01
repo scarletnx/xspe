@@ -100,7 +100,7 @@
 
 (defun ti2c-packet-done (c size)
   (declare (type tegra-i2c c) (type u32 size))
-  (setf (ti2c-r c #x58) (logior (ash (ldb (byte 12 0) (- size 1)) 4) (ash 1 24))
+  (setf (ti2c-r c #x58) (logior (ash (ldb (byte 12 0) (1- size)) 4) (ash 1 24))
         (ti2c-r c #x68) (logior (ti2c-r c #x68) #xC0)
         (ti2c-stage c) 0 (ti2c-sent c) 0)
   nil)
@@ -114,7 +114,7 @@
       (let ((w 0) (k 0))
         (declare (type u32 w k))
         (loop while (and (< k 4) (> (ti2c-rleft c) 0)) do
-          (setq w (logior w (ash (i2c-get bus) (* 8 k))) k (+ k 1))
+          (setq w (logior w (ash (i2c-get bus) (* 8 k))) k (1+ k))
           (setf (ti2c-rleft c) (- (ti2c-rleft c) 1)))
         (ti2c-rx-push c w)
         (when (= (ti2c-rleft c) 0)

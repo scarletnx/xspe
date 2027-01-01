@@ -103,11 +103,11 @@
     (0 cur)
     (1 0)
     (2 ref)
-    (3 (if (= cur 255) 255 (wrap 8 (+ cur 1))))
-    (4 (if (= cur 0) 0 (wrap 8 (- cur 1))))
+    (3 (if (= cur 255) 255 (wrap 8 (1+ cur))))
+    (4 (if (= cur 0) 0 (wrap 8 (1- cur))))
     (5 (wrap 8 (lognot cur)))
-    (6 (wrap 8 (+ cur 1)))
-    (7 (wrap 8 (- cur 1)))
+    (6 (wrap 8 (1+ cur)))
+    (7 (wrap 8 (1- cur)))
     (t cur)))
 
 ;;; Canonical logic-op codes (src/core/gfx.lisp):

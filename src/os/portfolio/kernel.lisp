@@ -24,7 +24,7 @@
           (progn (pf-refuse "a tag list at " (hex a 8) " is not in memory or does not end") (setq ok 0))
           (let ((tag (pf-r32 a)) (arg (pf-r32 (+ a 4))))
             (declare (type u32 tag arg))
-            (setq steps (+ steps 1))
+            (setq steps (1+ steps))
             (cond ((= tag 0) (setq a 0))                        ; TAG_END
                   ((= tag 255) (setq a (+ a 8)))                ; TAG_NOP
                   ((= tag 254) (setq a arg))                    ; TAG_JUMP
@@ -36,7 +36,7 @@
 (defun pf-tag-name-ok ()
   "is the name that PF-READ-TAGS found none, or one that an item can have? If not, the program is stopped"
   (or (= *pf-tag-name* 0)
-      (/= (pf-with-string (n *pf-tag-name* +pf-name-max+) "TAG_ITEM_NAME" (+ n 1)) 0)))
+      (/= (pf-with-string (n *pf-tag-name* +pf-name-max+) "TAG_ITEM_NAME" (1+ n)) 0)))
 
 ;;; ---- items ---------------------------------------------------------------------------
 
@@ -262,7 +262,7 @@
         (let ((i n))
           (declare (type u32 i))
           (loop while (> i 0) do
-            (setq i (- i 1))
+            (setq i (1- i))
             (pf-w8 (+ d i) (pf-r8 (+ s i)))))
         (dotimes (i n) (pf-w8 (+ d i) (pf-r8 (+ s i)))))
     d))
@@ -314,7 +314,7 @@
 (defun pf-next-va ()
   (let ((i *pf-va*))
     (declare (type u32 i))
-    (setq *pf-va* (+ i 1))
+    (setq *pf-va* (1+ i))
     (portfolio-arg i)))
 
 (defconstant +pf-print-max+ 4096)       ; a longer format or %s is refused
@@ -329,14 +329,14 @@
     (loop while (= go 1) do
       (let ((c (pf-r8 (+ fmt i))))
         (declare (type u8 c))
-        (setq i (+ i 1))
+        (setq i (1+ i))
         (cond
           ((= c 0) (setq go 0))
           ((/= c 37) (host-write-char c))
           (t
            (let ((f (pf-r8 (+ fmt i))))
              (declare (type u8 f))
-             (setq i (+ i 1))
+             (setq i (1+ i))
              (cond ((= f 37) (host-write-char 37))
                    ((= f 100) (host-write-dec (sext 32 (pf-next-va))))
                    ((= f 117) (host-write-udec (pf-next-va)))
@@ -345,7 +345,7 @@
                                 (let ((digits 1))
                                   (declare (type u32 digits))
                                   (loop while (and (< digits 8) (/= (ash v (- (* 4 digits))) 0))
-                                        do (setq digits (+ digits 1)))
+                                        do (setq digits (1+ digits)))
                                   (host-write-hex v digits))))
                    ((= f 99) (host-write-char (logand (pf-next-va) #xFF)))
                    ((= f 115) (let ((s (pf-next-va)))

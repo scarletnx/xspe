@@ -40,6 +40,6 @@
                 addr)))
     (declare (type u32 pa))
     (logior (nios2b-map-peek8 pa)
-            (ash (nios2b-map-peek8 (wrap 32 (+ pa 1))) 8)
+            (ash (nios2b-map-peek8 (wrap 32 (1+ pa))) 8)
             (ash (nios2b-map-peek8 (wrap 32 (+ pa 2))) 16)
             (ash (nios2b-map-peek8 (wrap 32 (+ pa 3))) 24))))

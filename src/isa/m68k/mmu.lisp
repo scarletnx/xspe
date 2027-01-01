@@ -102,7 +102,7 @@
                                              (setq bit-pos (if (>= bit-pos ti) (- bit-pos ti) 0))
                                              (logand (ash a (- bit-pos)) (- (ash 1 ti) 1)))))
                                   (is-last (or (= next-ti 0) (<= bit-pos ps))))
-                             (setq level (+ level 1))
+                             (setq level (1+ level))
                              (if (and (= has-limit 1)
                                       (if (= lu 0) (> idx limit) (< idx limit)))
                                  (setq lim-viol 1 invalid 1 done 1)
@@ -178,7 +178,7 @@
                                           (setq lu (bit-at hi 31) limit (bit-field hi 16 15) has-limit 1
                                                 table-addr (logand lo #xFFFFFFF0)))
                                       (setq dt ndt)))))))
-                       (setq stage (+ stage 1)))))
+                       (setq stage (1+ stage)))))
           (when (and (= invalid 0) (/= dt 1) (= max-level 7))
             (setq invalid 1))
           (let* ((off-mask (if (>= bit-pos 32) #xFFFFFFFF (wrap 32 (- (ash 1 bit-pos) 1))))

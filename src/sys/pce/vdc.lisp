@@ -254,7 +254,7 @@
                        (fit (min wcells (- 16 cells))))
                   (declare (type s32 sx row) (type u16 pat pmask pbase) (type u8 cell-y local-y fit))
                   (dotimes (cx fit)
-                    (let* ((cell-x (if hflip (- (- wcells 1) cx) cx))
+                    (let* ((cell-x (if hflip (- (1- wcells) cx) cx))
                            (cell-idx (logior pbase cell-x (* cell-y 2)))
                            (waddr (+ (* (the u32 cell-idx) 64) local-y))
                            (mask (logior (vram-r16 waddr) (vram-r16 (+ waddr 16))

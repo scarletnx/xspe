@@ -124,7 +124,7 @@
       (0 (let ((b (phys-byte a)))
            (setf (aref *ch-position* c) (+ (aref *ch-position* c) 1))
            (if (= b #x100) 0 (* (sext 8 b) 256))))
-      (1 (let ((lo (phys-byte a)) (hi (phys-byte (+ a 1))))
+      (1 (let ((lo (phys-byte a)) (hi (phys-byte (1+ a))))
            (setf (aref *ch-position* c) (+ (aref *ch-position* c) 2))
            (if (= lo #x100) 0 (sext 16 (logior lo (ash (logand hi #xFF) 8))))))
       (2 (let ((b (phys-byte a)) (high (aref *ch-high* c)))    ; two samples a byte, the low half first

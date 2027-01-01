@@ -384,7 +384,7 @@
             (:let max-val (:table av1-seg-feature-max j))
             (:when (> bits 0)
               (:when is-signed
-                (sv (su (+ bits 1)) :local t)
+                (sv (su (1+ bits)) :local t)
                 (:let clamped (if (< sv (- max-val)) (- max-val) (if (> sv max-val) max-val sv)))
                 (:set feature-value clamped))
               (:when (not is-signed)
@@ -463,7 +463,7 @@
     (:when uses-lr
       (lr-us (u 1) :local t)
       (:when use-128x128-superblock
-        (:set unit-shift (+ lr-us 1)))
+        (:set unit-shift (1+ lr-us)))
       (:when (not use-128x128-superblock)
         (:set unit-shift lr-us)
         (:when lr-us
@@ -550,7 +550,7 @@
         (acl (u 2) :local t)
         (:set grain-scaling-minus-8 gsm8)
         (:set ar-coeff-lag acl)
-        (:let num-pos-luma (* 2 ar-coeff-lag (+ ar-coeff-lag 1)))
+        (:let num-pos-luma (* 2 ar-coeff-lag (1+ ar-coeff-lag)))
         (:let num-pos-chroma (+ num-pos-luma (if (> num-y-points 0) 1 0)))
         (:when (> num-y-points 0)
           (:repeat (i num-pos-luma :max 24)

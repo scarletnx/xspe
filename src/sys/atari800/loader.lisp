@@ -8,7 +8,7 @@
   (declare (type u32 buf len))
   (when (< len 4) (return-from xex-load-bytes 1))
   (setq *cart-size* 0 *entry-addr* #x2000)
-  (if (and (= (mem-read 8 buf) #xFF) (= (mem-read 8 (+ buf 1)) #xFF))
+  (if (and (= (mem-read 8 buf) #xFF) (= (mem-read 8 (1+ buf)) #xFF))
       ;; Atari DOS .XEX binary segments
       (let ((pos 2) (first-start #x2000) (have-first 0))
         (declare (type u32 pos) (type u16 first-start) (type u8 have-first))
@@ -29,7 +29,7 @@
               (dotimes (i cnt)
                 (when (< pos len)
                   (mem-write 8 (+ +ram+ (wrap 16 (+ s i))) (mem-read 8 (+ buf pos)))
-                  (setq pos (+ pos 1)))))))
+                  (setq pos (1+ pos)))))))
         ;; Check RUNAD at 02E0h..02E1h
         (let ((runad (logior (mem-read 8 (+ +ram+ #x02E0))
                              (ash (mem-read 8 (+ +ram+ #x02E1)) 8))))

@@ -74,8 +74,8 @@
                          (loop while (and (not found) (<= (+ chains (* 4 (- last symoffset)) 4) image)) do
                            (if (/= (logand (wr32 (+ base chains (* 4 (- last symoffset)))) 1) 0)
                                (setq found t)
-                               (setq last (+ last 1))))
-                         (if found (+ last 1) 0)))))))))
+                               (setq last (1+ last))))
+                         (if found (1+ last) 0)))))))))
 
 (defun mod0-read (m)
   "read module M's MOD0 and dynamic table into its row -> FMT-OK or FMT-E-FORMAT"
@@ -113,7 +113,7 @@
                     ;; the first of each tag counts: SEEN has a bit for each tag below 64
                     (when (or (>= tag 64) (not (logbitp tag seen)))
                       (when (< tag 64) (setq seen (logior seen (ash 1 tag))))
-                      (cond ((= tag dt-hash) (setq hash (+ v 1)))
+                      (cond ((= tag dt-hash) (setq hash (1+ v)))
                             ((= tag dt-strtab) (setf (aref *mod-strtab* m) v))
                             ((= tag dt-symtab) (setf (aref *mod-symtab* m) v))
                             ((= tag dt-strsz) (setf (aref *mod-strsz* m) v))
@@ -132,11 +132,11 @@
                             ((= tag dt-init-arraysz) (setf (aref *mod-init-arraysz* m) v))
                             ((= tag dt-fini-array) (setf (aref *mod-fini-array* m) v))
                             ((= tag dt-fini-arraysz) (setf (aref *mod-fini-arraysz* m) v))
-                            ((and (= tag dt-gnu-hash) (= gnu 0)) (setq gnu (+ v 1)))))
+                            ((and (= tag dt-gnu-hash) (= gnu 0)) (setq gnu (1+ v)))))
                     (setq e (+ e step))))
                 (setf (aref *mod-nsyms* m)
-                      (cond ((and (/= hash 0) (<= (+ (- hash 1) 8) image)) (wr32 (+ base (- hash 1) 4)))
-                            ((/= gnu 0) (gnu-hash-count base (- gnu 1) image))
+                      (cond ((and (/= hash 0) (<= (+ (1- hash) 8) image)) (wr32 (+ base (1- hash) 4)))
+                            ((/= gnu 0) (gnu-hash-count base (1- gnu) image))
                             ((> (aref *mod-strtab* m) (aref *mod-symtab* m))
                              (floor (- (aref *mod-strtab* m) (aref *mod-symtab* m))
                                     (if (= *npdm-is64* 0) +sym32-size+ +sym-size+)))

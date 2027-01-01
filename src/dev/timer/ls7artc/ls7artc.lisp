@@ -48,9 +48,9 @@
 (defun seconds-of (year month day hour minute second)
   "a calendar's time as seconds since 1970; a month of 0 or 13 to 15 and a day of 0 count on into the next year or month"
   (declare (type (signed-byte 64) year month day hour minute second))
-  (let* ((y (+ year (floor (- month 1) 12))) (m (+ (mod (- month 1) 12) 1)))
+  (let* ((y (+ year (floor (1- month) 12))) (m (+ (mod (1- month) 12) 1)))
     (declare (type (signed-byte 64) y m))
-    (+ (* +day+ (+ (civil-to-days y m 1 +civil-epoch-1970+) (- day 1))) (* 3600 hour) (* 60 minute) second)))
+    (+ (* +day+ (+ (civil-to-days y m 1 +civil-epoch-1970+) (1- day))) (* 3600 hour) (* 60 minute) second)))
 
 (defun toy-word (r)
   (declare (type ls7artc r))

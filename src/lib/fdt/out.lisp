@@ -77,9 +77,9 @@
   (declare (type u64 v) (type u8 digits))
   (let ((n 1) (x (ash v -4)))
     (declare (type u8 n) (type u64 x))
-    (loop while (/= x 0) do (setq n (+ n 1) x (ash x -4)))
+    (loop while (/= x 0) do (setq n (1+ n) x (ash x -4)))
     (when (< n digits) (setq n digits))
-    (loop for i from (- n 1) downto 0 do
+    (loop for i from (1- n) downto 0 do
       (out-digit (ldb (byte 4 0) (ash v (- (* 4 i))))))
     nil))
 

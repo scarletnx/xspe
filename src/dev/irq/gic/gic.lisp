@@ -142,7 +142,7 @@
 (defun gic-running (g c)
   (declare (type gic g) (type u32 c))
   (let ((d (aref (gic-depth g) c)))
-    (if (= d 0) +gic-idle+ (aref (gic-sgp g) (+ (* c 32) (- d 1))))))
+    (if (= d 0) +gic-idle+ (aref (gic-sgp g) (+ (* c 32) (1- d))))))
 
 (defun gic-highest (g c)
   "the id of the highest-priority interrupt CPU C could take (enabled, pending, not active, targeting C, its
@@ -325,7 +325,7 @@
 (defun gic-prios-read (g c ns id)
   "the four priorities from interrupt ID"
   (declare (type gic g) (type u32 c ns id))
-  (logior (gic-prio-read g c ns id) (ash (gic-prio-read g c ns (+ id 1)) 8)
+  (logior (gic-prio-read g c ns id) (ash (gic-prio-read g c ns (1+ id)) 8)
           (ash (gic-prio-read g c ns (+ id 2)) 16) (wrap 32 (ash (gic-prio-read g c ns (+ id 3)) 24))))
 
 (defun gic-prios-write (g c ns id x mask)
@@ -458,7 +458,7 @@
           (if (< id 16)
               (let ((k (+ (* c 16) id)))
                 (loop while (and (< src +gic-cpus+) (not (logbitp src (aref (gic-sgisrc g) k))))
-                      do (setq src (+ src 1)))
+                      do (setq src (1+ src)))
                 (when (>= src +gic-cpus+) (setq src 0))
                 (setf (aref (gic-sgisrc g) k) (logand (aref (gic-sgisrc g) k) (lognot (ash 1 src)))
                       (aref (gic-latch g) s) (if (= (aref (gic-sgisrc g) k) 0) 0 1)))
@@ -469,7 +469,7 @@
               (setf (aref (gic-sid g) (+ (* c 32) d)) v
                     (aref (gic-sgp g) (+ (* c 32) d))
                     (gic-group-priority g c (aref (gic-prio g) s) (aref (gic-grp g) s))
-                    (aref (gic-depth g) c) (+ d 1)))
+                    (aref (gic-depth g) c) (1+ d)))
             (gic-update g)
             v)))))
 
@@ -481,7 +481,7 @@
     (when (and (< id +gic-ids+) (gic-visible-p g s ns))
       (when (= drop 1)
         (let ((d (aref (gic-depth g) c)))
-          (when (> d 0) (setf (aref (gic-depth g) c) (- d 1)))))
+          (when (> d 0) (setf (aref (gic-depth g) c) (1- d)))))
       (when (or (= drop 0) (not (logbitp (if (= ns 1) 10 9) ctl)))
         (setf (aref (gic-act g) s) 0))
       (gic-update g)))

@@ -37,7 +37,7 @@
 
 (defun oc-neg-p (x w)
   (declare (type (unsigned-byte 64) x) (type (unsigned-byte 8) w))
-  (= (bit-at x (- w 1)) 1))
+  (= (bit-at x (1- w)) 1))
 
 (defun oc-mag (x w)
   "|x| in W bits"
@@ -48,7 +48,7 @@
   "X of FROM bits to 36, its sign filled"
   (declare (type (unsigned-byte 64) x) (type (unsigned-byte 8) from))
   (the (unsigned-byte 64)
-       (if (= (bit-at x (- from 1)) 1) (logior x (logxor +m36+ (- (ash 1 from) 1))) x)))
+       (if (= (bit-at x (1- from)) 1) (logior x (logxor +m36+ (- (ash 1 from) 1))) x)))
 
 (defun oc-key (x)
   "X's order as a signed number with +0 above -0 ([U1108-R1] 4-5): the sign bit inverted"
@@ -234,8 +234,8 @@
   (declare (type (unsigned-byte 128) x) (type (unsigned-byte 8) w))
   (let ((n 0) (v x))
     (declare (type (unsigned-byte 8) n) (type (unsigned-byte 128) v))
-    (loop while (and (< n (- w 1)) (= (ldb (byte 1 (- w 1)) v) (ldb (byte 1 (- w 2)) v)))
-          do (setq v (u11-rot v 1 w) n (+ n 1)))
+    (loop while (and (< n (1- w)) (= (ldb (byte 1 (1- w)) v) (ldb (byte 1 (- w 2)) v)))
+          do (setq v (u11-rot v 1 w) n (1+ n)))
     n))
 
 (defun u11-fields (x y w neg)
@@ -277,7 +277,7 @@
   "DI (KIND 0), DSF (1) and DF (2) of the A at control register AI by U; a divide fault keeps the registers
    ([U1108-R1] 4, the divide faults)"
   (declare (type u1100 cpu) (type (unsigned-byte 8) ai kind) (type (unsigned-byte 64) u))
-  (let* ((cr (u1100-cr cpu)) (hi (aref cr ai)) (lo (aref cr (+ ai 1)))
+  (let* ((cr (u1100-cr cpu)) (hi (aref cr ai)) (lo (aref cr (1+ ai)))
          (d72 (oc72 hi lo)) (sd (bit-at hi 35)) (su (bit-at u 35))
          (mu (wrap 128 (oc-mag u 36))) (ma (wrap 128 (oc-mag hi 36)))
          (md (if (= sd 1) (oc72-neg d72) d72)))
@@ -286,8 +286,8 @@
         (with-u1100 (raise :divide :address u))
         (case kind
           (0 (setf (aref cr ai) (wrap 36 (u11-signed (floor md mu) (logxor sd su) 36))
-                   (aref cr (+ ai 1)) (wrap 36 (u11-signed (mod md mu) sd 36))))
-          (1 (setf (aref cr (+ ai 1)) (wrap 36 (u11-signed (floor (ash ma 35) mu) (logxor sd su) 36))))
+                   (aref cr (1+ ai)) (wrap 36 (u11-signed (mod md mu) sd 36))))
+          (1 (setf (aref cr (1+ ai)) (wrap 36 (u11-signed (floor (ash ma 35) mu) (logxor sd su) 36))))
           (t (setf (aref cr ai) (wrap 36 (u11-signed (floor md (* 2 mu)) (logxor sd su) 36))
-                   (aref cr (+ ai 1)) (wrap 36 (u11-signed (mod md (* 2 mu)) sd 36))))))
+                   (aref cr (1+ ai)) (wrap 36 (u11-signed (mod md (* 2 mu)) sd 36))))))
     nil))

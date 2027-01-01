@@ -179,7 +179,7 @@
   (dotimes (k (cyber-pp-count))
     (let ((p (pp-pc k)))
       (say 1 "  pp " (udec k) " p " (hex p 4) " a " (hex (pp-a k) 5) " state " (hex (pp-state k) 4)
-           " p-1.. " (hex (pp-word k (+ p #o7777)) 4) " " (hex (pp-word k p) 4) " " (hex (pp-word k (+ p 1)) 4)))))
+           " p-1.. " (hex (pp-word k (+ p #o7777)) 4) " " (hex (pp-word k p) 4) " " (hex (pp-word k (1+ p)) 4)))))
 
 ;; the control mode's trace N: the next N rounds (at most 4096) of PP 0, a line each: its P, the
 ;; word there, A and pp-state (a debugging aid; the frame count does not move)

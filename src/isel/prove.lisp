@@ -2183,7 +2183,7 @@
                                (if dyn-rm
                                    (list* (first ops) (third ops) (second ops) (cdddr ops))
                                    (list* (second ops) (first ops) (cddr ops))))))
-            (incf (nth (+ at 1) counts))
+            (incf (nth (1+ at) counts))
             (unless (find-if (lambda (q) (and (not (eq (second q) host)) (equal (first q) key)
                                               (or (equal (third q) ops) (and swapped (equal (third q) swapped)))))
                              rows)

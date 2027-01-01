@@ -85,7 +85,7 @@
     (declare (type u32 k))
     (loop while (and (< k +n2-slice+) (= *n2-stop* 0)) do
       (n2b-step)
-      (setq k (+ k 1))))
+      (setq k (1+ k))))
   (cond
     ((= *n2-stop* 0) +run-go+)
     ((= *n2-stop* 1) +run-exit+)

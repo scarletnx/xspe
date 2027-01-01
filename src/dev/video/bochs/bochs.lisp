@@ -195,7 +195,7 @@
     (if (and (>= a #x500) (< a #x518))
         (let ((idx (ash (- a #x500) -1)))
           (declare (type u32 idx))
-          (logior (bochs-dispi-read b idx) (ash (bochs-dispi-read b (+ idx 1)) 16)))
+          (logior (bochs-dispi-read b idx) (ash (bochs-dispi-read b (1+ idx)) 16)))
         0)))
 
 (defun bochs-mmio-write (b off v mask)
@@ -209,7 +209,7 @@
         (when (/= (logand mask #x0000FFFF) 0)
           (bochs-dispi-write b idx (logand v #xFFFF)))
         (when (/= (logand mask #xFFFF0000) 0)
-          (bochs-dispi-write b (+ idx 1) (ldb (byte 16 16) v))))))
+          (bochs-dispi-write b (1+ idx) (ldb (byte 16 16) v))))))
   nil)
 
 (defun bochs-vbe-set-vram (b pa size)

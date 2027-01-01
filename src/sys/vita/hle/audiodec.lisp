@@ -56,7 +56,7 @@
 (defun ad-of (ctrl)
   (declare (type u32 ctrl))
   (let ((h (if (= ctrl 0) 0 (mem-read 32 (+ ctrl 4) :le))))
-    (if (and (>= h 1) (<= h +ad-max+) (= (aref *ad-used* (- h 1)) 1)) (- h 1) +ad-max+)))
+    (if (and (>= h 1) (<= h +ad-max+) (= (aref *ad-used* (1- h)) 1)) (1- h) +ad-max+)))
 
 (defvhle "sceAudiodecInitLibrary" :ret :u32 :args () 0)
 (defvhle "sceAudiodecTermLibrary" :ret :u32 :args () 0)
@@ -158,7 +158,7 @@
                  +ad-err-api+
                  (progn
                    (setf (aref *ad-used* d) 1 (aref *ad-media* d) (wrap 32 h) (aref *ad-index* d) 0)
-                   (mem-write 32 (+ ctrl 4) (+ d 1) :le)
+                   (mem-write 32 (+ ctrl 4) (1+ d) :le)
                    (mem-write 32 (+ ctrl #x10) most-es :le)
                    (mem-write 32 (+ ctrl #x1C) most-pcm :le)
                    0)))))))
@@ -248,14 +248,14 @@
     (dotimes (i 16) (when (and (= b 16) (= (aref *ce-size* i) 0)) (setq b i)))
     (if (or (= b 16) (= size 0))
         #x80000000
-        (progn (setf (aref *ce-base* b) base (aref *ce-size* b) size (aref *ce-used* b) 0) (+ b 1)))))
+        (progn (setf (aref *ce-base* b) base (aref *ce-size* b) size (aref *ce-used* b) 0) (1+ b)))))
 (defvhle "sceCodecEngineAllocMemoryFromUnmapMemBlock" :ret :u32 :args ((id :u32) (size :u32) (align :u32))
-  (if (or (< id 1) (> id 16) (= (aref *ce-size* (- id 1)) 0) (/= (logand align (- align 1)) 0))
+  (if (or (< id 1) (> id 16) (= (aref *ce-size* (1- id)) 0) (/= (logand align (1- align)) 0))
       0
-      (let* ((b (- id 1)) (al (max align 1)) (at (* al (ceiling (+ (aref *ce-base* b) (aref *ce-used* b)) al))))
+      (let* ((b (1- id)) (al (max align 1)) (at (* al (ceiling (+ (aref *ce-base* b) (aref *ce-used* b)) al))))
         (if (> (+ at size) (+ (aref *ce-base* b) (aref *ce-size* b)))
             0
             (progn (setf (aref *ce-used* b) (wrap 32 (- (+ at size) (aref *ce-base* b)))) (wrap 32 at))))))
 (defvhle "sceCodecEngineFreeMemoryFromUnmapMemBlock" :ret :u32 :args () 0)
 (defvhle "sceCodecEngineCloseUnmapMemBlock" :ret :u32 :args ((id :u32))
-  (if (or (< id 1) (> id 16)) #x80000000 (progn (setf (aref *ce-size* (- id 1)) 0) 0)))
+  (if (or (< id 1) (> id 16)) #x80000000 (progn (setf (aref *ce-size* (1- id)) 0) 0)))

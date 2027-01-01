@@ -245,7 +245,7 @@
                                            (8 `((mem-write 64 da (mem-read 64 sa))))
                                            (16 `((mem-write 64 da (mem-read 64 sa))
                                                  (mem-write 64 (wrap 64 (+ da 8)) (mem-read 64 (wrap 64 (+ sa 8))))))))
-                                     (setq x (+ x 1))))))))
+                                     (setq x (1+ x))))))))
                    (otherwise nil))))
        (otherwise nil))
      nil))
@@ -342,7 +342,7 @@
       (if (/= deswizzle-p 0)
           (mem-write 8 (wrap 64 (+ lin-sec i)) (mem-read 8 (wrap 64 (+ gob-sec i))))
           (mem-write 8 (wrap 64 (+ gob-sec i)) (mem-read 8 (wrap 64 (+ lin-sec i)))))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   nil)
 
 (defun gob-copy-partial (gob-ea lin-ea stride cols rows swap56 deswizzle-p)

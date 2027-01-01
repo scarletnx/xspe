@@ -96,7 +96,7 @@
         (declare (type :size i))
         (loop while (< i N) do
           (adl "swap" (:using "std::swap") (op "[]" a i) (op "[]" b i))
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
     (:needs :variable "is_swappable_v" (:header "type_traits" :clause "[meta.unary.prop]"))
     (:needs :variable "is_nothrow_swappable_v" (:header "type_traits" :clause "[meta.unary.prop]"))
 
@@ -161,7 +161,7 @@
       ("integer_sequence" :size (expand I)))
     ;; 0 ... N-1, by counting N down to 0; N is a size here, as a value of type T cannot be specialized
     (:class "__count" (:clause "[intseq.make]" :template ((:type T) (:value N :size) (:value-pack I T)))
-      (:alias "type" () (:dep ("__count" T (- N 1) (- N 1) (expand I)) "type")))
+      (:alias "type" () (:dep ("__count" T (1- N) (1- N) (expand I)) "type")))
     (:class "__count" (:clause "[intseq.make]" :template ((:type T) (:value-pack I T)) :specializes (T 0 (expand I)))
       (:alias "type" () ("integer_sequence" T (expand I))))
     (:alias "make_integer_sequence" (:clause "[intseq.make]" :template ((:type T) (:value N T)))

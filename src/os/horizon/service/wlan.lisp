@@ -155,7 +155,7 @@
 
 (defipc-command "nn::wlan::detail::IWirelessCommunicationService" 0 "OpenCommunication"
   :args ((in-raw (bytes #x3 1)))
-  (setq *wlan-comm-setting* (logior (wr8 in-raw) (ash (wr8 (+ in-raw 1)) 8) (ash (wr8 (+ in-raw 2)) 16))
+  (setq *wlan-comm-setting* (logior (wr8 in-raw) (ash (wr8 (1+ in-raw)) 8) (ash (wr8 (+ in-raw 2)) 16))
         *wlan-state* 1)
   rc-ok)
 
@@ -189,7 +189,7 @@
         rc-out-of-resource
         (progn
           (setq *wlan-action-rx-mask* (logior *wlan-action-rx-mask* (ash 1 slot)))
-          (out-put out-raw 4 (+ slot 1))
+          (out-put out-raw 4 (1+ slot))
           rc-ok))))
 
 (defipc-command "nn::wlan::detail::IWirelessCommunicationService" 14 "DeleteRxEntryForActionFrame"
@@ -197,7 +197,7 @@
   (let ((id (wr32 in-raw)))
     (declare (type (unsigned-byte 32) id))
     (when (and (>= id 1) (<= id 16))
-      (setq *wlan-action-rx-mask* (logand *wlan-action-rx-mask* (logxor #xFFFF (ash 1 (- id 1)))))))
+      (setq *wlan-action-rx-mask* (logand *wlan-action-rx-mask* (logxor #xFFFF (ash 1 (1- id)))))))
   rc-ok)
 
 (defipc-command "nn::wlan::detail::IWirelessCommunicationService" 20 "SetActionFrameBssidFilter"
@@ -251,7 +251,7 @@
         rc-out-of-resource
         (progn
           (setq *wlan-rx-mask* (logior *wlan-rx-mask* (ash 1 slot)))
-          (out-put out-raw 4 (+ slot 1))
+          (out-put out-raw 4 (1+ slot))
           rc-ok))))
 
 (defipc-command "nn::wlan::detail::IWirelessCommunicationService" 44 "DeleteRxEntry"
@@ -259,7 +259,7 @@
   (let ((id (wr32 in-raw)))
     (declare (type (unsigned-byte 32) id))
     (when (and (>= id 1) (<= id 16))
-      (setq *wlan-rx-mask* (logand *wlan-rx-mask* (logxor #xFFFF (ash 1 (- id 1)))))))
+      (setq *wlan-rx-mask* (logand *wlan-rx-mask* (logxor #xFFFF (ash 1 (1- id)))))))
   rc-ok)
 
 (defipc-command "nn::wlan::detail::IWirelessCommunicationService" 45 "AddEthertypeToRxEntry"

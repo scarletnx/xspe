@@ -38,8 +38,8 @@
       `(let ((o ,off))
          (declare (type u32 o))
          ,(if (= bytes 2)
-              `(logior (aref ,arr o) (ash (aref ,arr (+ o 1)) 8))
-              `(logior (aref ,arr o) (ash (aref ,arr (+ o 1)) 8)
+              `(logior (aref ,arr o) (ash (aref ,arr (1+ o)) 8))
+              `(logior (aref ,arr o) (ash (aref ,arr (1+ o)) 8)
                        (ash (aref ,arr (+ o 2)) 16) (ash (aref ,arr (+ o 3)) 24))))))
 
 (defmacro towns-arr-write (arr off bytes v)
@@ -50,9 +50,9 @@
          (declare (type u32 o))
          ,(if (= bytes 2)
               `(setf (aref ,arr o) (logand ,v #xFF)
-                     (aref ,arr (+ o 1)) (logand (ash ,v -8) #xFF))
+                     (aref ,arr (1+ o)) (logand (ash ,v -8) #xFF))
               `(setf (aref ,arr o) (logand ,v #xFF)
-                     (aref ,arr (+ o 1)) (logand (ash ,v -8) #xFF)
+                     (aref ,arr (1+ o)) (logand (ash ,v -8) #xFF)
                      (aref ,arr (+ o 2)) (logand (ash ,v -16) #xFF)
                      (aref ,arr (+ o 3)) (logand (ash ,v -24) #xFF))))))
 

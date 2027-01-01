@@ -268,7 +268,7 @@ Returns 1 if delivered, 0 if none (or halt/refused)."
           (let ((asa (u1100-asa-base cpu)))
             (declare (type (unsigned-byte 32) asa))
             (u1100-set-word cpu asa psr-with-ret)
-            (u1100-set-word cpu (+ asa 1) (u1100-bad cpu))
+            (u1100-set-word cpu (1+ asa) (u1100-bad cpu))
             (u1100-set-word cpu (+ asa 2) (u1100-slr cpu))
             (u1100-set-word cpu (+ asa 3) (the (unsigned-byte 64) exc)))
           ;; Extended Mode (2200): push 8-word Interrupt Control Stack (ICS) frame
@@ -276,7 +276,7 @@ Returns 1 if delivered, 0 if none (or halt/refused)."
                  (frame (wrap 32 (+ (u1100-ics-base cpu) ptr))))
             (declare (type (unsigned-byte 32) ptr frame))
             (u1100-set-word cpu frame (the (unsigned-byte 64) ret-p))          ; PAR (PC)
-            (u1100-set-word cpu (+ frame 1) (u1100-desig cpu))                ; Designator Register
+            (u1100-set-word cpu (1+ frame) (u1100-desig cpu))                ; Designator Register
             (u1100-set-word cpu (+ frame 2) (the (unsigned-byte 64) exc))     ; ISW0 (class/code)
             (u1100-set-word cpu (+ frame 3) (u1100-bad cpu))                  ; ISW1 (faulting addr/insn)
             (u1100-set-word cpu (+ frame 4) psr-with-ret)                     ; Saved 1108 PSR
@@ -316,7 +316,7 @@ Returns 1 if delivered, 0 if none (or halt/refused)."
           (let* ((nptr (- ptr 8))
                  (frame (wrap 32 (+ (u1100-ics-base cpu) nptr)))
                  (ret-p (bit-field (u1100-word cpu frame) 0 18))
-                 (desig (u1100-word cpu (+ frame 1)))
+                 (desig (u1100-word cpu (1+ frame)))
                  (saved-slr (u1100-word cpu (+ frame 5))))
             (declare (type (unsigned-byte 32) nptr frame ret-p) (type (unsigned-byte 64) desig saved-slr))
             (setf (u1100-ics-ptr cpu) nptr)
@@ -342,7 +342,7 @@ Returns 1 if delivered, 0 if none (or halt/refused)."
           (setf (u1100-rtc cpu) 0
                 (u1100-rtc-en cpu) 0
                 (u1100-irq-pend cpu) (logior (u1100-irq-pend cpu) 1))
-          (setf (u1100-rtc cpu) (- c 1)))))
+          (setf (u1100-rtc cpu) (1- c)))))
   nil)
 
 (defun u1100-check-irqs (cpu)

@@ -11,7 +11,7 @@
   (let ((i 0))
     (declare (type (unsigned-byte 32) i))
     (loop while (and (< i 32) (= (logand x (ash 1 (- 31 i))) 0)) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))
 
 (defun csky-ff0 (x)
@@ -27,7 +27,7 @@
     (loop while (< i 32) do
       (when (/= (logand (ash x (- i)) 1) 0)
         (setq r (logior r (ash 1 (- 31 i)))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     r))
 
 (defun csky-revb (x)
@@ -604,7 +604,7 @@
          (shifted (ash (reg r o1) (- lsb)))
          (mask (if (>= w 32) #xFFFFFFFF (1- (ash 1 w))))
          (val (logand shifted mask)))
-    (if (and (< w 32) (/= (logand val (ash 1 (- w 1))) 0))
+    (if (and (< w 32) (/= (logand val (ash 1 (1- w))) 0))
         (set-reg r o0 (logior val (logxor #xFFFFFFFF mask)))
         (set-reg r o0 val))))
 

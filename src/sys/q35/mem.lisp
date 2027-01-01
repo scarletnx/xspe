@@ -99,7 +99,7 @@
     (when (< pa +ram-max-top+)
       (let ((v (wmem-read 32 a :le)))
         (declare (type u32 v))
-        (when (logbitp 31 v) (wmem-write 32 a (logand (+ v 1) #xFFFFFF) :le)))))
+        (when (logbitp 31 v) (wmem-write 32 a (logand (1+ v) #xFFFFFF) :le)))))
   nil)
 
 (defun smram-p ()
@@ -159,8 +159,8 @@
   (declare (type u32 i v))
   (if (= i 0)
       (setf (aref *pam* 12) (ldb (byte 2 4) v))
-      (setf (aref *pam* (* 2 (- i 1))) (ldb (byte 2 0) v)
-            (aref *pam* (+ (* 2 (- i 1)) 1)) (ldb (byte 2 4) v)))
+      (setf (aref *pam* (* 2 (1- i))) (ldb (byte 2 0) v)
+            (aref *pam* (+ (* 2 (1- i)) 1)) (ldb (byte 2 4) v)))
   (map-changed)
   nil)
 

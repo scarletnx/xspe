@@ -105,7 +105,7 @@
       (host-write-string " ") (host-write-hex (spu-ls-load cpu (- (spu-pc cpu) (* 4 (- n k))) 4) 8))
     (host-newline)
     (dotimes (k n)
-      (let* ((insn (wrap 32 (spu-ls-load cpu (- (spu-pc cpu) (* 4 (+ k 1))) 4))) (named (spu-named-registers insn)))
+      (let* ((insn (wrap 32 (spu-ls-load cpu (- (spu-pc cpu) (* 4 (1+ k))) 4))) (named (spu-named-registers insn)))
         (declare (type (unsigned-byte 32) insn named))
         (loop while (/= named 0) do
           (let ((r (logand named #x7F)))

@@ -186,18 +186,18 @@
                 (setq more 0)
                 (progn
                   (case w
-                    ((2 3 4 #x1F) (setq depth (+ depth 1)))
+                    ((2 3 4 #x1F) (setq depth (1+ depth)))
                     (5 (when (= depth 0) (setq *wr-m-else* (wasm-npc *wr-scan*))))
                     (#x0B (if (= depth 0)
                               (setq *wr-m-end* (wasm-npc *wr-scan*) more 0)
-                              (setq depth (- depth 1)))))
+                              (setq depth (1- depth)))))
                   (setq p (wasm-npc *wr-scan*))))))))
   nil)
 
 (defun wr-block (cpu word pc fend)
   "block, loop or if at PC: its entry pushed, then the ISA's instruction (if takes its condition)"
   (declare (type wasm cpu) (type u64 word) (type u32 pc fend))
-  (let ((b (mem-read 8 (+ pc 1))) (ix (aref *wl-i-ix* *wr-inst*)) (taken (if (= word 4) 1 0)) (np 0) (nr 0))
+  (let ((b (mem-read 8 (1+ pc))) (ix (aref *wl-i-ix* *wr-inst*)) (taken (if (= word 4) 1 0)) (np 0) (nr 0))
     (declare (type u32 b ix taken np nr))
     ;; a value type or none is one byte with bit 6 set; else a type index
     (if (and (< b #x80) (logbitp 6 b))
@@ -219,7 +219,7 @@
                      (aref *wr-c-start* c) (wasm-npc cpu) (aref *wr-c-end* c) *wr-m-end*
                      (aref *wr-c-height* c) (- (wasm-sp cpu) (+ np taken))
                      (aref *wr-c-arity* c) nr (aref *wr-c-params* c) np)
-               (setq *wr-nc* (+ c 1))
+               (setq *wr-nc* (1+ c))
                ;; a false condition goes past the else, or to the end (which closes the entry)
                (when (= word 4)
                  (setf (wasm-target cpu) (if (/= *wr-m-else* 0) *wr-m-else* (- *wr-m-end* 1))))
@@ -229,12 +229,12 @@
 (defun wr-table-label (cpu pc)
   "br_table at PC: the label its index (the stack's top) chooses"
   (declare (type wasm cpu) (type u32 pc))
-  (let* ((sp (wasm-sp cpu)) (i (if (> sp 0) (wrap 32 (aref (wasm-stack cpu) (- sp 1))) 0)) (label 0))
+  (let* ((sp (wasm-sp cpu)) (i (if (> sp 0) (wrap 32 (aref (wasm-stack cpu) (1- sp))) 0)) (label 0))
     (declare (type u32 sp i label))
-    (setq *wasm-at* (+ pc 1))
+    (setq *wasm-at* (1+ pc))
     (let ((n (wrap 32 (wasm-fetch-leb 32 0))))
       (declare (type u32 n))
-      (dotimes (k (+ n 1))
+      (dotimes (k (1+ n))
         (let ((v (wrap 32 (wasm-fetch-leb 32 0))))
           (declare (type u32 v))
           (when (or (= k i) (and (= k n) (>= i n))) (setq label v)))))
@@ -266,7 +266,7 @@
                          (progn
                            (dotimes (i arity) (setf (aref s (+ h i)) (aref s (+ (- sp arity) i))))
                            (setf (wasm-sp cpu) (+ h arity))
-                           (setq *wr-nc* (if loopp (+ e 1) e))
+                           (setq *wr-nc* (if loopp (1+ e) e))
                            (wr-next cpu))))))))))
 
 ;;; ---- frames ------------------------------------------------------------------------------------------------
@@ -300,7 +300,7 @@
                  ;; the caller's locals saved
                  (let ((cn (if (= d 0) 0 (aref *wr-f-nlocals* d))))
                    (declare (type u32 cn))
-                   (setq d (+ d 1))
+                   (setq d (1+ d))
                    (setf (aref *wr-f-ret* d) ret (aref *wr-f-lsave* d) *wr-nsaved*)
                    (dotimes (i cn) (setf (aref *wr-saved* (+ *wr-nsaved* i)) (aref l i)))
                    (setq *wr-nsaved* (+ *wr-nsaved* cn)))
@@ -326,8 +326,8 @@
         (progn
           (dotimes (i nr) (setf (aref s (+ sb i)) (aref s (+ (- sp nr) i))))
           (setf (wasm-sp cpu) (+ sb nr))
-          (setq *wr-nc* (aref *wr-f-cbase* d) *wr-depth* (- d 1) *wr-nsaved* (aref *wr-f-lsave* d))
-          (dotimes (i (if (= d 1) 0 (aref *wr-f-nlocals* (- d 1))))
+          (setq *wr-nc* (aref *wr-f-cbase* d) *wr-depth* (1- d) *wr-nsaved* (aref *wr-f-lsave* d))
+          (dotimes (i (if (= d 1) 0 (aref *wr-f-nlocals* (1- d))))
             (setf (aref l i) (aref *wr-saved* (+ *wr-nsaved* i))))
           (if (= *wr-depth* 0)
               +wr-done+
@@ -404,11 +404,11 @@
     (cond ((= sp 0) (wr-trap 8))
           ((>= k (aref *wl-i-nm* *wr-inst*)) (wr-trap 1))
           (t (let* ((mm (wasm-mem-addr *wr-inst* k)) (wide (logbitp 0 (aref (wasm-mem-type cpu) k)))
-                    (delta (wrap 64 (aref (wasm-stack cpu) (- sp 1))))
+                    (delta (wrap 64 (aref (wasm-stack cpu) (1- sp))))
                     (old (if (and wide (> delta #xFFFFFFFF)) #xFFFFFFFF (wasm-mem-grow mm (wrap 32 delta)))))
                (declare (type u32 mm old) (type u64 delta))
                (wr-sync-memory cpu *wr-inst* mm)
-               (setf (aref (wasm-stack cpu) (- sp 1)) (if (and wide (= old #xFFFFFFFF)) #xFFFFFFFFFFFFFFFF old))
+               (setf (aref (wasm-stack cpu) (1- sp)) (if (and wide (= old #xFFFFFFFF)) #xFFFFFFFFFFFFFFFF old))
                (wr-next cpu))))))
 
 (defun wr-table-grow (cpu)
@@ -420,7 +420,7 @@
       ((< sp 2) (wr-trap 8))
       ((>= x (aref *wl-i-nt* *wr-inst*)) (wr-trap 1))
       (t
-        (let* ((n (wrap 64 (aref (wasm-stack cpu) (- sp 1)))) (v (wrap 32 (aref (wasm-stack cpu) (- sp 2))))
+        (let* ((n (wrap 64 (aref (wasm-stack cpu) (1- sp)))) (v (wrap 32 (aref (wasm-stack cpu) (- sp 2))))
                (old (aref (wasm-size cpu) x))
                (r (if (= (aref (wasm-table64 cpu) x) 1) #xFFFFFFFFFFFFFFFF #xFFFFFFFF))
                (room (min +wasm-table-room+ (aref *wl-t-room* (wasm-table-addr *wr-inst* x)))))
@@ -430,7 +430,7 @@
             (setf (aref (wasm-size cpu) x) (+ old n))
             (wr-sync-table cpu *wr-inst* x)
             (setq r old))
-          (setf (aref (wasm-stack cpu) (- sp 2)) r (wasm-sp cpu) (- sp 1))
+          (setf (aref (wasm-stack cpu) (- sp 2)) r (wasm-sp cpu) (1- sp))
           (wr-next cpu))))))
 
 (defun wr-ref-func (cpu)
@@ -440,7 +440,7 @@
     (declare (type u32 sp i))
     (cond ((>= i (aref *wl-i-nf* *wr-inst*)) (wr-trap 1))
           ((>= sp 1024) (wr-trap 8))
-          (t (setf (aref (wasm-stack cpu) sp) (logior #x40000000 (wasm-func-addr *wr-inst* i)) (wasm-sp cpu) (+ sp 1))
+          (t (setf (aref (wasm-stack cpu) sp) (logior #x40000000 (wasm-func-addr *wr-inst* i)) (wasm-sp cpu) (1+ sp))
              (wr-next cpu)))))
 
 ;;; ---- the segments ------------------------------------------------------------------------------------------
@@ -466,7 +466,7 @@
                   (d (if (if datap (logbitp 0 (aref (wasm-mem-type cpu) mm)) (= (aref (wasm-table64 cpu) mm) 1))
                          (wrap 64 (aref st (- sp 3)))
                          (wrap 32 (aref st (- sp 3)))))
-                  (from (wrap 32 (aref st (- sp 2)))) (n (wrap 32 (aref st (- sp 1))))
+                  (from (wrap 32 (aref st (- sp 2)))) (n (wrap 32 (aref st (1- sp))))
                   (len (if datap (aref *wl-ds-len* s) (aref *wl-es-len* s)))
                   (room (if datap (aref (wasm-bytes cpu) mm) (aref (wasm-size cpu) mm))))
              (declare (type u32 sp mm from n len) (type u64 d room))
@@ -622,4 +622,4 @@
   (declare (type u32 inst))
   (let ((s (mem-read 32 (+ (aref *wl-i-ix* inst) wmod-ix-start))))
     (declare (type u32 s))
-    (if (= s 0) +wr-done+ (wasm-call (wasm-func-addr inst (- s 1)) 0))))
+    (if (= s 0) +wr-done+ (wasm-call (wasm-func-addr inst (1- s)) 0))))

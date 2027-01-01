@@ -300,8 +300,8 @@
   "the monitor's handle for the rectangle L TP R B and FLAGS, 0 for none"
   (declare (type s32 l tp r b) (type u32 flags))
   (let* ((empty (or (<= r l) (<= b tp)))
-         (rr (if empty (+ l 1) r))
-         (rb (if empty (+ tp 1) b)))
+         (rr (if empty (1+ l) r))
+         (rb (if empty (1+ tp) b)))
     (declare (type s32 rr rb))
     (disp-dpi-note)
     (cond ((/= (disp-hits l tp rr rb) 0) +disp-monitor+)
@@ -587,7 +587,7 @@
         (when (/= (logand style +wnd-ws-thickframe+) 0)
           (setq adj (+ adj (disp-twips -15 dpi) (disp-twips 0 dpi))))
         (when (or (/= (logand style (logior +wnd-ws-border+ +wnd-ws-dlgframe+)) 0) (/= (logand ex-style 1) 0))
-          (setq adj (+ adj 1)))
+          (setq adj (1+ adj)))
         (setq l (- l adj) tp (- tp adj) rt (+ rt adj) b (+ b adj))
         (when (= (logand style +wnd-ws-caption+) +wnd-ws-caption+)
           ;; WS_EX_TOOLWINDOW 80h: the small caption
@@ -740,7 +740,7 @@
   (declare (type u32 atom))
   (let ((n 1) (v atom))
     (declare (type u32 n v))
-    (loop while (>= v 10) do (setq v (floor v 10)) (setq n (+ n 1)))
+    (loop while (>= v 10) do (setq v (floor v 10)) (setq n (1+ n)))
     n))
 
 ;; [WINESRC] dlls/win32u/class.c, integral_atom_name: unit I of "#N" (TOTAL units)

@@ -78,7 +78,7 @@
           (ptr (vmem (+ scr-off #x03F8 n)))
           (base (+ (* ptr 64) (* srow 3)))
           (bits (logior (ash (vmem base) 16)
-                        (ash (vmem (+ base 1)) 8)
+                        (ash (vmem (1+ base)) 8)
                         (vmem (+ base 2))))
           (scol (logand (r (+ #x27 n)) 15))
           (mc0 (logand (r #x25) 15))

@@ -181,13 +181,13 @@
                        :step-rate (if (= step (mtl-value MTLVertexStepFunctionConstant))
                                       0
                                       (gs vertex-binding b divisor))))
-            (setq nlay (+ nlay 1))))
+            (setq nlay (1+ nlay))))
         (mtl-set a MtlVertexAttrDesc (mtl-elt MtlVertexAttrDesc attrs nattr)
                  :location l
                  :buffer-index (gs vertex-attribute l binding)
                  :format (gs vertex-attribute l format)
                  :offset (gs vertex-attribute l offset))
-        (setq nattr (+ nattr 1))))
+        (setq nattr (1+ nattr))))
     (dotimes (c (gs color-target count))
       (mtl-set a MtlColorAttachmentPipelineDesc (mtl-elt MtlColorAttachmentPipelineDesc atts c)
                :pixel-format (gs color-target c format)

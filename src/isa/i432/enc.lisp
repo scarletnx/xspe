@@ -40,8 +40,8 @@
             (loop for p in places for s in specs
                   do (cond ((and (= p 0) (eq s :s)))
                            ((or (= p 0) (eq s :s)) (setq ok nil))
-                           ((null (aref refs (- p 1))) (setf (aref refs (- p 1)) s))
-                           ((not (equal (aref refs (- p 1)) s)) (setq ok nil))))
+                           ((null (aref refs (1- p))) (setf (aref refs (1- p)) s))
+                           ((not (equal (aref refs (1- p)) s)) (setq ok nil))))
             (when (and ok (or (null best) (< (reduce #'max places) (reduce #'max (second best)))))
               (setq best (list code places (remove nil (coerce refs 'list))))))))
       (or best (error "iAPX 432: no format of order ~D for ~S" order specs))))

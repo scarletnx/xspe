@@ -278,7 +278,7 @@
 (defxhle "xgameruntime.dll" "$com$ui$TextEntryAsync" :ret :u64
   :args ((this :addr) (async :addr) (title :addr) (description :addr) (default-text :addr) (input-scope :u32)
          (max-length :u32))
-  (let* ((n (if (= default-text 0) 0 (cstr-len (wrap 32 default-text) 4096))) (hr (payload-async async (+ n 1))))
+  (let* ((n (if (= default-text 0) 0 (cstr-len (wrap 32 default-text) 4096))) (hr (payload-async async (1+ n))))
     (when (and (= hr 0) (/= *pl-block* 0))
       (dotimes (i n) (mem-write 8 (+ *pl-block* i) (mem-read 8 (+ default-text i))))
       (mem-write 8 (+ *pl-block* n) 0))

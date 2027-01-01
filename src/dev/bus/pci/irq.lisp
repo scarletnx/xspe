@@ -250,7 +250,7 @@
   (declare (type pci-irq q) (type u32 v))
   (let ((n (msi-count q)))
     (declare (type u32 n))
-    (send q (logior (pq-m-lo q) (ash (pq-m-hi q) 32)) (logior (logand (pq-m-data q) (wrap 32 (lognot (- n 1)))) v))))
+    (send q (logior (pq-m-lo q) (ash (pq-m-hi q) 32)) (logior (logand (pq-m-data q) (wrap 32 (lognot (1- n)))) v))))
 
 (defun retry (q)
   "the pending messages no longer masked or held sent ([NVME14] 7.5.2)"

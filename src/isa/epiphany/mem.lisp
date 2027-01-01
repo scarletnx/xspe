@@ -12,7 +12,7 @@
       (64 `(let ((k (logand ,rd-sym 62)))
              (declare (type u8 k))
              (set-gpr k (mem-read 32 ,addr-sym :le))
-             (set-gpr (+ k 1) (mem-read 32 (wrap 32 (+ ,addr-sym 4)) :le))))))
+             (set-gpr (1+ k) (mem-read 32 (wrap 32 (+ ,addr-sym 4)) :le))))))
 
   (defun ep-st-form (rd-sym addr-sym width)
     (ecase width
@@ -22,7 +22,7 @@
       (64 `(let ((k (logand ,rd-sym 62)))
              (declare (type u8 k))
              (mem-write 32 ,addr-sym (gpr k) :le)
-             (mem-write 32 (wrap 32 (+ ,addr-sym 4)) (gpr (+ k 1)) :le)))))
+             (mem-write 32 (wrap 32 (+ ,addr-sym 4)) (gpr (1+ k)) :le)))))
 
   (defun ep-b-ls-idx (e store-p post-p width)
     (let ((has-sub (member :f-addsubx (epe-fields e))))

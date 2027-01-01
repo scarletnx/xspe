@@ -166,7 +166,7 @@
     (declare (type u32 bank))
     (when (or (= am 4) (= am 12) (= am 6) (= am 11))           ; thin 2D/3D/PRT: tile split rotation
       (setq bank (logxor bank (* (+ (floor banks 2) 1) split-slice))))
-    (logand bank (- banks 1))))
+    (logand bank (1- banks))))
 
 (defun tile-offset (mode bits x y pitch height)
   "the byte offset of texel (X, Y) of a surface of tile MODE, texels of BITS bits, PITCH x HEIGHT texels"

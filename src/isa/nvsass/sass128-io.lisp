@@ -75,12 +75,12 @@
                 (progn
                   (set-reg ugpr urd (cbuf-typed bank a type))
                   (when (and (= type 5) (/= urd 63))
-                    (set-reg ugpr (wrap 6 (+ urd 1)) (cbuf bank (+ a 4))))))))
+                    (set-reg ugpr (wrap 6 (1+ urd)) (cbuf bank (+ a 4))))))))
 
        ;; ---- ALD, AST, IPA, IPA.U ---------------------------------------------
        (,def-mac ald (:doc "ALD: attribute words to registers")
          (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3))
-               (n (+ size 1)))
+               (n (1+ size)))
            ;; UNVERIFIED: Switch 2 GA10F SM86 tessellation ALD patch/vtx hardware capture unverified.
            (if (or (> patch-phys 1) (and (/= vtx 255) (or (= patch-phys 1) (= output 1))))
                (raise :not-described)
@@ -95,7 +95,7 @@
 
        (,def-mac ast (:doc "AST: registers to output attribute words")
          (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3))
-               (n (+ size 1)))
+               (n (1+ size)))
            ;; UNVERIFIED: Switch 2 GA10F SM86 tessellation/mesh AST patch/vtx hardware capture unverified.
            (if (or (> patch-phys 1) (and (= patch-phys 1) (/= vtx 255)) ,@(when is-sm89 '((/= vtx 255))))
                (raise :not-described)
@@ -107,12 +107,12 @@
                        (case size
                          (0 (shade-mesh-out-store (ash a -2) vi (reg gpr data)))
                          (1 (shade-mesh-out-store (ash a -2) vi (reg gpr data))
-                            (shade-mesh-out-store (ash (+ a 4) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (+ data 1))))))
+                            (shade-mesh-out-store (ash (+ a 4) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (1+ data))))))
                          (2 (shade-mesh-out-store (ash a -2) vi (reg gpr data))
-                            (shade-mesh-out-store (ash (+ a 4) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (+ data 1)))))
+                            (shade-mesh-out-store (ash (+ a 4) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (1+ data)))))
                             (shade-mesh-out-store (ash (+ a 8) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (+ data 2))))))
                          (t (shade-mesh-out-store (ash a -2) vi (reg gpr data))
-                            (shade-mesh-out-store (ash (+ a 4) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (+ data 1)))))
+                            (shade-mesh-out-store (ash (+ a 4) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (1+ data)))))
                             (shade-mesh-out-store (ash (+ a 8) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (+ data 2)))))
                             (shade-mesh-out-store (ash (+ a 12) -2) vi (reg gpr (if (= data 255) 255 (wrap 8 (+ data 3)))))))))
                    (with-attr (a n)
@@ -197,7 +197,7 @@
                           (a (wrap 32 (+ (if (= f78w2 2) (logand r #xFFFF) r) (sext 16 f38w16)))))
                      (set-reg gpr rd (cbuf-typed b a f73w3))
                      (when (and (= f73w3 5) (/= rd 255))
-                       (set-reg gpr (wrap 8 (+ rd 1)) (cbuf b (wrap 32 (+ a 4))))))))))
+                       (set-reg gpr (wrap 8 (1+ rd)) (cbuf b (wrap 32 (+ a 4))))))))))
 
        (,uguard-mac uldc uldc-idx))))
 

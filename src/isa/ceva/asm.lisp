@@ -115,7 +115,7 @@
                 (let ((v (ceva-sym-val wd labels addr form)))
                   (push (ldb (byte 8 0) v) out)
                   (push (ldb (byte 8 8) v) out)
-                  (setq addr (+ addr 1))))
+                  (setq addr (1+ addr))))
               (let* ((op (first form))
                      (args (rest form))
                      (insn (ceva-insn-of op))

@@ -207,7 +207,7 @@
     (declare (type u32 at steps))
     (loop while (and (= *pf-halted* 0) (/= at (+ l +list-head+))
                      (< (pf-r8 (wrap 32 (+ at 10))) (pf-r8 (+ n 10))))
-          do (setq at (pf-r32 (wrap 32 (+ at 4))) steps (+ steps 1))
+          do (setq at (pf-r32 (wrap 32 (+ at 4))) steps (1+ steps))
              (when (> steps +pf-list-max+)
                (pf-refuse "InsertNodeFromTail: the list at " (hex l 8) " does not end in " (udec +pf-list-max+) " nodes")))
     (when (= *pf-halted* 0) (pf-insert-before (pf-r32 at) n)))

@@ -122,10 +122,10 @@
   "the MessagePack form of X, below 2^32: a positive fixint, uint 8, 16 or 32 (big-endian) -> the offset after it"
   (declare (type rdna-co co) (type u32 at x))
   (let ((b (rdna-co-bytes co)))
-    (cond ((<= x 127) (setf (aref b at) x) (+ at 1))
-          ((<= x #xFF) (setf (aref b at) #xCC (aref b (+ at 1)) x) (+ at 2))
+    (cond ((<= x 127) (setf (aref b at) x) (1+ at))
+          ((<= x #xFF) (setf (aref b at) #xCC (aref b (1+ at)) x) (+ at 2))
           ((<= x #xFFFF)
-           (setf (aref b at) #xCD (aref b (+ at 1)) (ldb (byte 8 8) x) (aref b (+ at 2)) (ldb (byte 8 0) x))
+           (setf (aref b at) #xCD (aref b (1+ at)) (ldb (byte 8 8) x) (aref b (+ at 2)) (ldb (byte 8 0) x))
            (+ at 3))
           (t (setf (aref b at) #xCE)
              (dotimes (i 4) (setf (aref b (+ at 1 i)) (ldb (byte 8 (- 24 (* 8 i))) x)))
@@ -136,8 +136,8 @@
   (declare (type rdna-co co) (type u32 at) (type u1 kd))
   (let* ((b (rdna-co-bytes co)) (n (rdna-co-name-length co)) (len (+ n (* 3 kd)))
          (p (if (< len 32)
-                (progn (setf (aref b at) (+ #xA0 len)) (+ at 1))
-                (progn (setf (aref b at) #xD9 (aref b (+ at 1)) len) (+ at 2)))))
+                (progn (setf (aref b at) (+ #xA0 len)) (1+ at))
+                (progn (setf (aref b at) #xD9 (aref b (1+ at)) len) (+ at 2)))))
     (declare (type u32 n len p))
     (dotimes (i n) (setf (aref b (+ p i)) (aref (rdna-co-name co) i)))
     (if (= kd 1) (rdna-co-lit co (+ p n) ".kd") (+ p n))))
@@ -162,7 +162,7 @@
     (setq p (rdna-co-lit co p #x91 #x8B))
     (setq p (rdna-co-mp-str co p ".args"))
     (setf (aref (rdna-co-bytes co) p) (+ #x90 args))
-    (setq p (+ p 1))
+    (setq p (1+ p))
     (dotimes (i args)
       (setq p (rdna-co-lit co p #x84))
       (setq p (rdna-co-mp-str co p ".address_space"))
@@ -260,7 +260,7 @@
 (defun rdna-co-up (x align)
   "X rounded up to a multiple of ALIGN"
   (declare (type u32 x align))
-  (* align (floor (+ x (- align 1)) align)))
+  (* align (floor (+ x (1- align)) align)))
 
 (defun rdna-co-write (co dwords n mach args vgprs sgprs max-workgroup)
   "the kernel of DWORDS' first N as a code object (header) in CO's bytes -> its byte count; 0 refused, with

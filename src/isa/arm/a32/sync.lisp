@@ -60,7 +60,7 @@
 ;; aligned to SIZE bytes; the monitor armed with the value read
 (defmacro ldrex-op (size tt n imm32)
   `(let ((addr (wrap 32 (+ (r ,n) ,imm32))))
-     (if (/= (logand addr ,(- size 1)) 0)
+     (if (/= (logand addr ,(1- size)) 0)
          (raise :alignment)
          (let ((data (mem ,(* 8 size) addr)))
            (setf (arm-excl-on cpu) 1 (arm-excl-addr cpu) addr
@@ -82,7 +82,7 @@
 (defmacro strex-op (size d n imm32 data)
   (if (and (build-has :threads-host) (getf (find-mem 'arm nil) :space) (not (a32-pages-p)))
       `(let ((addr (wrap 32 (+ (r ,n) ,imm32))))
-         (if (/= (logand addr ,(- size 1)) 0)
+         (if (/= (logand addr ,(1- size)) 0)
              (raise :alignment)
              (let* ((v ,data)
                     (ok (and (= (arm-excl-on cpu) 1) (= (arm-excl-addr cpu) addr)
@@ -91,7 +91,7 @@
                (setf (arm-excl-on cpu) 0)
                (set-r ,d (if ok 0 1)))))
       `(let ((addr (wrap 32 (+ (r ,n) ,imm32))))
-         (if (/= (logand addr ,(- size 1)) 0)
+         (if (/= (logand addr ,(1- size)) 0)
              (raise :alignment)
              (let* ((v ,data)
                     (ok (and (= (arm-excl-on cpu) 1) (= (arm-excl-addr cpu) addr)
@@ -105,10 +105,10 @@
 ;; ordered access, which must be aligned (as MemA); the plain access here
 (defmacro lda-op (size tt n)
   `(let ((addr (r ,n)))
-     (if (/= (logand addr ,(- size 1)) 0) (raise :alignment) (set-r ,tt (mem ,(* 8 size) addr)))))
+     (if (/= (logand addr ,(1- size)) 0) (raise :alignment) (set-r ,tt (mem ,(* 8 size) addr)))))
 (defmacro stl-op (size tt n)
   `(let ((addr (r ,n)))
-     (if (/= (logand addr ,(- size 1)) 0)
+     (if (/= (logand addr ,(1- size)) 0)
          (raise :alignment)
          (set-mem ,(* 8 size) addr ,(if (= size 4) `(r ,tt) `(logand (r ,tt) ,(ones (* 8 size))))))))
 
@@ -195,13 +195,13 @@
 (defa32 ldrexb-a1 (unless-15 (rt rn) (ldrex-op 1 rt rn 0)))
 (defa32 ldrexh-a1 (unless-15 (rt rn) (ldrex-op 2 rt rn 0)))
 ;; Rt odd, and Rt2 (Rt + 1) the pc, are UNPREDICTABLE
-(defa32 ldrexd-a1 (if (or (= (logand rt 1) 1) (= rt 14) (= rn 15)) (raise :unpredictable) (ldrexd-op rt (+ rt 1) rn)))
+(defa32 ldrexd-a1 (if (or (= (logand rt 1) 1) (= rt 14) (= rn 15)) (raise :unpredictable) (ldrexd-op rt (1+ rt) rn)))
 (defa32 strex-a1 (strex-checks (rd rn rt) (strex-op 4 rd rn 0 (r rt))))
 (defa32 strexb-a1 (strex-checks (rd rn rt) (strex-op 1 rd rn 0 (logand (r rt) #xFF))))
 (defa32 strexh-a1 (strex-checks (rd rn rt) (strex-op 2 rd rn 0 (logand (r rt) #xFFFF))))
 (defa32 strexd-a1
   (if (or (= (logand rt 1) 1) (= rt 14)) (raise :unpredictable)
-      (strex-checks (rd rn rt (+ rt 1)) (strex-op 8 rd rn 0 (logior (ash (r (+ rt 1)) 32) (r rt))))))
+      (strex-checks (rd rn rt (1+ rt)) (strex-op 8 rd rn 0 (logior (ash (r (1+ rt)) 32) (r rt))))))
 (defa32 clrex-a1 (setf (arm-excl-on cpu) 0))
 
 (defa32 lda-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (lda-op 4 rt rn)))
@@ -214,13 +214,13 @@
 (defa32 ldaexb-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 1 rt rn 0)))
 (defa32 ldaexh-a1 (:feature :armv8) (:order () (:ll :ls)) (unless-15 (rt rn) (ldrex-op 2 rt rn 0)))
 (defa32 ldaexd-a1 (:feature :armv8) (:order () (:ll :ls))
-  (if (or (= (logand rt 1) 1) (= rt 14) (= rn 15)) (raise :unpredictable) (ldrexd-op rt (+ rt 1) rn)))
+  (if (or (= (logand rt 1) 1) (= rt 14) (= rn 15)) (raise :unpredictable) (ldrexd-op rt (1+ rt) rn)))
 (defa32 stlex-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 4 rd rn 0 (r rt))))
 (defa32 stlexb-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 1 rd rn 0 (logand (r rt) #xFF))))
 (defa32 stlexh-a1 (:feature :armv8) (:order (:ls :ss) (:sl)) (strex-checks (rd rn rt) (strex-op 2 rd rn 0 (logand (r rt) #xFFFF))))
 (defa32 stlexd-a1 (:feature :armv8) (:order (:ls :ss) (:sl))
   (if (or (= (logand rt 1) 1) (= rt 14)) (raise :unpredictable)
-      (strex-checks (rd rn rt (+ rt 1)) (strex-op 8 rd rn 0 (logior (ash (r (+ rt 1)) 32) (r rt))))))
+      (strex-checks (rd rn rt (1+ rt)) (strex-op 8 rd rn 0 (logior (ash (r (1+ rt)) 32) (r rt))))))
 
 ;; DMB, DSB, ISB ([instrs32] DMB_Op_A ...)
 (defa32 dmb-a1 (barrier-accesses option-name))

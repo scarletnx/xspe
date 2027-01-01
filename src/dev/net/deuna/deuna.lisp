@@ -107,12 +107,12 @@
 
 (defun xu-rd16 (u pa)
   (declare (type deuna u) (type u64 pa))
-  (logior (deuna-dma-read8 u pa) (ash (deuna-dma-read8 u (+ pa 1)) 8)))
+  (logior (deuna-dma-read8 u pa) (ash (deuna-dma-read8 u (1+ pa)) 8)))
 
 (defun xu-wr16 (u pa v)
   (declare (type deuna u) (type u64 pa) (type u32 v))
   (deuna-dma-write8 u pa (logand v #xFF))
-  (deuna-dma-write8 u (+ pa 1) (ldb (byte 8 8) v))
+  (deuna-dma-write8 u (1+ pa) (ldb (byte 8 8) v))
   nil)
 
 (defun deuna-set-delua (u en)
@@ -164,7 +164,7 @@
       (dotimes (k cnt)
         (let ((o (* k 6)))
           (declare (type u32 o))
-          (when (and (= (aref buf 0) (aref mc o)) (= (aref buf 1) (aref mc (+ o 1)))
+          (when (and (= (aref buf 0) (aref mc o)) (= (aref buf 1) (aref mc (1+ o)))
                      (= (aref buf 2) (aref mc (+ o 2))) (= (aref buf 3) (aref mc (+ o 3)))
                      (= (aref buf 4) (aref mc (+ o 4))) (= (aref buf 5) (aref mc (+ o 5))))
             (return-from xu-match-p 1))))))
@@ -194,7 +194,7 @@
       ;; Clear OWN(15), set STP(9) | ENP(8), write received length (+4 FCS) in word 3
       (xu-wr16 u (+ dpa 4) (logior (logand flags #x7FFF) #x0300))
       (xu-wr16 u (+ dpa 6) (logand (+ pkt-len 4) #x0FFF))
-      (setf (deuna-rdr-idx u) (if (< (+ idx 1) (deuna-rdr-len u)) (+ idx 1) 0)
+      (setf (deuna-rdr-idx u) (if (< (1+ idx) (deuna-rdr-len u)) (1+ idx) 0)
             (deuna-rx-frames u) (+ (deuna-rx-frames u) 1)
             (deuna-rx-bytes u) (+ (deuna-rx-bytes u) pkt-len)
             (deuna-pcsr0 u) (logior (deuna-pcsr0 u) +p0-rxi+))
@@ -226,11 +226,11 @@
           (dotimes (i slen)
             (when (< tlen +xu-max-pkt+)
               (setf (aref tbuf tlen) (deuna-dma-read8 u (+ bpa i))
-                    tlen (+ tlen 1)))))
+                    tlen (1+ tlen)))))
         ;; Clear OWN(15), clear error word
         (xu-wr16 u (+ dpa 4) (logand flags #x7FFF))
         (xu-wr16 u (+ dpa 6) 0)
-        (setf (deuna-tdr-idx u) (if (< (+ idx 1) (deuna-tdr-len u)) (+ idx 1) 0))
+        (setf (deuna-tdr-idx u) (if (< (1+ idx) (deuna-tdr-len u)) (1+ idx) 0))
         (when (logbitp 8 flags)          ; ENP
           (when (> tlen 0)
             (setf (deuna-tx-frames u) (+ (deuna-tx-frames u) 1)

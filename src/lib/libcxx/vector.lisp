@@ -54,7 +54,7 @@
              (loop while (< i (@ "size_")) do
                ("traits::construct" (@ "alloc_") (p+ fresh i)
                 ("move_if_noexcept" (deref (p+ (@ "data_") i))))
-               (setq i (+ i 1)))
+               (setq i (1+ i)))
              ("destroy" fresh (p+ fresh i)))))
        (:method "adopt" ((fresh "pointer") (n "size_type")) :void (:constexpr t :noexcept t)
          ("destroy" (@ "data_") (p+ (@ "data_") (@ "size_")))
@@ -157,7 +157,7 @@
                  (declare (type "size_type" i))
                  (loop while (< i (field x "size_")) do
                    (mcall this "emplace_back" ("move" (deref (p+ (field x "data_") i))))
-                   (setq i (+ i 1)))))))
+                   (setq i (1+ i)))))))
 
        (:method "assign" ((first I) (last I)) :void (:constexpr t :template ((:type I :is "input_iterator")))
          (mcall this "clear")
@@ -283,7 +283,7 @@
            (declare (type "size_type" i old k) (type T v))
            (loop while (< k n) do
              (mcall this "emplace_back" v)
-             (setq k (+ k 1)))
+             (setq k (1+ k)))
            ("rotate" (p+ (@ "data_") i) (p+ (@ "data_") old) (p+ (@ "data_") (@ "size_")))
            (ret (p+ (@ "data_") i))))
        (:method "insert" ((position "const_iterator") (first I) (last I)) "iterator"
@@ -310,17 +310,17 @@
            (when (= i j) (ret (p+ (@ "data_") i)))
            (loop while (< j (@ "size_")) do
              (op "=" (deref (p+ (@ "data_") k)) ("move" (deref (p+ (@ "data_") j))))
-             (setq k (+ k 1))
-             (setq j (+ j 1)))
+             (setq k (1+ k))
+             (setq j (1+ j)))
            (loop while (> (@ "size_") k) do (mcall this "pop_back"))
            (ret (p+ (@ "data_") i))))
        (:method "erase" ((position "const_iterator")) "iterator" (:constexpr t)
          (let* ((i (p- position (@ "data_")))
                 (k i))
            (declare (type "size_type" i k))
-           (loop while (< (+ k 1) (@ "size_")) do
-             (op "=" (deref (p+ (@ "data_") k)) ("move" (deref (p+ (@ "data_") (+ k 1)))))
-             (setq k (+ k 1)))
+           (loop while (< (1+ k) (@ "size_")) do
+             (op "=" (deref (p+ (@ "data_") k)) ("move" (deref (p+ (@ "data_") (1+ k)))))
+             (setq k (1+ k)))
            (mcall this "pop_back")
            (ret (p+ (@ "data_") i))))
        (:method "swap" ((x (:ref "vector"))) :void
@@ -507,7 +507,7 @@
            (declare (type "size_type" i))
            (loop while (< i (mcall (@ "words_") "size")) do
              (op "=" (op "[]" (@ "words_") i) (op "^" (op "[]" (@ "words_") i) (max-of :ulong)))
-             (setq i (+ i 1)))))
+             (setq i (1+ i)))))
        (:method "swap" ((x "reference") (y "reference")) :void (:static t :constexpr t :noexcept t)
          (let ((b (cast :bool x)))
            (declare (type :bool b))

@@ -222,7 +222,7 @@
     (setf (aref *rsx-zpass-addr* i) *rsx-report-addr*
           (aref *rsx-zpass-time* i) (rsx-commands rsx)
           (aref *rsx-zpass-value* i) value
-          *rsx-zpass-n* (+ i 1)
+          *rsx-zpass-n* (1+ i)
           *rsx-report-handled* 1))
   nil)
 

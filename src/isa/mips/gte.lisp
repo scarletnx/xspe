@@ -272,7 +272,7 @@
 
 (defsemantics r3000a gte-vec ((v (unsigned-byte 2)) (j (unsigned-byte 2)))
   "component J (0 X, 1 Y, 2 Z) of vector V: 0-2 V0-V2, 3 [IR1,IR2,IR3]"
-  (cond ((= v 3) (gte-ir cpu (+ j 1)))
+  (cond ((= v 3) (gte-ir cpu (1+ j)))
         ((= j 0) (sext 16 (gte-d (* 2 v))))
         ((= j 1) (sext 16 (ash (gte-d (* 2 v)) -16)))
         (t (sext 16 (gte-d (+ (* 2 v) 1))))))
@@ -283,7 +283,7 @@
 
 (defsemantics r3000a gte-rgbc ((i (unsigned-byte 2)))
   "component I (1 R, 2 G, 3 B) of RGBC"
-  (bit-field (gte-d 6) (* 8 (- i 1)) 8))
+  (bit-field (gte-d 6) (* 8 (1- i)) 8))
 
 (defmacro gte-dot3 (i tr m1 m2 m3 x y z)
   "TR*1000h + M1*X + M2*Y + M3*Z, each partial sum checked as MACi's (\"MVMVA\")"
@@ -311,7 +311,7 @@
               (gte-set-ir cpu 2 mac2 lm)
               (gte-set-ir cpu 3 mac3 lm))))
       (let* ((b (* 8 mx))
-             (w0 (gte-c b)) (w1 (gte-c (+ b 1))) (w2 (gte-c (+ b 2))) (w3 (gte-c (+ b 3)))
+             (w0 (gte-c b)) (w1 (gte-c (1+ b))) (w2 (gte-c (+ b 2))) (w3 (gte-c (+ b 3)))
              (m11 (sext 16 w0)) (m12 (sext 16 (ash w0 -16))) (m13 (sext 16 w1))
              (m21 (sext 16 (ash w1 -16))) (m22 (sext 16 w2)) (m23 (sext 16 (ash w2 -16)))
              (m31 (sext 16 w3)) (m32 (sext 16 (ash w3 -16))) (m33 (sext 16 (gte-c (+ b 4)))))

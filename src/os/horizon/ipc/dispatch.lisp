@@ -73,7 +73,7 @@
      for none: an @unserved command of an interface whose fallback is the
      service's own function goes to that function, as an undeclared one"
     (let* ((id (first entry)) (plist (nthcdr 3 entry)) (fn (ipc-body name id)) (in-objs (getf plist :in-objs))
-           (key (logior (ash (+ n 1) 16) (logand id #xFFFF))) (unserved (eql (getf plist :unserved) 1)))
+           (key (logior (ash (1+ n) 16) (logand id #xFFFF))) (unserved (eql (getf plist :unserved) 1)))
       (cond
         ((and unserved (not fn) (service-fallback-p fallback)) nil)
         ((and (eql (getf plist :nosig) 1) (not fn)) `(,id (ipc-nosig o ,key)))

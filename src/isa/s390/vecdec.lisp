@@ -97,7 +97,7 @@
   (cond ((>= n 0) (wrap 256 (* m (s390-pow10 (min n 31)))))
         (t (let ((k (min (- n) 32)))
              (declare (type (unsigned-byte 6) k))
-             (wrap 256 (floor (+ m (if (= five 1) (* 5 (s390-pow10 (- k 1))) 0)) (s390-pow10 k)))))))
+             (wrap 256 (floor (+ m (if (= five 1) (* 5 (s390-pow10 (1- k))) 0)) (s390-pow10 k)))))))
 (def-vector vsrp "Vector Shift and Round Decimal"
   (check-rdc)
   (with-packed (m s r2 (bit-at m5 3))
@@ -196,7 +196,7 @@
     (declare (type (unsigned-byte 128) v) (type (unsigned-byte 6) n))
     (probe-store a n)
     (dotimes (k n)
-      (set-mem 8 (dec-addr a (- (- n 1) k)) (logior (if (= k 0) (ash (logand v 15) 4) #xF0)
+      (set-mem 8 (dec-addr a (- (1- n) k)) (logior (if (= k 0) (ash (logand v 15) 4) #xF0)
                                                      (logand (ash v (- (+ 4 (* 4 k)))) 15))))))
 
 ;; M5 (M3): NSV (8) the sign not checked, NV (4) nothing checked, P1 (2)
@@ -272,7 +272,7 @@
 (defun vdec-test-zoned (a b i3)
   (declare (type (unsigned-byte 128) a b) (type (unsigned-byte 16) i3))
   (let* ((n (logand i3 31)) (separate (bit-at i3 14)) (leading (bit-at i3 13)) (len (+ n separate))
-         (sign-at (if (= leading 1) (- len 1) 0)) (code 0) (good 1) (zero 1))
+         (sign-at (if (= leading 1) (1- len) 0)) (code 0) (good 1) (zero 1))
     (declare (type (unsigned-byte 6) n len sign-at) (type (unsigned-byte 1) separate leading good zero)
              (type (unsigned-byte 8) code))
     (dotimes (k len)                       ; the bytes from the right
@@ -308,7 +308,7 @@
               (t (let ((s (* 4 (- h digits))))
                    (declare (type (unsigned-byte 8) s))
                    (setq f (wrap 128 (ash (+ m (if (= round 1) (wrap 128 (ash 8 (- s 4))) 0)) (- s))))
-                   (when (= (ash f (- (* 4 digits))) 1) (setq f (ash f -4) h (+ h 1))))))
+                   (when (= (ash f (- (* 4 digits))) 1) (setq f (ash f -4) h (1+ h))))))
         (let ((top (logior (ash neg 7) (+ 64 h))))
           (declare (type (unsigned-byte 8) top))
           (case fmt
@@ -344,7 +344,7 @@
           ((< e -255) 0)
           (t (let ((n (wrap 256 (* f (s390-pow10 k)))))
                (declare (type (unsigned-byte 256) n))
-               (wrap 128 (rem (wrap 256 (+ (ash n e) (if (= round 1) (logand (ash n (+ e 1)) 1) 0))) limit)))))))
+               (wrap 128 (rem (wrap 256 (+ (ash n e) (if (= round 1) (logand (ash n (1+ e)) 1) 0))) limit)))))))
 ;; the sign stays with a zero; digits to the left of the 31 are lost without an exception
 (def-vector vcsph "Vector Convert HFP to Scaled Decimal"
   (let ((v (vin r2)))

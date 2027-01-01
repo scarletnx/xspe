@@ -35,7 +35,7 @@
 (in-package :isa.gs)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun gs-context-name (name ctx) (intern (format nil "~A_~D" name (+ ctx 1)) :isa.gs))
+  (defun gs-context-name (name ctx) (intern (format nil "~A_~D" name (1+ ctx)) :isa.gs))
 
   (defun gs-reg-insn (name)
     "the instruction that writes the general or privileged register NAME, a pair's for the first context"

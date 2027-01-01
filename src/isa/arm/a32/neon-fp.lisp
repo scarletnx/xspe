@@ -97,7 +97,7 @@
 (defvfp (vcgt-r-a2 vcgt-r-t2) (neonf3 (x y z) (mask-if 32 (= (neon-fcmp cpu c x y 2) 1))))
 ;; VACGE (op 0), VACGT (op 1): the compares of the absolute values
 (defvfp (vacge-a1 vacge-t1)
-  (neonf3 (x y z) (mask-if 32 (= (neon-fcmp cpu c (fabs :f32 x) (fabs :f32 y) (+ 1 op)) 1))))
+  (neonf3 (x y z) (mask-if 32 (= (neon-fcmp cpu c (fabs :f32 x) (fabs :f32 y) (1+ op)) 1))))
 ;; VRECPS, VRSQRTS: the Newton-Raphson steps
 (defvfp (vrecps-a1 vrecps-t1) (neonf3 (x y z) (fp-recip-step cpu c x y)))
 (defvfp (vrsqrts-a1 vrsqrts-t1) (neonf3 (x y z) (fp-rsqrt-step cpu c x y)))

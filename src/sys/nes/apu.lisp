@@ -131,7 +131,7 @@
            (:set (aref *env-div* i) (aref *env-param* i)))
   (:while (/= start 1))
   (:every (aref *env-param* i) :through (aref *env-div* i))
-  (:branch (:while (> decay 0)) (:set (aref *env-decay* i) (- decay 1)))
+  (:branch (:while (> decay 0)) (:set (aref *env-decay* i) (1- decay)))
   (:branch (:while (and (= decay 0) (= (aref *len-halt* i) 1))) (:set (aref *env-decay* i) 15)))
 
 (defvoice nes-linear ()                 ; the triangle's linear counter
@@ -164,7 +164,7 @@
   (:branch (:while (= reload 1))
            (:set (aref *sweep-div* i) (logand (ash r -4) 7))
            (:set (aref *sweep-reload* i) 0))
-  (:branch (:while (= reload 0)) (:set (aref *sweep-div* i) (- div 1))))
+  (:branch (:while (= reload 0)) (:set (aref *sweep-div* i) (1- div))))
 
 ;; the sound's timers and sequencers
 (declaim (type (simple-array u16 (4)) *ch-timer*) (type (simple-array u8 (4)) *ch-step*)
@@ -277,7 +277,7 @@
       (declare (type u64 n))
       ;; a get cycle is an even CPU cycle (GET-CYCLE-P)
       (setq *dmc-dma* 1 *dmc-abort* 0
-            *dmc-dma-at* (if (= (logand n 1) (if (= load 1) 0 1)) n (+ n 1)))))
+            *dmc-dma-at* (if (= (logand n 1) (if (= load 1) 0 1)) n (1+ n)))))
   nil)
 
 (defvoice nes-dmc ()                    ; the DMC's timer counts APU cycles, which begin on get cycles; its output unit

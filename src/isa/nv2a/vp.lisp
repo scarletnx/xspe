@@ -152,8 +152,8 @@
   (declare (type (unsigned-byte 3) n) (type vec4 a b) (type (unsigned-byte 1) homogeneous))
   (let ((s (nvp-mul-lane (vec4-ref a 0) (vec4-ref b 0))))
     (declare (type u32 s))
-    (dotimes (k (- n 1))
-      (setq s (fadd :f32 :rne s (nvp-mul-lane (vec4-ref a (+ k 1)) (vec4-ref b (+ k 1))))))
+    (dotimes (k (1- n))
+      (setq s (fadd :f32 :rne s (nvp-mul-lane (vec4-ref a (1+ k)) (vec4-ref b (1+ k))))))
     (nvp-fix-inf (if (= homogeneous 1) (fadd :f32 :rne s (vec4-ref b 3)) s))))
 
 ;;; ---- MAC operations ------------------------------------------------------------------------------
@@ -262,7 +262,7 @@
   "the 128-bit instruction in SLOT of PROGRAM (136 x 4 words, W0 first)"
   (declare (type (simple-array (unsigned-byte 32) (544)) program) (type u32 slot))
   (let ((b (* 4 (min slot 135))))
-    (logior (ash (aref program b) 96) (ash (aref program (+ b 1)) 64)
+    (logior (ash (aref program b) 96) (ash (aref program (1+ b)) 64)
             (ash (aref program (+ b 2)) 32) (aref program (+ b 3)))))
 
 (defun nvp-run (sh program start)

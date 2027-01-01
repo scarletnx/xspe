@@ -153,20 +153,20 @@
   "Read little-endian 16-bit halfword from Crusoe memory."
   (declare (type crusoe-cpu cpu) (type (unsigned-byte 32) addr))
   (logior (crusoe-mem-r8 cpu addr)
-          (ash (crusoe-mem-r8 cpu (wrap 32 (+ addr 1))) 8)))
+          (ash (crusoe-mem-r8 cpu (wrap 32 (1+ addr))) 8)))
 
 (defun crusoe-mem-w16 (cpu addr val)
   "Write little-endian 16-bit halfword into Crusoe memory."
   (declare (type crusoe-cpu cpu) (type (unsigned-byte 32) addr val))
   (crusoe-mem-w8 cpu addr (logand val #xFF))
-  (crusoe-mem-w8 cpu (wrap 32 (+ addr 1)) (logand (ash val -8) #xFF))
+  (crusoe-mem-w8 cpu (wrap 32 (1+ addr)) (logand (ash val -8) #xFF))
   nil)
 
 (defun crusoe-mem-r32 (cpu addr)
   "Read little-endian 32-bit word from Crusoe memory."
   (declare (type crusoe-cpu cpu) (type (unsigned-byte 32) addr))
   (logior (crusoe-mem-r8 cpu addr)
-          (ash (crusoe-mem-r8 cpu (wrap 32 (+ addr 1))) 8)
+          (ash (crusoe-mem-r8 cpu (wrap 32 (1+ addr))) 8)
           (ash (crusoe-mem-r8 cpu (wrap 32 (+ addr 2))) 16)
           (ash (crusoe-mem-r8 cpu (wrap 32 (+ addr 3))) 24)))
 
@@ -174,7 +174,7 @@
   "Write little-endian 32-bit word into Crusoe memory."
   (declare (type crusoe-cpu cpu) (type (unsigned-byte 32) addr val))
   (crusoe-mem-w8 cpu addr (logand val #xFF))
-  (crusoe-mem-w8 cpu (wrap 32 (+ addr 1)) (logand (ash val -8) #xFF))
+  (crusoe-mem-w8 cpu (wrap 32 (1+ addr)) (logand (ash val -8) #xFF))
   (crusoe-mem-w8 cpu (wrap 32 (+ addr 2)) (logand (ash val -16) #xFF))
   (crusoe-mem-w8 cpu (wrap 32 (+ addr 3)) (logand (ash val -24) #xFF))
   nil)

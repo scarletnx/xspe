@@ -45,7 +45,7 @@
     (declare (type (unsigned-byte 32) cnt p i))
     (loop while (< i cnt)
           do (a29k-write-reg cpu (logand (+ base i) #xFF) (a29k-r32 cpu p) +sr-ipa+)
-             (setq p (m32 (+ p 4)) i (+ i 1)))
+             (setq p (m32 (+ p 4)) i (1+ i)))
     (setf (aref (a29k-sr cpu) +sr-cr+) 0))
   0)
 
@@ -58,7 +58,7 @@
     (declare (type (unsigned-byte 32) cnt p i))
     (loop while (< i cnt)
           do (a29k-w32 cpu p (a29k-read-reg cpu (logand (+ base i) #xFF) +sr-ipa+))
-             (setq p (m32 (+ p 4)) i (+ i 1)))
+             (setq p (m32 (+ p 4)) i (1+ i)))
     (setf (aref (a29k-sr cpu) +sr-cr+) 0))
   0)
 

@@ -71,5 +71,5 @@
             ((null codes) default)
             (t (flet ((with-bit (b) (remove-if-not (lambda (c) (char= (char c (- (length c) 1 depth)) b)) codes)))
                  `(if (= ,read 0)
-                      ,(i432-tree (with-bit #\0) read leaf default (+ depth 1))
-                      ,(i432-tree (with-bit #\1) read leaf default (+ depth 1)))))))))
+                      ,(i432-tree (with-bit #\0) read leaf default (1+ depth))
+                      ,(i432-tree (with-bit #\1) read leaf default (1+ depth)))))))))

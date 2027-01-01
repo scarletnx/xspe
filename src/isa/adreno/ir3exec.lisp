@@ -538,7 +538,7 @@
                                                (return-from ir3-exec 0))
                                              (unless (logbitp l *ix-killed*)
                                                (let* ((old (aref mem at))
-                                                      (cmp (if (eq op :cmpxchg) (ix-r r (+ d 1)) 0))
+                                                      (cmp (if (eq op :cmpxchg) (ix-r r (1+ d)) 0))
                                                       (val (ix-r r (+ d (if (eq op :cmpxchg) 2 1)))))
                                                  (setf (aref mem at) (ix-atomic-op op old val cmp tp)
                                                        (ix-r r d) old)))))

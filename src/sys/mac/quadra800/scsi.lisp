@@ -82,7 +82,7 @@
         (declare (type u8 b))
         (setq *esp-fifo-cnt* (- *esp-fifo-cnt* 1))
         (dotimes (i *esp-fifo-cnt*)
-          (setf (aref *esp-fifo* i) (aref *esp-fifo* (+ i 1))))
+          (setf (aref *esp-fifo* i) (aref *esp-fifo* (1+ i))))
         b)))
 
 (defun scsi-power-on ()
@@ -182,7 +182,7 @@
                (dotimes (i 16) (setf (aref *esp-cdb* i) 0))
                (loop while (and (< (+ start k) *esp-fifo-cnt*) (< k 16)) do
                  (setf (aref *esp-cdb* k) (aref *esp-fifo* (+ start k)))
-                 (setq k (+ k 1)))
+                 (setq k (1+ k)))
                (setq *esp-fifo-cnt* 0)
                (let ((next-phase (esp-exec-cdb)))
                  (declare (type u8 next-phase))

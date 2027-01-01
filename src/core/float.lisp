@@ -67,8 +67,8 @@
                             (let* ((s (if (>= e 113) 13 (- 126 e)))
                                    (q (ash full (- s)))
                                    (r (ldb (byte s 0) full))
-                                   (half (ash 1 (- s 1))))
-                              (when (or (> r half) (and (= r half) (logbitp 0 q))) (setq q (+ q 1)))
+                                   (half (ash 1 (1- s))))
+                              (when (or (> r half) (and (= r half) (logbitp 0 q))) (setq q (1+ q)))
                               ;; q: the f16 significand with its implicit bit (normal) or a denormal
                               (if (>= e 113)
                                   (+ (ash (- e 112) 10) (- q #x400))  ; may carry into the exponent
@@ -323,17 +323,17 @@
    normalized, an unnormal zero a zero. Other formats: X."
   (if (or (= (ieee-fx f) 0) (ieee-nan-p f x) (ieee-inf-p f x))
       x
-      (let* ((wm (ieee-wm f)) (b (ieee-biased f x)) (m (bit-field x 0 (+ wm 1))))
+      (let* ((wm (ieee-wm f)) (b (ieee-biased f x)) (m (bit-field x 0 (1+ wm))))
         (cond ((= m 0) (ieee-zero f (ieee-sign f x)))
               ((= (ieee-xi f) 1)
                ;; IEEE's exponents: exponent 0 is exponent 1; a value that stays below 2^63 units
                ;; of the least exponent is a denormal (exponent 0)
-               (let* ((b1 (max b 1)) (n (min (- b1 1) (- (+ wm 1) (integer-length m)))) (m2 (ash m n)))
+               (let* ((b1 (max b 1)) (n (min (- b1 1) (- (1+ wm) (integer-length m)))) (m2 (ash m n)))
                  (logior (ieee-shl (ieee-sign f x) (ieee-signpos f))
-                         (ieee-shl (if (logbitp wm m2) (- b1 n) 0) (+ wm 1)) m2)))
+                         (ieee-shl (if (logbitp wm m2) (- b1 n) 0) (1+ wm)) m2)))
               (t
-               (let ((n (min b (- (+ wm 1) (integer-length m)))))
-                 (logior (ieee-shl (ieee-sign f x) (ieee-signpos f)) (ieee-shl (- b n) (+ wm 1))
+               (let ((n (min b (- (1+ wm) (integer-length m)))))
+                 (logior (ieee-shl (ieee-sign f x) (ieee-signpos f)) (ieee-shl (- b n) (1+ wm))
                          (ash m n))))))))
 
 ;;; ---- rounding ---------------------------------------------------------------------------
@@ -352,14 +352,14 @@
 (defieee ieee-tiny-after (p rm sign e emin sig)
   "for a value of leading bit 2^E below 2^EMIN: 1 if it stays below 2^EMIN
    when rounded to the precision P with an unbounded exponent"
-  (if (< e (- emin 1))
+  (if (< e (1- emin))
       1
       (let ((s (- (integer-length sig) p)))
         (if (<= s 0)
             1
             (let* ((q (ash sig (- s)))
-                   (rbit (bit-at sig (- s 1)))
-                   (sticky (b2i (/= (bit-field sig 0 (- s 1)) 0)))
+                   (rbit (bit-at sig (1- s)))
+                   (sticky (b2i (/= (bit-field sig 0 (1- s)) 0)))
                    (q2 (ieee-w (+ q (ieee-inc rm sign (bit-at q 0) rbit sticky)))))
               (b2i (< q2 (ieee-shl 1 p))))))))
 
@@ -373,7 +373,7 @@
     (logior (ieee-shl sign (ieee-signpos f))
             (if (= fx 1)
                 ;; IEEE's exponents: a denormal (integer bit 0) has exponent 0
-                (logior (ieee-shl (if (and (= (ieee-xi f) 1) (not (logbitp wm m))) 0 (+ ee bias)) (+ wm 1)) m)
+                (logior (ieee-shl (if (and (= (ieee-xi f) 1) (not (logbitp wm m))) 0 (+ ee bias)) (1+ wm)) m)
                 ;; a normal m carries its leading bit into the exponent field
                 (+ (ash (+ ee bias -1) wm) m)))))
 
@@ -393,8 +393,8 @@
          (keep (if tiny (max -1 (- p (- emin e))) p))   ; the significant bits kept
          (s (- len keep))
          (q (ash sig (- s)))
-         (rbit (if (> s 0) (bit-at sig (- s 1)) 0))
-         (sticky (if (> s 1) (b2i (/= (bit-field sig 0 (- s 1)) 0)) 0))
+         (rbit (if (> s 0) (bit-at sig (1- s)) 0))
+         (sticky (if (> s 1) (b2i (/= (bit-field sig 0 (1- s)) 0)) 0))
          (inexact (logior rbit sticky))
          (q2 (ieee-w (+ q (ieee-inc rm sign (bit-at q 0) rbit sticky))))
          ;; the result is q2 * 2^u: a tiny one in units of the least
@@ -456,7 +456,7 @@
          (if (<= d lim)
              (setq big (ash xa d) small xb e yb)
              (let ((k (- d lim)))
-               (setq big (ash xa (+ lim 1))
+               (setq big (ash xa (1+ lim))
                      small (if (>= k w)
                                1
                                (logior (ash (ash xb (- k)) 1) (b2i (/= (bit-field xb 0 k) 0))))
@@ -515,7 +515,7 @@
     (declare (type (unsigned-byte 192) q) (type (unsigned-byte 129) r))   ; q: p+8 bits, r below Y
     (dotimes (i n)
       (setq r (* 2 r) q (* 2 q))
-      (when (>= r y) (setq r (- r y) q (+ q 1))))
+      (when (>= r y) (setq r (- r y) q (1+ q))))
     (logior (ash q 1) (b2i (/= r 0)))))
 
 (defieee ieee-div (f rm a b out)
@@ -554,7 +554,7 @@
      (let ((root 0) (rem 0) (i (ash (+ (integer-length m) sh 1) -1)))
        (declare (type (unsigned-byte ,bits) root rem))   ; the root p+4 bits, rem at most 2 root
        (loop while (> i 0)
-             do (setq i (- i 1))
+             do (setq i (1- i))
                 (let* ((j (- (* 2 i) sh))
                        (r4 (logior (ash rem 2) (if (>= j -1) (ldb (byte 2 0) (ash m (- j))) 0)))
                        (trial (logior (ash root 2) 1)))
@@ -576,7 +576,7 @@
          ;; its integer root has p+3 or p+4 bits, then a sticky bit
          (let* ((m (ieee-sig f a)) (e (ieee-exp f a))
                 (sh (- (* 2 (+ (ieee-wm f) 1)) -6 (integer-length m))))
-           (when (oddp (- e sh)) (setq sh (+ sh 1)))
+           (when (oddp (- e sh)) (setq sh (1+ sh)))
            (ieee-round f rm 0 (- (floor (- e sh) 2) 1)
                        (ieee-pick
                                   (ieee-root-wide m sh)
@@ -666,8 +666,8 @@
         (t
          (let* ((wm (ieee-wm f)) (sign (ieee-sign f a)) (m (ieee-sig f a)) (k (- (ieee-exp f a)))
                 (q (if (> k (+ wm 2)) 0 (ash m (- k))))
-                (rbit (if (> k (+ wm 2)) 0 (bit-at m (- k 1))))
-                (sticky (if (> k (+ wm 2)) 1 (b2i (/= (bit-field m 0 (- k 1)) 0))))
+                (rbit (if (> k (+ wm 2)) 0 (bit-at m (1- k))))
+                (sticky (if (> k (+ wm 2)) 1 (b2i (/= (bit-field m 0 (1- k)) 0))))
                 (q2 (ieee-w (+ q (ieee-inc rm sign (bit-at q 0) rbit sticky))))
                 (flags (if (= (logior rbit sticky) 0) 0 +fflag-inexact+)))
            (cond ((= q2 0) (ieee-result f out (ieee-zero f sign) flags))
@@ -704,8 +704,8 @@
                  ((>= e 0) (setq mag (ash m e)))
                  (t (let* ((k (- e))
                            (q (if (> k (+ wm 2)) 0 (ash m (- k))))
-                           (rbit (if (> k (+ wm 2)) 0 (bit-at m (- k 1))))
-                           (sticky (if (> k (+ wm 2)) 1 (b2i (/= (bit-field m 0 (- k 1)) 0)))))
+                           (rbit (if (> k (+ wm 2)) 0 (bit-at m (1- k))))
+                           (sticky (if (> k (+ wm 2)) 1 (b2i (/= (bit-field m 0 (1- k)) 0)))))
                       (setq inexact (logior rbit sticky)
                             mag (ieee-w (+ q (ieee-inc rm sign (bit-at q 0) rbit sticky)))))))
            (let ((v (if (= sign 1) (- mag) mag)))

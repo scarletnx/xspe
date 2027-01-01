@@ -22,7 +22,7 @@
 (defun cdrom-path-p (s)
   "T when the guest string S names the cdrom: device"
   (declare (type u32 s))
-  (and (= (logior (rd8 s) 32) 99) (= (logior (rd8 (+ s 1)) 32) 100) (= (logior (rd8 (+ s 2)) 32) 114)
+  (and (= (logior (rd8 s) 32) 99) (= (logior (rd8 (1+ s)) 32) 100) (= (logior (rd8 (+ s 2)) 32) 114)
        (= (logior (rd8 (+ s 3)) 32) 111) (= (logior (rd8 (+ s 4)) 32) 109)))
 
 (defun iso-path (s)
@@ -32,14 +32,14 @@
   (let ((i 0) (n 0))
     (declare (type u32 i n))
     ;; past the device name
-    (loop while (and (< i 32) (/= (rd8 (+ s i)) 0) (/= (rd8 (+ s i)) 58)) do (setq i (+ i 1)))
-    (if (= (rd8 (+ s i)) 58) (setq i (+ i 1)) (setq i 0))
-    (loop while (or (= (rd8 (+ s i)) 92) (= (rd8 (+ s i)) 47)) do (setq i (+ i 1)))
+    (loop while (and (< i 32) (/= (rd8 (+ s i)) 0) (/= (rd8 (+ s i)) 58)) do (setq i (1+ i)))
+    (if (= (rd8 (+ s i)) 58) (setq i (1+ i)) (setq i 0))
+    (loop while (or (= (rd8 (+ s i)) 92) (= (rd8 (+ s i)) 47)) do (setq i (1+ i)))
     (loop
       (let ((c (rd8 (+ s i))))
         (when (or (= c 0) (= c 59) (>= n 250)) (return))
         (mem-write 8 (+ *path-buf* n) (if (= c 92) 47 c))
-        (setq n (+ n 1) i (+ i 1))))
+        (setq n (1+ n) i (1+ i))))
     n))
 
 (defun find-file (s)
@@ -328,9 +328,9 @@
 (defun cnf-value (p end)
   "the value after KEY = at P: its start (skipping spaces and the =)"
   (declare (type u32 p end))
-  (loop while (and (< p end) (/= (mem-read 8 p) 61)) do (setq p (+ p 1)))
-  (setq p (+ p 1))
-  (loop while (and (< p end) (or (= (mem-read 8 p) 32) (= (mem-read 8 p) 9))) do (setq p (+ p 1)))
+  (loop while (and (< p end) (/= (mem-read 8 p) 61)) do (setq p (1+ p)))
+  (setq p (1+ p))
+  (loop while (and (< p end) (or (= (mem-read 8 p) 32) (= (mem-read 8 p) 9))) do (setq p (1+ p)))
   p)
 
 (defun cnf-hex (p end)
@@ -340,7 +340,7 @@
     (loop while (< p end) do
       (let ((d (keyfile-hex (mem-read 8 p))))
         (when (>= d 16) (return))
-        (setq v (wrap 32 (+ (* v 16) d)) p (+ p 1))))
+        (setq v (wrap 32 (+ (* v 16) d)) p (1+ p))))
     v))
 
 (defun bios-hardware ()
@@ -385,19 +385,19 @@
             (loop while (< p end) do
               (let ((e p))
                 (declare (type u32 e))
-                (loop while (and (< e end) (/= (mem-read 8 e) 10) (/= (mem-read 8 e) 13)) do (setq e (+ e 1)))
-                (loop while (and (< p e) (or (= (mem-read 8 p) 32) (= (mem-read 8 p) 9))) do (setq p (+ p 1)))
+                (loop while (and (< e end) (/= (mem-read 8 e) 10) (/= (mem-read 8 e) 13)) do (setq e (1+ e)))
+                (loop while (and (< p e) (or (= (mem-read 8 p) 32) (= (mem-read 8 p) 9))) do (setq p (1+ p)))
                 (cond ((bytes-ci= p "BOOT")
                        (let ((v (cnf-value p e)) (n 0))
                          (declare (type u32 n))
                          (loop while (and (< (+ v n) e) (> (mem-read 8 (+ v n)) 32) (< n 250)) do
                            (mem-write 8 (+ boot n) (mem-read 8 (+ v n)))
-                           (setq n (+ n 1)))
+                           (setq n (1+ n)))
                          (mem-write 8 (+ boot n) 0)))
                       ((bytes-ci= p "TCB") (setq tcbs (cnf-hex (cnf-value p e) e)))
                       ((bytes-ci= p "EVENT") (setq evcbs (cnf-hex (cnf-value p e) e)))
                       ((bytes-ci= p "STACK") (setq sp (cnf-hex (cnf-value p e) e))))
-                (setq p (+ e 1))))))
+                (setq p (1+ e))))))
         (say 1 "bios: no SYSTEM.CNF: PSX.EXE"))
     (setq tcbs (max 1 (min 16 tcbs)) evcbs (max 4 evcbs))
     (say 1 "bios: BOOT=" (text boot (cstr-len boot 250)) " TCB=" (udec tcbs) " EVENT=" (udec evcbs)

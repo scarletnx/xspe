@@ -642,7 +642,7 @@
 (defun ao2-sn3d (acn x y z)
  "the SN3D real spherical harmonic of ACN channel ACN in the direction (X Y Z)"
   (declare (type u64 acn) (type double-float x y z))
-  (let* ((n (let ((k 0)) (loop while (<= (* (+ k 1) (+ k 1)) acn) do (setq k (+ k 1))) k))
+  (let* ((n (let ((k 0)) (loop while (<= (* (1+ k) (1+ k)) acn) do (setq k (1+ k))) k))
          (m (- acn (* n n) n)) (am (abs m))
          (len (sqrt (+ (* x x) (* y y) (* z z))))
          (s (if (> len 0d0) (/ z len) 0d0))
@@ -692,7 +692,7 @@
         (cond ((and (/= kind 0) (/= kind 1)) +ao2-error-invalid-param+)
               ((and (not acn) (or (> order 3) (< order 0))) +ao2-error-invalid-param+)
               ((and acn (or (< order 0) (> order 5))) (if zero +ao2-error-invalid-param+ 0))
-              (t (let ((ch (* (+ order 1) (+ order 1))))
+              (t (let ((ch (* (1+ order) (1+ order))))
                    (dotimes (k ch)
                      (let ((v (cond (zero (if (= k 0) (if acn 1d0 (ao2-fuma-weight 0)) 0d0))
                                     (acn (ao2-sn3d k z (- x) y))
@@ -708,8 +708,8 @@
             (= (logand chan #x40) 0) (>= acn 36))
         +ao2-error-invalid-param+
         (let* ((ns (mem-read 32 (+ h 4) :le))
-               (order (let ((k 0)) (loop while (<= (* (+ k 1) (+ k 1)) acn) do (setq k (+ k 1))) k))
-               (dec (max 1 (floor (- ns 1) 2))))
+               (order (let ((k 0)) (loop while (<= (* (1+ k) (1+ k)) acn) do (setq k (1+ k))) k))
+               (dec (max 1 (floor (1- ns) 2))))
           (dotimes (k ns)
             (let* ((d (+ h 8 (* 12 k)))
                    (v (if (> order dec)

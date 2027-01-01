@@ -23,4 +23,4 @@
         (dotimes (k 8) (setq w (logior (ash w 8) (aref code (+ wa k)))))
         (setq w (logior (logand w (lognot (ash #xFFFFFF sh))) (ash insn sh)))
         (dotimes (k 8) (setf (aref code (+ wa k)) (ldb (byte 8 (* 8 (- 7 k))) w)))
-        (+ pos 1))))
+        (1+ pos))))

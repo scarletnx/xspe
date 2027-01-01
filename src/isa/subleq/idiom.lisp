@@ -225,7 +225,7 @@
                      (let ((pc (subleq-pc cpu)))
                        (declare (type (unsigned-byte 64) pc))
                        (,step cpu)
-                       (when (= (subleq-exc cpu) +exc-none+) (setq n (+ n 1)))
+                       (when (= (subleq-exc cpu) +exc-none+) (setq n (1+ n)))
                        ;; where a jump went (or the run starts) an idiom may begin
                        (setq fresh (if (= (subleq-pc cpu) (+ pc 3)) 0 1)))))))))
        ',idiom)))

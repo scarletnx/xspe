@@ -42,7 +42,7 @@
   (dotimes (i 16 tag)
     (when (= (bit-at exclude tag) 0)
       (return tag))
-    (setq tag (logand (+ tag 1) 15))))
+    (setq tag (logand (1+ tag) 15))))
 
 (defun mte-choose-non-excluded (tag offset exclude)
   "AArch64_ChooseNonExcludedTag: TAG advanced by OFFSET, skipping EXCLUDE's tags"
@@ -51,7 +51,7 @@
       0
       (let ((tag (mte-skip-excluded tag exclude)))
         (dotimes (i offset tag)
-          (setq tag (mte-skip-excluded (logand (+ tag 1) 15) exclude))))))
+          (setq tag (mte-skip-excluded (logand (1+ tag) 15) exclude))))))
 
 (defun mte-random-tag (cpu)
   "AArch64_RandomTag, IMPLEMENTATION DEFINED: the generic counter's low four bits"

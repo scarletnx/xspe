@@ -133,7 +133,7 @@
 (defun kcore-waiters (wt id)
   (declare (type u8 wt) (type u32 id))
   (let ((n 0))
-    (dotimes (i +max-threads+) (when (kcore-waits-for i wt id) (setq n (+ n 1))))
+    (dotimes (i +max-threads+) (when (kcore-waits-for i wt id) (setq n (1+ n))))
     n))
 
 ;; does waiter I come before waiter N in a queue of order PRIO (0 FIFO, 1 by priority, the earliest
@@ -156,7 +156,7 @@
 (defun kcore-release-ordered (wt id result prio)
   (declare (type u8 wt prio) (type u32 id result))
   (let ((n 0))
-    (loop (let ((i (kcore-first wt id prio))) (when (< i 0) (return)) (kcore-resume i result) (setq n (+ n 1))))
+    (loop (let ((i (kcore-first wt id prio))) (when (< i 0) (return)) (kcore-resume i result) (setq n (1+ n))))
     n))
 
 ;; let every waiter of WT and ID go with RESULT (a deletion's, a cancel's) -> how many
@@ -164,7 +164,7 @@
   (declare (type u8 wt) (type u32 id result))
   (let ((n 0))
     (dotimes (i +max-threads+)
-      (when (kcore-waits-for i wt id) (kcore-resume i result) (setq n (+ n 1))))
+      (when (kcore-waits-for i wt id) (kcore-resume i result) (setq n (1+ n))))
     n))
 
 ;; the running thread to the back of its priority's queue, the scheduler's pick running (itself

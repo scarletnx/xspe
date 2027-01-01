@@ -91,7 +91,7 @@
 
 (defun dma-rd16 (a pa)
   (declare (type ac97 a) (type u64 pa))
-  (logior (ac97-dma-read8 a pa) (ash (ac97-dma-read8 a (+ pa 1)) 8)))
+  (logior (ac97-dma-read8 a pa) (ash (ac97-dma-read8 a (1+ pa)) 8)))
 
 (defun dma-rd32 (a pa)
   (declare (type ac97 a) (type u64 pa))
@@ -100,7 +100,7 @@
 (defun dma-wr16 (a pa v)
   (declare (type ac97 a) (type u64 pa) (type u32 v))
   (ac97-dma-write8 a pa (logand v #xFF))
-  (ac97-dma-write8 a (+ pa 1) (logand (ash v -8) #xFF))
+  (ac97-dma-write8 a (1+ pa) (logand (ash v -8) #xFF))
   nil)
 
 ;;; ---- Channel accessors & Interrupts ---------------------------------------------------------
@@ -114,7 +114,7 @@
 (defun ch-set-civ (a ch v)
   (declare (type ac97 a) (type u32 ch v))
   (setf (aref (ac97-civ-lvi-sr a) ch) (dpb (logand v #x1F) (byte 8 0) (aref (ac97-civ-lvi-sr a) ch))
-        (aref (ac97-picb-piv-cr a) ch) (dpb (logand (+ v 1) #x1F) (byte 8 16) (aref (ac97-picb-piv-cr a) ch)))
+        (aref (ac97-picb-piv-cr a) ch) (dpb (logand (1+ v) #x1F) (byte 8 16) (aref (ac97-picb-piv-cr a) ch)))
   nil)
 
 (defun ch-set-sr (a ch sr)
@@ -294,7 +294,7 @@
                   (setf (aref (ac97-buf-loaded a) ch) 0)
                   (ch-set-sr a ch sr))
                 (progn
-                  (ch-set-civ a ch (logand (+ civ 1) #x1F))
+                  (ch-set-civ a ch (logand (1+ civ) #x1F))
                   (ch-set-sr a ch sr)
                   (ac97-fetch-bdl a ch)))
             (ac97-irq-update a))))))
@@ -388,7 +388,7 @@
               (declare (type u32 sr civ lvi))
               (when (/= civ lvi)
                 (when (logbitp 1 sr)
-                  (ch-set-civ a i (logand (+ civ 1) #x1F))
+                  (ch-set-civ a i (logand (1+ civ) #x1F))
                   (setq sr (logand sr (lognot +sr-celv+))))
                 (when (logbitp 0 (ch-cr a i))
                   (setq sr (logand sr (lognot (logior +sr-dch+ +sr-celv+)))))

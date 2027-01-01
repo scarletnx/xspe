@@ -18,7 +18,7 @@
   "a new debug domain ID, counting up from 0 at each call"
   (let ((id *nvn-debug-domain*))
     (declare (type (unsigned-byte 32) id))
-    (setq *nvn-debug-domain* (wrap 32 (+ id 1)))
+    (setq *nvn-debug-domain* (wrap 32 (1+ id)))
     id))
 
 ;;; ---- the device and the debugger ------------------------------------------------------------------------------

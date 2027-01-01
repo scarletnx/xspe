@@ -242,7 +242,7 @@
     (loop
       (when (or (= (mips-pc cpu) stop) (>= n max)) (return n))
       (r3000a-sys-step cpu)
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))
 
 (defun r3000a-reset (cpu)
   "the R3000A's reset: pc at the reset vector BFC00000h, SR.BEV set and

@@ -83,7 +83,7 @@
                                                  `(type ,(second a) ,(first a))
                                                  `(type (unsigned-byte ,w) ,a)))
                                  args)
-                        ,@(sublis (list (cons 'fmt fmt) (cons 'w w) (cons 'sign (ash 1 (- w 1)))) body)))))
+                        ,@(sublis (list (cons 'fmt fmt) (cons 'w w) (cons 'sign (ash 1 (1- w)))) body)))))
 
 ;; (fp name fmt args...): NAME-32 or NAME-64
 (defmacro fp (name fmt &rest args)
@@ -252,8 +252,8 @@
         (fw (ecase from (:f16 16) (:f32 32) (:f64 64))) (tw (ecase to (:f16 16) (:f32 32) (:f64 64)))
         (v (gensym "X")))
     `(let ((,v ,x))
-       (logior (ash (bit-at ,v ,(- fw 1)) ,(- tw 1))
-               ,(- (ash 1 (- tw 1)) (ash 1 (- tb 1)))   ; the exponent's ones and the quiet bit
+       (logior (ash (bit-at ,v ,(1- fw)) ,(1- tw))
+               ,(- (ash 1 (1- tw)) (ash 1 (1- tb)))   ; the exponent's ones and the quiet bit
                (ash (logand ,v ,(- (ash 1 fb) 1)) ,(- tb fb))))))
 
 ;; FPConvert between f32 and f64: the input flushed and the output rounded under C
@@ -279,7 +279,7 @@
         (tw (ecase to (:f32 32) (:f64 64))))
     `(let ((,v ,a))
        (cond ((and (ahp-p ,c) (= (bit-field ,v 10 5) 31))
-              (logior (ash (bit-at ,v 15) ,(- tw 1)) (ash ,(+ bias 16) ,tb) (ash (logand ,v #x3FF) ,(- tb 10))))
+              (logior (ash (bit-at ,v 15) ,(1- tw)) (ash ,(+ bias 16) ,tb) (ash (logand ,v #x3FF) ,(- tb 10))))
              ((fnan-p :f16 ,v)
               (when (fsnan-p :f16 ,v) (fp-raise 1))
               (if (dn-p ,c) (fdefault-nan ,to) (fp-convert-nan ,to :f16 ,v)))
@@ -318,11 +318,11 @@
 ;; a - 128)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun recip-estimate (a)
-    (let* ((a2 (+ (* a 2) 1)) (b (floor (ash 1 19) a2))) (floor (+ b 1) 2)))
+    (let* ((a2 (+ (* a 2) 1)) (b (floor (ash 1 19) a2))) (floor (1+ b) 2)))
   (defun rsqrt-estimate (a)
     (let ((a2 (if (< a 256) (+ (* a 2) 1) (* (+ (ash (ash a -1) 1) 1) 2))) (b 512))
-      (loop while (< (* a2 (+ b 1) (+ b 1)) (ash 1 28)) do (setq b (+ b 1)))
-      (floor (+ b 1) 2))))
+      (loop while (< (* a2 (1+ b) (1+ b)) (ash 1 28)) do (setq b (1+ b)))
+      (floor (1+ b) 2))))
 (declaim (type (simple-array (unsigned-byte 16) (256)) *recip-table*)
          (type (simple-array (unsigned-byte 16) (384)) *rsqrt-table*))
 (defvar *recip-table*

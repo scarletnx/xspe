@@ -36,7 +36,7 @@
                    (y0 (fcut (least vy) 0 r)) (y1 (+ 1 (fcut (f+ (most vy) (fnumber 0.999)) 0 r))))))
 
 (defpv pv-setup (edge k 2) 2 none "the edge that vertex K is weighed against: from vertex K + 1 to the next"
-  (set-registers ((ex k) (side vx (mod (+ k 2) 3) (+ k 1))) ((ey k) (side vy (mod (+ k 2) 3) (+ k 1)))))
+  (set-registers ((ex k) (side vx (mod (+ k 2) 3) (1+ k))) ((ey k) (side vy (mod (+ k 2) 3) (1+ k)))))
 
 (defpv pv-setup over-w 4 none "what is linear on the picture: U / W and V / W"
   (set-registers ((uz i 3) (f* (reg vu i) (reg vz i))) ((vvz i 3) (f* (reg vv i) (reg vz i)))))
@@ -74,13 +74,13 @@
 ;;; ---- once a row -------------------------------------------------------------------------------------------
 
 (defpv pv-row (share k 2) 0 none "the row's part of vertex K's weight; and all the columns, before BOUND"
-  (set-registers ((ry k) (f* (reg ex k) (f- (centre (reg y)) (reg vy (+ k 1))))) (first (reg x0)) (past (reg x1))))
+  (set-registers ((ry k) (f* (reg ex k) (f- (centre (reg y)) (reg vy (1+ k))))) (first (reg x0)) (past (reg x1))))
 
 (defpv pv-row (bound k 2) 2 none "the columns where that weight is not below 0: all, none, those on to one, or those from one on"
   (let ((low (reg first)) (high (reg past)))
     (declare (type (unsigned-byte 32) low high))
     (when (< low high)
-      (setq high (- high 1))
+      (setq high (1- high))
       (let ((at-low (fle :f32 0 (edge-weight k low))) (at-high (fle :f32 0 (edge-weight k high))))
         (declare (type u32 at-low at-high))
         (cond ((= (+ at-low at-high) 2) nil)
@@ -109,7 +109,7 @@
   "how many words BODY put into PROGRAM: it calls (stage name word)"
   `(let ((n 0))
      (declare (type u32 n))
-     (macrolet ((stage (name word) `(setf (aref ,',program n) (pv-stage-word ,',isa ,name ,word) n (+ n 1)))) ,@body)
+     (macrolet ((stage (name word) `(setf (aref ,',program n) (pv-stage-word ,',isa ,name ,word) n (1+ n)))) ,@body)
      n))
 
 (defmacro stage-frame (p)

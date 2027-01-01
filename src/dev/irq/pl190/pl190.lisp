@@ -115,7 +115,7 @@
   (let ((am (pl190-active-mask v)))
     (declare (type u32 am))
     (when (/= am 0)
-      (setf (pl190-active-mask v) (logand am (wrap 32 (- am 1))))
+      (setf (pl190-active-mask v) (logand am (wrap 32 (1- am))))
       (pl190-update v)))
   nil)
 

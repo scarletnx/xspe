@@ -62,7 +62,7 @@
     (dotimes (ch +chan-count+)
       (let ((d (aref *ch-ddelay* ch)))
         (when (/= d 0)
-          (setf (aref *ch-ddelay* ch) (- d 1))
+          (setf (aref *ch-ddelay* ch) (1- d))
           (when (= d 1)
             (setq *ch-delays* (- *ch-delays* 1))
             (setf (aref *ch-active* ch) 0 (aref *ch-disc* ch) 0 (aref *ch-sel* ch) 0

@@ -34,7 +34,7 @@
                            (= (pru-npc cpu) (pru-loop-end cpu)))
                   (let ((cnt (pru-loop-cnt cpu)))
                     (if (> cnt 1)
-                        (setf (pru-loop-cnt cpu) (- cnt 1)
+                        (setf (pru-loop-cnt cpu) (1- cnt)
                               (pru-npc cpu) (pru-loop-top cpu))
                         (setf (pru-loop-cnt cpu) 0
                               (pru-loop-active cpu) 0))))

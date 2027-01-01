@@ -93,19 +93,19 @@
   "Read a 16-bit little-endian halfword from BUF at OFF."
   (declare (type (unsigned-byte 32) off))
   (logior (aref buf off)
-          (ash (aref buf (+ off 1)) 8)))
+          (ash (aref buf (1+ off)) 8)))
 
 (defun nx-shipped-be16 (buf off)
   "Read a 16-bit big-endian halfword from BUF at OFF."
   (declare (type (unsigned-byte 32) off))
   (logior (ash (aref buf off) 8)
-          (aref buf (+ off 1))))
+          (aref buf (1+ off))))
 
 (defun nx-shipped-le32 (buf off)
   "Read a 32-bit little-endian word from BUF at OFF."
   (declare (type (unsigned-byte 32) off))
   (logior (aref buf off)
-          (ash (aref buf (+ off 1)) 8)
+          (ash (aref buf (1+ off)) 8)
           (ash (aref buf (+ off 2)) 16)
           (ash (aref buf (+ off 3)) 24)))
 
@@ -113,7 +113,7 @@
   "Read a 32-bit big-endian word from BUF at OFF."
   (declare (type (unsigned-byte 32) off))
   (logior (ash (aref buf off) 24)
-          (ash (aref buf (+ off 1)) 16)
+          (ash (aref buf (1+ off)) 16)
           (ash (aref buf (+ off 2)) 8)
           (aref buf (+ off 3))))
 
@@ -216,7 +216,7 @@ Drops descriptors with zero or non-8-byte-aligned code-bytes, or matching an ear
   (let ((n (nx-ss-count scan)))
     (declare (type (unsigned-byte 32) n))
     (when (> n start-n)
-      (let* ((idx (- n 1))
+      (let* ((idx (1- n))
              (cb (aref (nx-ss-code-bytes scan) idx)))
         (declare (type (unsigned-byte 32) idx cb))
         (if (or (= cb 0) (/= (logand cb 7) 0))
@@ -246,7 +246,7 @@ Drops descriptors with zero or non-8-byte-aligned code-bytes, or matching an ear
                              (= (aref (nx-ss-hash scan) k) h))
                     (setq dup 1)
                     (return)))
-                (setq b (logand (+ b 1) +nx-shipped-ht-mask+)))
+                (setq b (logand (1+ b) +nx-shipped-ht-mask+)))
               (when (/= dup 0)
                 (setf (nx-ss-count scan) idx
                       (nx-ss-dedup-hits scan) (+ (nx-ss-dedup-hits scan) 1))))))))
@@ -261,7 +261,7 @@ or set nx-ss-overflow = 1 if the table is full."
   (let ((n (nx-ss-count scan)))
     (declare (type (unsigned-byte 32) n))
     (when (> n start-n)
-      (let* ((prev (- n 1))
+      (let* ((prev (1- n))
              (prev-code (aref (nx-ss-code-off scan) prev))
              (prev-bytes (aref (nx-ss-code-bytes scan) prev))
              (avail (if (> wrap-off prev-code) (- wrap-off prev-code) 0)))
@@ -281,7 +281,7 @@ or set nx-ss-overflow = 1 if the table is full."
           (setf (aref (nx-ss-code-bytes scan) n) code-bytes)
           (setf (aref (nx-ss-sized scan) n) sized-p)
           (setf (aref (nx-ss-hash scan) n) 0)
-          (setf (nx-ss-count scan) (+ n 1)))
+          (setf (nx-ss-count scan) (1+ n)))
         (setf (nx-ss-overflow scan) 1))
     (nx-ss-count scan)))
 
@@ -459,18 +459,18 @@ Returns uncompressed byte count on success, or 0 on any malformed/truncated/over
               (bit 0))
           (declare (type (unsigned-byte 8) flags)
                    (type (unsigned-byte 32) bit))
-          (setq sp (+ sp 1))
+          (setq sp (1+ sp))
           (do () ((or (>= bit 8) (>= dp uncomp)))
             (if (/= (logand flags #x80) 0)
                 (progn
                   (when (>= sp src-len) (return-from nx-shipped-yaz0-decompress 0))
                   (setf (aref dst dp) (aref src sp))
-                  (setq sp (+ sp 1) dp (+ dp 1)))
+                  (setq sp (1+ sp) dp (1+ dp)))
                 (progn
                   (when (> (+ (the (unsigned-byte 64) sp) 2) (the (unsigned-byte 64) src-len))
                     (return-from nx-shipped-yaz0-decompress 0))
                   (let* ((b0 (aref src sp))
-                         (b1 (aref src (+ sp 1)))
+                         (b1 (aref src (1+ sp)))
                          (dist (+ (logior (ash (logand b0 #x0F) 8) b1) 1))
                          (nib (ash b0 -4))
                          (mlen 0))
@@ -481,7 +481,7 @@ Returns uncompressed byte count on success, or 0 on any malformed/truncated/over
                         (progn
                           (when (>= sp src-len) (return-from nx-shipped-yaz0-decompress 0))
                           (setq mlen (+ (aref src sp) #x12)
-                                sp (+ sp 1)))
+                                sp (1+ sp)))
                         (setq mlen (+ nib 2)))
                     (when (or (> dist dp)
                               (> (+ (the (unsigned-byte 64) dp) (the (unsigned-byte 64) mlen))
@@ -489,9 +489,9 @@ Returns uncompressed byte count on success, or 0 on any malformed/truncated/over
                       (return-from nx-shipped-yaz0-decompress 0))
                     (dotimes (k mlen)
                       (setf (aref dst dp) (aref dst (- dp dist)))
-                      (setq dp (+ dp 1))))))
+                      (setq dp (1+ dp))))))
             (setq flags (logand (ash flags 1) #xFF)
-                  bit (+ bit 1)))))
+                  bit (1+ bit)))))
       uncomp)))
 
 (defun nx-shipped-scan-yaz0 (scan src src-len scratch scratch-cap)

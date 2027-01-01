@@ -38,7 +38,7 @@
   (declare (type u64 lo size))
   (and (> size 0)
        (<= size #xFFFFFFFF)
-       (<= lo (- #xFFFFFFFFFFFFFFFF (- size 1)))))
+       (<= lo (- #xFFFFFFFFFFFFFFFF (1- size)))))
 
 (defun rec-stack-invalidate ()
   "invalidate the current thread's :stack subspace TLS descriptor"
@@ -73,7 +73,7 @@
   "ucas-proved branchless bitvector bounds test matching generated code (1B..16B)"
   (declare (type u64 va neg-lo neg-sz) (type u32 access-bytes))
   (let* ((off (wrap 64 (+ va neg-lo)))
-         (k-add (wrap 64 (+ #x100000000 (the u64 (- access-bytes 1)))))
+         (k-add (wrap 64 (+ #x100000000 (the u64 (1- access-bytes)))))
          (chk (wrap 64 (+ off (wrap 64 (+ k-add neg-sz))))))
     (declare (type u64 off k-add chk))
     (= (ash (logior off chk) -32) 0)))
@@ -424,7 +424,7 @@
                            (rec-ctx-access 8 1 off (slot-offset ,state ,neg-lo-slot))
                            (rec-emit-add64 off off va)
                            (rec-ctx-access 8 1 tmp (slot-offset ,state ,neg-sz-slot))
-                           (rec-mov-imm c (+ #x100000000 (the u64 (- access-bytes 1))))
+                           (rec-mov-imm c (+ #x100000000 (the u64 (1- access-bytes))))
                            (rec-emit-add64 tmp tmp c)
                            (rec-emit-add64 tmp tmp off)
                            (rec-emit-or64 tmp tmp off)

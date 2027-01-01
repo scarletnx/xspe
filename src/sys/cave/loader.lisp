@@ -30,7 +30,7 @@
   (when (< n 8) (return-from rom-load-bytes -1))
   (if (and (>= n 20)
            (= (mem-read 8 buf) #x43)         ; 'C'
-           (= (mem-read 8 (+ buf 1)) #x41)   ; 'A'
+           (= (mem-read 8 (1+ buf)) #x41)   ; 'A'
            (= (mem-read 8 (+ buf 2)) #x56)   ; 'V'
            (= (mem-read 8 (+ buf 3)) #x45))  ; 'E'
       (let* ((l68k (cave-rd-le32 buf 4))

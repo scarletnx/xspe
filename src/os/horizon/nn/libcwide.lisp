@@ -73,7 +73,7 @@
   (declare (type (unsigned-byte 64) s))
   (let ((n 0))
     (declare (type (unsigned-byte 64) n))
-    (loop while (/= (wr32 (+ s (* n 4))) 0) do (setq n (+ n 1)))
+    (loop while (/= (wr32 (+ s (* n 4))) 0) do (setq n (1+ n)))
     n))
 
 (defun wcs-in-set-p (wc set)
@@ -100,7 +100,7 @@
           (setq x (wlower-code x) y (wlower-code y)))
         (cond ((/= x y) (return-from wcs-cmp-step (if (< x y) -1 1)))
               ((= x 0) (return-from wcs-cmp-step 0))))
-      (setq i (+ i 1))))
+      (setq i (1+ i))))
   0)
 
 (defhook libc-wcslen "wcslen"
@@ -113,7 +113,7 @@
   :effects :none
   (let ((i 0))
     (declare (type (unsigned-byte 64) i))
-    (loop while (and (< i n) (/= (wr32 (+ s (* i 4))) 0)) do (setq i (+ i 1)))
+    (loop while (and (< i n) (/= (wr32 (+ s (* i 4))) 0)) do (setq i (1+ i)))
     i))
 
 (defhook libc-wcscmp "wcscmp"
@@ -141,7 +141,7 @@
         (declare (type (unsigned-byte 32) w))
         (ww32 (+ dst (* i 4)) w)
         (when (= w 0) (return))
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   dst)
 
 (defhook libc-wcsncpy "wcsncpy"
@@ -153,11 +153,11 @@
       (let ((w (wr32 (+ src (* i 4)))))
         (declare (type (unsigned-byte 32) w))
         (ww32 (+ dst (* i 4)) w)
-        (setq i (+ i 1))
+        (setq i (1+ i))
         (when (= w 0)
           (loop while (< i n) do
             (ww32 (+ dst (* i 4)) 0)
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (return)))))
   dst)
 
@@ -172,7 +172,7 @@
         (declare (type (unsigned-byte 32) w))
         (ww32 (+ end (* i 4)) w)
         (when (= w 0) (return))
-        (setq i (+ i 1)))))
+        (setq i (1+ i)))))
   dst)
 
 (defhook libc-wcsncat "wcsncat"
@@ -186,7 +186,7 @@
         (declare (type (unsigned-byte 32) w))
         (when (= w 0) (return))
         (ww32 (+ end (* i 4)) w)
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     (ww32 (+ end (* i 4)) 0))
   dst)
 
@@ -237,7 +237,7 @@
                     (when (/= (wr32 (+ p (* j 4))) b)
                       (setq ok nil)
                       (return))
-                    (setq j (+ j 1))))
+                    (setq j (1+ j))))
                 (when ok (setq found p) (return))))
             (setq p (+ p 4))))
         found)))
@@ -296,7 +296,7 @@
          (let ((i n))
            (declare (type (unsigned-byte 64) i))
            (loop while (> i 0) do
-             (setq i (- i 1))
+             (setq i (1- i))
              (ww32 (+ dst (* i 4)) (wr32 (+ src (* i 4))))))))
   dst)
 

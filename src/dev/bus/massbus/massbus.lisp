@@ -239,7 +239,7 @@
     (declare (type u64 pa))
     (if (= pa #xFFFFFFFFFFFFFFFF)
         0
-        (wrap 16 (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (+ pa 1)) 8))))))
+        (wrap 16 (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (1+ pa)) 8))))))
 
 (defun massbus-dma-write16 (m v)
   "Write 16-bit word V to current MASSBUS DMA address."
@@ -250,7 +250,7 @@
     (declare (type u64 pa))
     (unless (= pa #xFFFFFFFFFFFFFFFF)
       (dev-dma-write8 pa (wrap 8 (logand v #xFF)))
-      (dev-dma-write8 (+ pa 1) (wrap 8 (ldb (byte 8 8) v)))))
+      (dev-dma-write8 (1+ pa) (wrap 8 (ldb (byte 8 8) v)))))
   nil)
 
 (defun massbus-dma-step (m)

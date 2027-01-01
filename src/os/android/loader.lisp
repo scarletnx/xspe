@@ -165,7 +165,7 @@
         (declare (type u8 a b))
         (when (/= a b) (return 0))
         (when (= a 0) (return 1))
-        (setq i (+ i 1))))))
+        (setq i (1+ i))))))
 
 (defmacro define-bionic-hle-lib-p ()
   `(defun bionic-hle-lib-p (soname-va)
@@ -210,7 +210,7 @@
               (aref *exp-name-va* idx) name-va
               (aref *exp-addr* idx) addr
               (aref *exp-weak* idx) weak)
-        (setq *exp-count* (+ idx 1)))))
+        (setq *exp-count* (1+ idx)))))
   nil)
 
 (defun lookup-export-symbol (name-va)
@@ -461,7 +461,7 @@
                   (when (and (= tag +dt-needed+) (< nc +max-needed-per-mod+))
                     (setf (aref *mod-needed* (+ (* m +max-needed-per-mod+) nc))
                           (wrap 64 (+ dt-strtab val)))
-                    (setq nc (+ nc 1)))))
+                    (setq nc (1+ nc)))))
               (setf (aref *mod-needed-count* m) nc)))))
       (setf (aref *mod-bias* m) bias
             (aref *mod-entry* m) (if (/= entry 0) (wrap 64 (+ bias entry)) dt-init)
@@ -480,7 +480,7 @@
             (aref *mod-init-arraysz* m) dt-init-arraysz
             (aref *mod-seg-end* m) max-end
             (aref *mod-name-hash* m) name-hash)
-      (setq *mod-count* (+ m 1))
+      (setq *mod-count* (1+ m))
       (index-module-exports m)
       m)))
 
@@ -539,7 +539,7 @@
                         ((= (bionic-hle-lib-p soname-va) 1)
                          (setq *android-libs-hle* (+ *android-libs-hle* 1)))
                         (t nil)))))))))
-      (setq cur (+ cur 1))))
+      (setq cur (1+ cur))))
   nil)
 
 (defun append-init-fn (fn entry)
@@ -557,7 +557,7 @@
   (let ((i *mod-count*))
     (declare (type u32 i))
     (loop while (> i 0) do
-      (setq i (- i 1))
+      (setq i (1- i))
       (append-init-fn (aref *mod-init* i) entry)
       (let ((arr (aref *mod-init-array* i))
             (asz (aref *mod-init-arraysz* i)))
@@ -594,7 +594,7 @@
     (let ((i *mod-count*))
       (declare (type u32 i))
       (loop while (> i 0) do
-        (setq i (- i 1))
+        (setq i (1- i))
         (apply-rela-table (aref *mod-bias* i) (aref *mod-rela* i) (aref *mod-relasz* i)
                           (aref *mod-relaent* i) (aref *mod-symtab* i) (aref *mod-strtab* i)
                           (aref *mod-syment* i))

@@ -135,7 +135,7 @@
       ((= (aref (rx11-present r) u) 0) (rx1-done r 1 #x00B0))
       ((or (>= ta +rx-tracks+) (= sa 0) (> sa +rx-spt+)) (rx1-done r 1 #x0040))
       (t
-       (let* ((lsec (+ (* ta +rx-spt+) (- sa 1)))
+       (let* ((lsec (+ (* ta +rx-spt+) (1- sa)))
               (blk-no (ash lsec -2))
               (off (ash (logand lsec 3) 7))
               (m (rx1-unit-blk r u))
@@ -199,7 +199,7 @@
         (declare (type u32 p))
         (if (< p +rx01-sec-bytes+)
             (setf (rx11-db r) (aref (rx11-sbuf r) p)
-                  (rx11-bptr r) (+ p 1)
+                  (rx11-bptr r) (1+ p)
                   (rx11-cs r) (logior (rx11-cs r) +rxcs-tr+))
             (rx1-done r 0 0))))
     val))
@@ -215,7 +215,7 @@
          (declare (type u32 p))
          (when (< p +rx01-sec-bytes+)
            (setf (aref (rx11-sbuf r) p) b
-                 (rx11-bptr r) (+ p 1)))
+                 (rx11-bptr r) (1+ p)))
          (if (>= (rx11-bptr r) +rx01-sec-bytes+)
              (rx1-done r 0 0)
              (setf (rx11-cs r) (logior (rx11-cs r) +rxcs-tr+)))))
@@ -364,7 +364,7 @@
                   (declare (type u32 i))
                   (loop while (< i (* maxw 2)) do
                     (setf (aref (rx211-sbuf r) i) 0)
-                    (setq i (+ i 1)))))
+                    (setq i (1+ i)))))
               (dotimes (i (* wc 2))
                 (rx211-dma-write8 r (+ pa i) (aref (rx211-sbuf r) i))))
           (rx2-done r 0 0))))
@@ -386,7 +386,7 @@
        (rx2-done r 1 #x0240))            ; Density mismatch
       ((or (>= ta +rx-tracks+) (= sa 0) (> sa +rx-spt+)) (rx2-done r 1 #x0040))
       (t
-       (let* ((lsec (+ (* ta +rx-spt+) (- sa 1)))
+       (let* ((lsec (+ (* ta +rx-spt+) (1- sa)))
               (sbytes (if (/= med-dd 0) +rx02-sec-bytes+ +rx01-sec-bytes+))
               (blk-no (if (/= med-dd 0) (ash lsec -1) (ash lsec -2)))
               (off (if (/= med-dd 0) (ash (logand lsec 1) 8) (ash (logand lsec 3) 7)))

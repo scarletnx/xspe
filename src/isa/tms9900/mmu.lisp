@@ -134,7 +134,7 @@ Returns 24-bit PA, or #xFFFFFFFF on mapper fault."
       (tms9900-read16 va)
       (let* ((ea (logand va #xFFFE))
              (hi (tms-mem-read8 cpu ea force-file))
-             (lo (tms-mem-read8 cpu (+ ea 1) force-file)))
+             (lo (tms-mem-read8 cpu (1+ ea) force-file)))
         (declare (type u32 ea) (type u8 hi lo))
         (logior (ash (the u16 hi) 8) lo))))
 
@@ -149,5 +149,5 @@ Returns 24-bit PA, or #xFFFFFFFF on mapper fault."
       (let ((ea (logand va #xFFFE)))
         (declare (type u32 ea))
         (tms-mem-write8 cpu ea (logand (ash v -8) #xFF) force-file)
-        (tms-mem-write8 cpu (+ ea 1) (logand v #xFF) force-file)))
+        (tms-mem-write8 cpu (1+ ea) (logand v #xFF) force-file)))
   nil)

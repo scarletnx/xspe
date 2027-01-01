@@ -12,7 +12,7 @@
   (declare (type u8 code r0 r1 r2 r3 r4 r5 r6 r7))
   (let ((base (+ +chargen+ (* code 8))))
     (declare (type u32 base))
-    (mem-write 8 (+ base 0) r0) (mem-write 8 (+ base 1) r1)
+    (mem-write 8 (+ base 0) r0) (mem-write 8 (1+ base) r1)
     (mem-write 8 (+ base 2) r2) (mem-write 8 (+ base 3) r3)
     (mem-write 8 (+ base 4) r4) (mem-write 8 (+ base 5) r5)
     (mem-write 8 (+ base 6) r6) (mem-write 8 (+ base 7) r7))

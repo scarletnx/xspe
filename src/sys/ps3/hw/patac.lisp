@@ -210,7 +210,7 @@
   (set-devfield patac-bm status error 1 n)
   (patac-stop n)
   (when (= (patac-once +pa-said-fault+) 1)
-    (say 1 "ps3: patac: controller " (udec (+ n 1)) ": a DMA address the IOC refuses (an I/O fault): the run stops, PRERR set"))
+    (say 1 "ps3: patac: controller " (udec (1+ n)) ": a DMA address the IOC refuses (an I/O fault): the run stops, PRERR set"))
   nil)
 
 (defun patac-end (n)
@@ -285,7 +285,7 @@
         (cond ((= dir dev.storage.ata:+ata-dma-none+) (return))
               ((/= dir want)
                (when (= (patac-once +pa-said-dir+) 1)
-                 (say 1 "ps3: patac: controller " (udec (+ n 1)) ": a DMA phase of the wrong direction: nothing moved"))
+                 (say 1 "ps3: patac: controller " (udec (1+ n)) ": a DMA phase of the wrong direction: nothing moved"))
                (return))
               ((= (patac-step n c wr) 0) (return))))))
   (patac-sync n)
@@ -332,7 +332,7 @@
   (let ((c (patac-chan n)))
     (when (and (= i 7) (< *pa-cmds* 32))
       (setq *pa-cmds* (+ *pa-cmds* 1))
-      (say 2 "ps3: patac: controller " (udec (+ n 1)) " command " (hex v 2) " features " (hex (aref *pa-tf* 1) 2)
+      (say 2 "ps3: patac: controller " (udec (1+ n)) " command " (hex v 2) " features " (hex (aref *pa-tf* 1) 2)
            " count " (hex (aref *pa-tf* 2) 2) " lba " (hex (aref *pa-tf* 5) 2) (hex (aref *pa-tf* 4) 2)
            (hex (aref *pa-tf* 3) 2) " device " (hex (aref *pa-tf* 6) 2) " pc " (hex *pc-now* 8)))
     (when (< i 8) (setf (aref *pa-tf* i) (logand v #xFF)))
@@ -343,7 +343,7 @@
       (setq *pa-cdb-n* (+ *pa-cdb-n* 1))
       (when (and (= *pa-cdb-n* 6) (< *pa-cdbs* 48))
         (setq *pa-cdbs* (+ *pa-cdbs* 1))
-        (say 2 "ps3: patac: controller " (udec (+ n 1)) " CDB " (hex (aref *pa-cdb* 0) 2) " " (hex (aref *pa-cdb* 1) 2)
+        (say 2 "ps3: patac: controller " (udec (1+ n)) " CDB " (hex (aref *pa-cdb* 0) 2) " " (hex (aref *pa-cdb* 1) 2)
              " " (hex (aref *pa-cdb* 2) 2) " " (hex (aref *pa-cdb* 3) 2) " " (hex (aref *pa-cdb* 4) 2) " "
              (hex (aref *pa-cdb* 5) 2) " " (hex (aref *pa-cdb* 6) 2) " " (hex (aref *pa-cdb* 7) 2) " "
              (hex (aref *pa-cdb* 8) 2) " " (hex (aref *pa-cdb* 9) 2) " " (hex (aref *pa-cdb* 10) 2) " "

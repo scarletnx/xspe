@@ -96,7 +96,7 @@
     (dotimes (s streams)
       (when (= left 0) (return-from opus-ms-decode opus-e-invalid-packet))
       (let* ((dec (aref pool (aref (oms-dec ms) s)))
-             (ret (opus-decode-native dec (+ ea at) left (if (= s (- streams 1)) 0 1) out fs nch map
+             (ret (opus-decode-native dec (+ ea at) left (if (= s (1- streams)) 0 1) out fs nch map
                                       (if (< s coupled) (* 2 s) (+ s coupled)))))
         ;; after the first, a stream of another length or with an error is invalid; the first sets the length
         (when (and (> s 0) (/= ret fs)) (return-from opus-ms-decode opus-e-invalid-packet))

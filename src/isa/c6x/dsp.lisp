@@ -51,7 +51,7 @@
   (let* ((sign (ldb (byte 1 39) u)) (i 0))
     (declare (type (unsigned-byte 32) i))
     (loop while (and (< i 39) (= (logand (ash u (- (- 38 i))) 1) sign)) do
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     i))
 (defc6x norm.l_sl_ui (:doc "norm.L src2_40, dst")
   (set-rf! s dst (c6x-norm40 (rf40 s src2))))
@@ -159,7 +159,7 @@
     (loop while (> i 0) do
       (when (/= (logand (ash b (- i)) 1) 0) (setq pp (logxor pp a)))
       (setq pp (logxor (wrap 32 (ash pp 1)) (if (>= pp #x80000000) poly 0)))
-      (setq i (- i 1)))
+      (setq i (1- i)))
     (if (/= (logand b 1) 0) (logxor pp a) pp)))
 
 (defun c6x-gmpy8 (a b poly)
@@ -168,7 +168,7 @@
   (let ((pp 0) (i 8))
     (declare (type (unsigned-byte 32) pp i))
     (loop while (> i 0) do
-      (setq i (- i 1))
+      (setq i (1- i))
       (setq pp (logxor (logand (ash pp 1) #xFF) (if (>= pp #x80) poly 0)))
       (when (/= (logand (ash b (- i)) 1) 0) (setq pp (logxor pp a))))
     pp))
@@ -258,7 +258,7 @@
     (declare (type (unsigned-byte 64) r) (type (unsigned-byte 32) i))
     (loop while (< i 16) do
       (setq r (logior r (ash (the (unsigned-byte 64) (logand (ash v (- i)) 1)) (* i step))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (the (unsigned-byte 64) r)))
 (defun c6x-gather2 (v)
   "The even bits of V, packed into 16."
@@ -267,7 +267,7 @@
     (declare (type (unsigned-byte 32) r i))
     (loop while (< i 16) do
       (setq r (logior r (ash (logand (ash v (- (* 2 i))) 1) i)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     r))
 
 (defc6x shfl.m (:doc "shfl.M xsrc2, dst (interleave the bits of the two halfwords)")

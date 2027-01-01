@@ -183,7 +183,7 @@
           (return-from rvz-open 0))
         (unless (and
                      (<= #x8000 chunk +rvz-chunk-max+)
-                     (or (= (logand chunk #x1FFFFF) 0) (and rvz (= (logand chunk (- chunk 1)) 0)))
+                     (or (= (logand chunk #x1FFFFF) 0) (and rvz (= (logand chunk (1- chunk)) 0)))
                      (if (= d-type 1) (<= 1 nr 4096) (<= nr 4096))
                      (<= 1 ng 131072)
                      (rvz-reserve chunk)
@@ -239,7 +239,7 @@
     (mem-write 32 (rvz-word i)
                (wrap 32 (logxor (ash (mem-read 32 (rvz-word (- i 17))) 23)
                                 (ash (mem-read 32 (rvz-word (- i 16))) -9)
-                                (mem-read 32 (rvz-word (- i 1)))))))
+                                (mem-read 32 (rvz-word (1- i)))))))
   (let ((pos (logand offset #x7FFF)))
     (declare (type u32 pos))
     (dotimes (i (+ 4 (floor pos 2084))) (rvz-advance))
@@ -249,7 +249,7 @@
       ;; The second byte really starts at bit 18.
       (mem-write 8 (+ dst i) (ldb (byte 8 (case (logand pos 3) (0 24) (1 18) (2 8) (t 0)))
                                    (mem-read 32 (rvz-word (ash pos -2)))))
-      (setq pos (+ pos 1))))
+      (setq pos (1+ pos))))
   nil)
 
 (defun rvz-unpack (src size dst n phase)
@@ -378,8 +378,8 @@
       (let ((h1 (+ (rvz-header (* i 8)) #x280)))
         (declare (type u32 h1))
         (rvz-digest h1 160 (+ (rvz-header 0) #x340 (* i 20)))
-        (dotimes (j 7) (guest-move (+ h1 (* (+ j 1) #x400)) h1 160))))
-    (dotimes (i 63) (guest-move (+ (rvz-header (+ i 1)) #x340) (+ (rvz-header 0) #x340) 160))
+        (dotimes (j 7) (guest-move (+ h1 (* (1+ j) #x400)) h1 160))))
+    (dotimes (i 63) (guest-move (+ (rvz-header (1+ i)) #x340) (+ (rvz-header 0) #x340) 160))
     t))
 
 (defun rvz-fetch-part (h index n-sec part pd sector plain)

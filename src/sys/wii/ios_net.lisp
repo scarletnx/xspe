@@ -89,7 +89,7 @@
   "write synthetic 6-byte Nintendo wireless MAC (00:17:AB:00:00:02) to guest PA"
   (declare (type u32 pa))
   (gc-write8 pa #x00)
-  (gc-write8 (+ pa 1) #x17)
+  (gc-write8 (1+ pa) #x17)
   (gc-write8 (+ pa 2) #xAB)
   (gc-write8 (+ pa 3) #x00)
   (gc-write8 (+ pa 4) #x00)
@@ -125,8 +125,8 @@
            (cond ((= out-cnt 0)
                   +ipc-einval+)
                  ((> out-cnt 1)
-                  (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
-                        (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
+                  (let ((out1-pa (ipc-vec-ptr vec-pa (1+ in-cnt)))
+                        (out1-len (ipc-vec-len vec-pa (1+ in-cnt))))
                     (declare (type u32 out1-pa out1-len))
                     (if (or (= out0-pa 0) (< out0-len 4) (= out1-pa 0) (= out1-len 0))
                         +ipc-einval+
@@ -180,8 +180,8 @@
            (cond ((= out-cnt 0)
                   +ipc-einval+)
                  ((> out-cnt 1)
-                  (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
-                        (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
+                  (let ((out1-pa (ipc-vec-ptr vec-pa (1+ in-cnt)))
+                        (out1-len (ipc-vec-len vec-pa (1+ in-cnt))))
                     (declare (type u32 out1-pa out1-len))
                     (if (or (= out0-pa 0) (< out0-len 4) (= out1-pa 0) (< out1-len 6))
                         +ipc-einval+
@@ -444,7 +444,7 @@
   (declare (type u32 ctx))
   (and (>= ctx 1)
        (<= ctx +ssl-max-ctx+)
-       (/= (aref *ssl-ctx-used* (- ctx 1)) 0)))
+       (/= (aref *ssl-ctx-used* (1- ctx)) 0)))
 
 (defun ssl-write-ret (out0-pa out0-len val)
   "write 32-bit SSL return code VAL into out0 when present and >= 4 bytes"
@@ -485,7 +485,7 @@
                    (when (and (= found 0) (= (aref *ssl-ctx-used* i) 0))
                      (setf (aref *ssl-ctx-used* i) 1
                            (aref *ssl-ctx-opt* i) opt)
-                     (setq found (+ i 1))))
+                     (setq found (1+ i))))
                  (ssl-write-ret res-pa res-len
                                 (if (/= found 0) found +ssl-err-no-free-ctx+))))
               ((#x02 #x03 #x04 #x05)        ; CONNECT, DOHANDSHAKE, READ, WRITE (offline)
@@ -497,8 +497,8 @@
                (let ((ctx (ssl-read-in0-u32 arg-pa arg-len)))
                  (declare (type u32 ctx))
                  (cond ((ssl-ctx-valid-p ctx)
-                        (setf (aref *ssl-ctx-used* (- ctx 1)) 0
-                              (aref *ssl-ctx-opt* (- ctx 1)) 0)
+                        (setf (aref *ssl-ctx-used* (1- ctx)) 0
+                              (aref *ssl-ctx-opt* (1- ctx)) 0)
                         (ssl-write-ret res-pa res-len 0))
                        (t
                         (ssl-write-ret res-pa res-len +ssl-err-id+)))))

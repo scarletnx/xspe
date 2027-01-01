@@ -85,7 +85,7 @@
   "the sockaddr_in at AT (LEN bytes) as the state's call's address -> T; NIL when it is shorter than 16
    bytes or not AF_INET (2)"
   (declare (type u64 at len))
-  (if (or (= at 0) (< len 16) (/= (mem-read 8 (+ at 1)) 2))
+  (if (or (= at 0) (< len 16) (/= (mem-read 8 (1+ at)) 2))
       nil
       (progn (net-addr-v4 (mem-read 32 (+ at 4) :be) (mem-read 16 (+ at 2) :be)) t)))
 
@@ -95,7 +95,7 @@
   (unless (= at 0)
     (guest-zero (wrap 32 at) 16)
     (mem-write 8 at 16)
-    (mem-write 8 (+ at 1) 2)
+    (mem-write 8 (1+ at) 2)
     (mem-write 16 (+ at 2) *net-port* :be)
     (mem-write 32 (+ at 4) (net-v4) :be)
     (unless (= len-at 0) (mem-write 32 len-at 16 :le)))
@@ -108,7 +108,7 @@
     (declare (type (signed-byte 32) fd))
     (if (< fd 0)
         (progn (net-close id) (kerr -24))
-        (progn (setf (aref *fd-host* fd) (+ id 1) (aref *fd-pos* fd) 0 (aref *fd-size* fd) 0
+        (progn (setf (aref *fd-host* fd) (1+ id) (aref *fd-pos* fd) 0 (aref *fd-size* fd) 0
                      (aref *fd-kind* fd) +fd-sock+)
                fd))))
 
@@ -298,7 +298,7 @@
                         (t #x20))))
         (declare (type u64 got))
         (mem-write 16 (+ p 6) got :le)
-        (unless (= got 0) (setq ready (+ ready 1)))))
+        (unless (= got 0) (setq ready (1+ ready)))))
     (cond ((or (> ready 0) (= (wrap 32 timeout) 0) (= (thread-timed-out-p) 1)) (onet-woken) ready)
           ((= (thread-block +wait-net+ 0 (if (logbitp 31 timeout) 0 (* 1000 (wrap 32 timeout)))) 1) 0)
           (t ready))))
@@ -497,9 +497,9 @@
                   (if (not (or (< fd 3) (fd-ok fd)))
                       (setq bad 1)
                       (progn
-                        (when (and (= r 1) (= (fd-ready fd 0) 1)) (setq ro (logior ro (ash 1 b)) n (+ n 1)))
-                        (when (and (= x 1) (= (fd-ready fd 1) 1)) (setq wo (logior wo (ash 1 b)) n (+ n 1)))
-                        (when (and (= e 1) (= (fd-ready fd 2) 1)) (setq eo (logior eo (ash 1 b)) n (+ n 1))))))))))
+                        (when (and (= r 1) (= (fd-ready fd 0) 1)) (setq ro (logior ro (ash 1 b)) n (1+ n)))
+                        (when (and (= x 1) (= (fd-ready fd 1) 1)) (setq wo (logior wo (ash 1 b)) n (1+ n)))
+                        (when (and (= e 1) (= (fd-ready fd 2) 1)) (setq eo (logior eo (ash 1 b)) n (1+ n))))))))))
         (when (= write 1)
           (unless (= rd 0) (mem-write 64 (+ rd (* 8 w)) ro :le))
           (unless (= wr 0) (mem-write 64 (+ wr (* 8 w)) wo :le))
@@ -544,16 +544,16 @@
                (declare (type u64 c))
                (cond ((and (>= c 48) (<= c 57))
                       (when (and (= digits 1) (= val 0)) (setq ok 0))          ; a leading zero
-                      (setq val (+ (* val 10) (- c 48)) digits (+ digits 1))
+                      (setq val (+ (* val 10) (- c 48)) digits (1+ digits))
                       (when (or (> val 255) (> digits 3)) (setq ok 0)))
                      ((or (= c 46) (= c 0))
                       (if (or (= digits 0) (>= parts 4))
                           (setq ok 0)
-                          (setq a (logior (ash a 8) val) parts (+ parts 1) val 0 digits 0))
+                          (setq a (logior (ash a 8) val) parts (1+ parts) val 0 digits 0))
                       (when (= c 0) (setq more 0)))
                      (t (setq ok 0)))
                (when (= ok 0) (setq more 0))
-               (setq i (+ i 1))))
+               (setq i (1+ i))))
     (if (and (= ok 1) (= parts 4))
         (progn (mem-write 32 dst a :be) 1)
         0)))
@@ -567,16 +567,16 @@
     (guest-zero buf 16)
     ;; a leading ':' only as "::"
     (when (= (mem-read 8 src) 58)
-      (if (= (mem-read 8 (+ src 1)) 58) (setq i 1) (setq ok 0 more 0)))
+      (if (= (mem-read 8 (1+ src)) 58) (setq i 1) (setq ok 0 more 0)))
     (setq tok i)
     (loop while (= more 1)
           do (let* ((c (mem-read 8 (+ src i))) (h (hex-digit c)))
                (declare (type u64 c h))
                (cond ((< h 16)
-                      (setq val (logior (ash val 4) h) digits (+ digits 1))
+                      (setq val (logior (ash val 4) h) digits (1+ digits))
                       (when (> digits 4) (setq ok 0)))
                      ((= c 58)
-                      (setq tok (+ i 1))
+                      (setq tok (1+ i))
                       (cond ((= digits 0) (if (>= colonp 0) (setq ok 0) (setq colonp tp)))
                             ((= (mem-read 8 (+ src i 1)) 0) (setq ok 0))
                             ((> (+ tp 2) 16) (setq ok 0))
@@ -593,7 +593,7 @@
                       (setq more 0))
                      (t (setq ok 0)))
                (when (= ok 0) (setq more 0))
-               (setq i (+ i 1))))
+               (setq i (1+ i))))
     ;; "::" stands for the zero groups that make it 16 bytes
     (when (and (= ok 1) (>= colonp 0))
       (if (= tp 16)

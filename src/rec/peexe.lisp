@@ -99,7 +99,7 @@
         (declare (type u8 a b))
         (when (/= a b) (return))
         (when (= a 0) (setq r 1) (return))
-        (setq i (+ i 1))))
+        (setq i (1+ i))))
     r))
 
 (defun pe-rva-to-file (tpl tsize sh-off nsec rva)
@@ -176,7 +176,7 @@
                            (setq match (exe-same-name (+ tpl str-off soff) name-ea))))
                        (setq match (pe-same-short-name at name-ea)))
                    (when (= match 1)
-                     (let ((sva (exe-get 4 (+ tpl sh-off (* 40 (- sec 1)) 12)))
+                     (let ((sva (exe-get 4 (+ tpl sh-off (* 40 (1- sec)) 12)))
                            (val (exe-get 4 (+ at 8))))
                        (declare (type u64 sva val))
                        (return-from pe-find-coff-sym (+ img-base sva val))))))
@@ -214,7 +214,7 @@
     (loop while (< (+ ea i) end)
           do (when (= (mem-read 8 (+ ea i)) 0)
                (return-from pe-mem-cstr-len (wrap 32 i)))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
     #xFFFFFFFF))
 
 (defun pe-str-add (ea len)
@@ -252,7 +252,7 @@
       (setf (aref *pe-dll-off* d) off
             (aref *pe-dll-len* d) len
             (aref *pe-dll-cnt* d) 0)
-      (setq *pe-imp-ndll* (+ d 1))
+      (setq *pe-imp-ndll* (1+ d))
       d)))
 
 (defun pe-imp-record (k dll-idx hint name-ea name-len)
@@ -273,7 +273,7 @@
             (aref *pe-imp-iat-rva* j) 0
             (aref *pe-dll-cnt* dll-idx) (+ (aref *pe-dll-cnt* dll-idx) 1)
             (aref *exe-host* k) 1)
-      (setq *pe-imp-n* (+ j 1))
+      (setq *pe-imp-n* (1+ j))
       1)))
 
 (defun pe-parse-dec (ea n)
@@ -293,7 +293,7 @@
   "1 when 8-byte COFF section name at SH is \".idata$\" followed by ASCII SUB-CH"
   (declare (type u64 sh) (type u8 sub-ch))
   (if (and (= (mem-read 8 sh) 46)       ; .
-           (= (mem-read 8 (+ sh 1)) 105) ; i
+           (= (mem-read 8 (1+ sh)) 105) ; i
            (= (mem-read 8 (+ sh 2)) 100) ; d
            (= (mem-read 8 (+ sh 3)) 97)  ; a
            (= (mem-read 8 (+ sh 4)) 116) ; t
@@ -319,7 +319,7 @@
   (declare (type u64 buf size) (type u16 want-mach) (type u32 nunres))
   ;; Case A: ar archive ("!<arch>\n")
   (when (and (>= size 8)
-             (= (mem-read 8 buf) 33) (= (mem-read 8 (+ buf 1)) 60)
+             (= (mem-read 8 buf) 33) (= (mem-read 8 (1+ buf)) 60)
              (= (mem-read 8 (+ buf 2)) 97) (= (mem-read 8 (+ buf 3)) 114)
              (= (mem-read 8 (+ buf 4)) 99) (= (mem-read 8 (+ buf 5)) 104)
              (= (mem-read 8 (+ buf 6)) 62) (= (mem-read 8 (+ buf 7)) 10))
@@ -334,7 +334,7 @@
                  (when (> (+ pos 60 msize) size) (return))
                  (when (and (>= msize 20)
                             (not (and (= (mem-read 8 hdr) 47)
-                                      (or (= (mem-read 8 (+ hdr 1)) 32) (= (mem-read 8 (+ hdr 1)) 47))))
+                                      (or (= (mem-read 8 (1+ hdr)) 32) (= (mem-read 8 (1+ hdr)) 47))))
                             (= (exe-get 2 body) want-mach))
                    (let ((nsec (exe-get 2 (+ body 2)))
                          (optsz (exe-get 2 (+ body 16))))
@@ -366,7 +366,7 @@
                  (when (> (+ pos 60 msize) size) (return))
                  (when (and (>= msize 20)
                             (not (and (= (mem-read 8 hdr) 47)
-                                      (or (= (mem-read 8 (+ hdr 1)) 32) (= (mem-read 8 (+ hdr 1)) 47)))))
+                                      (or (= (mem-read 8 (1+ hdr)) 32) (= (mem-read 8 (1+ hdr)) 47)))))
                    (cond
                      ;; COFF Short Import Header: sig1=0, sig2=0xFFFF
                      ((and (= (exe-get 2 body) 0) (= (exe-get 2 (+ body 2)) #xFFFF))
@@ -482,7 +482,7 @@
                  (when (= found 0)
                    (when (< nunres +pe-max-imports+)
                      (setf (aref *pe-imp-unres* nunres) k))
-                   (setq nunres (+ nunres 1)))))
+                   (setq nunres (1+ nunres)))))
     (when (and (> nunres 0) (> *pe-imp-nlib* 0))
       (when (> nunres +pe-max-imports+)
         (pe-say "too many imported symbols") (host-newline)
@@ -493,7 +493,7 @@
           (declare (type u32 rem))
           (dotimes (u nunres)
             (when (= (aref *exe-host* (aref *pe-imp-unres* u)) 0)
-              (setq rem (+ rem 1))))
+              (setq rem (1+ rem))))
           (when (= rem 0) (return)))
         (let* ((pn (lib::host-arg (aref *pe-imp-lib-arg* li) ea 4096))
                (h (if (> pn 0) (lib::host-file-open ea (wrap 32 pn)) -1)))
@@ -527,7 +527,7 @@
                              (declare (type u8 c))
                              (when (or (= c 0) (>= i 200)) (return))
                              (host-write-char c)
-                             (setq i (+ i 1)))))
+                             (setq i (1+ i)))))
                    (host-write-string ", which neither the program nor the Windows runtime exports")
                    (host-newline)
                    (setq ok 0)))
@@ -540,14 +540,14 @@
   (let ((f (pe-rva-to-file tpl tsize sh-off nsec imp-rva)) (cnt 0))
     (declare (type u64 f) (type u32 cnt))
     (when (= f 0) (return-from pe-count-old-imports 0))
-    (loop while (and (<= (* 20 (+ cnt 1)) imp-sz) (<= (+ f (* 20 (+ cnt 1))) tsize))
+    (loop while (and (<= (* 20 (1+ cnt)) imp-sz) (<= (+ f (* 20 (1+ cnt))) tsize))
           do (let ((at (+ tpl f (* 20 cnt))))
                (declare (type u64 at))
                (when (and (= (exe-get 4 at) 0) (= (exe-get 4 (+ at 4)) 0)
                           (= (exe-get 4 (+ at 8)) 0) (= (exe-get 4 (+ at 12)) 0)
                           (= (exe-get 4 (+ at 16)) 0))
                  (return))
-               (setq cnt (+ cnt 1))))
+               (setq cnt (1+ cnt))))
     cnt))
 
 (defun pe-imports-run (ea dst emit tpl-imp-ea old-ndesc imp-rva)
@@ -583,7 +583,7 @@
               (elf-put 4 (+ desc 8) 0)
               (elf-put 4 (+ desc 12) dll-rva)
               (elf-put 4 (+ desc 16) d-iat-rva))
-            (dotimes (i (+ dlen 1))
+            (dotimes (i (1+ dlen))
               (mem-write 8 (+ ea dst str-pos i) (aref *pe-imp-str* (+ doff i)))))
           (setq str-pos (elf-align (+ str-pos dlen 1) 2))
           (dotimes (j *pe-imp-n*)
@@ -598,15 +598,15 @@
                   (elf-put 8 (+ ea dst ilt-off (* 8 slot)) hn-rva)
                   (elf-put 8 (+ ea dst iat-off (* 8 slot)) hn-rva)
                   (elf-put 2 (+ ea dst str-pos) (aref *pe-imp-hint* j))
-                  (dotimes (i (+ nlen 1))
+                  (dotimes (i (1+ nlen))
                     (mem-write 8 (+ ea dst str-pos 2 i) (aref *pe-imp-str* (+ noff i)))))
                 (setq str-pos (elf-align (+ str-pos 2 nlen 1) 2)
-                      slot (+ slot 1)))))
+                      slot (1+ slot)))))
           ;; Null terminator for this DLL's ILT and IAT
           (when (= emit 1)
             (elf-put 8 (+ ea dst ilt-off (* 8 slot)) 0)
             (elf-put 8 (+ ea dst iat-off (* 8 slot)) 0))
-          (setq slot (+ slot 1)))))
+          (setq slot (1+ slot)))))
     (elf-align str-pos 8)))
 
 (defun pe-emit-imp-thunks (ea ftext imp-thunk-base text-rva)
@@ -624,7 +624,7 @@
            (let ((disp (wrap 32 (- irva (+ trva 6)))))
              (declare (type u32 disp))
              (mem-write 8 tfile #xFF)
-             (mem-write 8 (+ tfile 1) #x25)
+             (mem-write 8 (1+ tfile) #x25)
              (elf-put 4 (+ tfile 2) disp)
              (mem-write 8 (+ tfile 6) #x90)
              (mem-write 8 (+ tfile 7) #x90)))
@@ -669,7 +669,7 @@
                     (return-from pe-plan-a64-veneers #xFFFFFFFF))
                   (setf (aref *pe-ven-sym* nven) sym
                         (aref *pe-ven-va* nven) (aref *exe-host* sym))
-                  (setq nven (+ nven 1)))))))))
+                  (setq nven (1+ nven)))))))))
     nven))
 
 (defun pe-apply-basereloc (tpl tsize sh-off nsec ea min-raw hdr-shift rel-ea rel-sz slide)
@@ -738,7 +738,7 @@
                  `(when (> blk-cnt 0)
                     (when (logbitp 0 blk-cnt)
                       (when (= emit 1) (elf-put 2 (+ ea dst pos) 0))
-                      (setq pos (+ pos 2) blk-cnt (+ blk-cnt 1)))
+                      (setq pos (+ pos 2) blk-cnt (1+ blk-cnt)))
                     (when (= emit 1)
                       (elf-put 4 (+ ea dst blk-start) cur-page)
                       (elf-put 4 (+ ea dst blk-start 4) (+ 8 (* 2 blk-cnt))))
@@ -754,7 +754,7 @@
                         (setq blk-start pos pos (+ pos 8) cur-page ,pg blk-cnt 0))
                       (when (= emit 1)
                         (elf-put 2 (+ ea dst pos) (logior +pe-rel-based-dir64+ ,off)))
-                      (setq pos (+ pos 2) blk-cnt (+ blk-cnt 1))))))
+                      (setq pos (+ pos 2) blk-cnt (1+ blk-cnt))))))
       ;; 6 pointers in cbc_aot_link (+8 .. +48)
       (loop for i from 1 to 6 do (add-rva (+ link-rva (* 8 i))))
       ;; 64-bit absolute relocations in .aottxt and .aotdat
@@ -773,7 +773,7 @@
 (defun pe-sec-hdr (ea c0 c1 c2 c3 c4 c5 c6 c7 vsize vaddr rsize roff flags)
   "write one 40-byte PE IMAGE_SECTION_HEADER at EA"
   (declare (type u64 ea vsize vaddr rsize roff) (type u8 c0 c1 c2 c3 c4 c5 c6 c7) (type u32 flags))
-  (mem-write 8 ea c0) (mem-write 8 (+ ea 1) c1) (mem-write 8 (+ ea 2) c2) (mem-write 8 (+ ea 3) c3)
+  (mem-write 8 ea c0) (mem-write 8 (1+ ea) c1) (mem-write 8 (+ ea 2) c2) (mem-write 8 (+ ea 3) c3)
   (mem-write 8 (+ ea 4) c4) (mem-write 8 (+ ea 5) c5) (mem-write 8 (+ ea 6) c6) (mem-write 8 (+ ea 7) c7)
   (elf-put 4 (+ ea 8) vsize)
   (elf-put 4 (+ ea 12) vaddr)
@@ -844,8 +844,8 @@
           (declare (type u64 old-img-base sec-align file-align old-img-sz old-hdr-sz exp-rva exp-sz
                          old-imp-rva old-imp-sz old-rel-rva old-rel-sz)
                    (type u32 ndirs) (type u16 dll-chars) (type u8 has-dynbase can-slide))
-          (when (or (= sec-align 0) (/= (logand sec-align (- sec-align 1)) 0)
-                    (= file-align 0) (/= (logand file-align (- file-align 1)) 0)
+          (when (or (= sec-align 0) (/= (logand sec-align (1- sec-align)) 0)
+                    (= file-align 0) (/= (logand file-align (1- file-align)) 0)
                     (< sec-align file-align))
             (pe-say "the runtime has invalid SectionAlignment or FileAlignment") (host-newline)
             (return-from pe-exec-write 0))

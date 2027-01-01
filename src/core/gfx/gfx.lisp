@@ -1044,7 +1044,7 @@
        (case topology
          ,@(loop for r in *gfx-rewrites*
                  when (> (third r) 0) collect `(,(first r) (* ,(length (fourth r)) (floor count ,(third r))))
-                 when (fifth r) collect `(,(first r) (if (< count 2) count (+ count 1))))
+                 when (fifth r) collect `(,(first r) (if (< count 2) count (1+ count))))
          (otherwise count)))
      (defun gfx-rewrite-source (topology h count)
        "the position, among the draw's COUNT vertices, of element H of the list it is drawn over"
@@ -1225,7 +1225,7 @@
       (return-from gfx-tex-dims-valid-p nil))
     (dotimes (i 32)
       (when (<= cur 1) (return))
-      (setq cur (ash cur -1) lim (+ lim 1)))
+      (setq cur (ash cur -1) lim (1+ lim)))
     (<= em (min lim max-levels))))
 
 (defun gfx-clamp-scissor (dst src idx pw ph)
@@ -1310,7 +1310,7 @@
 (defun gfx-align-up-span (row-bytes rows &optional (align 256))
   "Byte span of ROWS rows with each row aligned up to ALIGN (power of two, default 256)."
   (declare (type u64 row-bytes rows) (type u32 align))
-  (let ((mask (wrap 64 (- align 1))))
+  (let ((mask (wrap 64 (1- align))))
     (declare (type u64 mask))
     (* (wrap 64 (logand (+ row-bytes mask) (lognot mask))) rows)))
 
@@ -1378,7 +1378,7 @@
   (let ((mx (max w h (if is-cube 1 d)))
         (lim 1))
     (declare (type u32 mx lim))
-    (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
+    (loop while (> mx 1) do (setq mx (ash mx -1) lim (1+ lim)))
     (min (max 1 levels) lim)))
 
 (defun gfx-bl-level-bh (rows bh)
@@ -1387,7 +1387,7 @@
   (let ((gy (ash (+ rows 7) -3))
         (lbh bh))
     (declare (type u32 gy lbh))
-    (loop while (and (> lbh 0) (<= gy (ash 1 (- lbh 1)))) do (setq lbh (- lbh 1)))
+    (loop while (and (> lbh 0) (<= gy (ash 1 (1- lbh)))) do (setq lbh (1- lbh)))
     lbh))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -1405,7 +1405,7 @@
     (declare (type u32 end))
     (dotimes (s (max 1 (min 16 (gfx-ref g tev-stage count))))
       (when (/= (gfx-ref g tev-stage s indirect) 0)
-        (setq end (+ +gx-ind-base+ (* (+ s 1) +gx-ind-stride+)))))
+        (setq end (+ +gx-ind-base+ (* (1+ s) +gx-ind-stride+)))))
     end))
 
 (defconstant +gfx-fnv-offset+ #xCBF29CE484222325 "64-bit FNV-1a offset basis.")
@@ -1548,7 +1548,7 @@
     (declare (type u32 raw active))
     (dotimes (c raw active)
       (when (/= (gfx-ref g color-target c format) 0)
-        (setq active (+ c 1))))))
+        (setq active (1+ c))))))
 
 (defun gfx-effective-logic-op-enable (g)
   "Return 1 when G enables a non-COPY logic operation, else 0 (COPY is a no-op)."
@@ -1637,7 +1637,7 @@
           (let* ((slot (gfx-ref g vertex-attribute i binding))
                  (rate (gfx-ref g vertex-binding slot input-rate)))
             (declare (type u32 slot rate))
-            (mix (logior (the u64 (+ i 1))
+            (mix (logior (the u64 (1+ i))
                          (ash (the u64 (logand slot #x1F)) 5)
                          (ash (the u64 (logand rate #x3)) 10)
                          (ash (the u64 (logand (gfx-ref g vertex-attribute i offset) #xFFFF)) 12)
@@ -1651,20 +1651,20 @@
   (declare (type u32 d bd level))
   (let ((ld (max 1 (ash d (- level)))) (lbd bd))
     (declare (type u32 ld lbd))
-    (loop while (and (> lbd 0) (<= ld (ash 1 (- lbd 1)))) do (setq lbd (- lbd 1)))
+    (loop while (and (> lbd 0) (<= ld (ash 1 (1- lbd)))) do (setq lbd (1- lbd)))
     lbd))
 
 (defun gfx-align-up-u32 (val align)
   "Align 32-bit unsigned VAL up to power-of-two ALIGN."
   (declare (type u32 val align))
-  (let ((mask (wrap 32 (- align 1))))
+  (let ((mask (wrap 32 (1- align))))
     (declare (type u32 mask))
     (logand (wrap 32 (+ val mask)) (lognot mask))))
 
 (defun gfx-align-up-u64 (val align)
   "Align 64-bit unsigned VAL up to power-of-two ALIGN."
   (declare (type u64 val) (type u32 align))
-  (let ((mask (wrap 64 (- align 1))))
+  (let ((mask (wrap 64 (1- align))))
     (declare (type u64 mask))
     (logand (wrap 64 (+ val mask)) (lognot mask))))
 
@@ -1789,7 +1789,7 @@
   (if (= (gfx-ref gfx alpha-test enable) 1)
       (let ((c (logand (gfx-ref gfx alpha-test compare) 7)))
         (declare (type u8 c))
-        (if (< c 7) (+ c 1) 0))
+        (if (< c 7) (1+ c) 0))
       0))
 
 (defun gfx-corner-share (n size)
@@ -1806,7 +1806,7 @@
          (edge (float (/ centre dsize) 1.0))
          (bits (f32-bits edge)))
     (declare (type double-float centre dsize) (type single-float edge) (type u32 bits))
-    (if (< (* (float (bits-f32 bits) 1d0) dsize) centre) (+ bits 1) bits)))
+    (if (< (* (float (bits-f32 bits) 1d0) dsize) centre) (1+ bits) bits)))
 
 (declaim (inline gfx-pass-right gfx-pass-bottom))
 (defun gfx-pass-right (g)
@@ -1924,7 +1924,7 @@
        (or (not tiled-p) (/= dec-kind 0)
            (<= (+ 80 size lin-bytes) window))
        (or (= dec-kind 0)
-           (<= (+ (if tiled-p size lin-bytes) (* 256 (+ d 1))
+           (<= (+ (if tiled-p size lin-bytes) (* 256 (1+ d))
                   (* 4 (logand (+ (floor (+ lin-bytes 3) 4) 3) (lognot 3))) dec-bytes)
                window))))
 
@@ -2013,7 +2013,7 @@
             sig))
     (setq sig (nreverse sig))
     (let ((out nil) (lo nil))
-      (dotimes (b (+ width 1) (nreverse out))
+      (dotimes (b (1+ width) (nreverse out))
         (let ((s (and (< b width) (nth b sig))))
           (when (and lo (or (= b width) (not (equal s (nth lo sig)))))
             (push (cons lo (- b lo)) out)
@@ -2029,13 +2029,13 @@
     (flet ((at (x) (gfx-place-get (funcall probe (dpb x bs v)) place))
            (num (x) (and (numberp x) (or (not (floatp x)) (= x x)))))
       (when (num target)
-        (dolist (range (list (cons 0 (- half 1)) (cons half (- (ash 1 (cdr f)) 1))))
+        (dolist (range (list (cons 0 (1- half)) (cons half (- (ash 1 (cdr f)) 1))))
           (let* ((lo (car range)) (hi (cdr range)) (a (at lo)) (m (at (floor (+ lo hi) 2))))
             (when (and (num a) (num m) (/= a m))
               (let ((up (< a m)))
                 (loop while (< lo hi)
                       do (let* ((mid (floor (+ lo hi) 2)) (x (at mid)))
-                           (if (and (num x) (if up (< x target) (> x target))) (setq lo (+ mid 1)) (setq hi mid))))
+                           (if (and (num x) (if up (< x target) (> x target))) (setq lo (1+ mid)) (setq hi mid))))
                 (when (gfx-same (at lo) target) (return-from gfx-solve-monotone (dpb lo bs v)))))))))
     nil))
 
@@ -2066,7 +2066,7 @@
           ((= (length free) 1)
            (let* ((f (first free)) (bs (byte (cdr f) (car f))) (p (ash 1 (- (cdr f) 1)))
                   (g0 (gfx-place-get (funcall probe (dpb p bs v)) place))
-                  (g1 (gfx-place-get (funcall probe (dpb (+ p 1) bs v)) place))
+                  (g1 (gfx-place-get (funcall probe (dpb (1+ p) bs v)) place))
                   (a (and (integerp g0) (integerp g1) (- g1 g0))))
              (when (and (integerp target) a (/= a 0) (= (mod (- target g0) a) 0))
                (let ((x (+ p (/ (- target g0) a))))
@@ -2626,7 +2626,7 @@ Returns the number of packed items."
         (declare (type (unsigned-byte 32) mid))
         (if (> (aref (grs-end s) mid) a)
             (setq hi mid)
-            (setq lo (+ mid 1)))))
+            (setq lo (1+ mid)))))
     lo))
 
 (defun gfx-ranges-has (s a)
@@ -2657,11 +2657,11 @@ Returns the number of packed items."
   "[BASE, END) joins the set -> 1, or 0 where the set is full and the range meets none of it"
   (declare (type gfx-ranges s) (type (unsigned-byte 64) base end))
   (when (<= end base) (return-from gfx-ranges-add 1))
-  (let* ((i (gfx-ranges-past s (if (= base 0) 0 (- base 1)))) (j i) (lo base) (hi end))
+  (let* ((i (gfx-ranges-past s (if (= base 0) 0 (1- base)))) (j i) (lo base) (hi end))
     (declare (type (unsigned-byte 32) i j) (type (unsigned-byte 64) lo hi))
     ;; those that meet or touch the new one become one with it
     (loop while (and (< j (grs-n s)) (<= (aref (grs-base s) j) end)) do
-      (setq lo (min lo (aref (grs-base s) j)) hi (max hi (aref (grs-end s) j)) j (+ j 1)))
+      (setq lo (min lo (aref (grs-base s) j)) hi (max hi (aref (grs-end s) j)) j (1+ j)))
     (when (and (= i j) (= (grs-n s) +gfx-ranges-max+)) (return-from gfx-ranges-add 0))
     (gfx-ranges-replace s i j 1)
     (setf (aref (grs-base s) i) lo (aref (grs-end s) i) hi))
@@ -2674,9 +2674,9 @@ Returns the number of packed items."
   (when (<= end base) (return-from gfx-ranges-remove 1))
   (let* ((i (gfx-ranges-past s base)) (j i) (ok 1))
     (declare (type (unsigned-byte 32) i j) (type (unsigned-byte 8) ok))
-    (loop while (and (< j (grs-n s)) (< (aref (grs-base s) j) end)) do (setq j (+ j 1)))
+    (loop while (and (< j (grs-n s)) (< (aref (grs-base s) j) end)) do (setq j (1+ j)))
     (when (< i j)
-      (let* ((left (aref (grs-base s) i)) (right (aref (grs-end s) (- j 1)))
+      (let* ((left (aref (grs-base s) i)) (right (aref (grs-end s) (1- j)))
              (before (< left base)) (after (> right end))
              (k (+ (if before 1 0) (if after 1 0))))
         (declare (type (unsigned-byte 64) left right) (type boolean before after) (type (unsigned-byte 32) k))

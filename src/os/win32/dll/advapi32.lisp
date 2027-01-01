@@ -128,7 +128,7 @@
       0
       (let ((n 0))
         (declare (type u32 n))
-        (loop while (and (< n 4096) (/= (mem-read 16 (+ ptr (* 2 n)) :le) 0)) do (setq n (+ n 1)))
+        (loop while (and (< n 4096) (/= (mem-read 16 (+ ptr (* 2 n)) :le) 0)) do (setq n (1+ n)))
         n)))
 
 (defun adv-alen (ptr)
@@ -138,7 +138,7 @@
       0
       (let ((n 0))
         (declare (type u32 n))
-        (loop while (and (< n 4096) (/= (mem-read 8 (+ ptr n)) 0)) do (setq n (+ n 1)))
+        (loop while (and (< n 4096) (/= (mem-read 8 (+ ptr n)) 0)) do (setq n (1+ n)))
         n)))
 
 (defun adv-ansi-to-wide-buf (src dst max-units)
@@ -150,7 +150,7 @@
         (declare (type u32 n))
         (loop while (and (< n max-units) (/= (mem-read 8 (+ src n)) 0))
               do (mem-write 16 (+ dst (* 2 n)) (mem-read 8 (+ src n)) :le)
-                 (setq n (+ n 1)))
+                 (setq n (1+ n)))
         n)))
 
 (defun adv-gen-random (dst len)
@@ -163,7 +163,7 @@
                (declare (type u64 v) (type u32 k))
                (loop while (and (< k 8) (< i len))
                      do (mem-write 8 (+ dst i) (logand (ash v (- (* 8 k))) #xFF))
-                        (setq k (+ k 1) i (+ i 1))))))
+                        (setq k (1+ k) i (1+ i))))))
   nil)
 
 ;;; ---- registry helpers (wired directly to nt/reg.lisp) -------------------------------------------
@@ -370,7 +370,7 @@
           (if (and (= wide 0) (= (adv-reg-string-type-p type) 1) (/= data 0))
               (let* ((n (min cb 4094))
                      (need-nul (if (and (or (= type 1) (= type 2))
-                                        (or (= n 0) (/= (mem-read 8 (+ data (- n 1))) 0)))
+                                        (or (= n 0) (/= (mem-read 8 (+ data (1- n))) 0)))
                                    1 0))
                      (tot (* 2 (+ n need-nul))))
                 (declare (type u32 n need-nul tot))
@@ -426,7 +426,7 @@
     (loop while (and (< guard 256) (>= (reg-nth-child k 0) 0) (/= (reg-nth-child k 0) prev)) do
       (let ((c (reg-nth-child k 0)))
         (declare (type (signed-byte 32) c))
-        (setq prev c guard (+ guard 1))
+        (setq prev c guard (1+ guard))
         (adv-reg-delete-tree-idx c))))
   (let ((h (obj-new +adv-obj-key+ (wrap 32 k) #xF003F)))
     (declare (type u64 h))
@@ -532,11 +532,11 @@
         (declare (type u32 p))
         (setf (aref *adv-md5-m* i)
               (logior (aref *adv-hash-buf* p)
-                      (ash (aref *adv-hash-buf* (+ p 1)) 8)
+                      (ash (aref *adv-hash-buf* (1+ p)) 8)
                       (ash (aref *adv-hash-buf* (+ p 2)) 16)
                       (ash (aref *adv-hash-buf* (+ p 3)) 24)))))
     (let ((a (aref *adv-hash-st* soff))
-          (b (aref *adv-hash-st* (+ soff 1)))
+          (b (aref *adv-hash-st* (1+ soff)))
           (c (aref *adv-hash-st* (+ soff 2)))
           (d (aref *adv-hash-st* (+ soff 3))))
       (declare (type u32 a b c d))
@@ -558,7 +558,7 @@
                                               (aref *adv-md5-s* i))))
                   a tmp))))
       (setf (aref *adv-hash-st* soff) (wrap 32 (+ (aref *adv-hash-st* soff) a))
-            (aref *adv-hash-st* (+ soff 1)) (wrap 32 (+ (aref *adv-hash-st* (+ soff 1)) b))
+            (aref *adv-hash-st* (1+ soff)) (wrap 32 (+ (aref *adv-hash-st* (1+ soff)) b))
             (aref *adv-hash-st* (+ soff 2)) (wrap 32 (+ (aref *adv-hash-st* (+ soff 2)) c))
             (aref *adv-hash-st* (+ soff 3)) (wrap 32 (+ (aref *adv-hash-st* (+ soff 3)) d)))))
   nil)
@@ -569,7 +569,7 @@
   (let ((soff (* slot 8)) (boff (* slot 64)) (top *stage-top*) (st (stage-alloc 128)))
     (declare (type u32 soff boff top st))
     (lib:sha1-start)
-    (lib:sha1-set-state (aref *adv-hash-st* soff) (aref *adv-hash-st* (+ soff 1))
+    (lib:sha1-set-state (aref *adv-hash-st* soff) (aref *adv-hash-st* (1+ soff))
                         (aref *adv-hash-st* (+ soff 2)) (aref *adv-hash-st* (+ soff 3))
                         (aref *adv-hash-st* (+ soff 4)) 0)
     (dotimes (i 64) (lib:sha1-byte (aref *adv-hash-buf* (+ boff i))))
@@ -603,10 +603,10 @@
           (aref *adv-hash-fill* slot) 0
           (aref *adv-hash-total* slot) 0)
     (cond ((= alg #x8003)
-           (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (+ soff 1)) #xEFCDAB89
+           (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (1+ soff)) #xEFCDAB89
                  (aref *adv-hash-st* (+ soff 2)) #x98BADCFE (aref *adv-hash-st* (+ soff 3)) #x10325476))
           ((= alg #x8004)
-           (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (+ soff 1)) #xEFCDAB89
+           (setf (aref *adv-hash-st* soff) #x67452301 (aref *adv-hash-st* (1+ soff)) #xEFCDAB89
                  (aref *adv-hash-st* (+ soff 2)) #x98BADCFE (aref *adv-hash-st* (+ soff 3)) #x10325476
                  (aref *adv-hash-st* (+ soff 4)) #xC3D2E1F0))
           ((= alg #x800C)
@@ -620,7 +620,7 @@
   (let ((fill (aref *adv-hash-fill* slot)))
     (declare (type u32 fill))
     (setf (aref *adv-hash-buf* (+ (* slot 64) fill)) b)
-    (setq fill (+ fill 1))
+    (setq fill (1+ fill))
     (setf (aref *adv-hash-fill* slot) fill
           (aref *adv-hash-total* slot) (+ (aref *adv-hash-total* slot) 1))
     (when (= fill 64)
@@ -871,7 +871,7 @@
                    (progn (adv-set-last-error +adv-err-not-enough-memory+) 0)
                    (progn
                      (mem-write 8 p 1)
-                     (mem-write 8 (+ p 1) n)
+                     (mem-write 8 (1+ p) n)
                      (dotimes (i 6) (mem-write 8 (+ p 2 i) (mem-read 8 (+ ptr1 i))))
                      (when (>= n 1) (put-u32 (+ p 8) (wrap 32 long3)))
                      (when (>= n 2) (put-u32 (+ p 12) (wrap 32 long4)))

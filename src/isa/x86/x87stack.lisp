@@ -271,7 +271,7 @@
                                     (32 (x87-to-f32 (%state-fcw cpu) x))
                                     (64 (x87-to-f64 (%state-fcw cpu) x))
                                     (t x)))
-                      (t (x87-to-int w (- kind 1) (%state-fcw cpu) x))))
+                      (t (x87-to-int w (1- kind) (%state-fcw cpu) x))))
              (f0 (if empty +x87-underflow+ (x87-flags r)))
              ;; FST m32fp or m64fp of a value that overflows, or is tiny, with OE or UE unmasked stores
              ;; nothing and reports that exception alone ([SDM] Vol. 1, 8.5.4, 8.5.5 *(unverified)*; the host's x87)
@@ -286,7 +286,7 @@
                     (case kind
                       (0 (case w (32 +x87-indefinite32+) (64 +x87-indefinite64+) (t +x87-indefinite+)))
                       (3 +x87-bcd-indefinite+)
-                      (t (ash 1 (- w 1))))
+                      (t (ash 1 (1- w))))
                     (x87-val r))))
         (unless (or (x87-blocks-p cpu f) (and (= kind 0) (/= f f0)))
           (case w

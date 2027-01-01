@@ -52,7 +52,7 @@
     (loop while (>= i 2)
           do (let ((z (logxor (aref *key1* i) x)))
                (setq x (logxor (key1-f z) y) y z))
-             (setq i (- i 1)))
+             (setq i (1- i)))
     (setq *k1-x* (logxor x (aref *key1* 1)) *k1-y* (logxor y (aref *key1* 0))))
   nil)
 
@@ -74,7 +74,7 @@
     (declare (type u32 i))
     (loop while (< i +key1-words+)
           do (key1-encrypt)
-             (setf (aref *key1* i) *k1-y* (aref *key1* (+ i 1)) *k1-x*)
+             (setf (aref *key1* i) *k1-y* (aref *key1* (1+ i)) *k1-x*)
              (setq i (+ i 2))))
   nil)
 

@@ -146,7 +146,7 @@
   (declare (type u32 at v))
   (let ((n 1) (top 10))
     (declare (type u32 n) (type u64 top))
-    (loop while (>= v top) do (setq n (+ n 1) top (* top 10)))
+    (loop while (>= v top) do (setq n (1+ n) top (* top 10)))
     (let ((x v))
       (declare (type u32 x))
       (dotimes (i n) (mem-write 8 (+ at (- n 1 i)) (+ 48 (mod x 10))) (setq x (floor x 10))))
@@ -291,7 +291,7 @@
              (setf (aref *titles-hi* s) hi (aref *titles-lo* s) lo (aref *titles-folder* s) version (aref *titles-path-len* s) n)
              (setq *title-slot* +title-none+)
              (if (= (title-take s) 1)
-                 (progn (setf (aref *titles-version* s) (mem-read 16 (+ *title-tmd* #x1DC))) (setq *titles-n* (+ s 1)))
+                 (progn (setf (aref *titles-version* s) (mem-read 16 (+ *title-tmd* #x1DC))) (setq *titles-n* (1+ s)))
                  (setq *title-slot* +title-none+)))))
   nil)
 
@@ -310,7 +310,7 @@
       (when (= ea 0) (say 0 "wii: titles: no room for them in the kit's memory: none is read") (return-from titles-open 0))
       (setq *titles-paths* ea *title-tmd* (+ ea (* +titles-max+ +title-path+)) *title-tik* (+ *title-tmd* +title-tmd-max+)
             *title-work* (+ *title-tik* +title-tmd-max+) *titles-sums* (+ *title-work* +title-work+ 4096))))
-  (loop while (and (> len 1) (= (mem-read 8 (+ path (- len 1))) 47)) do (setq len (- len 1)))
+  (loop while (and (> len 1) (= (mem-read 8 (+ path (1- len))) 47)) do (setq len (1- len)))
   (let ((name (+ *title-work* 4096)) (dir (+ *title-work* +title-work+)) (i 0) (e 0))
     (declare (type u32 name dir i) (type s32 e))
     (loop
@@ -332,10 +332,10 @@
                     (when (and (/= v +title-none+) (or (= best +title-none+) (> v best)))
                       (setq best v best-len (wrap 32 (- f #x10000)))
                       (dotimes (k best-len) (mem-write 8 (+ dir 3800 k) (mem-read 8 (+ name k)))))))
-                (setq j (+ j 1)))
+                (setq j (1+ j)))
               (when (/= best +title-none+) (setq n (+ n (title-put (+ dir n) "/" ((+ dir 3800) best-len)))))
               (title-add dir n hi lo best)))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (say 1 "wii: titles: " (udec *titles-n*) " in " (text path len)))
   *titles-n*)
 
@@ -501,7 +501,7 @@
                   (setq *title-shared-n* n)
                   (return-from title-shared +title-none+))
                 (dotimes (b 5) (mem-write 32 (+ seen (* 20 n) (* 4 b)) (mem-read 32 (+ sum (* 4 b)))))
-                (setq n (+ n 1))))))))
+                (setq n (1+ n))))))))
     (setq *title-shared-n* n)
     +title-none+))
 

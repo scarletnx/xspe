@@ -156,9 +156,9 @@
            (say 0 "s390: DASD " (hex addr 4) ": the address is taken") 0)
           (t
            (dev.storage.ckd:ckd-set-devnum u addr)
-           (dev.storage.ckd:ckd-set-overlay u (ash (+ u 1) +overlay-span-bits+))
+           (dev.storage.ckd:ckd-set-overlay u (ash (1+ u) +overlay-span-bits+))
            (dev.storage.ckd:ckd-store u u p n rw)
-           (setq *dasd-count* (+ u 1))
+           (setq *dasd-count* (1+ u))
            (say 1 "s390: DASD " (hex addr 4) " " (hex (dev.storage.ckd:ckd-devtype u) 4) " "
                 (udec (dev.storage.ckd:ckd-cyls u)) " cylinders")
            1))))

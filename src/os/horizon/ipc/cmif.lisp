@@ -384,7 +384,7 @@
   (if (or (/= *rq-domain* rq-domain-message) (>= i *rq-nin-obj*))
       0
       (let ((o (dom-get (- (aref *ses-dom* *rq-ses*) 1) (aref *rq-in-obj* i))))
-        (if (= o obj-max) 0 (progn (obj-ref o) (+ o 1))))))
+        (if (= o obj-max) 0 (progn (obj-ref o) (1+ o))))))
 
 ;;; ---- a command's checks and its answers when no body serves it -------------------------------
 
@@ -443,7 +443,7 @@
     (declare (type (unsigned-byte 32) o))
     (if (= o obj-max)
         (progn (ipc-say 1 "ipc: no object is free for a stand-in, none given") 0)
-        (+ o 1))))
+        (1+ o))))
 
 (defun ipc-stand-in-handle ()
   "a handle that an @unserved command gives: an event that no one signals
@@ -484,7 +484,7 @@
       (setq *rq-domain* rq-domain-message)      ; refused or not, the reply is a domain one
       (if (< avail 16)
           (setq *rq-header-rc* rc-sf-invalid-header-size stop t)
-          (let ((nobj (wr8 (+ d 1))) (kind (wr8 d)))
+          (let ((nobj (wr8 (1+ d))) (kind (wr8 d)))
             (declare (type (unsigned-byte 32) nobj kind))
             (setq payload (logior (wr8 (+ d 2)) (ash (wr8 (+ d 3)) 8))
                   *rq-dom-obj* (wr32 (+ d 4)) *rq-token* (wr32 (+ d 12)))
@@ -530,19 +530,19 @@
                (if (= n dom-max)
                    (progn (ipc-say 1 "ipc: all " (udec dom-max) " domains are in use: OutOfDomains")
                           (setq r rc-hipc-out-of-domains))
-                   (setf (aref *ses-dom* s) (+ n 1)))))
+                   (setf (aref *ses-dom* s) (1+ n)))))
            (when (= r rc-ok) (out32 1))                 ; the session's object is the domain's first
            r))
       (1 (if (= dom 0)
              rc-hipc-target-not-domain
-             (let ((x (dom-get (- dom 1) (raw-read 0 4))))
+             (let ((x (dom-get (1- dom) (raw-read 0 4))))
                (if (= x obj-max)
                    rc-hipc-object-not-found
                    (progn (obj-ref x)
                           (let ((h (session-new x)))
                             (if (= h 0) rc-out-of-handles (progn (out-move-h h) rc-ok))))))))
       ((2 4) (obj-ref o)
-       (when (> dom 0) (setf (aref *dom-refs* (- dom 1)) (+ (aref *dom-refs* (- dom 1)) 1)))
+       (when (> dom 0) (setf (aref *dom-refs* (1- dom)) (+ (aref *dom-refs* (1- dom)) 1)))
        (let ((h (session-make o dom)))
          (if (= h 0) rc-out-of-handles (progn (out-move-h h) rc-ok))))
       (3 (out32 (iface-ptrbuf (aref *obj-iface* o))) rc-ok)

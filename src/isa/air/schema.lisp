@@ -403,8 +403,8 @@
       (flet ((code (class name)
                (let ((s (find-symbol (string-upcase (format nil "+~A-~A+" class name)) :isa.air)))
                  (and s (symbol-value s)))))
-        (cond ((and dot (string= (subseq op 0 dot) "icmp")) (values (code "icmp" (subseq op (+ dot 1))) :icmp))
-              ((and dot (string= (subseq op 0 dot) "fcmp")) (values (code "fcmp" (subseq op (+ dot 1))) :fcmp))
+        (cond ((and dot (string= (subseq op 0 dot) "icmp")) (values (code "icmp" (subseq op (1+ dot))) :icmp))
+              ((and dot (string= (subseq op 0 dot) "fcmp")) (values (code "fcmp" (subseq op (1+ dot))) :fcmp))
               ;; a float operation has the integer one's code, the signed one of a division
               (float (values (code "binop" float) :fop))
               ((code "binop" op) (values (code "binop" op) :binop))

@@ -307,7 +307,7 @@
            (mem-write 32 (+ surface 8) height :le) (mem-write 32 (+ surface 12) stride :le)
            (mem-write 32 (+ surface 16) data :le) (mem-write 32 (+ surface 20) format :le)
            (mem-write 32 (+ surface 24) type :le) (mem-write 32 (+ surface 28) size :le)
-           (mem-write 32 (+ surface 40) (logior (- width 1) (ash (- height 1) 16)) :le)
+           (mem-write 32 (+ surface 40) (logior (1- width) (ash (1- height) 16)) :le)
            0)))
 (defvhle "sceGxmColorSurfaceInitDisabled" :ret :u32 :args ((surface :addr))
   (if (= surface 0) +gxm-invalid-pointer+ (progn (guest-zero surface 48) 0)))
@@ -374,8 +374,8 @@
           ((= i +gxm-targets+) +gxm-invalid-pointer+)
           (t
            (let* ((w (aref *gxm-target-w* i)) (h (aref *gxm-target-h* i))
-                  (x1 (if (= valid-region 0) (- w 1) (mem-read 32 valid-region :le)))
-                  (y1 (if (= valid-region 0) (- h 1) (mem-read 32 (+ valid-region 4) :le))))
+                  (x1 (if (= valid-region 0) (1- w) (mem-read 32 valid-region :le)))
+                  (y1 (if (= valid-region 0) (1- h) (mem-read 32 (+ valid-region 4) :le))))
              (declare (type u32 w h x1 y1))
              (setf (sgx-target-width g) w (sgx-target-height g) h (sgx-target-msaa g) (aref *gxm-target-msaa* i)
                    (sgx-color-data g) (if (= color 0) 0 (mem-read 32 (+ color 16) :le))
@@ -845,12 +845,12 @@
   (cond ((= address 0) +gxm-invalid-pointer+)
         ((or (= width 0) (= height 0) (> width 4096) (> height 4096) (> levels 16)) +gxm-invalid-value+)
         (t
-         (let* ((lv (min 15 (if (= levels 0) 0 (- levels 1))))
+         (let* ((lv (min 15 (if (= levels 0) 0 (1- levels))))
                 (w0 (logior (ash lv 17) (ash (ldb (byte 1 31) format) 31) (ash 31 21) (ash 2 6) (ash 2 3)))
                 (pow2 (or (= type +tex-swizzled+) (= type +tex-cube+)))
                 (w1 (logior (if pow2
                                 (logior (isa.gxm::gxm-log2 height) (ash (isa.gxm::gxm-log2 width) 16))
-                                (logior (- height 1) (ash (- width 1) 12)))
+                                (logior (1- height) (ash (1- width) 12)))
                             (ash (ldb (byte 5 24) format) 24) (ash type 29)))
                 (w3 (logior (ash (ldb (byte 3 12) format) 28) #x80000000)))
            (declare (type u32 lv w0 w1 w3))
@@ -865,7 +865,7 @@
 (defvhle "sceGxmTextureInitTiled" :ret :u32 :args ((address :u32) (data :u32) (format :u32) (width :u32) (height :u32) (levels :u32))
   (gxm-texture-init address data format width height levels +tex-tiled+))
 (defvhle "sceGxmTextureInitCube" :ret :u32 :args ((address :u32) (data :u32) (format :u32) (width :u32) (height :u32) (levels :u32))
-  (if (or (/= (logand width (- width 1)) 0) (/= (logand height (- height 1)) 0))
+  (if (or (/= (logand width (1- width)) 0) (/= (logand height (1- height)) 0))
       +gxm-invalid-alignment+
       (gxm-texture-init address data format width height levels +tex-cube+)))
 ;; one level of rows STRIDE bytes apart: the stride in words less one where the mip filter, min filter,
@@ -911,15 +911,15 @@
   ("sceGxmTextureSetWidth" (size)
    (cond ((or (= size 0) (> size 4096)) +gxm-invalid-value+)
          ((= (gxm-tex-pow2-p w1) 1)
-          (if (/= (logand size (- size 1)) 0) +gxm-invalid-value+
+          (if (/= (logand size (1- size)) 0) +gxm-invalid-value+
               (progn (setq w1 (logior (logand w1 (lognot #xF0000)) (ash (isa.gxm::gxm-log2 size) 16))) 0)))
-         (t (setq w1 (logior (logand w1 (lognot #xFFF000)) (ash (- size 1) 12))) 0)))
+         (t (setq w1 (logior (logand w1 (lognot #xFFF000)) (ash (1- size) 12))) 0)))
   ("sceGxmTextureSetHeight" (size)
    (cond ((or (= size 0) (> size 4096)) +gxm-invalid-value+)
          ((= (gxm-tex-pow2-p w1) 1)
-          (if (/= (logand size (- size 1)) 0) +gxm-invalid-value+
+          (if (/= (logand size (1- size)) 0) +gxm-invalid-value+
               (progn (setq w1 (logior (logand w1 (lognot #xF)) (isa.gxm::gxm-log2 size))) 0)))
-         (t (setq w1 (logior (logand w1 (lognot #xFFF)) (- size 1))) 0))))
+         (t (setq w1 (logior (logand w1 (lognot #xFFF)) (1- size))) 0))))
 
 ;; SceGxmTextureGammaMode (0, R #x08000000, GR #x18000000) kept in W0 bits 27..28
 (defvhle "sceGxmTextureSetGammaMode" :ret :u32 :args ()

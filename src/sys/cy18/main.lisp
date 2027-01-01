@@ -144,7 +144,7 @@
                 (declare (type u32 v a) (type u8 in skip bad))
                 (host-file-close h)
                 ;; one byte past the end closes the last word
-                (dotimes (k (+ size 1))
+                (dotimes (k (1+ size))
                   (let* ((c (if (< k size) (mem-read 8 (+ +text+ k)) 32)) (x (keyfile-hex c)))
                     (cond ((= c 10) (setq skip 0)))
                     (cond ((= skip 1) nil)
@@ -152,7 +152,7 @@
                           (t (when (= in 1)
                                (if (or (>= a (mwords)) (> v #xFFFF))
                                    (setq bad 1)
-                                   (progn (set-word a v) (setq a (+ a 1) *c18-loaded* (+ *c18-loaded* 1)))))
+                                   (progn (set-word a v) (setq a (1+ a) *c18-loaded* (+ *c18-loaded* 1)))))
                              (setq v 0 in 0)
                              (when (= c 42) (setq skip 1))))))
                 (if (= bad 1)

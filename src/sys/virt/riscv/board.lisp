@@ -93,7 +93,7 @@
          (when (> rirq 0) (plic-set-irq *plic* rirq (if (goldfish-rtc-irq-p *rtc*) 1 0)))
          (when (> virq 0)
            (plic-set-irq *plic* virq (if (/= (vo-irq *vblk*) 0) 1 0))
-           (plic-set-irq *plic* (+ virq 1) (if (/= (vo-irq *vrng*) 0) 1 0)))))
+           (plic-set-irq *plic* (1+ virq) (if (/= (vo-irq *vrng*) 0) 1 0)))))
       (t nil)))
   nil)
 

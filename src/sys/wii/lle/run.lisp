@@ -87,7 +87,7 @@
             do (let ((c (starlet-read8 (wrap 32 (+ p n)))))
                  (declare (type u8 c))
                  (if (= c 0) (setq n 256)
-                     (progn (host-write-char (if (or (= c 10) (and (>= c 32) (< c 127))) c 46)) (setq n (+ n 1))))))
+                     (progn (host-write-char (if (or (= c 10) (and (>= c 32) (< c 127))) c 46)) (setq n (1+ n))))))
       (setf (arm-exc *starlet*) 0)))
   nil)
 

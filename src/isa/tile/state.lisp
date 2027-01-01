@@ -106,7 +106,7 @@
   "Sign-extend BITS-bit unsigned value VAL (1..63) to signed 64-bit."
   (declare (type (unsigned-byte 64) val) (type (unsigned-byte 8) bits))
   (let* ((mask (- (ash 1 bits) 1))
-         (sign (ash 1 (- bits 1)))
+         (sign (ash 1 (1- bits)))
          (v (logand val mask)))
     (if (/= (logand v sign) 0) (- v (ash 1 bits)) v)))
 
@@ -156,7 +156,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 8) n))
     (dotimes (k 64 n)
-      (when (/= (logand (ash x (- k)) 1) 0) (setq n (+ n 1))))))
+      (when (/= (logand (ash x (- k)) 1) 0) (setq n (1+ n))))))
 
 (defun tile-revbits64 (x)
   (declare (type (unsigned-byte 64) x))
@@ -182,7 +182,7 @@
       (loop
         (setq m (logior m (ash 1 k)))
         (when (= k e) (return m))
-        (setq k (logand (+ k 1) 63))))))
+        (setq k (logand (1+ k) 63))))))
 
 (defun tile-crc32-byte (crc b)
   "One byte of IEEE 802.3 CRC-32 (reflected polynomial #xEDB88320)."

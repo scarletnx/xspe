@@ -87,7 +87,7 @@
   (let ((s (isa.avm2:avm2-sp cpu)))
     (setf (aref (isa.avm2:avm2-tags cpu) s) tg
           (aref (isa.avm2:avm2-vals cpu) s) vl
-          (isa.avm2:avm2-sp cpu) (wrap 16 (+ s 1)))))
+          (isa.avm2:avm2-sp cpu) (wrap 16 (1+ s)))))
 
 (defun avm2-advance (cpu)
   (declare (type isa.avm2:avm2 cpu))
@@ -101,7 +101,7 @@
   (declare (type isa.avm2:avm2 cpu))
   (let* ((pc (isa.avm2:avm2-pc cpu))
          (op (mem-read 8 pc))
-         (mn-idx (abc-u30-at (+ pc 1) (+ pc 6)))
+         (mn-idx (abc-u30-at (1+ pc) (+ pc 6)))
          (p2 *abc-pos*))
     (let ((ea (abc-mn-str mn-idx))
           (len *rt-mn-len*))
@@ -112,7 +112,7 @@
          (let ((sc (isa.avm2:avm2-sc cpu)))
            (declare (type u16 sc))
            (loop while (> sc 0) do
-             (setq sc (- sc 1))
+             (setq sc (1- sc))
              (when (= (aref (isa.avm2:avm2-stags cpu) sc) isa.avm2:+t-obj+)
                (let ((o (wrap 32 (aref (isa.avm2:avm2-svals cpu) sc))))
                  (when (= (avm2-obj-find-raw o ea len) 1)
@@ -151,7 +151,7 @@
         ;; getproperty
         ((= op #x66)
          (let* ((sp (isa.avm2:avm2-sp cpu))
-                (ridx (wrap 16 (- sp 1)))
+                (ridx (wrap 16 (1- sp)))
                 (rtag (aref (isa.avm2:avm2-tags cpu) ridx))
                 (rval (aref (isa.avm2:avm2-vals cpu) ridx)))
            (if (and (= rtag isa.avm2:+t-obj+) (= (avm2-obj-find-raw (wrap 32 rval) ea len) 1))
@@ -164,7 +164,7 @@
         ;; setproperty / initproperty
         ((or (= op #x61) (= op #x67))
          (let* ((sp (isa.avm2:avm2-sp cpu))
-                (vidx (wrap 16 (- sp 1)))
+                (vidx (wrap 16 (1- sp)))
                 (ridx (wrap 16 (- sp 2)))
                 (vtag (aref (isa.avm2:avm2-tags cpu) vidx))
                 (vval (aref (isa.avm2:avm2-vals cpu) vidx))
@@ -198,14 +198,14 @@
                   (op (mem-read 8 pc)))
              (cond ((or (= op #x70) (= op #x85))
                     (let* ((sp (isa.avm2:avm2-sp cpu))
-                           (tg (aref (isa.avm2:avm2-tags cpu) (wrap 16 (- sp 1))))
-                           (vl (aref (isa.avm2:avm2-vals cpu) (wrap 16 (- sp 1)))))
+                           (tg (aref (isa.avm2:avm2-tags cpu) (wrap 16 (1- sp))))
+                           (vl (aref (isa.avm2:avm2-vals cpu) (wrap 16 (1- sp)))))
                       (if (= (hle-avm2-coerce-s cpu tg vl) 1)
                           (avm2-advance cpu)
                           (stop +rt-no-api+ op))))
                    ((= op #x58)
                     ;; newclass: report missing base class or class name
-                    (let ((cidx (abc-u30-at (+ pc 1) (+ pc 6))))
+                    (let ((cidx (abc-u30-at (1+ pc) (+ pc 6))))
                       (when (< cidx (mem-read 32 (+ +rt-abcix+ abc-ix-nclass)))
                         (let* ((inst (+ (mem-read 32 (+ +rt-abcix+ abc-ix-insts)) (* cidx abc-inst-size)))
                                (sup (mem-read 32 (+ inst abc-i-super)))

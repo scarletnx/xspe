@@ -28,7 +28,7 @@
   (let ((a (logand address #x7FFF)))
     (declare (type u32 a))
     (logior (arc-peek8 a)
-            (ash (arc-peek8 (logand (+ a 1) #x7FFF)) 8)
+            (ash (arc-peek8 (logand (1+ a) #x7FFF)) 8)
             (ash (arc-peek8 (logand (+ a 2) #x7FFF)) 16)
             (ash (arc-peek8 (logand (+ a 3) #x7FFF)) 24))))
 

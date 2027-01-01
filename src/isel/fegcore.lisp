@@ -137,7 +137,7 @@
       v
       (let* ((k (logand w 63)) (u (logand v (- (ash 1 k) 1))))
         (declare (type (unsigned-byte 6) k) (type u64 u))
-        (if (/= (logand u (ash 1 (- k 1))) 0) (- u (ash 1 k)) u))))
+        (if (/= (logand u (ash 1 (1- k))) 0) (- u (ash 1 k)) u))))
 
 (defun fegk-arity (op)
   (declare (type u32 op))
@@ -200,7 +200,7 @@
 
 (defun fegk-ht-grow ()
   "the table at twice its slots, the nodes put in again in the order of their old slots"
-  (let* ((cap (fegs htcap)) (ncap (if (= cap 0) 1024 (* 2 cap))) (mask (- ncap 1)))
+  (let* ((cap (fegs htcap)) (ncap (if (= cap 0) 1024 (* 2 cap))) (mask (1- ncap)))
     (declare (type u32 cap ncap mask))
     (if (> ncap +feg-table+)
         (fegk-fail +feg-full-table+)
@@ -210,10 +210,10 @@
             (let ((e (fegs ht i)))
               (declare (type s32 e))
               (when (> e 0)
-                (let* ((n (- e 1))
+                (let* ((n (1- e))
                        (s (logand (fegk-hash (fegs nd-op n) (fegs nd-a n) (fegs nd-b n) (fegs nd-ki n)) mask)))
                   (declare (type s32 n) (type u32 s))
-                  (loop while (/= (fegs ht2 s) 0) do (setq s (logand (+ s 1) mask)))
+                  (loop while (/= (fegs ht2 s) 0) do (setq s (logand (1+ s) mask)))
                   (setf (fegs ht2 s) e)))))
           (dotimes (i ncap) (setf (fegs ht i) (fegs ht2 i)))
           (setf (fegs htcap) ncap)
@@ -230,7 +230,7 @@
                (if (and (= (fegs nd-op n) op) (= (fegs nd-a n) a) (= (fegs nd-b n) b)
                         (or (/= op +feg-const+) (= (fegs nd-ki n) ki)))
                    (setq hit n)
-                   (setq s (logand (+ s 1) mask)))))
+                   (setq s (logand (1+ s) mask)))))
     hit))
 
 (defun fegk-ht-put (n)
@@ -241,8 +241,8 @@
     (let* ((mask (- (fegs htcap) 1))
            (s (logand (fegk-hash (fegs nd-op n) (fegs nd-a n) (fegs nd-b n) (fegs nd-ki n)) mask)))
       (declare (type u32 mask s))
-      (loop while (/= (fegs ht s) 0) do (setq s (logand (+ s 1) mask)))
-      (setf (fegs ht s) (+ n 1) (fegs htused) (+ (fegs htused) 1))))
+      (loop while (/= (fegs ht s) 0) do (setq s (logand (1+ s) mask)))
+      (setf (fegs ht s) (1+ n) (fegs htused) (+ (fegs htused) 1))))
   0)
 
 ;;; ---- classes and nodes ----------------------------------------------------------------------
@@ -300,10 +300,10 @@
            (let ((c (fegs ncls)) (n (fegs nnd)))
              (declare (type s32 c n))
              (setf (fegs uf c) c (fegs head c) n (fegs tail c) n (fegs cls-ops c) (ash 1 op) (fegs has-k c) 0 (fegs kv c) 0
-                   (fegs ncls) (+ c 1)
+                   (fegs ncls) (1+ c)
                    (fegs nd-op n) op (fegs nd-a n) a (fegs nd-b n) b (fegs nd-ki n) ki
                    (fegs nd-cid n) c (fegs nd-next n) -1
-                   (fegs nnd) (+ n 1))
+                   (fegs nnd) (1+ n))
              (fegk-ht-put n)
              (if (= op +feg-const+)
                  (setf (fegs has-k c) 1 (fegs kv c) ki)
@@ -408,7 +408,7 @@
     (when (< m +feg-matches+)
       (setf (fegs match-root m) (fegs mroot))
       (dotimes (v +feg-pvars+) (setf (fegs match-bind (+ (* m +feg-pvars+) v)) (fegs bind v)))
-      (setf (fegs nmatch) (+ m 1))))
+      (setf (fegs nmatch) (1+ m))))
   0)
 
 (defun fegk-match (top)
@@ -418,7 +418,7 @@
         ((= top 0) (fegk-match-found))
         ((>= top +feg-goals+) (fegk-fail +feg-full-goals+))
         (t
-         (let* ((i (- top 1)) (p (fegs goal-p i)) (c0 (fegs goal-c i)) (c (fegk-find c0))
+         (let* ((i (1- top)) (p (fegs goal-p i)) (c0 (fegs goal-c i)) (c (fegk-find c0))
                 (op (fegs pat-op p)) (above-p (fegs goal-p top)) (above-c (fegs goal-c top)))
            (declare (type u32 i p op above-p) (type s32 c0 c above-c))
            (cond
@@ -456,7 +456,7 @@
                                    (t
                                     (setf (fegs goal-p i) (fegs pat-b p) (fegs goal-c i) (fegs nd-b n)
                                           (fegs goal-p top) (fegs pat-a p) (fegs goal-c top) (fegs nd-a n))
-                                    (fegk-match (+ top 1)))))
+                                    (fegk-match (1+ top)))))
                            (setq n (fegs nd-next n)))))))
            (setf (fegs goal-p i) p (fegs goal-c i) c0 (fegs goal-p top) above-p (fegs goal-c top) above-c)
            0))))
@@ -505,7 +505,7 @@
                  (dotimes (v +feg-pvars+) (setf (fegs bind v) -1))
                  (setf (fegs mroot) c (fegs goal-p 0) lhs (fegs goal-c 0) c)
                  (fegk-match 1))
-               (setq c (+ c 1)))))
+               (setq c (1+ c)))))
   (let ((i 0))
     (declare (type u32 i))
     (loop while (and (< i (fegs nmatch)) (< (fegs nnd) (fegs max-nodes)))
@@ -513,7 +513,7 @@
                (declare (type s32 rc))
                (when (and (>= rc 0) (= (fegk-union (fegs match-root i) rc) 1))
                  (setf (fegs changed) 1)))
-             (setq i (+ i 1))))
+             (setq i (1+ i))))
   0)
 
 (defun fegk-full ()
@@ -534,10 +534,10 @@
                (loop while (< r (fegs nrules))
                      do (fegk-apply (fegs rule-lhs r) (fegs rule-rhs r))
                         (when (= (fegs rule-both r) 1) (fegk-apply (fegs rule-rhs r) (fegs rule-lhs r)))
-                        (setq r (if (= (fegk-full) 1) (fegs nrules) (+ r 1)))))
+                        (setq r (if (= (fegk-full) 1) (fegs nrules) (1+ r)))))
              (when (= (fegk-rebuild) 1) (setf (fegs changed) 1))
              (when (or (= (fegs changed) 0) (= (fegk-full) 1)) (setq done 1))
-             (setq round (+ round 1)))
+             (setq round (1+ round)))
     round))
 
 ;;; ---- extraction -----------------------------------------------------------------------------
@@ -597,7 +597,7 @@
     (if (>= e +feg-terms+)
         (progn (fegk-fail +feg-full-terms+) -1)
         (progn
-          (setf (fegs ex-op e) op (fegs ex-a e) a (fegs ex-b e) b (fegs ex-ki e) ki (fegs nex) (+ e 1))
+          (setf (fegs ex-op e) op (fegs ex-a e) a (fegs ex-b e) b (fegs ex-ki e) ki (fegs nex) (1+ e))
           e))))
 
 (defun fegk-emit-class (c)
@@ -655,23 +655,23 @@
   (declare (type s32 root) (type u32 max-alts))
   (let ((n (fegs head root)) (k 0) (kept 0))
     (declare (type s32 n) (type u32 k kept))
-    (loop while (>= n 0) do (setf (fegs cand k) n) (setq k (+ k 1) n (fegs nd-next n)))
+    (loop while (>= n 0) do (setf (fegs cand k) n) (setq k (1+ k) n (fegs nd-next n)))
     (setf (fegs ncand) k (fegs mroot) root)
     (dotimes (i k) (fegk-cand-item i))
     ;; the candidates that have a cost, in their order; then sorted by cost and node
     (dotimes (i k)
       (when (= (fegs cand-ok i) 1)
         (setf (fegs cand kept) (fegs cand i) (fegs cand-cost kept) (fegs cand-cost i))
-        (setq kept (+ kept 1))))
+        (setq kept (1+ kept))))
     (loop for i from 1 below kept
           do (let ((j i))
                (declare (type u32 j))
-               (loop while (and (> j 0) (= (fegk-cand-less j (- j 1)) 1))
+               (loop while (and (> j 0) (= (fegk-cand-less j (1- j)) 1))
                      do (let ((x (fegs cand j)) (xc (fegs cand-cost j)))
                           (declare (type s32 x) (type s64 xc))
-                          (setf (fegs cand j) (fegs cand (- j 1)) (fegs cand-cost j) (fegs cand-cost (- j 1))
-                                (fegs cand (- j 1)) x (fegs cand-cost (- j 1)) xc))
-                        (setq j (- j 1)))))
+                          (setf (fegs cand j) (fegs cand (1- j)) (fegs cand-cost j) (fegs cand-cost (1- j))
+                                (fegs cand (1- j)) x (fegs cand-cost (1- j)) xc))
+                        (setq j (1- j)))))
     (setf (fegs nalts) 0)
     (let ((i 0))
       (declare (type u32 i))
@@ -687,7 +687,7 @@
                        (setf (fegs alt-root (fegs nalts)) e (fegs alt-cost (fegs nalts)) (fegs cand-cost i)
                              (fegs nalts) (+ (fegs nalts) 1))
                        (setf (fegs nex) at))))
-               (setq i (+ i 1)))))
+               (setq i (1+ i)))))
   (fegs nalts))
 
 ;;; ---- the entries: what feg.lisp calls ---------------------------------------------------------
@@ -723,7 +723,7 @@
     (if (>= p +feg-patterns+)
         (progn (fegk-fail +feg-full-patterns+) -1)
         (progn
-          (setf (fegs pat-op p) op (fegs pat-a p) a (fegs pat-b p) b (fegs pat-ki p) ki (fegs npat) (+ p 1))
+          (setf (fegs pat-op p) op (fegs pat-a p) a (fegs pat-b p) b (fegs pat-ki p) ki (fegs npat) (1+ p))
           p))))
 
 (feg-entry fegc-rule "rule" (lhs rhs both)
@@ -734,7 +734,7 @@
     (cond ((or (< lhs 0) (< rhs 0)) 0)
           ((>= r +feg-rules+) (fegk-fail +feg-full-rules+))
           (t (setf (fegs rule-lhs r) lhs (fegs rule-rhs r) rhs (fegs rule-both r) (if (= both 0) 0 1)
-                   (fegs nrules) (+ r 1))
+                   (fegs nrules) (1+ r))
              0))))
 
 (feg-entry fegc-saturate "saturate" (rounds)
@@ -779,7 +779,7 @@
   (let ((n 0))
     (declare (type u32 n))
     (dotimes (c (fegs ncls))
-      (when (and (= (fegs uf c) c) (>= (fegs head c) 0)) (setq n (+ n 1))))
+      (when (and (= (fegs uf c) c) (>= (fegs head c) 0)) (setq n (1+ n))))
     n))
 
 (feg-entry fegc-used "used" (what)

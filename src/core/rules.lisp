@@ -411,12 +411,12 @@
 
 ;; LO <= A <= HI is A - LO, wrapped, below HI - LO + 1 (none when LO > HI: below a number not above 0)
 (defidentity range-as-unsigned-below (a lo hi) (if (<= lo a) (<= a hi) nil)
-  (< (wrap 64 (- a lo)) (- (+ hi 1) lo)) :when (identity-range-p lo hi a) :simp t)
+  (< (wrap 64 (- a lo)) (- (1+ hi) lo)) :when (identity-range-p lo hi a) :simp t)
 (defidentity range-as-unsigned-below-and (a lo hi) (and (<= lo a) (<= a hi))
-  (< (wrap 64 (- a lo)) (- (+ hi 1) lo)) :when (identity-range-p lo hi a) :simp t)
+  (< (wrap 64 (- a lo)) (- (1+ hi) lo)) :when (identity-range-p lo hi a) :simp t)
 ;; and outside it (the NOT of either, pushed down)
 (defidentity outside-range-as-unsigned-at-least (a lo hi) (or (> lo a) (> a hi))
-  (>= (wrap 64 (- a lo)) (- (+ hi 1) lo)) :when (identity-range-p lo hi a) :simp t)
+  (>= (wrap 64 (- a lo)) (- (1+ hi) lo)) :when (identity-range-p lo hi a) :simp t)
 
 ;;; ---- redundant wraps on bitwise operations ----
 

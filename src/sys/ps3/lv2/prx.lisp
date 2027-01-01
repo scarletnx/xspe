@@ -150,7 +150,7 @@
 
 (defun prx-id (slot)
   (declare (type (unsigned-byte 32) slot))
-  (logior prx-id-base (+ slot 1)))
+  (logior prx-id-base (1+ slot)))
 
 (defun prx-slot (id)
   "the slot of a loaded module's ID, or PRX-MAX"
@@ -166,7 +166,7 @@
 (defun prx-arena-place (high)
   "put the PRX arena above the executable, whose last byte is at HIGH, up to PRX-ARENA-END"
   (declare (type (unsigned-byte 32) high))
-  (let ((base (* #x10000 (ceiling (+ high 1) #x10000))))
+  (let ((base (* #x10000 (ceiling (1+ high) #x10000))))
     (declare (type (unsigned-byte 32) base))
     (setf (arena-base *prx-arena*) base
           (arena-count *prx-arena*) (if (>= base prx-arena-end)
@@ -178,7 +178,7 @@
   "the modules loaded (sys_process_get_number_of_object)"
   (let ((n 0))
     (dotimes (i prx-max n)
-      (when (/= (aref *prx-state* i) prx-free) (setq n (+ n 1))))))
+      (when (/= (aref *prx-state* i) prx-free) (setq n (1+ n))))))
 
 (defun prx-free-slot (slot)
   "give back module SLOT's segments and the slot, telling the recompiler their code is gone"
@@ -262,7 +262,7 @@
             (57 (mem-write 16 raddr (logior (logand (mem-read 16 raddr) 3) (logand (wrap 16 data) #xFFFC))))
             (t (lib:say 1 "prx: ref relocation type " (udec type) " at " (hex raddr 8) " is not modelled"))))
         (os-code-gone raddr 8)
-        (setq p (+ p 12) n (+ n 1))))))
+        (setq p (+ p 12) n (1+ n))))))
 
 (defun prx-link-library (lib table end)
   "write the OPD addresses and variable addresses of the exported library at libent LIB into the
@@ -288,7 +288,7 @@
                     (when has-frefs
                       (let ((fref (mem-read 32 (+ fnids (* 4 (+ imp-nfunc j))))))
                         (when (/= fref 0) (prx-patch-refs fref faddr)))))
-                  (setq n (+ n 1))
+                  (setq n (1+ n))
                   (return nil)))))
           (when (and (/= imp-nvar 0) (/= nvar 0) (or (= sz 0) (>= sz #x24)))
             (let ((imp-vnids (guest-ref prx-lib vnids p)) (imp-vstubs (guest-ref prx-lib vstubs p)))
@@ -299,7 +299,7 @@
                       (when (= (mem-read 32 (+ nids (* 4 (+ nfunc k)))) vnid)
                         (let ((vaddr (mem-read 32 (+ addrs (* 4 (+ nfunc k))))))
                           (prx-patch-refs vref vaddr)
-                          (setq n (+ n 1)))
+                          (setq n (1+ n)))
                         (return nil))))))))))
       (setq p (prx-lib-next p)))
     n))
@@ -395,7 +395,7 @@
                     (when (and has-frefs (/= target 0))
                       (let ((fref (mem-read 32 (+ fnids (* 4 (+ imp-nfunc j))))))
                         (when (/= fref 0) (prx-patch-refs fref target)))))
-                  (setq n (+ n 1))
+                  (setq n (1+ n))
                   (return nil)))))
           (when (and (/= imp-nvar 0) (/= nvar 0) (or (= sz 0) (>= sz #x24)))
             (let ((imp-vnids (guest-ref prx-lib vnids p)) (imp-vstubs (guest-ref prx-lib vstubs p)))
@@ -405,7 +405,7 @@
                     (dotimes (k nvar)
                       (when (= (mem-read 32 (+ nids (* 4 (+ nfunc k)))) vnid)
                         (prx-patch-refs vref (prx-find-symbol name vnid slot 1))
-                        (setq n (+ n 1))
+                        (setq n (1+ n))
                         (return nil))))))))))
       (setq p (prx-lib-next p)))
     n))
@@ -825,7 +825,7 @@
                 (when has-frefs
                   (let ((fref (mem-read 32 (+ fnids (* 4 (+ nfunc j))))))
                     (when (/= fref 0) (prx-patch-refs fref opd))))
-                (setq n (+ n 1)))))))
+                (setq n (1+ n)))))))
       (setq p (prx-lib-next p)))
     (dotimes (i *prx-registrations*)
       (prx-link-library (aref *prx-registered* i) start end))
@@ -935,7 +935,7 @@
     (when (= (aref *prx-registered* i) library)
       (setq *prx-registrations* (- *prx-registrations* 1))
       (loop for j of-type u32 from i below *prx-registrations* do
-        (setf (aref *prx-registered* j) (aref *prx-registered* (+ j 1))))
+        (setf (aref *prx-registered* j) (aref *prx-registered* (1+ j))))
       (return)))
   (let ((n (prx-unlink-library prx-max library *prx-main-imports* *prx-main-imports-end*)))
     (declare (type (unsigned-byte 32) n))
@@ -971,7 +971,7 @@
         (dotimes (i prx-max)
           (when (and (< n max-n) (/= (aref *prx-state* i) prx-free) (= (aref *prx-is-liblv2* i) 0))
             (mem-write 32 (+ idlist (* 4 n)) (prx-id i))
-            (setq n (+ n 1)))))
+            (setq n (1+ n)))))
       (mem-write 32 (+ pinfo cnt-off) n)
       cell_ok)))
 
@@ -1021,7 +1021,7 @@
                            (mem-write 64 (+ dst 16) (aref *prx-seg-size* k))
                            (mem-write 64 (+ dst 24) j)
                            (mem-write 64 (+ dst 32) (aref *prx-seg-type* k)))
-                         (setq w (+ w 1)))))
+                         (setq w (1+ w)))))
                    (mem-write 32 (+ pinfo #x44) w)))
                (when (= isize #x58)
                  (let ((ex (aref *prx-exports* slot)) (ex-end (aref *prx-exports-end* slot))

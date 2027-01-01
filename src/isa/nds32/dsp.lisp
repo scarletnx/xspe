@@ -13,7 +13,7 @@
 (defun nds-ssat (cpu n v)
   "V clamped to N bits signed, setting PSW.OV when it was outside"
   (declare (type nds32 cpu) (type (unsigned-byte 8) n) (type (signed-byte 64) v))
-  (let* ((hi (- (ash 1 (- n 1)) 1))
+  (let* ((hi (- (ash 1 (1- n)) 1))
          (lo (- (- hi) 1)))
     (cond ((> v hi) (nds-set-ov cpu) hi)
           ((< v lo) (nds-set-ov cpu) lo)
@@ -291,7 +291,7 @@
 (defun nds-round-shr (v n)
   "V >> N, the last bit shifted out added; V for N = 0"
   (declare (type (signed-byte 64) v) (type (unsigned-byte 8) n))
-  (if (= n 0) v (ash (+ v (ash 1 (- n 1))) (- n))))
+  (if (= n 0) v (ash (+ v (ash 1 (1- n))) (- n))))
 
 (defmacro define-nds-shifts16 (&rest rows)
   "(NAME IMM-NAME SIGNED-P VALUE DOC): each half X by S, rb's low 4 bits or ib4u"
@@ -352,7 +352,7 @@
   (umin16 nil 16 (min x y) "16-bit Unsigned Minimum")
   (umin8 nil 8 (min x y) "8-bit Unsigned Minimum"))
 
-(define-nds-simd sclip16 t 16 ((x nil) ib4u) (nds-ssat cpu (+ b 1) x) "16-bit Clip to [-2^imm, 2^imm - 1]")
+(define-nds-simd sclip16 t 16 ((x nil) ib4u) (nds-ssat cpu (1+ b) x) "16-bit Clip to [-2^imm, 2^imm - 1]")
 (define-nds-simd uclip16 t 16 ((x nil) ib4u) (nds-usat cpu b x) "16-bit Clip to [0, 2^imm - 1]")
 (define-nds-simd kabs16 t 16 ((x nil) 0) (nds-ssat cpu 16 (abs x)) "16-bit Saturating Absolute Value")
 (define-nds-simd kabs8 t 8 ((x nil) 0) (nds-ssat cpu 8 (abs x)) "8-bit Saturating Absolute Value")

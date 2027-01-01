@@ -637,7 +637,7 @@
            (declare (type :size i))
            (loop while (< i (mcall (@ "subs_") "size")) do
              (when (op "==" (op "[]" (@ "subs_") i) (- 0 1)) (ret t))
-             (setq i (+ i 1)))
+             (setq i (1+ i)))
            (ret nil)))
        (:method "current" () (:ptr (:const "value_type")) (:const t)
          (if (op "==" (op "[]" (@ "subs_") (@ "n_")) (- 0 1))

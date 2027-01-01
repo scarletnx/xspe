@@ -110,7 +110,7 @@
           (t
            (setq row (* 3 (- (floor *bi-bit-count* 8) 2)))      ; 16, 24, 32 bits: rows 0, 1, 2
            (setq *bi-red-mask* (aref *bmp-rgb-masks* row))
-           (setq *bi-green-mask* (aref *bmp-rgb-masks* (+ row 1)))
+           (setq *bi-green-mask* (aref *bmp-rgb-masks* (1+ row)))
            (setq *bi-blue-mask* (aref *bmp-rgb-masks* (+ row 2)))
            (setq *bi-alpha-mask* 0)))
     (when (or (> head n) (< *bf-off-bits* head) (> *bf-off-bits* n))
@@ -140,7 +140,7 @@
   (declare (type u32 src i))
   (let ((ea (+ src *bmp-table* (* 4 i))))
     (let ((b (mem-read 8 ea))
-          (g (mem-read 8 (+ ea 1)))
+          (g (mem-read 8 (1+ ea)))
           (r (mem-read 8 (+ ea 2))))
       (img-rgba r g b 255))))
 
@@ -179,7 +179,7 @@
   (declare (type u32 m))
   (let ((s 0))
     (declare (type u32 s))
-    (loop while (and (< s 31) (= (logand (ash m (- s)) 1) 0)) do (setq s (+ s 1)))
+    (loop while (and (< s 31) (= (logand (ash m (- s)) 1) 0)) do (setq s (1+ s)))
     (if (= m 0) 0 s)))
 
 (defun bmp-direct (src dst pitch)
@@ -250,7 +250,7 @@
             ((= v 0)                                            ; end of line
              (when (>= y *bmp-height*) (return-from bmp-rle (bmp-rle-past x y)))
              (setq x 0)
-             (setq y (+ y 1)))
+             (setq y (1+ y)))
             ((= v 1) (return-from bmp-rle fmt-ok))              ; end of bitmap
             ((= v 2)                                            ; delta: right and up
              (when (< (- n pos) 2) (return-from bmp-rle (bmp-rle-end y)))
@@ -261,8 +261,8 @@
              (setq x (+ x c))
              (setq y (+ y v)))
             (t                                                  ; absolute mode: V colours, padded to 16 bits
-             (setq bytes (if (= four 0) v (floor (+ v 1) 2)))
-             (setq bytes (* 2 (floor (+ bytes 1) 2)))
+             (setq bytes (if (= four 0) v (floor (1+ v) 2)))
+             (setq bytes (* 2 (floor (1+ bytes) 2)))
              (when (> bytes (- n pos)) (return-from bmp-rle (bmp-rle-end y)))
              (when (or (>= y *bmp-height*) (> v (- *bmp-width* x))) (return-from bmp-rle (bmp-rle-past x y)))
              (dotimes (i v)

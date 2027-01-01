@@ -139,7 +139,7 @@
   (declare (type mn10300 cpu) (type u8 idx))
   (let* ((k (logand idx 30))
          (lo (aref (mn10300-fs cpu) k))
-         (hi (aref (mn10300-fs cpu) (+ k 1))))
+         (hi (aref (mn10300-fs cpu) (1+ k))))
     (declare (type u8 k) (type u32 lo hi))
     (logior (ash (wrap 64 hi) 32) (wrap 64 lo))))
 
@@ -149,7 +149,7 @@
   (let ((k (logand idx 30)))
     (declare (type u8 k))
     (setf (aref (mn10300-fs cpu) k) (wrap 32 val)
-          (aref (mn10300-fs cpu) (+ k 1)) (wrap 32 (ash val -32))))
+          (aref (mn10300-fs cpu) (1+ k)) (wrap 32 (ash val -32))))
   0)
 
 ;;; ---- memory helpers (little-endian) --------------------------------------------------

@@ -235,7 +235,7 @@
                              do (let ((be (vm-end i)))
                                   (declare (type (unsigned-byte 64) be))
                                   (setq end (if (< be limit) be limit))
-                                  (setq i (+ i 1))))
+                                  (setq i (1+ i))))
                        (if (> end hbase) end 0)))))
         (declare (type (unsigned-byte 64) res))
         (setq *vm-heap-end-cache* res
@@ -274,7 +274,7 @@
           (declare (type (unsigned-byte 8) next))
           (setf (aref *k-weak-vm-lo* (+ vbase next)) lo
                 (aref *k-weak-vm-hi* (+ vbase next)) hi
-                (aref *k-weak-vm-next* slot) (logand (+ next 1) 3))))))
+                (aref *k-weak-vm-next* slot) (logand (1+ next) 3))))))
   nil)
 
 (defun vm-record-qm (slot lo hi state attr perm)
@@ -307,7 +307,7 @@
               (aref *k-weak-qm-state* qi) state
               (aref *k-weak-qm-attr* qi) attr
               (aref *k-weak-qm-perm* qi) perm
-              (aref *k-weak-qm-next* slot) (logand (+ next 1) 3)))))
+              (aref *k-weak-qm-next* slot) (logand (1+ next) 3)))))
   nil)
 
 (defun vm-record-stack (slot stack-top)
@@ -316,7 +316,7 @@
   (let ((lo 0) (sz 0))
     (declare (type (unsigned-byte 64) lo sz))
     (when (and (> stack-top 0) (<= stack-top (aspace-end)))
-      (let ((i (vm-index (- stack-top 1))))
+      (let ((i (vm-index (1- stack-top))))
         (declare (type (unsigned-byte 32) i))
         (when (and (< i *vm-count*)
                    (/= (aref *vm-state* i) ms-free)
@@ -324,7 +324,7 @@
                    (= (logand (aref *vm-perm* i) perm-rw) perm-rw))
           (let* ((a (aref *vm-addr* i))
                  (end (vm-end i))
-                 (len (if (and (> end a) (< (- stack-top 1) end)) (- end a) 0)))
+                 (len (if (and (> end a) (< (1- stack-top) end)) (- end a) 0)))
             (declare (type (unsigned-byte 64) a end len))
             (when (and (> len 0) (<= len #xFFFFFFFF))
               (setq lo a sz len))))))
@@ -360,14 +360,14 @@
 (defun vm-end (i)
   "where block I ends"
   (declare (type (unsigned-byte 32) i))
-  (if (< (+ i 1) *vm-count*) (aref *vm-addr* (+ i 1)) (aspace-end)))
+  (if (< (1+ i) *vm-count*) (aref *vm-addr* (1+ i)) (aspace-end)))
 
 (defun vm-index (a)
   "the block that holds A, an address of the space"
   (declare (type (unsigned-byte 64) a))
   (let ((lo 0) (hi *vm-count*))
     (declare (type (unsigned-byte 32) lo hi))
-    (loop while (< (+ lo 1) hi) do
+    (loop while (< (1+ lo) hi) do
       (let ((mid (ash (+ lo hi) -1)))
         (declare (type (unsigned-byte 32) mid))
         (if (<= (aref *vm-addr* mid) a)
@@ -388,28 +388,28 @@
     (declare (type (unsigned-byte 32) i))
     (when (/= (aref *vm-addr* i) a)
       (loop for j from *vm-count* downto (+ i 2) do
-        (setf (aref *vm-addr* j) (aref *vm-addr* (- j 1)) (aref *vm-state* j) (aref *vm-state* (- j 1))
-              (aref *vm-perm* j) (aref *vm-perm* (- j 1)) (aref *vm-attr* j) (aref *vm-attr* (- j 1))))
-      (setf (aref *vm-addr* (+ i 1)) a (aref *vm-state* (+ i 1)) (aref *vm-state* i)
-            (aref *vm-perm* (+ i 1)) (aref *vm-perm* i) (aref *vm-attr* (+ i 1)) (aref *vm-attr* i))
+        (setf (aref *vm-addr* j) (aref *vm-addr* (1- j)) (aref *vm-state* j) (aref *vm-state* (1- j))
+              (aref *vm-perm* j) (aref *vm-perm* (1- j)) (aref *vm-attr* j) (aref *vm-attr* (1- j))))
+      (setf (aref *vm-addr* (1+ i)) a (aref *vm-state* (1+ i)) (aref *vm-state* i)
+            (aref *vm-perm* (1+ i)) (aref *vm-perm* i) (aref *vm-attr* (1+ i)) (aref *vm-attr* i))
       (setq *vm-count* (+ *vm-count* 1)))
     nil))
 
 (defun vm-merge-range (from to)
   "each block in [FROM, TO) that equals the one before it joins it"
   (declare (type (unsigned-byte 32) from to))
-  (when (< (+ from 1) to)
+  (when (< (1+ from) to)
     (let ((k from))
       (declare (type (unsigned-byte 32) k))
-      (loop for i from (+ from 1) below to do
+      (loop for i from (1+ from) below to do
         (unless (and (= (aref *vm-state* i) (aref *vm-state* k))
                      (= (aref *vm-perm* i) (aref *vm-perm* k))
                      (= (aref *vm-attr* i) (aref *vm-attr* k)))
-          (setq k (+ k 1))
+          (setq k (1+ k))
           (when (/= k i)
             (setf (aref *vm-addr* k) (aref *vm-addr* i) (aref *vm-state* k) (aref *vm-state* i)
                   (aref *vm-perm* k) (aref *vm-perm* i) (aref *vm-attr* k) (aref *vm-attr* i)))))
-      (let ((shift (- (- to 1) k)))
+      (let ((shift (- (1- to) k)))
         (declare (type (unsigned-byte 32) shift))
         (when (> shift 0)
           (loop for j from to below *vm-count* do
@@ -460,8 +460,8 @@
             (when (logbitp 2 what)
               (setf (aref *vm-attr* i) (logior (logand (aref *vm-attr* i) (logand (lognot mask) ma-all))
                                                (logand attr mask))))
-            (setq i (+ i 1)))
-          (vm-merge-range (if (> i0 0) (- i0 1) 0) (if (< i *vm-count*) (+ i 1) *vm-count*))
+            (setq i (1+ i)))
+          (vm-merge-range (if (> i0 0) (- i0 1) 0) (if (< i *vm-count*) (1+ i) *vm-count*))
           (when unmap-p
             (setq *vm-unmap-gen* (wrap 64 (+ *vm-unmap-gen* 1))))
           (setq *vm-change-gen* (wrap 64 (+ *vm-change-gen* 1)))
@@ -482,7 +482,7 @@
                   (and (/= perm perm-any) (/= (aref *vm-perm* i) perm))
                   (/= (logand (aref *vm-attr* i) mask) attr))
           (setq ok 0)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (= ok 1)))
 
 (defun vm-writable (a size)
@@ -498,7 +498,7 @@
          (declare (type (unsigned-byte 32) i ok) (type (unsigned-byte 64) end))
          (loop while (and (= ok 1) (< i *vm-count*) (< (aref *vm-addr* i) end)) do
            (when (or (= (aref *vm-state* i) ms-free) (= (logand (aref *vm-perm* i) perm-w) 0)) (setq ok 0))
-           (setq i (+ i 1)))
+           (setq i (1+ i)))
          (= ok 1))))
 
 ;; the bytes of [A, A + N) that the program can read, from A on: mapped, with R
@@ -515,7 +515,7 @@
          (declare (type (unsigned-byte 32) i ok) (type (unsigned-byte 64) end))
          (loop while (and (= ok 1) (< i *vm-count*) (< (aref *vm-addr* i) end)) do
            (when (or (= (aref *vm-state* i) ms-free) (= (aref *vm-state* i) ms-inaccessible)) (setq ok 0))
-           (setq i (+ i 1)))
+           (setq i (1+ i)))
          (= ok 1))))
 
 (defun vm-gpu-sharable-p (a size)
@@ -528,7 +528,7 @@
            (when (or (= (aref *vm-state* i) ms-free)
                      (= (logand (aref *vm-attr* i) ma-gpu-sharable) 0))
              (setq ok 0))
-           (setq i (+ i 1)))
+           (setq i (1+ i)))
          (= ok 1))))
 
 (defun vm-readable-len (a n)
@@ -541,7 +541,7 @@
           (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) end at))
           (loop while (and (< at end) (< i *vm-count*) (/= (aref *vm-state* i) ms-free)
                            (/= (aref *vm-state* i) ms-inaccessible) (/= (logand (aref *vm-perm* i) perm-r) 0)) do
-            (setq at (min end (vm-end i)) i (+ i 1)))
+            (setq at (min end (vm-end i)) i (1+ i)))
           (- at a)))))
 
 (defun vm-mapped-run (a n)
@@ -555,7 +555,7 @@
           (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) end at))
           (loop while (and (< at end) (< i *vm-count*) (/= (aref *vm-state* i) ms-free)
                            (/= (aref *vm-state* i) ms-inaccessible)) do
-            (setq at (min end (vm-end i)) i (+ i 1)))
+            (setq at (min end (vm-end i)) i (1+ i)))
           (- at a)))))
 
 (defun vm-page-up (x)
@@ -944,7 +944,7 @@
               (declare (type (unsigned-byte 64) lo hi))
               (cond ((= (aref *vm-state* i) ms-free) (setq add (+ add (- hi lo))))
                     ((/= (aref *vm-state* i) ms-normal) (setq r rc-invalid-current-memory))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (cond ((/= r rc-ok) r)
                 ((= add 0) rc-ok)
                 ((or (> add budget) (> *vm-heap* (- budget add)) (> *vm-phys* (- budget add *vm-heap*)))
@@ -967,7 +967,7 @@
                 (if (or (/= (aref *vm-state* i) ms-normal) (/= (aref *vm-attr* i) 0))
                     (setq r rc-invalid-current-memory)
                     (setq freed (+ freed (- hi lo))))))
-            (setq i (+ i 1)))
+            (setq i (1+ i)))
           (cond ((/= r rc-ok) r)
                 (t
                  (with-vm-unmap-quiesce
@@ -1019,7 +1019,7 @@
                (when (or (/= (aref *vm-state* i) state) (/= (aref *vm-perm* i) perm) (/= (aref *vm-attr* i) 0)
                          (= (logand state msf-can-ipc-user-buffer) 0) (/= perm perm-rw))
                  (setq ok 0))
-               (setq i (+ i 1)))
+               (setq i (1+ i)))
              (if (= ok 1) rc-ok rc-invalid-current-memory)))))
 
 ;;; ---- transfer memory ---------------------------------------------------------------------------
@@ -1157,7 +1157,7 @@
     (declare (type (unsigned-byte 64) n))
     (dotimes (i n) (when (and (= (wr8 (+ debug-str i)) 0) (> n i)) (setq n i)))
     (loop while (and (> n 0) (or (= (wr8 (+ debug-str n -1)) 10) (= (wr8 (+ debug-str n -1)) 13)))
-          do (setq n (- n 1)))
+          do (setq n (1- n)))
     (let* ((top *stage-top*) (buf (stage-alloc (wrap 32 n))))
       (declare (type (unsigned-byte 64) top buf))
       (when (/= buf 0)
@@ -1194,7 +1194,7 @@
                  (declare (type (unsigned-byte 64) hi next) (type (unsigned-byte 32) i))
                  (loop while (and (= next 0) (< i *vm-count*) (< (aref *vm-addr* i) hi)) do
                    (when (/= (aref *vm-state* i) ms-free) (setq next (+ (vm-end i) guard)))
-                   (setq i (+ i 1)))
+                   (setq i (1+ i)))
                  (if (= next 0) (setq found c) (setq c next)))))))
     found))
 

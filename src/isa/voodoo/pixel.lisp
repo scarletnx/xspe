@@ -115,7 +115,7 @@
                 (v (if (< tformat 8)
                        (reg tex (+ base a))
                        (logior (reg tex (+ base (logand a (- +vd-tex-bytes+ 2))))
-                               (ash (reg tex (+ base (logand (+ a 1) (- +vd-tex-bytes+ 1)))) 8)))))
+                               (ash (reg tex (+ base (logand (1+ a) (- +vd-tex-bytes+ 1)))) 8)))))
            (set-reg ,to (vd-decode tformat v))))
        (defvdinsn vdpx ,comb ,stage-combine textureMode "the TMU's texture combine: local its texel ([SST1] 5.50)"
          (let* ((o ,chain) (tx (reg ,to)) (ao (vd-ch o 3)) (al (vd-ch tx 3))

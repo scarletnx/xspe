@@ -148,7 +148,7 @@
   (let ((p (rdna-ib-pos ib)))
     (declare (type u32 p))
     (host-amdgpu-map-write32 (rdna-ib-map ib) (+ (rdna-ib-base ib) (* p 4)) word)
-    (setf (rdna-ib-pos ib) (+ p 1)))
+    (setf (rdna-ib-pos ib) (1+ p)))
   nil)
 
 ;;; ---- the packets as a table ---------------------------------------------------------------------
@@ -167,7 +167,7 @@
       (dispatch-direct #x15 4 (x 0 0 32) (y 1 0 32) (z 2 0 32) (initiator 3 0 32)))
     "(name opcode body-dwords (field dword low-bit width) or (field dword :address) ...)")
   (defun rdna-cp-header (opcode body-dwords ring)
-    (logior #xC0000000 (ash (- body-dwords 1) 16) (ash opcode 8) (ecase ring (:compute 2) (:gfx 0))))
+    (logior #xC0000000 (ash (1- body-dwords) 16) (ash opcode 8) (ecase ring (:compute 2) (:gfx 0))))
   (defun rdna-cp-packet (ring form)
     "the words of FORM as forms: (NAME :field value ...), or (SET-SH-REG register value ...)"
     (when (string= (first form) 'set-sh-reg)
@@ -180,7 +180,7 @@
                 for (nil at low width) = (or (find key fields :key #'first :test #'string=) (error "pm4: ~A has no field ~A" name key))
                 do (if (eq low :address)
                        (progn (push `(ldb (byte 32 0) ,value) (nth at words))
-                              (push `(ldb (byte 32 32) ,value) (nth (+ at 1) words)))
+                              (push `(ldb (byte 32 32) ,value) (nth (1+ at) words)))
                        (push (cond ((integerp value)
                                     (unless (< -1 value (ash 1 width)) (error "pm4: ~A of ~A is ~D bits, not ~D" key name width value))
                                     (ash value low))
@@ -211,7 +211,7 @@
 (defun rdna-pm4-hdr (opcode body-dwords)
   "Type-3 compute PM4 header (bit 1 = compute shader_type)"
   (declare (type u32 opcode body-dwords))
-  (logior #xC0000002 (ash (- body-dwords 1) 16) (ash opcode 8)))
+  (logior #xC0000002 (ash (1- body-dwords) 16) (ash opcode 8)))
 
 (defun rdna-ib-set-sh1 (ib reg v0)
   (declare (type rdna-ib ib) (type u32 reg v0))
@@ -350,10 +350,10 @@
   (if (< (rdna-gfx) 10)
       ;; GFX9: VGPRS [5:0] granule 4, SGPRS [9:6] granule 8, FLOAT_MODE [19:12], DX10_CLAMP [21], IEEE_MODE [23]
       `(let* ((v ,vgprs) (s ,sgprs)
-              (vgran (if (> v 0) (floor (- v 1) 4) 0)) (sgran (if (> s 0) (floor (- s 1) 8) 0)))
+              (vgran (if (> v 0) (floor (1- v) 4) 0)) (sgran (if (> s 0) (floor (1- s) 8) 0)))
          (declare (type u32 v s vgran sgran))
          (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) ,float-mode) 12) (ash (ldb (byte 4 0) sgran) 6) (ldb (byte 6 0) vgran)))
-      `(let* ((v ,vgprs) (vgran (if (> v 0) (floor (- v 1) 8) 0)))
+      `(let* ((v ,vgprs) (vgran (if (> v 0) (floor (1- v) 8) 0)))
          (declare (type u32 v vgran))
          (logior +rdna-rsrc1-base+ (ash (ldb (byte 8 0) ,float-mode) 12) (ldb (byte 6 0) vgran)))))
 
@@ -634,7 +634,7 @@
 (defun rdna-pm4-gfx-hdr (opcode body-dwords)
   "Type-3 graphics PM4 header (bit 1 = graphics shader_type = 0)"
   (declare (type u32 opcode body-dwords))
-  (logior #xC0000000 (ash (- body-dwords 1) 16) (ash opcode 8)))
+  (logior #xC0000000 (ash (1- body-dwords) 16) (ash opcode 8)))
 
 (defun rdna-ib-set-ctx (ib reg-byte v0)
   (declare (type rdna-ib ib) (type u32 reg-byte v0))
@@ -663,7 +663,7 @@
 
 (defun rdna-ib-set-ctx-seq-hdr (ib reg-byte count)
   (declare (type rdna-ib ib) (type u32 reg-byte count))
-  (rdna-ib-emit ib (rdna-pm4-gfx-hdr +pm4-set-context-reg+ (+ 1 count)))
+  (rdna-ib-emit ib (rdna-pm4-gfx-hdr +pm4-set-context-reg+ (1+ count)))
   (rdna-ib-emit ib (ash (- reg-byte #x28000) -2))
   nil)
 

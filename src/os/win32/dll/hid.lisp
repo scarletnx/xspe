@@ -84,7 +84,7 @@
 
 (defwin32-stdcall "HidD_GetFeature" :ret :u8 :args ((file :addr) (report-buf :addr) (report-len :u32)) :win-ret win-boolean :win-args (win-handle win-void* win-ulong)
   (cond ((or (= file 0) (= report-buf 0) (= report-len 0)) 0)
-        (t (when (> report-len 1) (guest-zero (+ report-buf 1) (- report-len 1))) 1)))
+        (t (when (> report-len 1) (guest-zero (1+ report-buf) (1- report-len))) 1)))
 
 (defwin32-stdcall "HidD_SetFeature" :ret :u8 :args ((file :addr) (report-buf :addr) (report-len :u32)) :win-ret win-boolean :win-args (win-handle win-void* win-ulong)
   (if (or (= file 0) (= report-buf 0) (= report-len 0)) 0 1))
@@ -100,7 +100,7 @@
 
 (defwin32-stdcall "HidD_GetInputReport" :ret :u8 :args ((file :addr) (report-buf :addr) (report-len :u32)) :win-ret win-boolean :win-args (win-handle win-void* win-ulong)
   (cond ((or (= file 0) (= report-buf 0) (= report-len 0)) 0)
-        (t (when (> report-len 1) (guest-zero (+ report-buf 1) (- report-len 1))) 1)))
+        (t (when (> report-len 1) (guest-zero (1+ report-buf) (1- report-len))) 1)))
 
 (defwin32-stdcall "HidD_SetOutputReport" :ret :u8 :args ((file :addr) (report-buf :addr) (report-len :u32)) :win-ret win-boolean :win-args (win-handle win-void* win-ulong)
   (if (or (= file 0) (= report-buf 0) (= report-len 0)) 0 1))

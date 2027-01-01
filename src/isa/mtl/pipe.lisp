@@ -37,7 +37,7 @@
   (let ((k (mtlm-pipe-count mtl)))
     (when (>= k (mtl-pipeline-capacity))
       (return-from mtl-pipeline-bake 0))
-    (setf (mtlm-pipe-count mtl) (+ k 1))
+    (setf (mtlm-pipe-count mtl) (1+ k))
     (let ((gfx (aref (mtlm-pipes mtl) k))
           (m (mtlm-arena mtl)))
       ;; shaders
@@ -56,7 +56,7 @@
                   (gs vertex-binding b input-rate)
                   (mtl->gfx input-rate (mtl-read m MtlVertexLayoutDesc d :step-function))
                   (gs vertex-binding b divisor) (ldb (byte 32 0) (mtl-read m MtlVertexLayoutDesc d :step-rate)))
-            (setq n (max n (+ b 1)))))
+            (setq n (max n (1+ b)))))
         (setf (gs vertex-binding count) n)
         (dotimes (l 16)
           (setf (gs vertex-attribute l enable) 0))
@@ -110,7 +110,7 @@
             (ldb (byte 32 0) (mtl-read m MtlRenderPipelineDesc desc :depth-attachment-pixel-format))
             (gs depth-target stencil-format)
             (ldb (byte 32 0) (mtl-read m MtlRenderPipelineDesc desc :stencil-attachment-pixel-format)))
-      (+ k 1))))
+      (1+ k))))
 
 (define-mtl-depth-stencil-bake mtl-depth-stencil-bake (mtl desc)
   "Bake a new MTLDepthStencilState from MtlDepthStencilDesc at DESC -> handle (1-based), or 0 when full"
@@ -118,7 +118,7 @@
   (let ((k (mtlm-ds-count mtl)))
     (when (>= k (mtl-ds-capacity))
       (return-from mtl-depth-stencil-bake 0))
-    (setf (mtlm-ds-count mtl) (+ k 1))
+    (setf (mtlm-ds-count mtl) (1+ k))
     (let ((gfx (aref (mtlm-ds-states mtl) k))
           (m (mtlm-arena mtl)))
       (setf (gs depth test) (mtl-bool (mtl-read m MtlDepthStencilDesc desc :depth-test-enabled))
@@ -139,7 +139,7 @@
                 (mtl->gfx compare-op (mtl-read m MtlStencilDesc s :stencil-compare-function))
                 (gs stencil-face f compare-mask) (mtl-read m MtlStencilDesc s :read-mask)
                 (gs stencil-face f write-mask) (mtl-read m MtlStencilDesc s :write-mask))))
-      (+ k 1))))
+      (1+ k))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mtl-copy-field-form (f src dst)
@@ -162,7 +162,7 @@
      "Bind MTLRenderPipelineState HANDLE: copies only *MTL-PIPELINE-WRITES* into GFX"
      (declare (type mtl-model mtl) (type (unsigned-byte 64) handle))
      (when (and (> handle 0) (<= handle (mtlm-pipe-count mtl)))
-       (let ((src (aref (mtlm-pipes mtl) (- handle 1)))
+       (let ((src (aref (mtlm-pipes mtl) (1- handle)))
              (gfx (mtlm-gfx mtl)))
          ,@(mapcar (lambda (f) (mtl-copy-field-form f 'src 'gfx))
                    (mtl-fields-from-writes *mtl-pipeline-writes*))))
@@ -173,7 +173,7 @@
      "Bind MTLDepthStencilState HANDLE: copies only *MTL-DEPTH-STENCIL-WRITES* into GFX"
      (declare (type mtl-model mtl) (type (unsigned-byte 64) handle))
      (when (and (> handle 0) (<= handle (mtlm-ds-count mtl)))
-       (let ((src (aref (mtlm-ds-states mtl) (- handle 1)))
+       (let ((src (aref (mtlm-ds-states mtl) (1- handle)))
              (gfx (mtlm-gfx mtl)))
          ,@(mapcar (lambda (f) (mtl-copy-field-form f 'src 'gfx))
                    (mtl-fields-from-writes *mtl-depth-stencil-writes*))))

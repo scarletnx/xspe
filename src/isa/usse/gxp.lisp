@@ -243,7 +243,7 @@
         (when (< r 256) (setf (aref (usse-sa cpu) r) (gxp-u32 (+ (gxp-literals g) (* 8 i) 4))))))
     (dotimes (i (min (gxp-dep-count g) 256))
       (let ((tex (floor (gxp-u16 (+ (gxp-deps g) (* 4 i))) 4)) (r (+ base (gxp-u16 (+ (gxp-deps g) (* 4 i) 2)))))
-        (when (and (< tex 16) (< r 256)) (setf (aref (usse-dependent cpu) r) (+ tex 1))))))
+        (when (and (< tex 16) (< r 256)) (setf (aref (usse-dependent cpu) r) (1+ tex))))))
   nil)
 
 (defun gxp-run (cpu g uniforms limit)

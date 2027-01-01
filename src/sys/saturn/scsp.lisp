@@ -464,7 +464,7 @@
     (declare (type u32 u sign x e))
     (loop while (and (< e 12) (= (logand x #x800000) 0)) do
       (setq x (logand (ash x 1) #xFFFFFF)
-            e (+ e 1)))
+            e (1+ e)))
     (let* ((sh (if (= e 12) 11 e))
            (m (logand (ash (logand (ash u sh) #xFFFFFF) -11) #x7FF)))
       (declare (type u32 sh m))
@@ -512,7 +512,7 @@
     (dotimes (step 128)
       (let* ((mi (ash step 2))
              (w0 (aref *scsp-dsp-mpro* mi))
-             (w1 (aref *scsp-dsp-mpro* (+ mi 1)))
+             (w1 (aref *scsp-dsp-mpro* (1+ mi)))
              (w2 (aref *scsp-dsp-mpro* (+ mi 2)))
              (w3 (aref *scsp-dsp-mpro* (+ mi 3)))
              (tra (ldb (byte 7 8) w0))
@@ -966,7 +966,7 @@
                 (progn
                   (setf (aref *scsp-tim-cnt* i) 0)
                   (setq irqs (logior irqs (wrap 16 (ash +scsp-irq-tima+ i)))))
-                (setf (aref *scsp-tim-cnt* i) (wrap 8 (+ c 1))))))))
+                (setf (aref *scsp-tim-cnt* i) (wrap 8 (1+ c))))))))
     (scsp-raise-irq irqs))
   ;; Step M68EC000 (~11.29 MHz = 256 cycles/sample ~ 32 instructions/sample)
   (when (= *smpc-snd-on* 1)
@@ -1018,7 +1018,7 @@
     (setq *scsp-samp-acc* (+ *scsp-samp-acc* 44100))
     (loop while (>= *scsp-samp-acc* 15734) do
       (setq *scsp-samp-acc* (- *scsp-samp-acc* 15734)
-            samples (+ samples 1)))
+            samples (1+ samples)))
     (when (> samples 0)
       (scsp-ensure-out)
       (if (not (scsp-mc-irq-armed-p))

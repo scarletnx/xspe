@@ -28,12 +28,12 @@
 (defun hs-stg-u16 (base off)
   (declare (type u32 base off))
   (logior (hs-stg-u8 base off)
-          (ash (hs-stg-u8 base (+ off 1)) 8)))
+          (ash (hs-stg-u8 base (1+ off)) 8)))
 
 (defun hs-stg-u32 (base off)
   (declare (type u32 base off))
   (logior (hs-stg-u8 base off)
-          (ash (hs-stg-u8 base (+ off 1)) 8)
+          (ash (hs-stg-u8 base (1+ off)) 8)
           (ash (hs-stg-u8 base (+ off 2)) 16)
           (ash (hs-stg-u8 base (+ off 3)) 24)))
 

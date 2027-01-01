@@ -432,7 +432,7 @@
       (when sc
         (case (rec-host-key)
           (:x86-64 `(x86-form-index ,sc))
-          (:a64    (+ 1 sc))))))
+          (:a64    (1+ sc))))))
 
   (defun fb-host-emit-producer-call (host-op okinds writes-dest dst-want ra rb dst)
     "Return runtime Lisp form emitting HOST-OP on operands RA/RB (producing DST when WRITES-DEST) and freeing temps."

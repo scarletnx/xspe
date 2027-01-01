@@ -191,7 +191,7 @@
              (if (= ret-valid 1)
                  (setq off ret-off ret-valid 0)
                  (setq off next-off)))))
-        (setq steps (+ steps 1)))))
+        (setq steps (1+ steps)))))
   (setq *vdp1-edsr* (logior *vdp1-edsr* 2))
   nil)
 

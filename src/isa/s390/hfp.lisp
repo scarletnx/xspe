@@ -53,7 +53,7 @@
   (let ((v x) (e c) (top (* 4 n)))
     (declare (type u128 v) (type s32 e) (type u16 top))
     (loop while (= (ash v (- top)) 0)
-          do (setq v (wrap 128 (ash v 4)) e (- e 1)))
+          do (setq v (wrap 128 (ash v 4)) e (1- e)))
     (hfp-pack sign e (ash v -4) +hfp-ok+)))
 
 (defun hfp-add (n sa ca fa sb cb fb norm)
@@ -64,19 +64,19 @@
    0 truncates (zero when the sum without its guard digit is zero)."
   (declare (type u8 n) (type u1 sa sb norm) (type u7 ca cb) (type u128 fa fb))
   (let ((xa (wrap 128 (ash fa 4))) (xb (wrap 128 (ash fb 4)))
-        (c ca) (d 0) (sign sa) (s 0) (top (* 4 (+ n 1))))
+        (c ca) (d 0) (sign sa) (s 0) (top (* 4 (1+ n))))
     (declare (type u128 xa xb s) (type s32 c d) (type u1 sign) (type u16 top))
     (if (>= ca cb)
         (setq d (- ca cb)
-              xb (if (> d (+ n 1)) 0 (ash xb (- (* 4 d)))))
+              xb (if (> d (1+ n)) 0 (ash xb (- (* 4 d)))))
         (setq d (- cb ca)
               c cb
-              xa (if (> d (+ n 1)) 0 (ash xa (- (* 4 d))))))
+              xa (if (> d (1+ n)) 0 (ash xa (- (* 4 d))))))
     (cond ((= sa sb) (setq s (wrap 128 (+ xa xb)) sign sa))
           ((>= xa xb) (setq s (wrap 128 (- xa xb)) sign sa))
           (t (setq s (wrap 128 (- xb xa)) sign sb)))
     (when (/= (ash s (- top)) 0)
-      (setq s (ash s -4) c (+ c 1)))
+      (setq s (ash s -4) c (1+ c)))
     (cond ((if (= norm 1) (= s 0) (= (ash s -4) 0))
            (hfp-pack 0 c 0 +hfp-zero-frac+))
           ((= norm 1) (hfp-norm-pack n s c sign))
@@ -97,10 +97,10 @@
    shifted left until its leading digit is not zero, C less by one for each
    digit [S370POP] 9-9, 9-13; C may go below zero"
   (declare (type u8 n) (type s32 c) (type u128 f))
-  (let ((v f) (e c) (top (* 4 (- n 1))))
+  (let ((v f) (e c) (top (* 4 (1- n))))
     (declare (type u128 v) (type s32 e) (type u16 top))
     (loop while (= (ash v (- top)) 0)
-          do (setq v (wrap 128 (ash v 4)) e (- e 1)))
+          do (setq v (wrap 128 (ash v 4)) e (1- e)))
     (hfp-pack 0 e v +hfp-ok+)))
 
 (defun hfp-mul-top (n rn a b)
@@ -120,7 +120,7 @@
         ;; (hh 2^112 + mid 2^56 + ll) >> 108
         (wrap 128 (+ (wrap 128 (ash hh 4)) (ash m -52))))
       (let ((p (wrap 128 (* (wrap 64 a) (wrap 64 b))))
-            (sh (- (* 8 n) (* 4 (+ rn 1)))))
+            (sh (- (* 8 n) (* 4 (1+ rn)))))
         (declare (type u128 p) (type s32 sh))
         (if (>= sh 0)
             (ash p (- sh))
@@ -153,7 +153,7 @@
              (c (+ (- (hfp-char pa) (hfp-char pb)) 64))
              (k (* 4 n)))
         (declare (type u128 pa pb) (type u64 a b) (type s32 c) (type u16 k))
-        (when (>= a b) (setq c (+ c 1) k (- k 4)))
+        (when (>= a b) (setq c (1+ c) k (- k 4)))
         ;; q = floor(a 2^k / b), one quotient bit for each step
         (let ((q (truncate a b)) (r (rem a b)))
           (declare (type u64 q r))
@@ -230,13 +230,13 @@
         (e c))
     (declare (type u128 v) (type s32 e))
     (when (/= (ash v -56) 0)
-      (setq v (ash v -4) e (+ e 1)))
+      (setq v (ash v -4) e (1+ e)))
     (hfp-pack s e (if (= n 6) (ash v -32) v) +hfp-ok+)))
 
 ;;; ---- Operands, register checks and delivery --------------------------------
 
 ;; The sign, characteristic and fraction of a W-bit image V
-(defmacro hfp-s (w v) `(bit-at ,v ,(- w 1)))
+(defmacro hfp-s (w v) `(bit-at ,v ,(1- w)))
 (defmacro hfp-c (w v) `(bit-field ,v ,(- w 8) 7))
 (defmacro hfp-f (w v) `(bit-field ,v 0 ,(- w 8)))
 ;; The 28-digit fraction of the pair R, R+2
@@ -312,11 +312,11 @@
    inverted or cleared even with a zero fraction, the characteristic and
    fraction unchanged; CC 0 for a zero fraction, else 1 minus, 2 plus
    [S370POP] 9-11, 9-12"
-  (let ((x (gensym "V")) (sb (ash 1 (- w 1))))
+  (let ((x (gensym "V")) (sb (ash 1 (1- w))))
     `(let ((,x ,(ecase op
                   (:test v)
                   (:complement `(logxor ,v ,sb))
-                  (:positive `(logand ,v ,(- sb 1)))
+                  (:positive `(logand ,v ,(1- sb)))
                   (:negative `(logior ,v ,sb)))))
        ,(if (= w 32) `(set-f32 ,r1 ,x) `(set-f64 ,r1 ,x))
        (set-cc (cond ((= (hfp-f ,w ,x) 0) 0) ((= (hfp-s ,w ,x) 1) 1) (t 2))))))

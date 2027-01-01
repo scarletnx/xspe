@@ -155,7 +155,7 @@
          (count 0))
     (declare (type (signed-byte 16) bit count))
     (loop while (and (>= bit 0) (= (logand (ash v (- bit)) 1) sign))
-          do (setq count (+ count 1) bit (- bit 1)))
+          do (setq count (1+ count) bit (1- bit)))
     (logand (- count 8) #xFFFF)))
 
 ;;; Pure core a0/a1 1-word ALU/MOV ops for automatic host tile extraction (src/isel/ceva.lisp)
@@ -227,7 +227,7 @@
 
 (defceva inc_a0 (:asm)
   (let* ((ua (reg a0))
-         (sum (+ ua 1))
+         (sum (1+ ua))
          (r (wrap 40 sum))
          (fv (if (= ua #x7FFFFFFFFF) 1 0)))
     (set-reg-field st0 fc0 (if (logbitp 40 sum) 1 0))
@@ -236,7 +236,7 @@
 
 (defceva dec_a0 (:asm)
   (let* ((ua (reg a0))
-         (r (wrap 40 (- ua 1)))
+         (r (wrap 40 (1- ua)))
          (fv (if (= ua #x8000000000) 1 0)))
     (set-reg-field st0 fc0 (if (= ua 0) 1 0))
     (set-reg-field st0 fv fv)

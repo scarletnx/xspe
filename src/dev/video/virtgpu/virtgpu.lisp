@@ -434,7 +434,7 @@
              (loop while (and (> left 0) (vio-pop g ev))
                    do (let* ((chain (vio-chain g)) (len (virtgpu-req g ev)))
                         (declare (type u64 chain) (type u32 len))
-                        (setq left (- left 1))
+                        (setq left (1- left))
                         (unless (= len +vio-later+) (vio-push g ev chain len))))
              (vio-flush g ev)
              (when (and (= left 0) (vio-more-p g ev)) (setq again ev))))

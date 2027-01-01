@@ -206,7 +206,7 @@
   "init_caps: the most bits that each band can use (cache_caps50), into CAP"
   (declare (type celt cl) (type (integer 0 3) lm) (type (integer 1 2) c))
   (dotimes (i celt-nb-ebands)
-    (let ((n (ash (- (ebands (+ i 1)) (ebands i)) lm)))
+    (let ((n (ash (- (ebands (1+ i)) (ebands i)) lm)))
       (setf (aref (cl-cap cl) i)
             (ash (* (+ (aref *celt-u8* (+ celt-cache-caps50 (* celt-nb-ebands (+ (* 2 lm) c -1)) i)) 64) c n) -2)))))
 
@@ -218,7 +218,7 @@
   (let* ((c (cl-stream-channels cl)) (start (cl-start cl)) (end (cl-end cl))
          (n (* frame-size (cl-downsample cl))) (lm -1) (old (cl-old-band-e cl)))
     (declare (type (signed-byte 32) lm))
-    (dotimes (l (+ celt-max-lm 1))
+    (dotimes (l (1+ celt-max-lm))
       (when (and (< lm 0) (= (ash celt-short-mdct-size l) n)) (setq lm l)))
     (when (or (< lm 0) (> len 1275)) (return-from celt-decode-frame opus-e-bad-arg))
     (setf (cl-lm cl) lm)
@@ -245,7 +245,7 @@
             (setf (cl-pf-pitch cl) pitch)
             (when (<= (+ (ec-tell ec) 2) total-bits)
               (setf (cl-pf-tapset-new cl) (celt-icdf ec celt-tapset-icdf 2)))
-            (setf (cl-pf-gain-new cl) (* 3072 (+ qg 1)))))   ; QCONST16(.09375, 15)
+            (setf (cl-pf-gain-new cl) (* 3072 (1+ qg)))))   ; QCONST16(.09375, 15)
         (setq tell (ec-tell ec)))
       ;; 4.3.1: the transient and intra flags
       (setf (cl-transient cl) 0)
@@ -262,7 +262,7 @@
       (let ((dynalloc-logp 6) (total8 (ash total-bits bitres)) (tell8 (ec-tell-frac ec)))
         (declare (type (signed-byte 32) dynalloc-logp total8 tell8))
         (loop for i from start below end do
-          (let* ((width (ash (* c (- (ebands (+ i 1)) (ebands i))) lm))
+          (let* ((width (ash (* c (- (ebands (1+ i)) (ebands i))) lm))
                  (quanta (min (ash width bitres) (max (ash 6 bitres) width)))
                  (loop-logp dynalloc-logp) (boost 0))
             (declare (type (signed-byte 32) width quanta loop-logp boost))
@@ -272,7 +272,7 @@
                 (when (= flag 0) (return))
                 (setq boost (+ boost quanta) total8 (- total8 quanta) loop-logp 1)))
             (setf (aref (cl-offsets cl) i) boost)
-            (when (> boost 0) (setq dynalloc-logp (max 2 (- dynalloc-logp 1))))))
+            (when (> boost 0) (setq dynalloc-logp (max 2 (1- dynalloc-logp))))))
         (setf (cl-alloc-trim cl) (if (<= (+ tell8 (ash 6 bitres)) total8) (celt-icdf ec celt-trim-icdf 7) 5)))
       ;; the bits left for the allocation, less the anti-collapse bit of a transient frame
       (let* ((bits (- (ash total-bits bitres) (ec-tell-frac ec) 1))

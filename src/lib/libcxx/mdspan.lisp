@@ -123,7 +123,7 @@
            (declare (type "size_type" n) (type "rank_type" r))
            (loop while (< r (scall Extents "rank")) do
              (setq n (* n (mcall this "extent" r)))
-             (setq r (+ r 1)))
+             (setq r (1+ r)))
            (ret n)))
        (:method "empty" () :bool (:constexpr t :const t :noexcept t :nodiscard t) (ret (= (mcall this "size") 0)))
        (:method "extents" () (:ref (:const "extents_type")) (:constexpr t :const t :noexcept t)

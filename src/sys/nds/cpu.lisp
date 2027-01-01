@@ -49,7 +49,7 @@
   (declare (type u8 slot) (type u64 at))
   (case slot
     (0 (lcd-event))
-    ((1 2 3 4) (timer-event (- slot 1) at))
+    ((1 2 3 4) (timer-event (1- slot) at))
     (5 (arm7-tick))
     (6 (arm7-alarm))
     (7 (ipc-event))

@@ -133,7 +133,7 @@
             (aref (vt11-p-x1 v) n) x1
             (aref (vt11-p-y1 v) n) y1
             (aref (vt11-p-attr v) n) attr
-            (vt11-prim-cnt v) (+ n 1))))
+            (vt11-prim-cnt v) (1+ n))))
   (vt11-check-lp v x1 y1)
   nil)
 
@@ -141,7 +141,7 @@
   (declare (type vt11 v))
   (let* ((addr (logior (logand (vt11-dpc v) #xFFFE) (ash (logand (vt11-rel v) 3) 16)))
          (lo (dev-dma-read8 addr))
-         (hi (dev-dma-read8 (+ addr 1))))
+         (hi (dev-dma-read8 (1+ addr))))
     (declare (type u32 addr) (type u8 lo hi))
     (setf (vt11-dpc v) (wrap 16 (+ (vt11-dpc v) 2)))
     (wrap 16 (logior lo (ash hi 8)))))
@@ -286,7 +286,7 @@
         (if (logbitp 15 w)
             (vt11-exec-control v w)
             (vt11-exec-data v w))
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     n))
 
 (defun vt11-dpc-write (v)

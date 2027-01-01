@@ -215,7 +215,7 @@
     (let* ((raw (mem-read 8 (+ +cart-base+ #x2000 (- 2047 (logand cnt #x7FF)))))
            (val (if (/= masked 0) (logand raw (aref *dpc-flag* f)) raw)))
       (declare (type u8 raw val))
-      (setf (aref *dpc-cnt* f) (logand (wrap 16 (- cnt 1)) #x07FF))
+      (setf (aref *dpc-cnt* f) (logand (wrap 16 (1- cnt)) #x07FF))
       val)))
 
 (defun dpc-read (off)

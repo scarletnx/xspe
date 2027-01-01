@@ -449,7 +449,7 @@
                         (rec-emit-window-access 0 width t1 pa (* k bytes) big)
                         (when (= signed 1)
                           ;; The guest has 32-bit GPRs. Subtract 2^width only for negative loads.
-                          (let ((positive (rec-emit-cmp-u32-branch t1 (ash 1 (- width 1)) 0)))
+                          (let ((positive (rec-emit-cmp-u32-branch t1 (ash 1 (1- width)) 0)))
                             (declare (type u32 positive))
                             (rec-emit-sub-u32-imm t1 (ash 1 width))
                             (rec-patch-rel32 positive)))

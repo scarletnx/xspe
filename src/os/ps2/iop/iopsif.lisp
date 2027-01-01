@@ -116,7 +116,7 @@
   (declare (type (unsigned-byte 32) p srv))
   (let ((k 0) (free 32))
     (declare (type (unsigned-byte 32) k free))
-    (loop while (< k 32) do (when (= (aref *call-used* k) 0) (setq free k) (return)) (setq k (+ k 1)))
+    (loop while (< k 32) do (when (= (aref *call-used* k) 0) (setq free k) (return)) (setq k (1+ k)))
     (if (= free 32)
         (say 0 "iop: more than 32 calls wait for their servers: the call to " (hex (aref *srv-sid* srv) 8)
              " is lost")
@@ -253,7 +253,7 @@
   (let* ((at (logand (ram-read32 args) #x1FFFFF)) (elf (iop-flat at)) (mark *stage-top*) (name (stage-alloc 8))
          (r 0))
     (declare (type (signed-byte 32) r) (type (unsigned-byte 32) at elf name))
-    (ram-write8 name #x4C) (ram-write8 (+ name 1) #x42) (ram-write8 (+ name 2) #x62)     ; "LBbyEE"
+    (ram-write8 name #x4C) (ram-write8 (1+ name) #x42) (ram-write8 (+ name 2) #x62)     ; "LBbyEE"
     (ram-write8 (+ name 3) #x79) (ram-write8 (+ name 4) #x45) (ram-write8 (+ name 5) #x45) (ram-write8 (+ name 6) 0)
     (setq r (iop-loadfile-start elf (- #x200000 at) name 6 (+ args 260) (min (ram-read32 (+ args 4)) 252)
                                 ret ret-size))
@@ -376,7 +376,7 @@
    sceSifSetDmaIntr gave, each called with its data in turn; then it returns 1"
   (if (< *sifd-i* *sifd-n*)
       (let ((k *sifd-i*))
-        (setq *sifd-i* (+ k 1))
+        (setq *sifd-i* (1+ k))
         (iop-call-guest (aref *sifd-func* k) (aref *sifd-data* k) 0 0 +iop-cont-sifdma+))
       (progn (setq *sifd-n* 0 *sifd-i* 0)
              (iop-set-gpr 2 1)
@@ -398,14 +398,14 @@
   (declare (type (unsigned-byte 32) cd kind))
   (let ((k +cli-max+) (i 0))
     (declare (type (unsigned-byte 32) k i))
-    (loop while (< i +cli-max+) do (when (= (aref *cli-kind* i) 0) (setq k i) (return)) (setq i (+ i 1)))
+    (loop while (< i +cli-max+) do (when (= (aref *cli-kind* i) 0) (setq k i) (return)) (setq i (1+ i)))
     (if (= k +cli-max+)
         (iop-sif-say-once 32 "iop: a module's request to the EE with sifrpc's 32 packets waiting for their end: "
                           "it returns -1")
         (progn (setq *cli-next-id* (if (= *cli-next-id* #xFFFFFFFF) 1 (+ *cli-next-id* 1)))
                (setf (aref *cli-kind* k) kind (aref *cli-cd* k) cd (aref *cli-id* k) *cli-next-id*
                      (aref *cli-thread* k) #xFFFFFFFF)
-               (iop-mem-write32 cd (+ k 1)) (iop-mem-write32 (+ cd 4) *cli-next-id*)))
+               (iop-mem-write32 cd (1+ k)) (iop-mem-write32 (+ cd 4) *cli-next-id*)))
     k))
 
 (defun iop-rpcc-send (k cid dst size nowait)
@@ -414,7 +414,7 @@
   (declare (type (unsigned-byte 32) k cid dst size nowait))
   (let ((s *sifq-stage*) (cd (aref *cli-cd* k)))
     (setf (aref s 0) (logior 64 (ash (logand size #xFFFFFF) 8)) (aref s 1) dst (aref s 2) cid (aref s 3) 0
-          (aref s 4) (logior (ash k 16) 6) (aref s 5) (+ k 1) (aref s 6) (aref *cli-id* k) (aref s 7) cd)
+          (aref s 4) (logior (ash k 16) 6) (aref s 5) (1+ k) (aref s 6) (aref *cli-id* k) (aref s 7) cd)
     (sifq-push 16)
     (if (= nowait 1)
         (progn (iop-mem-write32 (+ cd 8) #xFFFFFFFF) (iop-return 0))
@@ -428,8 +428,8 @@
   (declare (type (unsigned-byte 32) cd))
   (let ((tok (iop-mem32 cd)))
     (declare (type (unsigned-byte 32) tok))
-    (if (and (>= tok 1) (<= tok +cli-max+) (/= (aref *cli-kind* (- tok 1)) 0) (= (aref *cli-cd* (- tok 1)) cd)
-             (= (aref *cli-id* (- tok 1)) (iop-mem32 (+ cd 4))))
+    (if (and (>= tok 1) (<= tok +cli-max+) (/= (aref *cli-kind* (1- tok)) 0) (= (aref *cli-cd* (1- tok)) cd)
+             (= (aref *cli-id* (1- tok)) (iop-mem32 (+ cd 4))))
         1 0)))
 
 (defun iop-rpcc-end (pkt)
@@ -438,8 +438,8 @@
   ;; the request by its packet (pkt_addr, the HLE's number + 1) and cd, which the EE's sifrpc.c echoes; not by
   ;; rpc_id, which its _request_bind leaves as the reply packet had it
   (let* ((cd (iop-mem32 (+ pkt 28))) (tok (iop-mem32 (+ pkt 20))) (cid (iop-mem32 (+ pkt 32)))
-         (k (if (and (>= tok 1) (<= tok +cli-max+) (/= (aref *cli-kind* (- tok 1)) 0) (= (aref *cli-cd* (- tok 1)) cd))
-                (- tok 1)
+         (k (if (and (>= tok 1) (<= tok +cli-max+) (/= (aref *cli-kind* (1- tok)) 0) (= (aref *cli-cd* (1- tok)) cd))
+                (1- tok)
                 +cli-max+)))
     (declare (type (unsigned-byte 32) cd tok cid k))
     (cond ((= k +cli-max+)
@@ -504,7 +504,7 @@
                   (t (let ((i *srvs*))
                        (setf (aref *srv-sd* i) sd (aref *srv-sid* i) a1 (aref *srv-func* i) a2 (aref *srv-buf* i) a3
                              (aref *srv-q* i) qi)
-                       (setq *srvs* (+ i 1))
+                       (setq *srvs* (1+ i))
                        ;; sd's fields: sid, func, buf, cfunc, cbuf, base (the queue)
                        (iop-mem-write32 sd a1) (iop-mem-write32 (+ sd 4) a2) (iop-mem-write32 (+ sd 8) a3)
                        (iop-mem-write32 (+ sd 16) (iop-mem32 (+ (iop-gpr 29) 16)))

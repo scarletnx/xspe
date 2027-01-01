@@ -141,11 +141,11 @@
                     (t 'dst))
                  b)
          ,(case kind
-            (:tii '(setq src (wrap 16 (+ src 1)) dst (wrap 16 (+ dst 1))))
-            (:tdd '(setq src (wrap 16 (- src 1)) dst (wrap 16 (- dst 1))))
-            (:tin '(setq src (wrap 16 (+ src 1))))
-            (:tia '(setq src (wrap 16 (+ src 1)) alt (logxor alt 1)))
-            (:tai '(setq dst (wrap 16 (+ dst 1)) alt (logxor alt 1))))))
+            (:tii '(setq src (wrap 16 (1+ src)) dst (wrap 16 (1+ dst))))
+            (:tdd '(setq src (wrap 16 (1- src)) dst (wrap 16 (1- dst))))
+            (:tin '(setq src (wrap 16 (1+ src))))
+            (:tia '(setq src (wrap 16 (1+ src)) alt (logxor alt 1)))
+            (:tai '(setq dst (wrap 16 (1+ dst)) alt (logxor alt 1))))))
      (set-reg ipoll 0)
      (branch-to (wrap 16 (+ (insn-pc) 7)))))
 

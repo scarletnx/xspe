@@ -237,7 +237,7 @@
       (return-from hle-match-alloc-slot i)))
   (if (< *hle-match-count* +hle-match-max+)
       (let ((slot *hle-match-count*))
-        (setq *hle-match-count* (+ slot 1))
+        (setq *hle-match-count* (1+ slot))
         slot)
       +hle-match-max+))
 
@@ -392,7 +392,7 @@
                                      (aref *hle-match-active* slot) 1)
                                (mem-write 32 addr (hle-trap-word (+ +hle-match-trap-base+ slot)))
                                (os-code-gone addr 4)
-                               (setq installed (+ installed 1)))
+                               (setq installed (1+ installed)))
                              (when (= *hle-match-full-said* 0)
                                (setq *hle-match-full-said* 1)
                                (lib:say 1 "match: site table full (" (udec +hle-match-max+)

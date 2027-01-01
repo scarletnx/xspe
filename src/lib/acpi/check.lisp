@@ -52,7 +52,7 @@
     (if (= typed 0)
         (chk (= (mod (- len at) size) 0) k "its entries are not a whole number of " (host-write-dec size) " bytes")
         (loop while (< p len) do
-          (let ((n (if (< (+ p 1) len) (mem-read 8 (+ ea p 1)) 0)))
+          (let ((n (if (< (1+ p) len) (mem-read 8 (+ ea p 1)) 0)))
             (declare (type u32 n))
             (chk (and (>= n 2) (<= (+ p n) len)) k "a subtable at " (put-hex p) " has length " (host-write-dec n))
             (when (or (< n 2) (> (+ p n) len)) (setq n (- len p)))

@@ -222,10 +222,10 @@
               (:doc ,doc)
               (let* ((n (ash 8 size)) (c (ash (sext 32 (reg ,file)) -4)) (p ,form))
                 (set-reg ,place p)))))
-    `(progn ,(insn 'clamp clamp "held at the texture's border" '(max 0 (min (- n 1) c)))
-            ,(insn 'repeat repeat "repeated" '(logand c (- n 1)))
+    `(progn ,(insn 'clamp clamp "held at the texture's border" '(max 0 (min (1- n) c)))
+            ,(insn 'repeat repeat "repeated" '(logand c (1- n)))
             ,(insn 'mirror mirror "repeated, every other time mirrored"
-                   '(if (= (logand c n) 0) (logand c (- n 1)) (logand (lognot c) (- n 1)))))))
+                   '(if (= (logand c n) 0) (logand c (1- n)) (logand (lognot c) (1- n)))))))
 (define-px-places s tex-s texel-s "--------- size:3 --- 0 ----------------" "--------- size:3 - 0 - 1 ----------------"
   "--------- size:3 - 1 - 1 ----------------")
 (define-px-places t tex-t texel-t "------ size:3 ----- 0 -----------------" "------ size:3 --- 0 - 1 -----------------"
@@ -267,7 +267,7 @@
 (defpx texel-4x4 texel "--- 101 --- width:3 ---- offset:16"
   (:doc "blocks of 4 x 4 texels of 2 bits; a block's halfword in slot 1 has its palette and its mode: its third and fourth
          colours are the palette's, mixed from the first two, or transparent")
-  (let* ((blk (+ (ash offset 1) (ash (ash (reg texel-t) -2) (+ width 1)) (ash (reg texel-s) -2)))    ; in words, one a block
+  (let* ((blk (+ (ash offset 1) (ash (ash (reg texel-t) -2) (1+ width)) (ash (reg texel-s) -2)))    ; in words, one a block
          (row (logand (reg texel-t) 3))
          (x (logand (ash (image (+ (* 2 blk) (ash row -1)))
                          (- (+ (* 8 (logand row 1)) (* 2 (logand (reg texel-s) 3)))))

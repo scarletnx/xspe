@@ -127,7 +127,7 @@
     (when (= (aref *dom-refs* d) 0)
       (obj-ref root)
       (dotimes (k dom-objects) (setf (aref *dom-obj* (+ (* d dom-objects) k)) 0))
-      (setf (aref *dom-refs* d) 1 (aref *dom-n* d) 1 (aref *dom-obj* (* d dom-objects)) (+ root 1))
+      (setf (aref *dom-refs* d) 1 (aref *dom-n* d) 1 (aref *dom-obj* (* d dom-objects)) (1+ root))
       (return d))))
 
 (defun dom-unref (d)
@@ -138,7 +138,7 @@
     (when (= (aref *dom-refs* d) 0)
       (dotimes (k (aref *dom-n* d))
         (let ((e (aref *dom-obj* (+ (* d dom-objects) k))))
-          (when (/= e 0) (obj-unref (- e 1)))))
+          (when (/= e 0) (obj-unref (1- e)))))
       (setf (aref *dom-n* d) 0)))
   nil)
 
@@ -146,8 +146,8 @@
   "the object with ID in domain D -> its index, or OBJ-MAX"
   (declare (type (unsigned-byte 32) d id))
   (if (and (< d dom-max) (>= id 1) (<= id (aref *dom-n* d)))
-      (let ((e (aref *dom-obj* (+ (* d dom-objects) (- id 1)))))
-        (if (= e 0) obj-max (- e 1)))
+      (let ((e (aref *dom-obj* (+ (* d dom-objects) (1- id)))))
+        (if (= e 0) obj-max (1- e)))
       obj-max))
 
 (defun dom-add (d o)
@@ -157,21 +157,21 @@
   (let ((i 0))
     (declare (type (unsigned-byte 32) i))
     (loop while (and (< i (aref *dom-n* d)) (/= (aref *dom-obj* (+ (* d dom-objects) i)) 0))
-          do (setq i (+ i 1)))
+          do (setq i (1+ i)))
     (if (>= i dom-objects)
         (progn (ipc-say 1 "ipc: more than " (udec dom-objects) " objects in a domain: one dropped")
                (obj-unref o)
                0)
-        (progn (when (= i (aref *dom-n* d)) (setf (aref *dom-n* d) (+ i 1)))
-               (setf (aref *dom-obj* (+ (* d dom-objects) i)) (+ o 1))
-               (+ i 1)))))
+        (progn (when (= i (aref *dom-n* d)) (setf (aref *dom-n* d) (1+ i)))
+               (setf (aref *dom-obj* (+ (* d dom-objects) i)) (1+ o))
+               (1+ i)))))
 
 (defun dom-take (d id)
   "the object with ID leaves domain D -> its index, whose reference the
    caller drops, or OBJ-MAX"
   (declare (type (unsigned-byte 32) d id))
   (let ((o (dom-get d id)))
-    (when (< o obj-max) (setf (aref *dom-obj* (+ (* d dom-objects) (- id 1))) 0))
+    (when (< o obj-max) (setf (aref *dom-obj* (+ (* d dom-objects) (1- id))) 0))
     o))
 
 ;;; ---- sessions --------------------------------------------------------------------------------
@@ -202,7 +202,7 @@
     (dotimes (i ses-max)
       (when (and (= s ses-max) (= (aref *ses-used* i) 0)) (setq s i)))
     (if (= s ses-max)
-        (progn (obj-unref o) (when (> dom 0) (dom-unref (- dom 1))) 0)
+        (progn (obj-unref o) (when (> dom 0) (dom-unref (1- dom))) 0)
         (progn
           (setf (aref *ses-used* s) 1 (aref *ses-obj* s) o (aref *ses-dom* s) dom (aref *ses-closed* s) 0)
           (let ((h (handle-new-kind handle-session s)))

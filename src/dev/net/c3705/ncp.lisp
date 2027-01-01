@@ -58,7 +58,7 @@
 
 (defun buf16 (i)
   (declare (type u32 i))
-  (logior (ash (aref *css-buf* i) 8) (aref *css-buf* (+ i 1))))
+  (logior (ash (aref *css-buf* i) 8) (aref *css-buf* (1+ i))))
 
 (defun ncp-name (u o at rmt)
   "the load module name of the local (RMT 0) or remote NCP, to the PIU at O, byte AT"

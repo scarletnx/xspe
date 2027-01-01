@@ -131,7 +131,7 @@
   (let* ((ch (cell-height v)) (cy (floor y ch))
          (lo (ash (cr v #x13) 3)) (start (logior (ash (cr v #xC) 8) (cr v #xD)))
          (lc (logior (cr v #x18) (ash (logand (cr v 7) #x10) 4) (ash (logand (cr v 9) #x40) 3)))
-         (split (floor (+ lc (- ch 1)) ch)))
+         (split (floor (+ lc (1- ch)) ch)))
     (declare (type u32 ch cy lo start lc split))
     (if (and (> lc 0) (>= cy split)) (* (- cy split) lo) (+ (* start 4) (* cy lo)))))
 
@@ -140,7 +140,7 @@
   (declare (type vga v) (type u32 y))
   (let* ((ch (cell-height v)) (line (mod y ch))
          (cur (logior (ash (cr v #xE) 8) (cr v #xF))) (ls (logand (cr v #xA) #x1F))
-         (le (min (logand (cr v #xB) #x1F) (- ch 1))))
+         (le (min (logand (cr v #xB) #x1F) (1- ch))))
     (declare (type u32 ch line cur ls le))
     (if (and (not (logbitp 5 (cr v #xA))) (>= le ls) (< ls ch) (>= line ls) (<= line le)) (* cur 4) #xFFFFFFFF)))
 
@@ -152,7 +152,7 @@
   (let ((r (* (ash n -2) (case mask (0 4) (3 1) (t 2)))))
     (declare (type u32 r))
     (dotimes (j (logand n 3))
-      (when (= (logand (+ (logand n #xFFFFFFFC) j) mask) mask) (setq r (+ r 1))))
+      (when (= (logand (+ (logand n #xFFFFFFFC) j) mask) mask) (setq r (1+ r))))
     r))
 
 (defun line-addr (v y)
@@ -165,9 +165,9 @@
          (ds (ash (cr v 9) -7))
          (ms (if (logbitp 0 (cr v #x17)) (- (ash (+ (logand (cr v 9) #x1F) 1) ds) 1) ds))
          (mask (logxor (logand (cr v #x17) 3) 3))
-         (y1 (floor y (+ ms 1)))
+         (y1 (floor y (1+ ms)))
          (a (if (> y lc)
-                (* lo (- (lines-counted y1 mask) (lines-counted (floor (+ lc 1) (+ ms 1)) mask)))
+                (* lo (- (lines-counted y1 mask) (lines-counted (floor (1+ lc) (1+ ms)) mask)))
                 (+ (* start 4) (* lo (lines-counted y1 mask))))))
     (declare (type u32 lo start lc ds ms mask y1 a))
     (unless (logbitp 0 (cr v #x17))

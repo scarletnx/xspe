@@ -176,7 +176,7 @@
 (defun gi-put32 (arr base v)
   "the 32-bit value V, little-endian, into the byte array ARR at BASE"
   (setf (aref arr base) (ldb (byte 8 0) v)
-        (aref arr (+ base 1)) (ldb (byte 8 8) v)
+        (aref arr (1+ base)) (ldb (byte 8 8) v)
         (aref arr (+ base 2)) (ldb (byte 8 16) v)
         (aref arr (+ base 3)) (ldb (byte 8 24) v))
   nil)
@@ -250,7 +250,7 @@
 (defun gi-write-info (out i)
   "GAMEINPUT_DEVICE_INFO (88 bytes) of device index I at OUT"
   (declare (type u64 out))
-  (mem-write 64 out (+ i 1) :le)
+  (mem-write 64 out (1+ i) :le)
   (mem-write 16 (+ out 8) #x045E :le)
   (mem-write 16 (+ out 10) (gi-dev-product i) :le)
   (mem-write 32 (+ out 12) (gi-dev-kind i) :le)
@@ -372,7 +372,7 @@
 (defun gi-decode-ds4 (base data out)
   "a DualShock 4 payload at DATA + BASE (sticks at 0..3, buttons 4, extra 5, hat 6, L2 7, R2 8) -> the state at OUT"
   (let* ((lx (gi-axis (gi-byte data base)))
-         (ly (- (gi-axis (gi-byte data (+ base 1)))))
+         (ly (- (gi-axis (gi-byte data (1+ base)))))
          (rx (gi-axis (gi-byte data (+ base 2))))
          (ry (- (gi-axis (gi-byte data (+ base 3)))))
          (fa (gi-byte data (+ base 4)))
@@ -389,7 +389,7 @@
 (defun gi-decode-ds (base data out)
   "a DualSense payload at DATA + BASE (sticks 0..3, L2 4, R2 5, sequence 6, buttons 7, extra 8, hat 9) -> the state"
   (let* ((lx (gi-axis (gi-byte data base)))
-         (ly (- (gi-axis (gi-byte data (+ base 1)))))
+         (ly (- (gi-axis (gi-byte data (1+ base)))))
          (rx (gi-axis (gi-byte data (+ base 2))))
          (ry (- (gi-axis (gi-byte data (+ base 3)))))
          (lt (gi-trig (gi-byte data (+ base 4))))
@@ -440,14 +440,14 @@
                (if (< cap 78) 0
                    (progn (guest-zero out 78)
                           (mem-write 8 out #x11)
-                          (mem-write 8 (+ out 1) #xC0)
+                          (mem-write 8 (1+ out) #xC0)
                           (mem-write 8 (+ out 3) hib)
                           (mem-write 8 (+ out 4) lob)
                           78))
                (if (< cap 32) 0
                    (progn (guest-zero out 32)
                           (mem-write 8 out 5)
-                          (mem-write 8 (+ out 1) #xFF)
+                          (mem-write 8 (1+ out) #xFF)
                           (mem-write 8 (+ out 3) hib)
                           (mem-write 8 (+ out 4) lob)
                           32))))
@@ -456,7 +456,7 @@
                (if (< cap 78) 0
                    (progn (guest-zero out 78)
                           (mem-write 8 out #x31)
-                          (mem-write 8 (+ out 1) #x10)
+                          (mem-write 8 (1+ out) #x10)
                           (mem-write 8 (+ out 2) 3)
                           (mem-write 8 (+ out 4) hib)
                           (mem-write 8 (+ out 5) lob)
@@ -466,7 +466,7 @@
                (if (< cap 48) 0
                    (progn (guest-zero out 48)
                           (mem-write 8 out 2)
-                          (mem-write 8 (+ out 1) 3)
+                          (mem-write 8 (1+ out) 3)
                           (mem-write 8 (+ out 3) hib)
                           (mem-write 8 (+ out 4) lob)
                           (mem-write 8 (+ out 5) rtb)
@@ -585,8 +585,8 @@
              (dotimes (i 3)
                (when (or (= input-kind 0) (/= 0 (logand (gi-dev-kind i) input-kind)))
                  (when (and (/= out-device-ids 0) (< count capacity))
-                   (mem-write 64 (+ out-device-ids (* 8 count)) (+ i 1) :le))
-                 (setq count (+ count 1))))
+                   (mem-write 64 (+ out-device-ids (* 8 count)) (1+ i) :le))
+                 (setq count (1+ count))))
              (mem-write 32 out-count count :le)
              0))))
 

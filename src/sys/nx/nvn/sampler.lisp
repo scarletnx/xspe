@@ -129,7 +129,7 @@
          (o0 (logior (nvn-tsc-wrap (nr8 (+ p +smp-wrap+))) (ash (nvn-tsc-wrap (nr8 (+ p +smp-wrap+ 1))) 3)
                      (ash (nvn-tsc-wrap (nr8 (+ p +smp-wrap+ 2))) 6)
                      (ash (if (= (nr8 (+ p +smp-cmode+)) 1) 1 0) 9)
-                     (ash (logand (if (> cfunc 0) (- cfunc 1) 0) 7) 10)
+                     (ash (logand (if (> cfunc 0) (1- cfunc) 0) 7) 10)
                      (ash 1 13) (ash 1 14) (ash 1 17)
                      (ash (case (logand a 15) (0 0) ((1 2) 1) ((3 4) 2) ((5 6) 3) ((7 8) 4) ((9 10) 5) (15 7)
                             (otherwise 6))
@@ -179,7 +179,7 @@
           (dotimes (i 2)
             (let ((off (nvn-desc-offset sp i)))
               (declare (type (unsigned-byte 64) off))
-              (nw32 (+ p +smp-aniso+) (f32-bits (float (+ i 1) 1.0)))
+              (nw32 (+ p +smp-aniso+) (f32-bits (float (1+ i) 1.0)))
               (nvn-tsc-write p (+ mem off) (if (= gpu 0) 0 (+ gpu off))))))))
   nil)
 

@@ -32,14 +32,14 @@
   (declare (type u32 src pos n))
   (when (and (< pos n) (= (mem-read 8 (+ src pos)) 35))
     (loop while (and (< pos n) (/= (mem-read 8 (+ src pos)) 10) (/= (mem-read 8 (+ src pos)) 13))
-          do (setq pos (+ pos 1))))
+          do (setq pos (1+ pos))))
   pos)
 
 (defun pnm-field (src pos n)
   "the header's next number from offset POS, after white space and comments -> it, *IMG-AT* after it, or negative"
   (declare (type u32 src pos n))
   (loop while (and (< pos n) (or (pnm-space-p (mem-read 8 (+ src pos))) (= (mem-read 8 (+ src pos)) 35)))
-        do (setq pos (if (= (mem-read 8 (+ src pos)) 35) (pnm-comment src pos n) (+ pos 1))))
+        do (setq pos (if (= (mem-read 8 (+ src pos)) 35) (pnm-comment src pos n) (1+ pos))))
   (img-dec src pos n))
 
 (defun pnm-row-bytes ()
@@ -61,7 +61,7 @@
       (return-from pnm-parse (img-fail "pnm" fmt-e-format "no magic number P1 to P6 with white space after it")))
     (setq row (* 3 (- *pnm-kind* #x31)))
     (setq *pnm-plain* (aref *pnm-formats* row))
-    (setq *pnm-samples* (aref *pnm-formats* (+ row 1)))
+    (setq *pnm-samples* (aref *pnm-formats* (1+ row)))
     (setq *pnm-bitmap* (aref *pnm-formats* (+ row 2)))
     (setq w (pnm-field src 2 n))
     (when (> w 0) (setq h (pnm-field src *img-at* n)))
@@ -76,7 +76,7 @@
     (setq pos (pnm-comment src *img-at* n))
     (unless (and (< pos n) (pnm-space-p (mem-read 8 (+ src pos))))
       (return-from pnm-parse (img-fail "pnm" fmt-e-format "no white space between the header and the raster")))
-    (setq *pnm-raster* (+ pos 1))
+    (setq *pnm-raster* (1+ pos))
     (when (and (= *pnm-plain* 0) (> h (floor (- n *pnm-raster*) (pnm-row-bytes))))
       (return-from pnm-parse
         (img-fail "pnm" fmt-e-format "a " (udec *pnm-width*) "x" (udec *pnm-height*) " raster needs more than the "
@@ -86,10 +86,10 @@
 (defun pnm-plain-sample (src pos n)
   "a plain raster's next sample from offset POS -> it, *IMG-AT* after it, or negative when none is there"
   (declare (type u32 src pos n))
-  (loop while (and (< pos n) (pnm-space-p (mem-read 8 (+ src pos)))) do (setq pos (+ pos 1)))
+  (loop while (and (< pos n) (pnm-space-p (mem-read 8 (+ src pos)))) do (setq pos (1+ pos)))
   (cond ((= *pnm-bitmap* 0) (img-dec src pos n))
         ((and (< pos n) (= (logand (mem-read 8 (+ src pos)) #xFE) 48))
-         (setq *img-at* (+ pos 1))
+         (setq *img-at* (1+ pos))
          (the s64 (- (mem-read 8 (+ src pos)) 48)))
         (t -1)))
 

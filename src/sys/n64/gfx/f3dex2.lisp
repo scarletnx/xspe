@@ -361,7 +361,7 @@
 
 ;; displaylist_dma, then wait_for_dma_and_run_next_command's wait
 (defun displaylist-dma ()
-  (setr 19 (- inputbufferlength 1))
+  (setr 19 (1- inputbufferlength))
   (setr cmdw1 (r taskdataptr))
   (setr 20 dm-inputbuffer)
   (dma-read-write)
@@ -606,7 +606,7 @@
 (defun gfx-ovl0 ()
   (load-overlay dm-overlayinfo0)
   (setr 11 (- (r rdpcmdbufptr) (r rdpcmdbufend)))
-  (setr 12 (+ (r 11) (- rdp-cmd-bufsize 1)))
+  (setr 12 (+ (r 11) (1- rdp-cmd-bufsize)))
   (when (>= (rs 12) 0) (flush-rdp-buffer))
   (setr 24 (dmem32 dm-rdpfifopos))
   (while-wait-dma-busy)
@@ -625,7 +625,7 @@
      (setr 12 #x5000)                              ; SP_SET_SIG1 | SP_SET_SIG2
      (setr cmdw1 (dmem32 (+ dm-ostask #x38)))       ; yield_data_ptr
      (setr 20 #xFFFF8000)                           ; li 0x8000: addi, sign-extended (negative: a write)
-     (setr 19 (- os-yield-data-size 1))
+     (setr 19 (1- os-yield-data-size))
      (dma-read-write)
      (c0w c0-sp-status (r 12))
      0)

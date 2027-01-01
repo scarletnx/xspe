@@ -170,7 +170,7 @@
   "Read sectors into writable chain bytes (excluding final status byte) -> status."
   (declare (type virtblk b) (type u64 sector))
   (let* ((olen (vio-out-len b))
-         (data-len (if (> olen 0) (- olen 1) 0)))
+         (data-len (if (> olen 0) (1- olen) 0)))
     (declare (type u64 olen data-len))
     (if (or (= data-len 0) (/= (logand data-len 511) 0))
         +vblk-s-ioerr+
@@ -251,7 +251,7 @@
     (declare (type u64 ilen olen))
     (when (or (< ilen 16) (< olen 1))
       (dev-refuse b +rf-vblk-len+ "virtblk: malformed chain (in " (udec ilen) ", out " (udec olen) ")")
-      (when (>= olen 1) (vio-out8 b (- olen 1) +vblk-s-ioerr+))
+      (when (>= olen 1) (vio-out8 b (1- olen) +vblk-s-ioerr+))
       (return-from virtblk-req (if (>= olen 1) 1 0)))
     (let* ((rtype (vio-vin32 b 0))
            (sector (vio-vin64 b 8))
@@ -267,10 +267,10 @@
             ((= rtype +vblk-t-flush+)
              (setq status +vblk-s-ok+ written 1))
             ((= rtype +vblk-t-get-id+)
-             (let ((n (min (wrap 32 (- olen 1)) +vblk-id-len+)))
+             (let ((n (min (wrap 32 (1- olen)) +vblk-id-len+)))
                (declare (type u32 n))
                (dotimes (i n) (vio-out8 b i (aref (virtblk-serial b) i)))
-               (setq status +vblk-s-ok+ written (+ n 1))))
+               (setq status +vblk-s-ok+ written (1+ n))))
             ((= rtype +vblk-t-discard+)
              (setq status (virtblk-do-discard-wz b 0) written 1))
             ((= rtype +vblk-t-write-zeroes+)
@@ -278,7 +278,7 @@
             (t
              (dev-refuse b +rf-vblk-type+ "virtblk: unsupported request type " (hex rtype 8))
              (setq status +vblk-s-unsupp+ written 1)))
-      (vio-out8 b (- olen 1) status)
+      (vio-out8 b (1- olen) status)
       (setf (virtblk-io-ops b) (+ (virtblk-io-ops b) 1))
       written)))
 
@@ -293,7 +293,7 @@
              (loop while (and (> left 0) (vio-pop b ev))
                    do (let* ((chain (vio-chain b)) (len (virtblk-req b ev)))
                         (declare (type u64 chain) (type u32 len))
-                        (setq left (- left 1))
+                        (setq left (1- left))
                         (unless (= len +vio-later+) (vio-push b ev chain len))))
              (vio-flush b ev)
              (when (and (= left 0) (vio-more-p b ev)) (setq again ev))))

@@ -243,7 +243,7 @@
         (let ((s (aref *ultra-at* (ash p -2))))
           (if (= s 0)
               0
-              (if (= (ultra-tree-check (- s 1) p *ultra-ram*) 1)
+              (if (= (ultra-tree-check (1- s) p *ultra-ram*) 1)
                   s
                   (progn (setf (aref *ultra-at* (ash p -2)) 0) 0)))))))
 
@@ -251,7 +251,7 @@
   "1 when PC is a site taken over :inline (the recompiler's block there is the HLE's)"
   (declare (type u32 pc))
   (let ((s (ultra-site pc)))
-    (if (and (/= s 0) (= (aref +ultra-fn-install+ (aref +ultra-pat-fn+ (- s 1))) 2)) 1 0)))
+    (if (and (/= s 0) (= (aref +ultra-fn-install+ (aref +ultra-pat-fn+ (1- s))) 2)) 1 0)))
 
 (defun ultra-enter (cpu)
   "the HLE of the site at CPU's pc, then back to the caller (ra) -> the instructions charged, 0 when it
@@ -262,7 +262,7 @@
         0
         (progn
           (setq *ultra-declined* 0 *ultra-charge* 1)
-          (ultra-body cpu (aref +ultra-pat-fn+ (- s 1)))
+          (ultra-body cpu (aref +ultra-pat-fn+ (1- s)))
           (if (= *ultra-declined* 1)
               0
               (let ((ra (wrap 32 (aref (mips-gpr cpu) 31))))
@@ -275,7 +275,7 @@
   "the call-site plan (ULTRA-PLAN-WORD's) of the function whose site is at TARGET (a JAL's), 0 none"
   (declare (type u32 target))
   (let ((s (ultra-site target)))
-    (if (= s 0) 0 (aref +ultra-fn-plan+ (aref +ultra-pat-fn+ (- s 1))))))
+    (if (= s 0) 0 (aref +ultra-fn-plan+ (aref +ultra-pat-fn+ (1- s))))))
 
 (defun ultra-reset (entry ram)
   "at the HLE boot: the scan when the CPU reaches ENTRY (0: none), RAM RDRAM's size; no site"

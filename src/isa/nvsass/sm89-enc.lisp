@@ -93,7 +93,7 @@
   (declare (type sm89-module m))
   (let ((id (sm89m-next-reg m)))
     (if (< id 255)
-        (setf (sm89m-next-reg m) (wrap 32 (+ id 1)))
+        (setf (sm89m-next-reg m) (wrap 32 (1+ id)))
         (setf (sm89m-overflow m) 1))
     id))
 
@@ -102,7 +102,7 @@
   (declare (type sm89-module m))
   (let ((id (sm89m-next-pred m)))
     (if (< id 7)
-        (setf (sm89m-next-pred m) (wrap 32 (+ id 1)))
+        (setf (sm89m-next-pred m) (wrap 32 (1+ id)))
         (setf (sm89m-overflow m) 1))
     id))
 
@@ -113,7 +113,7 @@
     (if (< i +sm89-mod-cap+)
         (progn
           (setf (aref (sm89m-words m) i) word)
-          (setf (sm89m-count m) (wrap 32 (+ i 1))))
+          (setf (sm89m-count m) (wrap 32 (1+ i))))
         (setf (sm89m-overflow m) 1)))
   0)
 

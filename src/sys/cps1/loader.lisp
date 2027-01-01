@@ -6,7 +6,7 @@
 (defun read-be32 (addr)
   (declare (type u32 addr))
   (logior (ash (mem-read 8 addr) 24)
-          (ash (mem-read 8 (+ addr 1)) 16)
+          (ash (mem-read 8 (1+ addr)) 16)
           (ash (mem-read 8 (+ addr 2)) 8)
           (mem-read 8 (+ addr 3))))
 
@@ -14,7 +14,7 @@
   (declare (type u32 src n))
   (if (and (>= n 20)
            (= (mem-read 8 (+ src 0)) #x43)  ; C
-           (= (mem-read 8 (+ src 1)) #x50)  ; P
+           (= (mem-read 8 (1+ src)) #x50)  ; P
            (= (mem-read 8 (+ src 2)) #x53)  ; S
            (= (mem-read 8 (+ src 3)) #x31)) ; 1
       1

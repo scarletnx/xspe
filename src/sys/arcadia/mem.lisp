@@ -22,7 +22,7 @@
   (cart2  #x2000 #x1000 :rom +cart-rom+ :from #x1000 :when (> *rom-size* #x1000))
   (pad1   #x18FE #x001 :value *pad1* :access :ro)
   (pad2   #x1900 #x001 :value *pad2* :access :ro)
-  (keys   #x1901 #x008 :read (aref *keypad* (+ off 1)) :access :ro :quiet t)
+  (keys   #x1901 #x008 :read (aref *keypad* (1+ off)) :access :ro :quiet t)
   (status-vblank #x18FF #x001 :read (logior #x80 (logand (mem-read 8 (+ +uvi-ram+ #xFF)) #x0F))
                  :quiet t :when (/= *vblank-flag* 0))
   (status #x18FF #x001 :read (logand (mem-read 8 (+ +uvi-ram+ #xFF)) #x0F) :quiet t)

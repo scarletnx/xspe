@@ -72,7 +72,7 @@
 ;; and D[d + r] (each ESIZE bits, unsigned)
 (defmacro neon-map3 (esize (d n m) (x y z) expr)
   (let ((r (gensym "R")) (a (gensym "A")) (b (gensym "B")) (c (gensym "C")) (i (gensym "I")))
-    `(dotimes (,r (+ q 1))
+    `(dotimes (,r (1+ q))
        (let ((,a (dreg (+ ,n ,r))) (,b (dreg (+ ,m ,r))) (,c (dreg (+ ,d ,r))))
          (declare (ignorable ,a ,b ,c))
          (set-dreg (+ ,d ,r)
@@ -83,7 +83,7 @@
 ;; (neon-map2 esize (d m) (x z) expr): the same with one source, D[m + r]
 (defmacro neon-map2 (esize (d m) (x z) expr)
   (let ((r (gensym "R")) (b (gensym "B")) (c (gensym "C")) (i (gensym "I")))
-    `(dotimes (,r (+ q 1))
+    `(dotimes (,r (1+ q))
        (let ((,b (dreg (+ ,m ,r))) (,c (dreg (+ ,d ,r))))
          (declare (ignorable ,b ,c))
          (set-dreg (+ ,d ,r)

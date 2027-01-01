@@ -182,7 +182,7 @@
 
 (defun bt-p16 (bt i)
   (declare (type bt-hci bt) (type u32 i))
-  (logior (bt-p8 bt i) (ash (bt-p8 bt (+ i 1)) 8)))
+  (logior (bt-p8 bt i) (ash (bt-p8 bt (1+ i)) 8)))
 
 (defun bt-p32 (bt i)
   (declare (type bt-hci bt) (type u32 i))
@@ -290,7 +290,7 @@
     (cond ((>= k +bt-keys+) 0)
           (t (dotimes (j +bt-key-len+)
                (setf (aref (bt-keys bt) (+ (* k +bt-key-len+) j)) (bt-p8 bt (+ at j))))
-             (when (= k (bt-nkeys bt)) (setf (bt-nkeys bt) (+ k 1)))
+             (when (= k (bt-nkeys bt)) (setf (bt-nkeys bt) (1+ k)))
              1))))
 
 (defun bt-key-drop (bt k)

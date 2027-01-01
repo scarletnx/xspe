@@ -90,7 +90,7 @@
            (setf (aref (,tag-acc cpu) idx) (logand va #xFFFFFFFFFFFFE000)
                  (aref (,pte-acc cpu) idx) pte
                  (aref (,asn-acc cpu) idx) asn
-                 (,ptr-acc cpu) (logand (+ idx 1) 63)))
+                 (,ptr-acc cpu) (logand (1+ idx) 63)))
          0)
 
        (defun ,ia-fn (cpu)
@@ -264,7 +264,7 @@ otherwise raises +exc-itb-miss+ / +exc-dtb-miss-single+ for PALcode software ref
   "System-mode little-endian load of BITS (8/16/32/64) from VA through Alpha D-MMU."
   (declare (type alpha cpu) (type u8 bits) (type u64 va))
   (let ((bytes (ash bits -3)))
-    (when (and (> bytes 1) (/= (logand va (- bytes 1)) 0))
+    (when (and (> bytes 1) (/= (logand va (1- bytes)) 0))
       (setf (alpha-faddr cpu) va (alpha-va cpu) va (alpha-exc cpu) +exc-unalign-load+)
       (return-from alpha-sys-load 0))
     (let* ((cm (bit-field (alpha-ps cpu) 3 2))
@@ -281,7 +281,7 @@ otherwise raises +exc-itb-miss+ / +exc-dtb-miss-single+ for PALcode software ref
   "System-mode little-endian store of BITS (8/16/32/64) VAL to VA through Alpha D-MMU."
   (declare (type alpha cpu) (type u8 bits) (type u64 va val))
   (let ((bytes (ash bits -3)))
-    (when (and (> bytes 1) (/= (logand va (- bytes 1)) 0))
+    (when (and (> bytes 1) (/= (logand va (1- bytes)) 0))
       (setf (alpha-faddr cpu) va (alpha-va cpu) va (alpha-exc cpu) +exc-unalign-store+)
       (return-from alpha-sys-store 0))
     (let* ((cm (bit-field (alpha-ps cpu) 3 2))

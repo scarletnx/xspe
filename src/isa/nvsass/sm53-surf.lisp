@@ -98,7 +98,7 @@
                        (mip-off 0))
                    (declare (type (unsigned-byte 64) layer-off mip-off))
                    (when (and (not is-3d) (> z 0))
-                     (let ((levels (if (= ttype 7) 1 (+ 1 max-mip)))
+                     (let ((levels (if (= ttype 7) 1 (1+ max-mip)))
                            (sum 0))
                        (declare (type (unsigned-byte 32) levels) (type (unsigned-byte 64) sum))
                        (dotimes (l levels)
@@ -110,7 +110,7 @@
                        (when (> levels 1)
                          (let ((blk (ash 512 (dev.gpu.nvgpu:mx-mip-bh bh h0 0))))
                            (declare (type (unsigned-byte 64) blk))
-                           (setq sum (logand (+ sum (- blk 1)) (lognot (- blk 1))))))
+                           (setq sum (logand (+ sum (1- blk)) (lognot (1- blk))))))
                        (setq layer-off (* (the (unsigned-byte 64) z) sum))))
                    (dotimes (l min-mip)
                      (let* ((mw (max 1 (ash w0 (- l))))
@@ -129,12 +129,12 @@
 
 (defun sm53-surf-read16 (gva)
   (declare (type (unsigned-byte 64) gva))
-  (logior (dev.gpu.nvgpu:mx-read8 gva) (ash (dev.gpu.nvgpu:mx-read8 (+ gva 1)) 8)))
+  (logior (dev.gpu.nvgpu:mx-read8 gva) (ash (dev.gpu.nvgpu:mx-read8 (1+ gva)) 8)))
 
 (defun sm53-surf-write16 (gva v)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) v))
   (dev.gpu.nvgpu:mx-write8 gva (logand v #xFF))
-  (dev.gpu.nvgpu:mx-write8 (+ gva 1) (logand (ash v -8) #xFF))
+  (dev.gpu.nvgpu:mx-write8 (1+ gva) (logand (ash v -8) #xFF))
   nil)
 
 (defun sm53-surf-decode-comp (val bits dtype)

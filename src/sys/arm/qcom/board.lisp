@@ -132,7 +132,7 @@
   (declare (type u64 pa) (type u32 v))
   (when (qcom-ram-p pa 4)
     (qcom-ram-wr pa 1 (ldb (byte 8 24) v))
-    (qcom-ram-wr (+ pa 1) 1 (ldb (byte 8 16) v))
+    (qcom-ram-wr (1+ pa) 1 (ldb (byte 8 16) v))
     (qcom-ram-wr (+ pa 2) 1 (ldb (byte 8 8) v))
     (qcom-ram-wr (+ pa 3) 1 (ldb (byte 8 0) v)))
   nil)

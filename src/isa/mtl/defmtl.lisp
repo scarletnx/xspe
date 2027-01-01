@@ -204,7 +204,7 @@
   "allocate a fresh tagged Metal object handle"
   (declare (type mtl-model mtl) (type (unsigned-byte 32) tag))
   (let ((id (mtlm-next-handle mtl)))
-    (setf (mtlm-next-handle mtl) (+ id 1))
+    (setf (mtlm-next-handle mtl) (1+ id))
     (mtl-tag-handle tag id)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

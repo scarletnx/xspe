@@ -478,9 +478,9 @@
 
 (defun sched-profile-count (pc slot)
   (declare (type (unsigned-byte 32) pc slot))
-  (let ((h (logand (ash (wrap 32 (* pc 2654435761)) -20) (- sched-profile-size 1))))
+  (let ((h (logand (ash (wrap 32 (* pc 2654435761)) -20) (1- sched-profile-size))))
     (dotimes (k 16)
-      (let ((i (logand (+ h k) (- sched-profile-size 1))))
+      (let ((i (logand (+ h k) (1- sched-profile-size))))
         (cond ((= (aref *sched-profile-n* i) 0)
                (setf (aref *sched-profile-pc* i) pc (aref *sched-profile-n* i) 1
                      (aref *sched-profile-slot* i) (wrap 8 slot))

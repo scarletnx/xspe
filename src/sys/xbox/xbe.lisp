@@ -120,7 +120,7 @@
       (let ((w (rd32 a)))
         (when (logbitp 31 w)
           (wr32 a (xbox-export (logand w #x1FF)))))
-      (setq a (+ a 4) n (+ n 1)))
+      (setq a (+ a 4) n (1+ n)))
     (setq *xbe-imports* n))
   nil)
 

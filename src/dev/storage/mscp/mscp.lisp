@@ -134,7 +134,7 @@
 
 (defun mscp-rd16 (c pa)
   (declare (type mscp c) (type u64 pa))
-  (logior (mscp-dma-read8 c pa) (ash (mscp-dma-read8 c (+ pa 1)) 8)))
+  (logior (mscp-dma-read8 c pa) (ash (mscp-dma-read8 c (1+ pa)) 8)))
 
 (defun mscp-rd32 (c pa)
   (declare (type mscp c) (type u64 pa))
@@ -143,7 +143,7 @@
 (defun mscp-wr16 (c pa v)
   (declare (type mscp c) (type u64 pa) (type u32 v))
   (mscp-dma-write8 c pa (logand v #xFF))
-  (mscp-dma-write8 c (+ pa 1) (logand (ash v -8) #xFF))
+  (mscp-dma-write8 c (1+ pa) (logand (ash v -8) #xFF))
   nil)
 
 (defun mscp-wr32 (c pa v)
@@ -321,7 +321,7 @@
           (mscp-wr16 c (- rpa 2) 0))
         ;; Clear OWN (bit 31), set F (bit 30)
         (mscp-wr32 c desc-pa (logior (logand desc #x3FFFFFFF) #x40000000))
-        (setf (mscp-rsp-idx c) (if (< (+ idx 1) (mscp-rsp-len c)) (+ idx 1) 0))
+        (setf (mscp-rsp-idx c) (if (< (1+ idx) (mscp-rsp-len c)) (1+ idx) 0))
         ;; Interrupt on empty-to-nonempty or F flag
         (mscp-raise-irq c))))
   nil)
@@ -375,7 +375,7 @@
           (t ; +op-acc+ verify readability
            (blk-read m cur-lbn ea)))
         (setq rem (- rem n)
-              cur-lbn (+ cur-lbn 1)
+              cur-lbn (1+ cur-lbn)
               cur-pa (+ cur-pa n))))
     +st-suc+))
 
@@ -430,7 +430,7 @@
              (mscp-wr32 c (+ pkt-pa 20) (logior (ash (mscp-drive-model dt) 8) unit))
              (mscp-wr32 c (+ pkt-pa 28) (mscp-drive-media-id dt))
              (mscp-wr32 c (+ pkt-pa 36) (mscp-drive-lbn dt))
-             (mscp-wr32 c (+ pkt-pa 40) (+ unit 1))        ; volume serial number
+             (mscp-wr32 c (+ pkt-pa 40) (1+ unit))        ; volume serial number
              (setq rsp-len 44))))
       ((= op +op-ava+)
        (when (< unit +mscp-units+) (setf (aref (mscp-online c) unit) 0))
@@ -474,7 +474,7 @@
             (declare (type u64 pkt-pa))
             ;; Release command descriptor back to host
             (mscp-wr32 c desc-pa (logior (logand desc #x3FFFFFFF) #x40000000))
-            (setf (mscp-cmd-idx c) (if (< (+ idx 1) (mscp-cmd-len c)) (+ idx 1) 0))
+            (setf (mscp-cmd-idx c) (if (< (1+ idx) (mscp-cmd-len c)) (1+ idx) 0))
             (mscp-exec-cmd c pkt-pa))))))
   nil)
 

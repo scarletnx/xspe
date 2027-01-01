@@ -238,7 +238,7 @@
   "half register H as a vec4 of f32"
   (declare (type shade sh) (type u8 h))
   (let* ((r (shade-temp sh (ash h -1))) (k (* 2 (logand h 1)))
-         (a (lane-be 32 r k)) (b (lane-be 32 r (+ k 1))))
+         (a (lane-be 32 r k)) (b (lane-be 32 r (1+ k))))
     (vec4-bits (fcvt :f32 :f16 :rne (ldb (byte 16 0) a)) (fcvt :f32 :f16 :rne (ldb (byte 16 16) a))
           (fcvt :f32 :f16 :rne (ldb (byte 16 0) b)) (fcvt :f32 :f16 :rne (ldb (byte 16 16) b)))))
 
@@ -246,12 +246,12 @@
   "half register H := V (f32 values, stored as halves) in the components of MASK"
   (declare (type shade sh) (type u8 h) (type vec4 v) (type (unsigned-byte 4) mask))
   (let* ((n (ash h -1)) (r (shade-temp sh n)) (k (* 2 (logand h 1)))
-         (a (lane-be 32 r k)) (b (lane-be 32 r (+ k 1))))
+         (a (lane-be 32 r k)) (b (lane-be 32 r (1+ k))))
     (when (logbitp 0 mask) (setq a (dpb (fcvt :f16 :f32 :rne (vec4-ref v 0)) (byte 16 0) a)))
     (when (logbitp 1 mask) (setq a (dpb (fcvt :f16 :f32 :rne (vec4-ref v 1)) (byte 16 16) a)))
     (when (logbitp 2 mask) (setq b (dpb (fcvt :f16 :f32 :rne (vec4-ref v 2)) (byte 16 0) b)))
     (when (logbitp 3 mask) (setq b (dpb (fcvt :f16 :f32 :rne (vec4-ref v 3)) (byte 16 16) b)))
-    (shade-set-temp sh n (set-lane-be 32 (set-lane-be 32 r k a) (+ k 1) b))
+    (shade-set-temp sh n (set-lane-be 32 (set-lane-be 32 r k a) (1+ k) b))
     nil))
 
 (defun fp-input (sh insn index)
@@ -571,7 +571,7 @@
         (setf (aref (sh-loop-count sh) l) count (aref (sh-loop-index sh) l) start
               (aref (sh-loop-step sh) l) (wrap 32 (sext 8 step))
               (aref (sh-loop-start sh) l) (sh-next sh) (aref (sh-loop-end sh) l) end
-              (sh-loops sh) (+ l 1))))
+              (sh-loops sh) (1+ l))))
   nil)
 
 (define-decoder fp-decode rsx-fp)
@@ -634,7 +634,7 @@
   (let ((i (* 4 slot)))
     (declare (type u32 i))
     (logior (ash (fp-fetch-array-word words nwords i) 96)
-            (ash (fp-fetch-array-word words nwords (+ i 1)) 64)
+            (ash (fp-fetch-array-word words nwords (1+ i)) 64)
             (ash (fp-fetch-array-word words nwords (+ i 2)) 32)
             (fp-fetch-array-word words nwords (+ i 3)))))
 

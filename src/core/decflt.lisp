@@ -114,7 +114,7 @@
     (if (<= l p)
         (wrap 128 (ash sig (- p l)))
         (let* ((sh (- l p))
-               (m (+ (ash sig (- sh)) (if (and (= mode 0) (= (bit-at sig (- sh 1)) 1)) 1 0))))
+               (m (+ (ash sig (- sh)) (if (and (= mode 0) (= (bit-at sig (1- sh)) 1)) 1 0))))
           (if (= m (ash 1 p)) (ash m -1) m)))))
 
 (defun dec-round-shift (p sig mode)
@@ -125,8 +125,8 @@
     (if (<= l p)
         (- l p)
         (let* ((sh (- l p))
-               (m (+ (ash sig (- sh)) (if (and (= mode 0) (= (bit-at sig (- sh 1)) 1)) 1 0))))
-          (if (= m (ash 1 p)) (+ sh 1) sh)))))
+               (m (+ (ash sig (- sh)) (if (and (= mode 0) (= (bit-at sig (1- sh)) 1)) 1 0))))
+          (if (= m (ash 1 p)) (1+ sh) sh)))))
 
 (defmacro dec-result (((r status) fmt s e sig &key (rounding :round)) &body body)
   "BODY with R the value (-1)^S * SIG * 2^E of FMT, rounded (:round or :chop),
@@ -190,7 +190,7 @@
     (declare (type (unsigned-byte 128) q) (type (unsigned-byte 114) r))
     (dotimes (i n)
       (setq r (* 2 r) q (wrap 128 (* 2 q)))
-      (when (>= r b) (setq r (- r b) q (+ q 1))))
+      (when (>= r b) (setq r (- r b) q (1+ q))))
     (logior q (b2i (/= r 0)))))
 
 (defmacro with-dec-arith (((r status) fmt op x y &key (rounding :round)) &body body)

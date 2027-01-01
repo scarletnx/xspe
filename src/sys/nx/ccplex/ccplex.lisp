@@ -512,7 +512,7 @@
     (when (= slot 32)
       (setq slot *ccplex-in-svc-next* *ccplex-in-svc-next* (logand (+ *ccplex-in-svc-next* 1) 31)))
     (setf (aref *ccplex-in-svc* (* 3 slot)) tid (aref *ccplex-in-svc* (+ (* 3 slot) 1)) asid
-          (aref *ccplex-in-svc* (+ (* 3 slot) 2)) (+ imm 1)))
+          (aref *ccplex-in-svc* (+ (* 3 slot) 2)) (1+ imm)))
   nil)
 
 (defun ccplex-note-return (n c)
@@ -641,7 +641,7 @@
   (loop while (/= *ccplex-watch-said* *a64-watch-n*) do
     (let ((i (* 5 (logand *ccplex-watch-said* 15))))
       (say 1 "nx ccplex: core " (udec n) " asid " (hex (ccplex-asid c) 4) " EL" (udec (a64-el c))
-           " watch: pc " (hex (aref *a64-watch* i) 10) " va " (hex (aref *a64-watch* (+ i 1)) 10)
+           " watch: pc " (hex (aref *a64-watch* i) 10) " va " (hex (aref *a64-watch* (1+ i)) 10)
            " pa " (hex (aref *a64-watch* (+ i 2)) 10) " <- " (hex (aref *a64-watch* (+ i 3)) 16)
            " (" (udec (aref *a64-watch* (+ i 4))) " bytes) lr " (hex (aref (a64-x c) 30) 10))
       (setq *ccplex-watch-said* (wrap 64 (+ *ccplex-watch-said* 1)))))
@@ -732,7 +732,7 @@
                     (when (> (- most ran) 1) (setq ran (+ ran (a64-run-plain c (- most ran 1)))))
                     (setq *ccplex-now* (+ *ccplex-go-ran* ran))
                     (a64-step c)
-                    (setq ran (+ ran 1)))))))
+                    (setq ran (1+ ran)))))))
       (unless (= *ccplex-watch-said* *a64-watch-n*)
         (ccplex-say-watch n c))
       (unless (= (a64-el c) el)
@@ -909,7 +909,7 @@
     (setq asleep (logand *ccplex-core-raised* (lognot awake)))
     (loop while (and (< ran most) (= last +ccplex-cores+)) do
       ;; one core at work shares with none
-      (setq turn (if (= (logand awake (- awake 1)) 0) (- most ran) (min (- most ran) *ccplex-quantum*))
+      (setq turn (if (= (logand awake (1- awake)) 0) (- most ran) (min (- most ran) *ccplex-quantum*))
             *ccplex-go-ran* (+ before ran))
       (dotimes (n +ccplex-cores+)
         (when (logbitp n awake)
@@ -924,15 +924,15 @@
     ;; the sleepers' counts: a step for each done, but the last for a core that has its full turn in it
     (dotimes (n +ccplex-cores+)
       (when (logbitp n asleep)
-        (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) (if (> n last) (- ran 1) ran)))))
+        (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) (if (> n last) (1- ran) ran)))))
     (when (< last +ccplex-cores+)
       (dotimes (i (- turn did))
         (declare (ignore i))
         (when (= *soc-pmc-reset-req* 0) (ccplex-turn last)))
-      (loop for n from (+ last 1) below +ccplex-cores+ do
+      (loop for n from (1+ last) below +ccplex-cores+ do
         (ccplex-turn n)
         (when (logbitp n awake)
-          (dotimes (i (- turn 1))
+          (dotimes (i (1- turn))
             (declare (ignore i))
             (when (= *soc-pmc-reset-req* 0) (ccplex-turn n))))))
     ran))
@@ -946,14 +946,14 @@
       (let ((need (if (< cnt cval)
                       (- cval cnt)
                       (let ((to-wrap (- #xFFFFFFFFFFFFFFFF cnt)))
-                        (if (< to-wrap #x100000000) (+ to-wrap 1) #x100000000)))))
+                        (if (< to-wrap #x100000000) (1+ to-wrap) #x100000000)))))
         (declare (type u64 need))
         (when (> need #x100000000) (setq need #x100000000))
         ;; In d us, ctr-ticks(u + d) - ctr-ticks(u) <= floor((96*d + 4) / 5).
         ;; Choose safe so floor((96*safe + 4) / 5) <= need - 1: us 0 .. safe keep the output unchanged.
         (let ((d (if (< need 21)
                      1
-                     (+ 1 (floor (- (* 5 (- need 1)) 4) 96)))))
+                     (+ 1 (floor (- (* 5 (1- need)) 4) 96)))))
           (declare (type u64 d))
           (if (< d max-us) d max-us)))))
 
@@ -1003,7 +1003,7 @@
       (when (= (ccplex-skip-quiet (- most ran)) 1)
         (return-from ccplex-run most))
       (ccplex-step)
-      (setq ran (+ ran 1))
+      (setq ran (1+ ran))
       (when (and (< ran most) (= *soc-halt-gen* hgen))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
@@ -1017,7 +1017,7 @@
       (when (= (ccplex-skip-quiet (- most ran)) 1)
         (return-from ccplex-run-to-touch most))
       (ccplex-step)
-      (setq ran (+ ran 1))
+      (setq ran (1+ ran))
       (when (and (< ran most) (= *soc-touch-gen* touch))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
@@ -1034,7 +1034,7 @@
       (when (= (ccplex-skip-quiet (- most ran)) 1)
         (return-from ccplex-run-span most))
       (ccplex-step)
-      (setq ran (+ ran 1) *ccplex-go-ran* (+ before ran))
+      (setq ran (1+ ran) *ccplex-go-ran* (+ before ran))
       (when (and (< ran most) (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
@@ -1051,7 +1051,7 @@
       (when (= (ccplex-skip-quiet (- most ran)) 1)
         (return-from ccplex-run-tick most))
       (ccplex-step)
-      (setq ran (+ ran 1))
+      (setq ran (1+ ran))
       (when (/= *soc-pmc-reset-req* 0) (return))
       (when (< ran most)
         (setq ran (+ ran (ccplex-stretch (- most ran))))

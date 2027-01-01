@@ -486,7 +486,7 @@
                  (if (< n 512)
                      (progn
                        (setf (aref *rec-a57-dirty-pgs* n) pg)
-                       (setq *rec-a57-dirty-pgn* (+ n 1)))
+                       (setq *rec-a57-dirty-pgn* (1+ n)))
                      (setq *rec-a57-dirty-all* 1))))
              nil)
 
@@ -508,7 +508,7 @@
                (declare (type u32 head))
                (loop
                  (when (= head 0) (return))
-                 (let* ((s (- head 1)) (tag-pa (aref *rec-a57-pa* s)))
+                 (let* ((s (1- head)) (tag-pa (aref *rec-a57-pa* s)))
                    (declare (type u32 s) (type u64 tag-pa))
                    (when (= (bit-at tag-pa 49) 0) (return-from rec-a57-page-stands-p 0))
                    (rec-a57-at-page tag-pa)
@@ -524,7 +524,7 @@
                (setf (aref *rec-a57-pg-head* pg) 0 (aref *rec-a57-pg-lines* pg) 0)
                (loop
                  (when (= head 0) (return))
-                 (let* ((s (- head 1))
+                 (let* ((s (1- head))
                         (next (aref *rec-a57-pg-next* s)))
                    (declare (type u32 s next))
                    (setf (aref *rec-a57-pg-next* s) 0)
@@ -563,13 +563,13 @@
                (declare (type u32 pg at end))
                (unless (= (logand (aref *rec-a57-pg-lines* pg)
                                   (logior (ash (the u64 1) (ash at -6))
-                                          (ash (the u64 1) (ash (min (- end 1) #xFFF) -6))))
+                                          (ash (the u64 1) (ash (min (1- end) #xFFF) -6))))
                           0)
                  (let ((head (aref *rec-a57-pg-head* pg)))
                    (declare (type u32 head))
                    (loop
                      (when (= head 0) (return))
-                     (let* ((s (- head 1)) (from (ldb (byte 12 0) (aref *rec-a57-pc* s))))
+                     (let* ((s (1- head)) (from (ldb (byte 12 0) (aref *rec-a57-pc* s))))
                        (declare (type u32 s from))
                        (when (and (= (ldb (byte 36 12) (aref *rec-a57-pa* s)) (ldb (byte 36 12) pa))
                                   (< at (+ from (* 4 (aref *rec-len* s)))) (> end from))
@@ -621,7 +621,7 @@
                      (rec-resume-world))
                    (let ((e *rec-a57-ctx-next*))
                      (declare (type u32 e))
-                     (setq *rec-a57-ctx-next* (+ e 1))
+                     (setq *rec-a57-ctx-next* (1+ e))
                      (host-rec-unlock)
                      (return (ash (wrap 64 e) 40))))))
 
@@ -645,10 +645,10 @@
                    (when (= there page)
                      ;; its entry changed and no TLBI came yet: links go to the old page and to the new one, and the
                      ;; next TLBI ends the context
-                     (unless (= (aref *rec-a57-ctx-pages* (+ at 1)) fe) (setf (aref *rec-a57-ctx-full* e) 1))
+                     (unless (= (aref *rec-a57-ctx-pages* (1+ at)) fe) (setf (aref *rec-a57-ctx-full* e) 1))
                      (return-from rec-a57-ctx-note nil))
                    (when (= there 0)
-                     (setf (aref *rec-a57-ctx-pages* at) page (aref *rec-a57-ctx-pages* (+ at 1)) fe)
+                     (setf (aref *rec-a57-ctx-pages* at) page (aref *rec-a57-ctx-pages* (1+ at)) fe)
                      (return-from rec-a57-ctx-note nil))))
                (setf (aref *rec-a57-ctx-full* e) 1))
              nil)
@@ -663,7 +663,7 @@
              (dotimes (i 512)
                (let* ((at (+ (* 1024 e) (* 2 i))) (page (aref *rec-a57-ctx-pages* at)))
                  (declare (type u32 at) (type u64 page))
-                 (unless (or (= page 0) (= (a64-fetch-pa cpu (- page 1)) (aref *rec-a57-ctx-pages* (+ at 1))))
+                 (unless (or (= page 0) (= (a64-fetch-pa cpu (1- page)) (aref *rec-a57-ctx-pages* (1+ at))))
                    (return-from rec-a57-ctx-stands-p 0))))
              1)
 
@@ -710,14 +710,14 @@
                    (declare (type u32 e))
                    (setf (aref *rec-a57-ctx-at* (rec-a57-ctx-idx cpu high)) e)
                    (if (and (same at)
-                            (or (= (aref *rec-a57-spaces* (+ at 1)) gen) (= (rec-a57-ctx-stands-p cpu e) 1)))
-                       (setf (aref *rec-a57-spaces* (+ at 1)) gen)
+                            (or (= (aref *rec-a57-spaces* (1+ at)) gen) (= (rec-a57-ctx-stands-p cpu e) 1)))
+                       (setf (aref *rec-a57-spaces* (1+ at)) gen)
                        (let ((ctx (rec-a57-alloc-ctx)))
                          (declare (type u64 ctx))
                          (dotimes (i 1024) (setf (aref *rec-a57-ctx-pages* (+ (* 1024 e) i)) 0))
                          (setf (aref *rec-a57-ctx-full* e) 0
                                (aref *rec-a57-spaces* at) ctx
-                               (aref *rec-a57-spaces* (+ at 1)) gen (aref *rec-a57-spaces* (+ at 2)) t0
+                               (aref *rec-a57-spaces* (1+ at)) gen (aref *rec-a57-spaces* (+ at 2)) t0
                                (aref *rec-a57-spaces* (+ at 3)) t1 (aref *rec-a57-spaces* (+ at 4)) tcr
                                (aref *rec-a57-spaces* (+ at 5)) sctlr (aref *rec-a57-spaces* (+ at 6)) scr
                                (aref *rec-a57-spaces* (+ at 7)) hcr (aref *rec-a57-spaces* (+ at 8)) how
@@ -746,14 +746,14 @@
                     (at (aref *rec-a57-pg-head* pg))
                     (next (aref *rec-a57-pg-next* s)))
                (declare (type u32 pg at next))
-               (if (= at (+ s 1))
+               (if (= at (1+ s))
                    (setf (aref *rec-a57-pg-head* pg) next)
                    (loop
                      (when (= at 0) (return))
-                     (let ((after (aref *rec-a57-pg-next* (- at 1))))
+                     (let ((after (aref *rec-a57-pg-next* (1- at))))
                        (declare (type u32 after))
-                       (when (= after (+ s 1))
-                         (setf (aref *rec-a57-pg-next* (- at 1)) next)
+                       (when (= after (1+ s))
+                         (setf (aref *rec-a57-pg-next* (1- at)) next)
                          (return))
                        (setq at after)))))
              (setf (aref *rec-a57-pg-next* s) 0)
@@ -765,7 +765,7 @@
              (declare (type u64 pc tag-pa) (type u8 direct) (type u32 class))
              (let* ((key (rec-a57-key pc tag-pa class))
                     (slot (rec-slot key))
-                    (tag (wrap 64 (+ key 1)))
+                    (tag (wrap 64 (1+ key)))
                     (pg (wrap 32 (logand (ash tag-pa -12) #xFFFF))))
                (declare (type u64 key tag) (type u32 slot pg))
                (when (and (= (host-rec-tag *rec-tag* slot) tag)
@@ -822,7 +822,7 @@
                                 (aref *rec-a57-key* s) key
                                 (aref *rec-a57-has-fp* s) has-fp
                                 (aref *rec-a57-pg-next* s) (aref *rec-a57-pg-head* pg)
-                                (aref *rec-a57-pg-head* pg) (+ s 1)
+                                (aref *rec-a57-pg-head* pg) (1+ s)
                                 (aref *rec-a57-pg-lines* pg)
                                 (let ((lines (aref *rec-a57-pg-lines* pg)) (l0 (ldb (byte 6 6) pc))
                                       (l1 (ash (min (+ (ldb (byte 12 0) pc) (* 4 (max *rec-blk-n* 1)) -1) #xFFF) -6)))
@@ -863,7 +863,7 @@
                      (declare (type u64 fe) (type u32 pg head found))
                      (loop
                        (when (= head 0) (return))
-                       (let ((s (- head 1)))
+                       (let ((s (1- head)))
                          (declare (type u32 s))
                          (when (= (aref *rec-entry* s) entry) (setq found s) (return))
                          (setq head (aref *rec-a57-pg-next* s))))
@@ -875,9 +875,9 @@
                (loop
                  (when (>= n len) (return n))
                  (let ((leave (rec-step cpu 0 (+ *ref-chain-total* n))))
-                   (setq n (+ n 1))
+                   (setq n (1+ n))
                    (when (or (/= *rec-a57-code-dirty* 0)
-                             (and leave (not (logbitp (- n 1) mask))))
+                             (and leave (not (logbitp (1- n) mask))))
                      (setq *ref-normal* 0)
                      (return n))))))
 
@@ -917,7 +917,7 @@
                         (if (<= (aref *ref-link-len* cell) *ref-chain-left*)
                             (setq slot (rec-a57-slot-of-cpu cpu))
                             (progn (setq *ref-chain-last* cell) (return *ref-chain-total*))))
-                       (t (let* ((c1 (+ cell 1)) (e1 (aref *ref-link-entry* c1)))
+                       (t (let* ((c1 (1+ cell)) (e1 (aref *ref-link-entry* c1)))
                             (if (and (/= e1 0) (= (aref *ref-link-pc* c1) lkey)
                                      (<= (aref *ref-link-len* c1) *ref-chain-left*))
                                 (setq slot (rec-a57-slot-of-cpu cpu))
@@ -957,13 +957,13 @@
                         (at (* 4 (logior (ash k 12) (logand (logxor (ash pc -2) (ash pc -14)) 4095))))
                         (w2 (aref *rec-a57-found* (+ at 2))) (w3 (aref *rec-a57-found* (+ at 3))))
                    (declare (type u64 tag-pa ctx w2 w3) (type u8 direct) (type u32 hi20 fp-trap at))
-                   (unless (and (= (aref *rec-a57-found* at) pc) (= (aref *rec-a57-found* (+ at 1)) fe)
+                   (unless (and (= (aref *rec-a57-found* at) pc) (= (aref *rec-a57-found* (1+ at)) fe)
                                 (= (ash w2 -32) *rec-a57-found-gen*))
                      (let ((s (rec-a57-lookup pc tag-pa direct)))
                        (declare (type u32 s))
                        (setq w2 (logior (ash (the u64 *rec-a57-found-gen*) 32) (aref *rec-entry* s))
                              w3 (logior (ash (the u64 (aref *rec-a57-has-fp* s)) 40) (ash (the u64 (aref *rec-len* s)) 32) s))
-                       (setf (aref *rec-a57-found* at) pc (aref *rec-a57-found* (+ at 1)) fe
+                       (setf (aref *rec-a57-found* at) pc (aref *rec-a57-found* (1+ at)) fe
                              (aref *rec-a57-found* (+ at 2)) w2 (aref *rec-a57-found* (+ at 3)) w3)))
                  (let ((slot (wrap 32 w3)) (entry (wrap 32 w2)) (len (ldb (byte 8 32) w3)) (has-fp (ldb (byte 1 40) w3))
                        (short 0))
@@ -1068,7 +1068,7 @@
                    (declare (type u32 did))
                    (if (> did 0)
                        (setq n (+ n did))
-                       (progn (a64-step cpu) (setq n (+ n 1))))))))))
+                       (progn (a64-step cpu) (setq n (1+ n))))))))))
       '(progn
          ;; a block of A64 code: uint32_t (*)(a64 *cpu, uint8_t *wmem) -> the instructions run. A Lisp
          ;; runs no machine code: the reference interprets the guest instructions the block was made

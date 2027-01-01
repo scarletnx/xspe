@@ -274,7 +274,7 @@
   (when (= (ad-buf d) 0) (setf (ad-buf d) (stage-alloc +buf-size+)))
   (if (or (= len 0) (= (blk-open (ad-med d) path len bs) 0))
       0
-      (progn (setf (ad-blocks d) (floor (+ (blk-bytes (ad-med d)) (- bs 1)) bs))
+      (progn (setf (ad-blocks d) (floor (+ (blk-bytes (ad-med d)) (1- bs)) bs))
              1)))
 
 ;;; ---- the interrupt -----------------------------------------------------------------------------
@@ -851,7 +851,7 @@
   (declare (type ata c) (type atad d))
   (let ((n (ad-count d)))
     (declare (type u32 n))
-    (if (and (<= n +max-mult+) (= (logand n (- n 1)) 0))
+    (if (and (<= n +max-mult+) (= (logand n (1- n)) 0))
         (progn (setf (ad-mult d) n) (done c d (ready d)))
         (fail c d +er-abrt+)))
   nil)

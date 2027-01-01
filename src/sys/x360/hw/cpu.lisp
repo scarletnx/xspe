@@ -55,7 +55,7 @@
     (declare (type u64 pa0))
     (if (= pa0 +no-pa+)
         0
-        (let ((pa1 (data-pa (wrap 64 (+ a (- sz 1))) 0)))
+        (let ((pa1 (data-pa (wrap 64 (+ a (1- sz))) 0)))
           (declare (type u64 pa1))
           (if (= pa1 +no-pa+)
               0
@@ -73,7 +73,7 @@
   (let ((pa0 (data-pa a 1)))
     (declare (type u64 pa0))
     (unless (= pa0 +no-pa+)
-      (let ((pa1 (data-pa (wrap 64 (+ a (- sz 1))) 1)))
+      (let ((pa1 (data-pa (wrap 64 (+ a (1- sz))) 1)))
         (declare (type u64 pa1))
         (unless (= pa1 +no-pa+)
           (let* ((n0 (- 4096 (logand a #xFFF)))
@@ -334,7 +334,7 @@
                 (setq *hw-stop* 1)
                 (return))
               (ppc-take-exception c))))
-      (setq done (+ done 1)))
+      (setq done (1+ done)))
     (setq *slice-i* 0)
     done))
 

@@ -71,7 +71,7 @@
               (aref *rdna-reg-size* idx) bytes
               (aref *rdna-reg-off* idx) off)
         (dotimes (i bytes) (setf (aref *rdna-mem* (+ off i)) 0))
-        (setq *rdna-nreg* (+ idx 1) *rdna-mem-used* (+ off bytes))
+        (setq *rdna-nreg* (1+ idx) *rdna-mem-used* (+ off bytes))
         off)))
 
 (defun rdna-exec-va-resolve (va width)
@@ -98,14 +98,14 @@
   (declare (type u64 va))
   (let ((off (rdna-exec-va-resolve va 2)))
     (if (< off 0) 0
-        (logior (aref *rdna-mem* off) (ash (aref *rdna-mem* (+ off 1)) 8)))))
+        (logior (aref *rdna-mem* off) (ash (aref *rdna-mem* (1+ off)) 8)))))
 
 (defun rdna-exec-mem-write16 (va v)
   (declare (type u64 va) (type u32 v))
   (let ((off (rdna-exec-va-resolve va 2)))
     (when (>= off 0)
       (setf (aref *rdna-mem* off) (wrap 8 v)
-            (aref *rdna-mem* (+ off 1)) (bit-field v 8 8))))
+            (aref *rdna-mem* (1+ off)) (bit-field v 8 8))))
   nil)
 
 ;; a test whose kernel reads memory that is not here defines the two dword accesses again (tests/grv/onrdna.lisp)
@@ -115,7 +115,7 @@
   (let ((off (rdna-exec-va-resolve va 4)))
     (if (< off 0) 0
         (logior (aref *rdna-mem* off)
-                (ash (aref *rdna-mem* (+ off 1)) 8)
+                (ash (aref *rdna-mem* (1+ off)) 8)
                 (ash (aref *rdna-mem* (+ off 2)) 16)
                 (ash (aref *rdna-mem* (+ off 3)) 24)))))
 
@@ -124,7 +124,7 @@
   (let ((off (rdna-exec-va-resolve va 4)))
     (when (>= off 0)
       (setf (aref *rdna-mem* off) (wrap 8 v)
-            (aref *rdna-mem* (+ off 1)) (bit-field v 8 8)
+            (aref *rdna-mem* (1+ off)) (bit-field v 8 8)
             (aref *rdna-mem* (+ off 2)) (bit-field v 16 8)
             (aref *rdna-mem* (+ off 3)) (bit-field v 24 8))))
   nil)
@@ -190,8 +190,8 @@
         ((= n +src-vcc-lo+)
          (logior (aref (rdna-sgpr wave) +src-vcc-lo+)
                  (if (= (rdna-wave64 wave) 1) (ash (aref (rdna-sgpr wave) +src-vcc-hi+) 32) 0)))
-        ((< (+ n 1) 128)
-         (logior (rdna-sgpr-get32 wave n) (ash (rdna-sgpr-get32 wave (+ n 1)) 32)))
+        ((< (1+ n) 128)
+         (logior (rdna-sgpr-get32 wave n) (ash (rdna-sgpr-get32 wave (1+ n)) 32)))
         (t 0)))
 
 (defun rdna-sgpr-set64 (wave n v)
@@ -199,7 +199,7 @@
   (when (/= n +src-null+)
     (rdna-sgpr-set32 wave n (wrap 32 v))
     (when (or (= (rdna-wave64 wave) 1) (and (/= n +src-exec-lo+) (/= n +src-vcc-lo+)))
-      (rdna-sgpr-set32 wave (+ n 1) (bit-field v 32 32))))
+      (rdna-sgpr-set32 wave (1+ n) (bit-field v 32 32))))
   nil)
 
 (defun rdna-vgpr-get32 (wave n lane)
@@ -214,12 +214,12 @@
 (defun rdna-vgpr-get64 (wave n lane)
   (declare (type rdna wave) (type u32 n lane))
   (logior (rdna-vgpr-get32 wave n lane)
-          (ash (rdna-vgpr-get32 wave (wrap 8 (+ n 1)) lane) 32)))
+          (ash (rdna-vgpr-get32 wave (wrap 8 (1+ n)) lane) 32)))
 
 (defun rdna-vgpr-set64 (wave n lane v)
   (declare (type rdna wave) (type u32 n lane) (type u64 v))
   (rdna-vgpr-set32 wave n lane (wrap 32 v))
-  (rdna-vgpr-set32 wave (wrap 8 (+ n 1)) lane (bit-field v 32 32))
+  (rdna-vgpr-set32 wave (wrap 8 (1+ n)) lane (bit-field v 32 32))
   nil)
 
 (defun rdna-exec-mask (wave)
@@ -712,8 +712,8 @@
                (57 (logand old data))                                       ; and
                (58 (logior old data))                                       ; or
                (59 (logxor old data))                                       ; xor
-               (60 (if (>= old data) 0 (wrap 32 (+ old 1))))                ; inc
-               (61 (if (or (= old 0) (> old data)) data (wrap 32 (- old 1)))) ; dec
+               (60 (if (>= old data) 0 (wrap 32 (1+ old))))                ; inc
+               (61 (if (or (= old 0) (> old data)) data (wrap 32 (1- old)))) ; dec
                (t old))))
     (rdna-exec-mem-write32 va nv)
     old))
@@ -732,8 +732,8 @@
                (89 (logand old data))                                       ; and_x2
                (90 (logior old data))                                       ; or_x2
                (91 (logxor old data))                                       ; xor_x2
-               (92 (if (>= old data) 0 (wrap 64 (+ old 1))))                ; inc_x2
-               (93 (if (or (= old 0) (> old data)) data (wrap 64 (- old 1)))) ; dec_x2
+               (92 (if (>= old data) 0 (wrap 64 (1+ old))))                ; inc_x2
+               (93 (if (or (= old 0) (> old data)) data (wrap 64 (1- old)))) ; dec_x2
                (t old))))
     (rdna-exec-mem-write64 va nv)
     old))
@@ -798,7 +798,7 @@
             (31 (dotimes (k 3)                                                                   ; store_dwordx3
                   (rdna-exec-mem-write32 (+ va (* k 4)) (rdna-vgpr-get32 wave (wrap 8 (+ data k)) l))))
             (49 (let ((src (rdna-vgpr-get32 wave data l))                                        ; atomic_cmpswap
-                      (cmp (rdna-vgpr-get32 wave (wrap 8 (+ data 1)) l))
+                      (cmp (rdna-vgpr-get32 wave (wrap 8 (1+ data)) l))
                       (old (rdna-exec-mem-read32 va)))
                   (when (= old cmp) (rdna-exec-mem-write32 va src))
                   (when (/= glc 0) (rdna-vgpr-set32 wave vdst l old))))
@@ -862,13 +862,13 @@
                (progn (setq *rdna-exec-status* +rdna-exec-refused+ *rdna-exec-bad-op* -1)
                       +rdna-exec-refused+)
                (let* ((lo (aref *rdna-prog* widx))
-                      (hi (if (< (+ widx 1) *rdna-nprog*) (aref *rdna-prog* (+ widx 1)) 0))
+                      (hi (if (< (1+ widx) *rdna-nprog*) (aref *rdna-prog* (1+ widx)) 0))
                       (w (logior lo (ash hi 32)))
                       (fmt (rdna-format-of lo))
                       (ndw (rdna-insn-dwords lo hi))
                       (op-idx (rdna-decode lo hi))
-                      (lit (if (and (> ndw 1) (< (+ widx (- ndw 1)) *rdna-nprog*))
-                               (aref *rdna-prog* (+ widx (- ndw 1))) 0))
+                      (lit (if (and (> ndw 1) (< (+ widx (1- ndw)) *rdna-nprog*))
+                               (aref *rdna-prog* (+ widx (1- ndw))) 0))
                       (next-pc (wrap 64 (+ (rdna-pc wave) (ash ndw 2))))
                       (st +rdna-exec-running+)
                       (ok 0))
@@ -1128,7 +1128,7 @@
     (declare (type u8 st))
     (dotimes (i limit (progn (setq *rdna-exec-status* +rdna-exec-limit+) +rdna-exec-limit+))
       (setq st (rdna-exec-step wave)
-            *rdna-exec-steps* (+ i 1))
+            *rdna-exec-steps* (1+ i))
       (when (/= st +rdna-exec-running+)
         (return st)))))
 

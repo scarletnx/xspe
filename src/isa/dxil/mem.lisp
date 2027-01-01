@@ -217,7 +217,7 @@
       0
       (let* ((scaled (fmul :f32 :rne u-f32 (int-to-f :f32 :rne dim)))
              (idx (fcvt-to-int :f32 :rdn scaled -1000000 1000000)))
-        (max 0 (min (- dim 1) idx)))))
+        (max 0 (min (1- dim) idx)))))
 
 (defun dxil-tex-mip-clamp (srv lod-f32)
   (let ((d (gethash srv *dxil-tex-dims*)))
@@ -225,7 +225,7 @@
         0
         (let* ((levels (fourth d))
                (m (fcvt-to-int :f32 :rne lod-f32 -1000 1000)))
-          (max 0 (min (- levels 1) m))))))
+          (max 0 (min (1- levels) m))))))
 
 (defun dxil-tex-sample-mip (srv smp c0 c1 c2 c3 mip)
   (declare (ignorable smp c3))
@@ -233,7 +233,7 @@
     (if (null d)
         0
         (destructuring-bind (w h dep levels) d
-          (let* ((m (max 0 (min (- levels 1) mip)))
+          (let* ((m (max 0 (min (1- levels) mip)))
                  (mw (max 1 (ash w (- m))))
                  (mh (max 1 (ash h (- m))))
                  (md (max 1 (ash dep (- m))))
@@ -260,7 +260,7 @@
                  (rho (if (= (flt :f32 m01 m23) 1) m23 m01))
                  (mip (if (= (fle :f32 rho #x3F800000) 1)
                           0
-                          (max 0 (min (- levels 1)
+                          (max 0 (min (1- levels)
                                       (fcvt-to-int :f32 :rdn (flog2 :f32 rho) -1000 1000))))))
             (dxil-tex-sample-mip srv smp c0 c1 c2 c3 mip))))))
 
@@ -279,8 +279,8 @@
           (declare (ignore dep levels))
           (let* ((x0 (dxil-uv-to-texel c0 w))
                  (y0 (dxil-uv-to-texel c1 h))
-                 (x1 (min (- w 1) (+ x0 1)))
-                 (y1 (min (- h 1) (+ y0 1)))
+                 (x1 (min (1- w) (+ x0 1)))
+                 (y1 (min (1- h) (+ y0 1)))
                  (v0 (dxil-lane32 (dxil-tex-fetch srv 0 x0 y1 0) comp))
                  (v1 (dxil-lane32 (dxil-tex-fetch srv 0 x1 y1 0) comp))
                  (v2 (dxil-lane32 (dxil-tex-fetch srv 0 x1 y0 0) comp))

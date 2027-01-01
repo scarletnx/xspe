@@ -132,7 +132,7 @@
   (declare (type lapic l))
   (let ((d (logior (logand (lapic-divide l) 3) (ash (logand (lapic-divide l) 8) -1))))
     (declare (type u32 d))
-    (if (= d 7) 0 (+ d 1))))
+    (if (= d 7) 0 (1+ d))))
 
 (defun timer-mode (l) (declare (type lapic l)) (ldb (byte 2 17) (lvt-ref l 1)))
 
@@ -185,7 +185,7 @@
     (declare (type u32 mode short dest))
     (if (and (= mode 0) (or (= short 1) (= short 2) (and (= short 0) (= dest (lapic-id l)))))
         (lapic-accept l (logand lo #xFF) 0)
-        (setf (lapic-ipi l) (+ lo 1))))
+        (setf (lapic-ipi l) (1+ lo))))
   nil)
 
 ;; a register every 16 bytes
@@ -207,10 +207,10 @@
 (defdevreg xapic icr-low #x300 :place (lapic-icrlo l) :keep #xFFFFEFFF :write ((send-ipi l v)))
 (defdevreg xapic icr-high #x310 :place (lapic-icrhi l))
 ;; the timer, thermal, performance, LINT0, LINT1 and error entries: masked while the APIC is software disabled
-(defdevreg xapic lvt (#x320 :count 6 :stride #x10) :place (lvt-ref l (+ 1 i))
+(defdevreg xapic lvt (#x320 :count 6 :stride #x10) :place (lvt-ref l (1+ i))
   :write ((when (and (= i 0) (= (ldb (byte 2 17) v) 2))
             (dev-refuse l +rf-deadline+ "lapic: the TSC-deadline timer mode is not described"))
-          (unless (lapic-enabled-p l) (setf (lvt-ref l (+ 1 i)) (logior v #x10000)))))
+          (unless (lapic-enabled-p l) (setf (lvt-ref l (1+ i)) (logior v #x10000)))))
 (defdevreg xapic initial-count #x380 :place (lapic-initial l)
   :write ((setf (lapic-tstart l) (lapic-now l) (lapic-tfired l) 0)))
 (defdevreg xapic current-count #x390 :access :ro :read (current l (lapic-now l)))

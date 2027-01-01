@@ -45,7 +45,7 @@
   "vec4 V times the 4x4 matrix stored in transform constant rows BASE..BASE+3"
   (declare (type vec4 v) (type (simple-array (unsigned-byte 32) (768)) c) (type u32 base))
   (vec4-bits (vec4-dot 4 v (ffvp-row c base))
-             (vec4-dot 4 v (ffvp-row c (+ base 1)))
+             (vec4-dot 4 v (ffvp-row c (1+ base)))
              (vec4-dot 4 v (ffvp-row c (+ base 2)))
              (vec4-dot 4 v (ffvp-row c (+ base 3)))))
 
@@ -127,18 +127,18 @@
 (defun ffvp-light-v3 (nv2a i off)
   (declare (type nv2a nv2a) (type u32 i off))
   (let ((b (+ (* 32 i) off)))
-    (vec4-bits (kreg NV097_SET_LIGHT b) (kreg NV097_SET_LIGHT (+ b 1)) (kreg NV097_SET_LIGHT (+ b 2)) 0)))
+    (vec4-bits (kreg NV097_SET_LIGHT b) (kreg NV097_SET_LIGHT (1+ b)) (kreg NV097_SET_LIGHT (+ b 2)) 0)))
 
 (defun ffvp-light-v4 (nv2a i off)
   (declare (type nv2a nv2a) (type u32 i off))
   (let ((b (+ (* 32 i) off)))
-    (vec4-bits (kreg NV097_SET_LIGHT b) (kreg NV097_SET_LIGHT (+ b 1))
+    (vec4-bits (kreg NV097_SET_LIGHT b) (kreg NV097_SET_LIGHT (1+ b))
                (kreg NV097_SET_LIGHT (+ b 2)) (kreg NV097_SET_LIGHT (+ b 3)))))
 
 (defun ffvp-back-light-v3 (nv2a i off)
   (declare (type nv2a nv2a) (type u32 i off))
   (let ((b (+ (* 16 i) off)))
-    (vec4-bits (kreg NV097_SET_BACK_LIGHT b) (kreg NV097_SET_BACK_LIGHT (+ b 1))
+    (vec4-bits (kreg NV097_SET_BACK_LIGHT b) (kreg NV097_SET_BACK_LIGHT (1+ b))
                (kreg NV097_SET_BACK_LIGHT (+ b 2)) 0)))
 
 ;;; ---- skinning ------------------------------------------------------------------------------------
@@ -154,9 +154,9 @@
              (acc 0))
         (declare (type u8 mix cnt) (type u32 rem) (type vec4 acc))
         (dotimes (i cnt acc)
-          (let ((wi (if (and (= mix 1) (= i (- cnt 1))) rem (vec4-ref weight i))))
+          (let ((wi (if (and (= mix 1) (= i (1- cnt))) rem (vec4-ref weight i))))
             (declare (type u32 wi))
-            (when (and (= mix 1) (< i (- cnt 1)))
+            (when (and (= mix 1) (< i (1- cnt)))
               (setq rem (fsub :f32 :rne rem wi)))
             (setq acc (ffvp-v4-add-scaled acc (ffvp-mat4-mul v c (+ mat-base (* 8 i))) wi)))))))
 

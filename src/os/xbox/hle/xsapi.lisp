@@ -78,7 +78,7 @@
   (let ((n 0))
     (declare (type u32 n))
     (loop while (and (< n max) (/= (mem-read 8 (+ src n)) 0))
-          do (mem-write 8 (+ dst n) (mem-read 8 (+ src n))) (setq n (+ n 1)))
+          do (mem-write 8 (+ dst n) (mem-read 8 (+ src n))) (setq n (1+ n)))
     (mem-write 8 (+ dst n) 0)
     n))
 
@@ -93,7 +93,7 @@
         (let ((s (mem-read 64 (+ args 8) :le)) (n 0))
           (declare (type u64 s) (type u32 n))
           (loop while (and (< n 63) (/= (mem-read 8 (+ s n)) 0))
-                do (setf (aref *xb-scid* n) (mem-read 8 (+ s n))) (setq n (+ n 1)))
+                do (setf (aref *xb-scid* n) (mem-read 8 (+ s n))) (setq n (1+ n)))
           (setq *xb-scidlen* n)))
     0))
 
@@ -179,7 +179,7 @@
                (let ((n 0))
                  (declare (type u32 n))
                  (loop while (and (< n 127) (/= (mem-read 8 (+ custom-status n)) 0))
-                       do (setf (aref *xb-text* n) (mem-read 8 (+ custom-status n))) (setq n (+ n 1)))
+                       do (setf (aref *xb-text* n) (mem-read 8 (+ custom-status n))) (setq n (1+ n)))
                  (setq *xb-textlen* n)))
              (empty-async async))))
 
@@ -268,8 +268,8 @@
     (declare (type u64 unlocked skip maxn n seen))
     (dotimes (e +xb-ach-max+)
       (when (and (> (aref *xb-alen* e) 0) (or (= unlocked 0) (= (xb-state (aref *xb-apct* e)) 1)))
-        (when (and (>= seen skip) (or (= maxn 0) (< n maxn))) (setq n (+ n 1)))
-        (setq seen (+ seen 1))))
+        (when (and (>= seen skip) (or (= maxn 0) (< n maxn))) (setq n (1+ n)))
+        (setq seen (1+ seen))))
     (let ((b (heap-alloc (+ 16 (* 200 n)))))
       (if (= b 0)
           (async-complete s +e-outofmemory+ 0)
@@ -284,7 +284,7 @@
                       (dotimes (i (aref *xb-alen* e)) (mem-write 8 (+ id i) (aref *xb-aid* (+ (* e 64) i))))
                       (xb-put-ach (+ b 16 (* 200 k)) id (aref *xb-apct* e))
                       (heap-free id)))
-                  (setq k (+ k 1)))
+                  (setq k (1+ k)))
                 (setq seen2 (+ seen2 1))))
             (setf (aref *as-result* s) b)
             (async-complete s 0 8))))
@@ -320,7 +320,7 @@
 (defxhle "xgameruntime.dll" "XblAchievementsResultCloseHandle"
   (when (= (xb-list-p result-handle) 1)
     (let ((r (mem-read 64 result-handle :le)))
-      (if (<= r 1) (heap-free result-handle) (mem-write 64 result-handle (- r 1) :le))))
+      (if (<= r 1) (heap-free result-handle) (mem-write 64 result-handle (1- r) :le))))
   0)
 
 ;;; ---- one statistic ------------------------------------------------------------------------------------
@@ -347,7 +347,7 @@
                  (let ((v (mod h 1000000)) (digits 1) (t0 0))
                    (declare (type u64 v digits t0))
                    (setq t0 v)
-                   (loop while (>= t0 10) do (setq t0 (floor t0 10) digits (+ digits 1)))
+                   (loop while (>= t0 10) do (setq t0 (floor t0 10) digits (1+ digits)))
                    (dotimes (i digits)
                      (mem-write 8 (+ *pl-block* 64 (- digits 1 i)) (+ 48 (mod v 10)))
                      (setq v (floor v 10)))

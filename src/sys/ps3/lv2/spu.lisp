@@ -373,7 +373,7 @@
          (next (wrap 64 (+ (aref *ref-line-gen* idx) 1))))
     (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) next))
     (setf (aref *ref-line-gen* idx) next)
-    (wrap 64 (+ next 1))))
+    (wrap 64 (1+ next))))
 
 (lock-free-hosts host-line-gen host-line-bump)
 
@@ -889,7 +889,7 @@
     (declare (type (unsigned-byte 64) elapsed rem))
     (if (/= (ash rem -32) 0)
         unit-recheck-ready
-        (let* ((ticks (wrap 64 (+ rem 1)))
+        (let* ((ticks (wrap 64 (1+ rem)))
                (num (wrap 64 (+ (wrap 64 (* ticks 1000000)) (- +ppu-timebase-hz+ 1))))
                (us (floor num +ppu-timebase-hz+)))
           (declare (type (unsigned-byte 64) ticks num us))

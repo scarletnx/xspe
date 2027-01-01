@@ -102,7 +102,7 @@
            (3 (mcall index-ea (m68k-npc cpu) 1))
            (4 (let ((at (m68k-npc cpu)))
                 (setf (m68k-npc cpu) (wrap 32 (+ at (max bytes 2))))
-                (make-loc 3 (if (= bytes 1) (+ at 1) at))))
+                (make-loc 3 (if (= bytes 1) (1+ at) at))))
            (t (progn (raise :illegal) 0)))))))
 
 ;; The LOC of an operand that WITH-EA bound from fields knows them: in mode

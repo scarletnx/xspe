@@ -89,7 +89,7 @@
         (setf (isa.avm1:avm1-sp cpu) base)
         (setf (aref (isa.avm1:avm1-tags cpu) base) isa.avm1:+t-undef+
               (aref (isa.avm1:avm1-vals cpu) base) 0
-              (isa.avm1:avm1-sp cpu) (wrap 16 (+ base 1)))
+              (isa.avm1:avm1-sp cpu) (wrap 16 (1+ base)))
         (return-from hle-avm1-resolve 1)))
     0))
 
@@ -143,15 +143,15 @@
     ;; Math functions: abs, floor, ceil, sqrt
     (when (and (>= nargs 1) (= name-len 3) (bytes= name-ea "abs"))
       (let* ((base (wrap 16 (- sp nargs 1)))
-             (a (isa.avm2:avm2-to-f64 (aref (isa.avm2:avm2-tags cpu) (wrap 16 (+ base 1)))
-                                      (aref (isa.avm2:avm2-vals cpu) (wrap 16 (+ base 1))))))
+             (a (isa.avm2:avm2-to-f64 (aref (isa.avm2:avm2-tags cpu) (wrap 16 (1+ base)))
+                                      (aref (isa.avm2:avm2-vals cpu) (wrap 16 (1+ base))))))
         (setf (isa.avm2:avm2-sp cpu) base)
         (when (/= retp 0) (avm2-push-rt cpu isa.avm2:+t-num+ (fabs :f64 a)))
         (return-from hle-avm2-call 1)))
     (when (and (>= nargs 1) (= name-len 4) (bytes= name-ea "sqrt"))
       (let* ((base (wrap 16 (- sp nargs 1)))
-             (a (isa.avm2:avm2-to-f64 (aref (isa.avm2:avm2-tags cpu) (wrap 16 (+ base 1)))
-                                      (aref (isa.avm2:avm2-vals cpu) (wrap 16 (+ base 1))))))
+             (a (isa.avm2:avm2-to-f64 (aref (isa.avm2:avm2-tags cpu) (wrap 16 (1+ base)))
+                                      (aref (isa.avm2:avm2-vals cpu) (wrap 16 (1+ base))))))
         (setf (isa.avm2:avm2-sp cpu) base)
         (when (/= retp 0) (avm2-push-rt cpu isa.avm2:+t-num+ (fsqrt :f64 :rne a)))
         (return-from hle-avm2-call 1)))

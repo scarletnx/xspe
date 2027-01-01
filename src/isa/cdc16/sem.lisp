@@ -111,7 +111,7 @@
 (defc16 rtj
   (let ((ea (effective-address)))
     (set-word ea (if (= d 0) (wrap 15 (+ (insn-pc) 2)) (wrap 15 (+ (insn-pc) 1))))
-    (jump (+ ea 1))))
+    (jump (1+ ea))))
 
 ;;; ---- register reference (3-13, 3-14) -------------------------------------------------
 

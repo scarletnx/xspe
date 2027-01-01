@@ -159,19 +159,19 @@
 (defun cdisc-skip-space (p end)
   (declare (type u32 p end))
   (loop while (and (< p end) (or (= (mem-read 8 p) 32) (= (mem-read 8 p) 9))) do
-    (setq p (+ p 1)))
+    (setq p (1+ p)))
   p)
 
 (defun cdisc-word-end (p end)
   (declare (type u32 p end))
   (loop while (and (< p end) (> (mem-read 8 p) 32)) do
-    (setq p (+ p 1)))
+    (setq p (1+ p)))
   p)
 
 (defun cdisc-line-end (p end)
   (declare (type u32 p end))
   (loop while (and (< p end) (/= (mem-read 8 p) 10) (/= (mem-read 8 p) 13)) do
-    (setq p (+ p 1)))
+    (setq p (1+ p)))
   p)
 
 (defun cdisc-number (p end)
@@ -180,19 +180,19 @@
     (declare (type u32 v))
     (loop while (and (< p end) (>= (mem-read 8 p) 48) (<= (mem-read 8 p) 57)) do
       (setq v (+ (* v 10) (- (mem-read 8 p) 48))
-            p (+ p 1)))
+            p (1+ p)))
     v))
 
 (defun cdisc-msf (p end)
   (declare (type u32 p end))
   (let ((m (cdisc-number p end)) (s 0) (f 0))
     (declare (type u32 m s f))
-    (loop while (and (< p end) (/= (mem-read 8 p) 58)) do (setq p (+ p 1)))
+    (loop while (and (< p end) (/= (mem-read 8 p) 58)) do (setq p (1+ p)))
     (when (< p end)
-      (setq p (+ p 1) s (cdisc-number p end))
-      (loop while (and (< p end) (/= (mem-read 8 p) 58)) do (setq p (+ p 1)))
+      (setq p (1+ p) s (cdisc-number p end))
+      (loop while (and (< p end) (/= (mem-read 8 p) 58)) do (setq p (1+ p)))
       (when (< p end)
-        (setq f (cdisc-number (+ p 1) end))))
+        (setq f (cdisc-number (1+ p) end))))
     (cdisc-msf-to-fad m s f)))
 
 (defun cdisc-open-rel (dir dlen name nlen scratch)
@@ -213,9 +213,9 @@
     (when (= (aref *cdisc-tr-sectors* i) 0)
       (let* ((tr-start (aref *cdisc-tr-index0* i))
              (next-start (if (< i *cdisc-tracks*)
-                             (let ((nx (aref *cdisc-tr-index0* (+ i 1))))
+                             (let ((nx (aref *cdisc-tr-index0* (1+ i))))
                                (declare (type u32 nx))
-                               (if (and (> *cdisc-hd-start* 1) (= (+ i 1) *cdisc-hd-start*))
+                               (if (and (> *cdisc-hd-start* 1) (= (1+ i) *cdisc-hd-start*))
                                    *cdisc-sd-end*
                                    nx))
                              *cdisc-end*)))
@@ -258,12 +258,12 @@
            (setq just-hd 0 file-base base)
            (let* ((q (cdisc-skip-space (+ s 5) e))
                   (quoted (if (and (< q e) (= (mem-read 8 q) 34)) 1 0))
-                  (nstart (if (= quoted 1) (+ q 1) q))
+                  (nstart (if (= quoted 1) (1+ q) q))
                   (nend nstart))
              (declare (type u32 q nstart nend) (type u8 quoted))
              (if (= quoted 1)
                  (loop while (and (< nend e) (/= (mem-read 8 nend) 34)) do
-                   (setq nend (+ nend 1)))
+                   (setq nend (1+ nend)))
                  (setq nend (cdisc-word-end nstart e)))
              (setq file (cdisc-open-rel dir dlen nstart (- nend nstart) path))
              (when (< file 0)
@@ -331,7 +331,7 @@
                (when (= n 1) (setf (aref *cdisc-tr-start* track) at))
                (when (and (= n 0) (= (aref *cdisc-tr-index0* track) 0))
                  (setf (aref *cdisc-tr-index0* track) at))))))
-        (setq p (+ e 1))))
+        (setq p (1+ e))))
     (when (>= file 0)
       (let ((secs (wrap 32 (floor (max 0 (host-file-size file)) cur-sec-sz))))
         (declare (type u32 secs))
@@ -372,7 +372,7 @@
                 (when (>= tr 1)
                   (if (= quoted 1)
                       (loop while (and (< nend e) (/= (mem-read 8 nend) 34)) do
-                        (setq nend (+ nend 1)))
+                        (setq nend (1+ nend)))
                       (setq nend (cdisc-word-end nstart e)))
                   (let ((h (cdisc-open-rel dir dlen nstart (- nend nstart) path)))
                     (declare (type s32 h))
@@ -402,7 +402,7 @@
                       (if (>= lba +cdisc-hd-lba+)
                           (setq *cdisc-end* (max *cdisc-end* (+ fad secs)))
                           (setq *cdisc-sd-end* (max *cdisc-sd-end* (+ fad secs))))))))))
-        (setq p (+ e 1))))
+        (setq p (1+ e))))
     (setq *cdisc-end* (max *cdisc-end* *cdisc-sd-end*))
     (when (= *cdisc-hd-start* 0) (setq *cdisc-hd-start* 1))
     (setq *stage-top* saved-top)
@@ -490,7 +490,7 @@
     ;; Probe sector 16 for ISO 9660 PVD signature "\1CD001"
     (guest-zero buf 32)
     (host-file-read h (* 16 +cdisc-user-sector+) buf 8)
-    (if (and (= (mem-read 8 buf) 1) (bytes= (+ buf 1) "CD001"))
+    (if (and (= (mem-read 8 buf) 1) (bytes= (1+ buf) "CD001"))
         (setq cooked 1 tr-type *cdisc-default-type* skip 0)
         (progn
           ;; Raw 2352-byte sector: inspect sector 0 mode byte (offset 15) and sector 16 PVD
@@ -657,10 +657,10 @@
   (dotimes (k 1176)
     (let* ((p (+ ea (* k 2)))
            (hi (mem-read 8 p))
-           (lo (mem-read 8 (+ p 1))))
+           (lo (mem-read 8 (1+ p))))
       (declare (type u32 p) (type u8 hi lo))
       (mem-write 8 p lo)
-      (mem-write 8 (+ p 1) hi)))
+      (mem-write 8 (1+ p) hi)))
   nil)
 
 (defun cdisc-read-raw (fad dst-ea)

@@ -138,7 +138,7 @@
      (let* ((m (max (wrap 2 mode) (reg-field psl prv)))
             (a (mcall probe-ok base m ,wrt)))
        (exit-if-raised)
-       (let ((b (mcall probe-ok (wrap 32 (+ base (- len 1) (if (= len 0) 1 0))) m ,wrt)))
+       (let ((b (mcall probe-ok (wrap 32 (+ base (1- len) (if (= len 0) 1 0))) m ,wrt)))
          (exit-if-raised)
          (set-reg-fields psl n 0 z (- 1 (logand a b)) v 0)))))
 

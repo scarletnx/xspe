@@ -146,7 +146,7 @@
   (let ((b (logand bl #x7F)))
     (declare (type (unsigned-byte 32) b))
     (if (< b 124)
-        (+ b 1)
+        (1+ b)
         (let ((r0 (aref (pru-r cpu) 0))
               (sh (* 8 (- b 124))))
           (declare (type (unsigned-byte 32) r0 sh))
@@ -160,7 +160,7 @@
     (declare (type (unsigned-byte 32) base i))
     (loop while (and (< i nbytes) (< (+ base i) 128)) do
       (pru-reg-byte-set cpu (+ base i) (pru-load 8 (wrap 32 (+ addr i))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     0))
 
 (defun pru-regs-to-dmem (cpu addr nbytes rd rdb)
@@ -171,7 +171,7 @@
     (declare (type (unsigned-byte 32) base i))
     (loop while (and (< i nbytes) (< (+ base i) 128)) do
       (pru-store 8 (wrap 32 (+ addr i)) (pru-reg-byte-get cpu (+ base i)))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     0))
 
 (defun pru-xfr (cpu op wba rd rdb nbytes)
@@ -187,7 +187,7 @@
          (declare (type (unsigned-byte 32) fv))
          (loop while (and (< i nbytes) (< (+ base i) 128)) do
            (pru-reg-byte-set cpu (+ base i) fv)
-           (setq i (+ i 1)))))
+           (setq i (1+ i)))))
       ((= wba 0)
        ;; Hardware MAC unit (r25 = mode, r26 = prod_lo, r27 = prod_hi, ops = r28 * r29)
        (when (= op 2)
@@ -216,7 +216,7 @@
                     (sh (* 8 (logand ri 3)))
                     (src (if (= rno 25) (pru-mac-mode cpu) (if (= rno 26) lo hi))))
                (pru-reg-byte-set cpu ri (logand (ash src (- sh)) #xFF)))
-             (setq i (+ i 1))))))
+             (setq i (1+ i))))))
       ((and (>= wba 10) (<= wba 12))
        ;; Scratchpad banks 10, 11, 12 (128 bytes each)
        (let ((sbase (* (- wba 10) 128)))
@@ -234,7 +234,7 @@
                   (declare (type (unsigned-byte 32) rv sv))
                   (pru-reg-byte-set cpu ri sv)
                   (setf (aref (pru-spad cpu) si) rv)))))
-           (setq i (+ i 1))))))
+           (setq i (1+ i))))))
     0))
 
 (defun pru-lmbd-calc (val width bitval)
@@ -247,5 +247,5 @@
     (loop while (and (>= i 0) (= found 32)) do
       (if (= (logand (ash val (- i)) 1) target)
           (setq found i)
-          (setq i (- i 1))))
+          (setq i (1- i))))
     found))

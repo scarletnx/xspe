@@ -59,7 +59,7 @@
                   (declare (ignore b))
                   (setq c (if (logbitp 0 c) (logxor (ash c -1) pref) (ash c -1))))
                 (setf (aref tbl i) (logand c mask)))))
-          (let ((top (ash 1 (- width 1)))
+          (let ((top (ash 1 (1- width)))
                 (sh (- width 8)))
             (dotimes (i 256 tbl)
               (let ((c (ash i sh)))
@@ -176,7 +176,7 @@
                  (loop while (>= rem 8) do
                    (setq c (crc32-next8 ,step ,tab-sym c (mem-read 64 p :le)) p (+ p 8) rem (- rem 8)))
                  (loop while (> rem 0) do
-                   (setq c (logxor (aref ,tab-sym (logand (logxor c (mem-read 8 p)) #xFF)) (ash c -8)) p (+ p 1) rem (- rem 1)))
+                   (setq c (logxor (aref ,tab-sym (logand (logxor c (mem-read 8 p)) #xFF)) (ash c -8)) p (1+ p) rem (1- rem)))
                  c))
             `(defun ,bytes-fn (crc ea n)
                (declare (type u32 crc ea n))
@@ -184,8 +184,8 @@
                  (declare (type u32 c p rem))
                  (loop while (> rem 0) do
                    (setq c (,byte-fn c (mem-read 8 p))
-                         p (wrap 32 (+ p 1))
-                         rem (- rem 1)))
+                         p (wrap 32 (1+ p))
+                         rem (1- rem)))
                  c)))
        (defun ,update-fn (crc ea n)
          (declare (type u32 crc ea n))
@@ -230,7 +230,7 @@
 (defun ghash-pack-be64 (arr off)
   (declare (type (simple-array (unsigned-byte 8) (16)) arr) (type u32 off))
   (logior (ash (the u64 (aref arr off)) 56)
-          (ash (the u64 (aref arr (+ off 1))) 48)
+          (ash (the u64 (aref arr (1+ off))) 48)
           (ash (the u64 (aref arr (+ off 2))) 40)
           (ash (the u64 (aref arr (+ off 3))) 32)
           (ash (the u64 (aref arr (+ off 4))) 24)
@@ -241,7 +241,7 @@
 (defun ghash-unpack-be64 (arr off v)
   (declare (type (simple-array (unsigned-byte 8) (16)) arr) (type u32 off) (type u64 v))
   (setf (aref arr off)       (ldb (byte 8 56) v)
-        (aref arr (+ off 1)) (ldb (byte 8 48) v)
+        (aref arr (1+ off)) (ldb (byte 8 48) v)
         (aref arr (+ off 2)) (ldb (byte 8 40) v)
         (aref arr (+ off 3)) (ldb (byte 8 32) v)
         (aref arr (+ off 4)) (ldb (byte 8 24) v)
@@ -294,7 +294,7 @@
             nlo (logxor nlo 1)))
     (let ((i (+ 48 (* 2 slot))))
       (declare (type u32 i))
-      (setf (aref *ghash-powers* i) nlo (aref *ghash-powers* (+ i 1)) nhi
+      (setf (aref *ghash-powers* i) nlo (aref *ghash-powers* (1+ i)) nhi
             (aref *ghash-powers* (+ i 64)) (logxor nlo nhi) (aref *ghash-powers* (+ i 65)) (logxor nlo nhi)))
     (ghash-put-rk-u64-le (* 16 slot) nlo)
     (ghash-put-rk-u64-le (+ (* 16 slot) 8) nhi))

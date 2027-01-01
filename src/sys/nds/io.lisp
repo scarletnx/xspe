@@ -409,7 +409,7 @@
       (debug-say cpu)
       (let ((n (aref *debug-len* cpu)))
         (mem-write 8 (+ +debug-store+ (* cpu #x1000) n) c)
-        (setf (aref *debug-len* cpu) (+ n 1))
+        (setf (aref *debug-len* cpu) (1+ n))
         (when (= n 4094) (debug-say cpu))))
   nil)
 

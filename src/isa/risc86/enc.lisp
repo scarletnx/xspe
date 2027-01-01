@@ -134,11 +134,11 @@ PURE=1 selects non-faulting OPCLASS_STN (.p suffix); PURE=0 selects OPCLASS_ST."
           (ops (risc86-quad-ops cpu)))
       (declare (type u32 base))
       (setf (aref ops base)       op0
-            (aref ops (+ base 1)) op1
+            (aref ops (1+ base)) op1
             (aref ops (+ base 2)) op2
             (aref ops (+ base 3)) op3
             (aref (risc86-quad-seq cpu) quad-idx) seq)))
-  (+ quad-idx 1))
+  (1+ quad-idx))
 
 ;;; ---- Bitfield Unpackers -------------------------------------------------------------------
 

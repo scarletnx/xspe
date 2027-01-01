@@ -124,7 +124,7 @@
       (case wm
         (1 (wrap 32 (mod i n)))
         (2 (let ((k (mod i (* 2 n)))) (wrap 32 (if (< k n) k (- (* 2 n) 1 k)))))
-        (t (cond ((< i 0) 0) ((>= i n) (wrap 32 (- n 1))) (t (wrap 32 i))))))))
+        (t (cond ((< i 0) 0) ((>= i n) (wrap 32 (1- n))) (t (wrap 32 i))))))))
 
 (definsn gx-tex TEX_LERP "00000100"
   (:doc "bilinear 4-tap filter over T00/T10/T01/T11 with 7-bit fractional weights FU, FV -> OUT")
@@ -201,7 +201,7 @@
   "entry INDEX of the TLUT SETTLUT word TLUT names, as #xRRGGBBAA, using scratch state ST"
   (declare (type gx-tex-regs st) (type flipper g) (type u32 tlut index))
   (let* ((a (logand (+ (* 512 (gx-field TEX_TLUT at tlut)) (* 2 index)) (- +tmem-size+ 2)))
-         (v (logior (ash (aref (fl-tmem g) a) 8) (aref (fl-tmem g) (+ a 1)))))
+         (v (logior (ash (aref (fl-tmem g) a) 8) (aref (fl-tmem g) (1+ a)))))
     (declare (type u32 a) (type u16 v))
     (setf (gxt-raw0 st) v)
     (gx-tex-step st (logior #x08 (logand (gx-field TEX_TLUT format tlut) 3)))
@@ -254,7 +254,7 @@
        (let ((b (+ base (gxt-out st))))
          (declare (type u32 b))
          (setf (gxt-raw0 st) (logior (ash (gx-mem-read8 g b +gx-who-tex+ 0) 8)
-                                     (gx-mem-read8 g (wrap 32 (+ b 1)) +gx-who-tex+ 0))
+                                     (gx-mem-read8 g (wrap 32 (1+ b)) +gx-who-tex+ 0))
                (gxt-raw1 st) (logior (ash (gx-mem-read8 g (wrap 32 (+ b 32)) +gx-who-tex+ 0) 8)
                                      (gx-mem-read8 g (wrap 32 (+ b 33)) +gx-who-tex+ 0)))
          (gx-tex-step st #x26)
@@ -295,7 +295,7 @@
         (gx-gap g +gap-indirect+))
       (when (and (< i nind) (<= 1 m) (<= m 3)
                  (= fmt 0) (= wrap-s 0) (= wrap-t 0) (= add-prev 0))
-        (let* ((o (* 3 (- m 1))) (a (gx-reg g IND_MATRIX_A o)) (b (gx-reg g IND_MATRIX_B o))
+        (let* ((o (* 3 (1- m))) (a (gx-reg g IND_MATRIX_A o)) (b (gx-reg g IND_MATRIX_B o))
                (c (gx-reg g IND_MATRIX_C o))
                (expn (logior (gx-field IND_MATRIX_A scale a) (ash (gx-field IND_MATRIX_B scale b) 2)
                              (ash (gx-field IND_MATRIX_C scale c) 4)))
@@ -310,7 +310,7 @@
                (tt (gx-field2 IND_SCALE t0 t1 (logand i 1) scale))
                (img (gx-reg g TEX_IMAGE_0 (+ (if (>= u 4) #x20 0) (logand u 3)))))
           (declare (type u32 o a b c expn order scale u v ss tt img) (type single-float factor ds dt))
-          (setf (gfx-ref gfx tev-stage s indirect) (+ u 1)
+          (setf (gfx-ref gfx tev-stage s indirect) (1+ u)
                 (gfx-ref gfx tev-stage s ind-coord) v
                 (gfx-ref gfx tev-stage s ind-bias) (gx-field TEV_INDIRECT bias cmd)
                 (gfx-ref gfx tev-stage s ind-s)

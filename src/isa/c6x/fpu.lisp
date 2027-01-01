@@ -31,7 +31,7 @@
 (defmacro def-fp-family (tag fmt bits smallest nan-out)
   "The functions c6x-*-TAG of format FMT, BITS wide."
   (flet ((fn (name) (intern (format nil "C6X-~A-~A" name tag) :isa.c6x)))
-    (let ((ty `(unsigned-byte ,bits)) (sign-shift (- bits 1)))
+    (let ((ty `(unsigned-byte ,bits)) (sign-shift (1- bits)))
       `(progn
          (defun ,(fn 'warn2) (cpu a b)
            "The warnings of the sources A (src1) and B (src2)."
@@ -192,7 +192,7 @@
   "BODY with RM the core rounding mode of the unit's half of REG; the warnings go to that half."
   `(let* ((half (* 16 s))
           (mode (ldb (byte 2 9) (ash (reg cr ,reg) (- half))))
-          (rm (if (= mode 0) 0 (+ mode 1))))
+          (rm (if (= mode 0) 0 (1+ mode))))
      (declare (ignorable rm) (type (unsigned-byte 32) half mode rm))
      (setf (c6x-fpw cpu) 0)
      (progn ,@body)

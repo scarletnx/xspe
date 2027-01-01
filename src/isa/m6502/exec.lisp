@@ -99,7 +99,7 @@
                (aref (m6502-mpr cpu) 1) #xF8
                (aref (m6502-mpr cpu) 7) #x00)))
       (let* ((rvec (feature-case (:huc6280 #xFFFE) (t +vector-reset+)))
-             (lo (bus-rd rvec)) (hi (bus-rd (+ rvec 1))))
+             (lo (bus-rd rvec)) (hi (bus-rd (1+ rvec))))
         (setf (m6502-pc cpu) (logior lo (ash hi 8))
               (m6502-npc cpu) (logior lo (ash hi 8))
               (m6502-halt cpu) +halt-run+
@@ -121,7 +121,7 @@
              (c816-push-old (logand (logior (reg p) #x20) #xEF))
              (set-reg-fields p i 1 d 0)
              (set-reg pbr 0)
-             (let* ((lo (c816-rd vec)) (hi (c816-rd (+ vec 1))))
+             (let* ((lo (c816-rd vec)) (hi (c816-rd (1+ vec))))
                (branch-to (logior lo (ash hi 8))))))
          (progn
            (c816-push-old (reg pbr))
@@ -133,7 +133,7 @@
              (c816-push-old (reg p))
              (set-reg-fields p i 1 d 0)
              (set-reg pbr 0)
-             (let* ((lo (c816-rd vec)) (hi (c816-rd (+ vec 1))))
+             (let* ((lo (c816-rd vec)) (hi (c816-rd (1+ vec))))
                (branch-to (logior lo (ash hi 8)))))))
      (set-reg ipoll 0)))
 
@@ -249,7 +249,7 @@
             (loop
               (when (or (= (m6502-pc cpu) stop) (/= (m6502-exc cpu) 0) (>= n max)) (return n))
               (,(m6502-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 (defmacro define-m6502-cpus ()
   `(progn ,@(loop for m in (m6502-models) append (m6502-cpu-forms m))))

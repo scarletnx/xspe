@@ -72,7 +72,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (< (alpha-stop cpu) 2) (= (alpha-exc cpu) 0))
-                 do (,step cpu) (setq k (+ k 1)))
+                 do (,step cpu) (setq k (1+ k)))
            k))
        (defun ,step-sys (cpu)
          "one system-mode step: poll interrupts, MMU fetch, execute, deliver traps into PALcode"
@@ -98,7 +98,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (< (alpha-stop cpu) 2))
-                 do (,step-sys cpu) (setq k (+ k 1)))
+                 do (,step-sys cpu) (setq k (1+ k)))
            k))
        (defun ,(alpha-sym m 'start) (cpu pc)
          "start CPU at PC with nothing pending"

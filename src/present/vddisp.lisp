@@ -28,9 +28,9 @@
     (declare (type u32 c x y))
     (if (= (logand x 1) 0)
         (progn (setq *vdd-p0* c)
-               (when (= (+ x 1) *vdd-w*) (isa.voodoo:vd-display-put2 x y c 0)))
-        (isa.voodoo:vd-display-put2 (- x 1) y *vdd-p0* c))
-    (if (= (+ x 1) *vdd-w*) (setq *vdd-x* 0 *vdd-y* (+ y 1)) (setq *vdd-x* (+ x 1))))
+               (when (= (1+ x) *vdd-w*) (isa.voodoo:vd-display-put2 x y c 0)))
+        (isa.voodoo:vd-display-put2 (1- x) y *vdd-p0* c))
+    (if (= (1+ x) *vdd-w*) (setq *vdd-x* 0 *vdd-y* (1+ y)) (setq *vdd-x* (1+ x))))
   nil)
 
 (defun present-show () (when (= *vdd-shown* 1) (isa.voodoo:vd-display-swap)) nil)

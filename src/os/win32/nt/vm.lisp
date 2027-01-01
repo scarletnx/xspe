@@ -181,7 +181,7 @@
 (defun vm-up (x a)
   "X rounded up to a multiple of A"
   (declare (type u64 x a))
-  (* a (floor (+ x (- a 1)) a)))
+  (* a (floor (+ x (1- a)) a)))
 
 (defun vm-down (x a)
   "X rounded down to a multiple of A"
@@ -230,8 +230,8 @@
   (let ((k *vm-n*))
     (declare (type u32 k))
     (loop while (> k p) do
-      (vm-copy-entry k (- k 1))
-      (setq k (- k 1))))
+      (vm-copy-entry k (1- k))
+      (setq k (1- k))))
   (setq *vm-n* (+ *vm-n* 1))
   nil)
 
@@ -241,9 +241,9 @@
   (vm-pr-flush)
   (let ((k p))
     (declare (type u32 k))
-    (loop while (< (+ k 1) *vm-n*) do
-      (vm-copy-entry k (+ k 1))
-      (setq k (+ k 1))))
+    (loop while (< (1+ k) *vm-n*) do
+      (vm-copy-entry k (1+ k))
+      (setq k (1+ k))))
   (setq *vm-n* (- *vm-n* 1))
   nil)
 
@@ -255,7 +255,7 @@
       (let ((p 0))
         (declare (type u32 p))
         (loop while (and (< p *vm-n*) (< (aref *vm-base* p) base)) do
-          (setq p (+ p 1)))
+          (setq p (1+ p)))
         (vm-open-slot p)
         (vm-set-entry p base size alloc state prot aprot type src sec)
         p)))
@@ -269,7 +269,7 @@
     (cond ((< i 0) 1)
           ((= (aref *vm-base* i) a) 1)
           ((>= *vm-n* +vm-max+) 0)
-          (t (let ((end (vm-end i)) (j (+ i 1)))
+          (t (let ((end (vm-end i)) (j (1+ i)))
                (declare (type u64 end) (type u32 j))
                (vm-open-slot j)
                (vm-copy-entry j i)
@@ -295,11 +295,11 @@
   (vm-pr-flush)
   (let ((i 0))
     (declare (type u32 i))
-    (loop while (< (+ i 1) *vm-n*) do
-      (if (and (= (vm-end i) (aref *vm-base* (+ i 1))) (vm-same-p i (+ i 1)))
-          (progn (setf (aref *vm-size* i) (+ (aref *vm-size* i) (aref *vm-size* (+ i 1))))
-                 (vm-close-slot (+ i 1)))
-          (setq i (+ i 1))))
+    (loop while (< (1+ i) *vm-n*) do
+      (if (and (= (vm-end i) (aref *vm-base* (1+ i))) (vm-same-p i (1+ i)))
+          (progn (setf (aref *vm-size* i) (+ (aref *vm-size* i) (aref *vm-size* (1+ i))))
+                 (vm-close-slot (1+ i)))
+          (setq i (1+ i))))
     nil))
 
 (defun vm-set-range (a n state prot)
@@ -384,7 +384,7 @@
   (declare (type u32 prot))
   (let ((b (logand prot #xFF)))
     (declare (type u32 b))
-    (and (= (logand prot #xFFFFF800) 0) (/= b 0) (<= b #x80) (= (logand b (- b 1)) 0))))
+    (and (= (logand prot #xFFFFF800) 0) (/= b 0) (<= b #x80) (= (logand b (1- b)) 0))))
 
 (defun vm-gap-up (n)
   "the least free range of N bytes in [+VM-LO+, F0000000h), at a 64 KiB boundary -> its base, 0 when none"
@@ -450,7 +450,7 @@
     (loop while (< i *vm-n*) do
       (if (= (aref *vm-alloc* i) base)
           (vm-close-slot i)
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
   nil)
 
 ;; [WINESRC] dlls/ntdll/unix/virtual.c, fill_basic_memory_info (MEM_IMAGE, AllocationBase)
@@ -944,7 +944,7 @@
   (let ((s 0))
     (declare (type u32 s))
     (dotimes (i n)
-      (when (= (mem-read 8 (+ path i)) 47) (setq s (+ i 1))))
+      (when (= (mem-read 8 (+ path i)) 47) (setq s (1+ i))))
     s))
 
 (defun vm-host-size (path n)

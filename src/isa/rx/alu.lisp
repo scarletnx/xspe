@@ -268,27 +268,27 @@
   (let ((prod (wrap 64 (* (sext 32 (aref (rx-r cpu) rd)) (sext 32 (wrap 32 imm))))))
     (declare (type u64 prod))
     (setf (aref (rx-r cpu) rd) (ldb (byte 32 0) prod)
-          (aref (rx-r cpu) (logand (+ rd 1) 15)) (ldb (byte 32 32) prod))))
+          (aref (rx-r cpu) (logand (1+ rd) 15)) (ldb (byte 32 32) prod))))
 
 (defrx emul_mr (:doc "Signed 32x32->64 Multiply Memory/Register into R[rd+1]:R[rd]")
   (let* ((src (rx-load-source cpu ld mi rs))
          (prod (wrap 64 (* (sext 32 (aref (rx-r cpu) rd)) (sext 32 src)))))
     (declare (type u32 src) (type u64 prod))
     (setf (aref (rx-r cpu) rd) (ldb (byte 32 0) prod)
-          (aref (rx-r cpu) (logand (+ rd 1) 15)) (ldb (byte 32 32) prod))))
+          (aref (rx-r cpu) (logand (1+ rd) 15)) (ldb (byte 32 32) prod))))
 
 (defrx emulu_ir (:doc "Unsigned 32x32->64 Multiply Immediate into R[rd+1]:R[rd]")
   (let ((prod (wrap 64 (* (the u64 (aref (rx-r cpu) rd)) (the u64 (wrap 32 imm))))))
     (declare (type u64 prod))
     (setf (aref (rx-r cpu) rd) (ldb (byte 32 0) prod)
-          (aref (rx-r cpu) (logand (+ rd 1) 15)) (ldb (byte 32 32) prod))))
+          (aref (rx-r cpu) (logand (1+ rd) 15)) (ldb (byte 32 32) prod))))
 
 (defrx emulu_mr (:doc "Unsigned 32x32->64 Multiply Memory/Register into R[rd+1]:R[rd]")
   (let* ((src (rx-load-source cpu ld mi rs))
          (prod (wrap 64 (* (the u64 (aref (rx-r cpu) rd)) (the u64 src)))))
     (declare (type u32 src) (type u64 prod))
     (setf (aref (rx-r cpu) rd) (ldb (byte 32 0) prod)
-          (aref (rx-r cpu) (logand (+ rd 1) 15)) (ldb (byte 32 32) prod))))
+          (aref (rx-r cpu) (logand (1+ rd) 15)) (ldb (byte 32 32) prod))))
 
 (defrxsem rx-do-div ((rd (unsigned-byte 4)) (divisor (unsigned-byte 32)))
   "signed 32-bit division R[rd] / DIVISOR; sets O=1 on /0 or MIN_INT/-1"
@@ -493,7 +493,7 @@
                 (aref (rx-r cpu) rs))))
 
 (defrx racw (:doc "Round Accumulator Word")
-  (let* ((sh (+ imm 1))
+  (let* ((sh (1+ imm))
          (acc (sext 64 (rx-acc cpu)))
          (scaled (+ (ash acc sh) #x80000000))
          (sat (cond ((> scaled #x00007FFFFFFF0000) #x00007FFF00000000)

@@ -95,7 +95,7 @@
                (a64-execute cpu insn)
                (when (= (a64-exc cpu) 0)
                  (step-end)
-                 (setq ran (+ ran 1) on 1)))))
+                 (setq ran (1+ ran) on 1)))))
          (setf (a64-exc cpu) 0 (a64-refused cpu) 0)
          (setq *a64-plain* 0)
          ran))
@@ -115,4 +115,4 @@
     (loop
       (when (or (= (a64-pc cpu) stop) (/= (a64-exc cpu) 0) (>= n max)) (return n))
       (a64-step cpu)
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))

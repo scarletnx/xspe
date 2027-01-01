@@ -116,7 +116,7 @@
 (defun sync-mtx-guest-rec (addr)
   "1 when guest nn::os::MutexType at ADDR is statically initialized (state=1) with isRecursive!=0"
   (declare (type (unsigned-byte 64) addr))
-  (if (and (vm-mapped addr 2) (= (wr8 addr) 1) (/= (wr8 (+ addr 1)) 0)) 1 0))
+  (if (and (vm-mapped addr 2) (= (wr8 addr) 1) (/= (wr8 (1+ addr)) 0)) 1 0))
 
 (defun sync-mtx-init-slot (slot addr count-p)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) addr) (type (unsigned-byte 8) count-p))
@@ -135,7 +135,7 @@
   (declare (type (unsigned-byte 32) idx))
   (let* ((del-addr (aref *sync-mtx-addr* idx))
          (hole idx)
-         (cur (logand (+ idx 1) +sync-mtx-mask+)))
+         (cur (logand (1+ idx) +sync-mtx-mask+)))
     (declare (type (unsigned-byte 64) del-addr) (type (unsigned-byte 32) hole cur))
     (when (/= del-addr 0)
       (setf (aref *sync-mtx-hint* (sync-mtx-hash del-addr)) 0)
@@ -159,12 +159,12 @@
                   (aref *sync-mtx-contended* hole) (aref *sync-mtx-contended* cur)
                   (aref *sync-mtx-rec* hole) (aref *sync-mtx-rec* cur)
                   (aref *sync-mtx-level* hole) (aref *sync-mtx-level* cur)
-                  (aref *sync-mtx-hint* home) (+ hole 1)
+                  (aref *sync-mtx-hint* home) (1+ hole)
                   (aref *sync-mtx-addr* cur) 0 (aref *sync-mtx-owner* cur) 0
                   (aref *sync-mtx-depth* cur) 0 (aref *sync-mtx-contended* cur) 0
                   (aref *sync-mtx-rec* cur) 0 (aref *sync-mtx-level* cur) 0)
             (setq hole cur)))
-        (setq cur (logand (+ cur 1) +sync-mtx-mask+)))))
+        (setq cur (logand (1+ cur) +sync-mtx-mask+)))))
   nil)
 
 (defun sync-mtx-slot-reclaimable-p (idx allow-rec)
@@ -190,7 +190,7 @@
     (loop while (< i +sync-mtx-cap+) do
       (if (/= (sync-mtx-slot-reclaimable-p i allow-rec) 0)
           (sync-mtx-delete-slot i)
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
   nil)
 
 (defun sync-mtx-compact ()
@@ -224,7 +224,7 @@
       (let ((a (aref *sync-mtx-addr* (logand (+ h k) +sync-mtx-mask+))))
         (declare (type (unsigned-byte 64) a))
         (when (or (= a addr) (= a 0))
-          (return-from sync-mtx-probe-dist (+ k 1)))))))
+          (return-from sync-mtx-probe-dist (1+ k)))))))
 
 (defun sync-mtx-probe (addr h create)
   (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) h))
@@ -267,11 +267,11 @@
   (let* ((h (sync-mtx-hash addr))
          (hint (aref *sync-mtx-hint* h)))
     (declare (type (unsigned-byte 32) h hint))
-    (when (and (> hint 0) (<= hint +sync-mtx-cap+) (= (aref *sync-mtx-addr* (- hint 1)) addr))
-      (return-from sync-mtx-lookup (- hint 1)))
+    (when (and (> hint 0) (<= hint +sync-mtx-cap+) (= (aref *sync-mtx-addr* (1- hint)) addr))
+      (return-from sync-mtx-lookup (1- hint)))
     (let ((idx (sync-mtx-probe addr h create)))
       (declare (type (unsigned-byte 32) idx))
-      (when (< idx +sync-mtx-cap+) (setf (aref *sync-mtx-hint* h) (+ idx 1)))
+      (when (< idx +sync-mtx-cap+) (setf (aref *sync-mtx-hint* h) (1+ idx)))
       idx)))
 
 (defun sync-mtx-find (addr)
@@ -375,7 +375,7 @@
                (let ((d (aref *sync-mtx-depth* idx)))
                  (declare (type (unsigned-byte 32) d))
                  (if (> d 1)
-                     (setf (aref *sync-mtx-depth* idx) (- d 1))
+                     (setf (aref *sync-mtx-depth* idx) (1- d))
                      (sync-mtx-release-slot idx))))
               ((/= owner 0)
                (sync-mtx-clear-stale idx))))))
@@ -485,7 +485,7 @@
         (declare (type (unsigned-byte 32) w))
         (when (= w thread-max) (return))
         (sched-wake w rc-ok)
-        (setq n (+ n 1)))))
+        (setq n (1+ n)))))
   nil)
 
 (defun sync-cv-wait-impl (cpu cv m timed-p ns)

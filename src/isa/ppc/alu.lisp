@@ -123,7 +123,7 @@
 
 (defppu neg ((31 6) "rt:5 ra:5 00000 oe:1" (104 9) "rc:1") (:asm "neg" rt ra) (:doc "Negate")
   (let ((a (xwrap (lognot (reg gpr ra)))))
-    (xo-finish (xwrap (+ a 1)) (xoverflow a 0 1))))
+    (xo-finish (xwrap (1+ a)) (xoverflow a 0 1))))
 
 ;;; multiply and divide
 

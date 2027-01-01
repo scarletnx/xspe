@@ -50,4 +50,4 @@
     (loop
       (when (or (/= (cbc-exc cpu) 0) (>= n max)) (return n))
       (cbc-step cpu)
-      (setq n (+ n 1)))))
+      (setq n (1+ n)))))

@@ -37,12 +37,12 @@
 (defun ubwc-align (v a)
   "V rounded up to a multiple of A (a power of two)"
   (declare (type u32 v a))
-  (logand (+ v (- a 1)) (lognot (- a 1))))
+  (logand (+ v (1- a)) (lognot (1- a))))
 
 (defun ubwc-align-any (v a)
   "V rounded up to a multiple of A (any positive alignment, e.g. 96 on a830)"
   (declare (type u32 v a))
-  (if (= a 0) v (* (floor (+ v (- a 1)) a) a)))
+  (if (= a 0) v (* (floor (+ v (1- a)) a) a)))
 
 (defun ubwc-macrotile-channels (mode)
   "channels per UBWC macrotile for KGSL UBWC MODE (4 for UBWC 1..3, 8 for UBWC 4..6, 0 unknown; Mesa tu_knl_kgsl.cc)"
@@ -61,7 +61,7 @@
 (defun ubwc-bank-shift (hbb)
   "bank shift for tiled UBWC addressing (highest_bank_bit - 1, Mesa fdl6_get_bank_shift; 0 if HBB < 13)"
   (declare (type u32 hbb))
-  (if (>= hbb 13) (- hbb 1) 0))
+  (if (>= hbb 13) (1- hbb) 0))
 
 (defun ubwc-tpl1-nc-mode-cntl (mode hbb)
   "TPL1_NC_MODE_CNTL word derived from UBWC MODE and highest-bank-bit HBB (0 if either is out of range)"

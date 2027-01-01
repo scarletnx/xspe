@@ -136,7 +136,7 @@
     (declare (type (unsigned-byte 32) missing))
     (dotimes (k +nn-ar-method-count+)
       (when (and (nn-ar-method-used-p k diffs) (= (aref *nn-ar-fn* k) 0))
-        (setq missing (+ missing 1))))
+        (setq missing (1+ missing))))
     (setq *nn-ar-fn-found* (if (> missing 0) 2 1))
     (= *nn-ar-fn-found* 1)))
 
@@ -164,7 +164,7 @@
 
 (defun nn-ar-valid-id-p (id)
   (declare (type (unsigned-byte 64) id))
-  (and (> id 0) (<= id +nn-ar-max+) (= (aref *ar-open* (- id 1)) 1)))
+  (and (> id 0) (<= id +nn-ar-max+) (= (aref *ar-open* (1- id)) 1)))
 
 (defun nn-ar-open-impl (handle event param rev-off words)
   (declare (type (unsigned-byte 64) handle event param) (type (unsigned-byte 32) rev-off words))
@@ -178,7 +178,7 @@
       (when (or (/= rc 0) (= *ar-made* 0))
         (return-from nn-ar-open-impl (if (/= rc 0) rc rc-audio-operation-failed)))
       (let* ((id *ar-made*)
-             (o (- id 1)))
+             (o (1- id)))
         (declare (type (unsigned-byte 32) id o))
         (setf (aref *nn-ar-device* o) (wrap 8 device)
               (aref *nn-ar-manual-ev* o) 0)
@@ -270,7 +270,7 @@
     (when (> total in-size)
       (when one (setf (aref (a64-x cpu) 31) sp))
       (return-from nn-ar-request-update-impl rc-audio-invalid-update-info))
-    (let ((rc (audren-update (wrap 32 (- id 1)) in total out out-size)))
+    (let ((rc (audren-update (wrap 32 (1- id)) in total out out-size)))
       (declare (type (unsigned-byte 32) rc))
       (cond ((= rc 0)
              (setq at (+ out +nn-ar-header+))
@@ -420,7 +420,7 @@
   :family nn-audio-renderer :ret :void :args ((renderer :addr) (percent :i32))
   :key :sdk :lo #x000000 :hi #x020000
   (when (nn-ar-valid-id-p renderer)
-    (setf (aref *ar-limit* (- renderer 1)) (wrap 32 percent)))
+    (setf (aref *ar-limit* (1- renderer)) (wrap 32 percent)))
   nil)
 
 (defhook nnaudio-set-renderer-time-limit "_ZN2nn5audio34SetAudioRendererRenderingTimeLimitENS0_19AudioRendererHandleEi"
@@ -428,7 +428,7 @@
   :key :sdk :lo #x030000 :hi #xFFFFFFFF
   (declare (ignore context))
   (when (nn-ar-valid-id-p renderer)
-    (setf (aref *ar-limit* (- renderer 1)) (wrap 32 percent)))
+    (setf (aref *ar-limit* (1- renderer)) (wrap 32 percent)))
   nil)
 
 (defhook nnaudio-close-renderer "_ZN2nn5audio18CloseAudioRendererENS0_19AudioRendererHandleE"
@@ -436,7 +436,7 @@
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
   (when (nn-ar-valid-id-p renderer)
-    (let ((o (- renderer 1)))
+    (let ((o (1- renderer)))
       (declare (type (unsigned-byte 32) o))
       (setf (aref *nn-ar-manual-ev* o) 0 (aref *nn-ar-device* o) 0)
       (audren-close o)))
@@ -451,8 +451,8 @@
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
   (if (nn-ar-valid-id-p renderer)
-      (progn (setf (aref *ar-state* (- renderer 1)) audren-started)
-             (audren-wake-if-threaded (wrap 32 (- renderer 1)))
+      (progn (setf (aref *ar-state* (1- renderer)) audren-started)
+             (audren-wake-if-threaded (wrap 32 (1- renderer)))
              0)
       rc-audio-invalid-handle))
 
@@ -465,7 +465,7 @@
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
   (when (nn-ar-valid-id-p renderer)
-    (setf (aref *ar-state* (- renderer 1)) audren-stopped))
+    (setf (aref *ar-state* (1- renderer)) audren-stopped))
   nil)
 
 (defhook nnaudio-stop-renderer "_ZN2nn5audio17StopAudioRendererENS0_19AudioRendererHandleE"
@@ -476,7 +476,7 @@
   :family nn-audio-renderer :ret :u32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (and (nn-ar-valid-id-p renderer) (= (aref *ar-state* (- renderer 1)) audren-started)) 0 1))
+  (if (and (nn-ar-valid-id-p renderer) (= (aref *ar-state* (1- renderer)) audren-started)) 0 1))
 
 (defhook nnaudio-get-renderer-state "_ZN2nn5audio21GetAudioRendererStateENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :u32 :args ((renderer :addr) (context :addr))
@@ -486,7 +486,7 @@
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (nn-ar-valid-id-p renderer) (aref *ar-rate* (- renderer 1)) 0))
+  (if (nn-ar-valid-id-p renderer) (aref *ar-rate* (1- renderer)) 0))
 
 (defhook nnaudio-get-renderer-sample-rate "_ZN2nn5audio26GetAudioRendererSampleRateENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
@@ -496,7 +496,7 @@
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (nn-ar-valid-id-p renderer) (aref *ar-samples* (- renderer 1)) 0))
+  (if (nn-ar-valid-id-p renderer) (aref *ar-samples* (1- renderer)) 0))
 
 (defhook nnaudio-get-renderer-sample-count "_ZN2nn5audio27GetAudioRendererSampleCountENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
@@ -506,7 +506,7 @@
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (nn-ar-valid-id-p renderer) (aref *ar-mix-buffers* (- renderer 1)) 0))
+  (if (nn-ar-valid-id-p renderer) (aref *ar-mix-buffers* (1- renderer)) 0))
 
 (defhook nnaudio-get-renderer-mix-buffer-count "_ZN2nn5audio30GetAudioRendererMixBufferCountENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
@@ -516,7 +516,7 @@
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (nn-ar-valid-id-p renderer) (aref *ar-limit* (- renderer 1)) 0))
+  (if (nn-ar-valid-id-p renderer) (aref *ar-limit* (1- renderer)) 0))
 
 (defhook nnaudio-get-renderer-time-limit "_ZN2nn5audio34GetAudioRendererRenderingTimeLimitENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
@@ -527,7 +527,7 @@
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
   (when (nn-ar-valid-id-p renderer)
-    (setf (aref *ar-drop* (- renderer 1)) parameter))
+    (setf (aref *ar-drop* (1- renderer)) parameter))
   nil)
 
 (defhook nnaudio-set-renderer-voice-drop "_ZN2nn5audio34SetAudioRendererVoiceDropParameterENS0_19AudioRendererHandleEf"
@@ -538,7 +538,7 @@
   :family nn-audio-renderer :ret :f32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (nn-ar-valid-id-p renderer) (aref *ar-drop* (- renderer 1)) #x3F800000))
+  (if (nn-ar-valid-id-p renderer) (aref *ar-drop* (1- renderer)) #x3F800000))
 
 (defhook nnaudio-get-renderer-voice-drop "_ZN2nn5audio34GetAudioRendererVoiceDropParameterENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :f32 :args ((renderer :addr) (context :addr))
@@ -548,7 +548,7 @@
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (nn-ar-valid-id-p renderer) (aref *ar-manual* (- renderer 1)) 0))
+  (if (nn-ar-valid-id-p renderer) (aref *ar-manual* (1- renderer)) 0))
 
 (defhook nnaudio-get-renderer-execution-mode "_ZN2nn5audio29GetAudioRendererExecutionModeENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
@@ -558,7 +558,7 @@
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
   :key :sdk :lo #x000000 :hi #x020000
   (declare (ignore context))
-  (if (nn-ar-valid-id-p renderer) (aref *nn-ar-device* (- renderer 1)) 0))
+  (if (nn-ar-valid-id-p renderer) (aref *nn-ar-device* (1- renderer)) 0))
 
 (defhook nnaudio-get-renderer-rendering-device "_ZN2nn5audio31GetAudioRendererRenderingDeviceENS0_19AudioRendererHandleE"
   :family nn-audio-renderer :ret :i32 :args ((renderer :addr) (context :addr))
@@ -570,10 +570,10 @@
   (let ((id (if (/= handle 0) (wr64 handle) 0)))
     (declare (type (unsigned-byte 64) id))
     (cond ((not (nn-ar-valid-id-p id)) rc-audio-invalid-handle)
-          ((= (aref *ar-manual* (- id 1)) 1) rc-audio-not-supported)
+          ((= (aref *ar-manual* (1- id)) 1) rc-audio-not-supported)
           ((= event 0) rc-audio-operation-failed)
           (t
-           (let ((h (event-new-handle (aref *ar-ev* (- id 1)))))
+           (let ((h (event-new-handle (aref *ar-ev* (1- id)))))
              (declare (type (unsigned-byte 32) h))
              (cond ((= h 0) rc-audio-operation-failed)
                    ((hook-attach-handle event h) 0)
@@ -589,7 +589,7 @@
   (declare (ignore context))
   (if (not (nn-ar-valid-id-p renderer))
       rc-audio-invalid-handle
-      (let* ((o (- renderer 1))
+      (let* ((o (1- renderer))
              (mev (aref *nn-ar-manual-ev* o)))
         (declare (type (unsigned-byte 32) o) (type (unsigned-byte 64) mev))
         (when (and (/= mev 0) (/= *nn-ar-signal-ev-fn* 0))

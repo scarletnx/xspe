@@ -42,18 +42,18 @@
     (declare (type (unsigned-byte 64) k))
     (dotimes (i +hidbus-slots+)
       (when (= (aref *hidbus-key* i) k)
-        (return-from hidbus-alloc-handle (+ i 1))))
+        (return-from hidbus-alloc-handle (1+ i))))
     (dotimes (i +hidbus-slots+)
       (when (= (aref *hidbus-key* i) 0)
         (setf (aref *hidbus-key* i) k)
-        (return-from hidbus-alloc-handle (+ i 1))))
+        (return-from hidbus-alloc-handle (1+ i))))
     1))
 
 (defun hidbus-slot (handle)
   "0-based slot index for bus HANDLE, or +HIDBUS-SLOTS+ if invalid"
   (declare (type (unsigned-byte 64) handle))
   (if (and (>= handle 1) (<= handle +hidbus-slots+))
-      (wrap 32 (- handle 1))
+      (wrap 32 (1- handle))
       +hidbus-slots+))
 
 (defipc-command "nn::hidbus::IHidbusServer" 1 "GetBusHandle"

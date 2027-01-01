@@ -129,7 +129,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (< (m68k-stop cpu) 2))
-                 do (,(m68k-sym m 'step) cpu) (setq k (+ k 1)))
+                 do (,(m68k-sym m 'step) cpu) (setq k (1+ k)))
            k)))))
 
 ;; after an exception's stacking: a fault there halts (a bus or address

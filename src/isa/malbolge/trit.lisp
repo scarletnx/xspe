@@ -52,7 +52,7 @@
 (defun mb-top (n v)
   "the top trit of an N-trit word: in the model unshack, the trit that repeats to the left"
   (declare (type (unsigned-byte 8) n) (type (unsigned-byte 64) v))
-  (mb-trit v (- n 1)))
+  (mb-trit v (1- n)))
 
 (defun mb-crazy (n a d)
   "[MBSPEC] p: the crazy op, trit by trit, of A (the A register) and D (the value at [D])"
@@ -62,7 +62,7 @@
     (dotimes (i n)
       (setq r (+ r (* (crazy-trit (mod x 3) (mod y 3)) p)))
       (setq x (floor x 3) y (floor y 3))
-      (when (< (+ i 1) n) (setq p (* p 3))))
+      (when (< (1+ i) n) (setq p (* p 3))))
     r))
 
 (defun mb-rotate (n w v)
@@ -78,8 +78,8 @@
   (declare (type (unsigned-byte 8) n) (type (unsigned-byte 64) v))
   (let ((b (mb-top n v)) (w 0) (x v))
     (declare (type (unsigned-byte 8) w) (type (unsigned-byte 64) x))
-    (dotimes (i (- n 1))
-      (unless (= (mod x 3) b) (setq w (+ i 1)))
+    (dotimes (i (1- n))
+      (unless (= (mod x 3) b) (setq w (1+ i)))
       (setq x (floor x 3)))
     w))
 
@@ -88,7 +88,7 @@
   (declare (type (unsigned-byte 8) n) (type (unsigned-byte 64) v))
   (if (= v (- (mb-pow3 n) 1))
       0
-      (the (unsigned-byte 64) (+ v 1))))
+      (the (unsigned-byte 64) (1+ v))))
 
 (defun mb-succ-ok (n v)
   "is (MB-SUCC N V) the exact 3-adic V + 1? Not when the carry reaches the top trit of a word whose top

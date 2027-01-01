@@ -63,7 +63,7 @@
             (setq c (if (logbitp 0 c) (logxor (ash c -1) poly-ref) (ash c -1))))
           (setf (aref tbl i) c)))
       (loop for s from 1 below 8 do
-        (let ((base (* s 256)) (prev (* (- s 1) 256)))
+        (let ((base (* s 256)) (prev (* (1- s) 256)))
           (dotimes (i 256)
             (let ((c (aref tbl (+ prev i))))
               (setf (aref tbl (+ base i))

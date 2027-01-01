@@ -320,7 +320,7 @@
     (if (= free 64)
         +npm-int-table-full+
         (let ((id *npm-int-next*))
-          (setq *npm-int-next* (wrap 32 (+ id 1)))
+          (setq *npm-int-next* (wrap 32 (1+ id)))
           (cond ((logbitp 31 id) id)
                 ((/= (npm-find *npm-int-req* id) 64) +npm-int-duplicate+)
                 (t (setf (aref *npm-int-req* free) id) id))))))
@@ -337,7 +337,7 @@
   (let ((free (npm-find *npm-idm-req* 0)) (id *npm-idm-next*))
     (if (= free 64)
         +np-error-request-max+
-        (progn (setq *npm-idm-next* (wrap 32 (+ id 1))) (setf (aref *npm-idm-req* free) id) id))))
+        (progn (setq *npm-idm-next* (wrap 32 (1+ id))) (setf (aref *npm-idm-req* free) id) id))))
 (defun npm-idm-req (id)
   (declare (type u64 id))
   (if (or (= (wrap 32 id) 0) (logbitp 31 id)) 65 (npm-find *npm-idm-req* (wrap 32 id))))
@@ -441,10 +441,10 @@
       (let ((free 32))
         (declare (type u64 free))
         (dotimes (i 32) (when (and (= free 32) (not (logbitp i *npm-push2*))) (setq free i)))
-        (if (= free 32) +npm-push2-no-slot+ (progn (setq *npm-push2* (logior *npm-push2* (ash 1 free))) (+ free 1))))))
+        (if (= free 32) +npm-push2-no-slot+ (progn (setq *npm-push2* (logior *npm-push2* (ash 1 free))) (1+ free))))))
 (defhle "libSceNpManager" "sceNpPush2Term" :ret :i32 :args ((ctx :i32))
   (let ((c (wrap 32 ctx)))
-    (when (and (>= c 1) (<= c 32)) (setq *npm-push2* (logand *npm-push2* (lognot (ash 1 (- c 1)))))))
+    (when (and (>= c 1) (<= c 32)) (setq *npm-push2* (logand *npm-push2* (lognot (ash 1 (1- c)))))))
   0)
 (defhle "libSceNpManager" "sceNpPush2IsInit" :ret :bool :args () (b2i (/= *npm-push2* 0)))
 (defhle "libSceNpManager" "sceNpPush2OptionalCheckCallback" :ret :i32 :args () (if (= *npm-push2* 0) +npm-push2-not-initialized+ 0))
@@ -482,7 +482,7 @@
     (if (= free 16)
         +np-error-callback-max+
         (let ((id *npm-igm-next-ctx*))
-          (setq *npm-igm-next-ctx* (wrap 32 (+ id 1)))
+          (setq *npm-igm-next-ctx* (wrap 32 (1+ id)))
           (setf (aref *npm-igm-ctx* free) id)
           id))))
 (defhle "libSceNpManager" "sceNpInGameMessageTerminate" :ret :i32 :args ((ctx :i32))
@@ -500,7 +500,7 @@
         (if (= free 64)
             +np-error-request-max+
             (let ((id *npm-igm-next-handle*))
-              (setq *npm-igm-next-handle* (wrap 32 (+ id 1)))
+              (setq *npm-igm-next-handle* (wrap 32 (1+ id)))
               (setf (aref *npm-igm-handle* free) id (aref *npm-igm-owner* free) (wrap 32 ctx))
               id)))))
 (defhle "libSceNpManager" "sceNpInGameMessageDeleteHandle" :ret :i32 :args ((ctx :i32) (h :i32))

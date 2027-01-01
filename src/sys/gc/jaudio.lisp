@@ -335,12 +335,12 @@
 (defun jaudio-vpb-rd32 (pa ram tiny hi-idx)
   (declare (type u32 pa hi-idx) (type u8 ram tiny))
   (logior (ash (the u32 (jaudio-vpb-rd16 pa ram tiny hi-idx)) 16)
-          (the u32 (jaudio-vpb-rd16 pa ram tiny (+ hi-idx 1)))))
+          (the u32 (jaudio-vpb-rd16 pa ram tiny (1+ hi-idx)))))
 
 (defun jaudio-vpb-wr32 (pa ram tiny hi-idx val)
   (declare (type u32 pa hi-idx val) (type u8 ram tiny))
   (jaudio-vpb-wr16 pa ram tiny hi-idx (wrap 16 (ash val -16)))
-  (jaudio-vpb-wr16 pa ram tiny (+ hi-idx 1) (wrap 16 val))
+  (jaudio-vpb-wr16 pa ram tiny (1+ hi-idx) (wrap 16 val))
   nil)
 
 (defun jaudio-step-pcm-aram (pa ram tiny req elem-bytes)
@@ -357,7 +357,7 @@
   (let ((left req) (guard 0))
     (declare (type u32 left guard))
     (loop while (and (> left 0) (< guard 64)) do
-      (setq guard (+ guard 1))
+      (setq guard (1+ guard))
       (when (/= (jaudio-vpb-rd16 pa ram tiny +jvpb-end-reached+) 0)
         (jaudio-vpb-wr16 pa ram tiny +jvpb-end-reached+ 0)
         (when (= (jaudio-vpb-rd16 pa ram tiny +jvpb-is-looping+) 0)
@@ -392,7 +392,7 @@
   (let ((left req) (guard 0))
     (declare (type u32 left guard))
     (loop while (< guard 64) do
-      (setq guard (+ guard 1))
+      (setq guard (1+ guard))
       (let* ((cached (min (the u32 (jaudio-vpb-rd16 pa ram tiny +jvpb-afc-rem-decoded+)) 16))
              (take (min cached left)))
         (declare (type u32 cached take))
@@ -495,7 +495,7 @@
            (let ((sh (if (= src 0) 1 2)))
              (declare (type u32 sh))
              (jaudio-vpb-wr16 pa ram tiny +jvpb-cur-pos-frac+
-                              (wrap 16 (ash (wrap 32 (+ (ash frac sh) (* +jaudio-frame-samples+ (ash ratio (- sh 1))))) (- sh))))))
+                              (wrap 16 (ash (wrap 32 (+ (ash frac sh) (* +jaudio-frame-samples+ (ash ratio (1- sh))))) (- sh))))))
           (1 (jaudio-vpb-wr16 pa ram tiny +jvpb-cur-pos-frac+
                               (wrap 16 (+ frac (* +jaudio-frame-samples+ (ash ratio -1))))))
           ((4 7 10 11 12)
@@ -522,7 +522,7 @@
                        (cur (sext 16 (jaudio-vpb-rd16 pa ram tiny (+ off 2))))
                        (half (truncate cur 2)))
                   (declare (type u32 off) (type s32 cur half))
-                  (jaudio-vpb-wr16 pa ram tiny (+ off 1) (wrap 16 half))
+                  (jaudio-vpb-wr16 pa ram tiny (1+ off) (wrap 16 half))
                   (when (/= half 0) (setq all-mute 0))))
               (when (/= all-mute 0)
                 (jaudio-vpb-wr16 pa ram tiny +jvpb-done+ 1))))
@@ -532,7 +532,7 @@
               (declare (type u32 off) (type u16 cid))
               (when (/= cid 0)
                 (let* ((cur (sext 16 (jaudio-vpb-rd16 pa ram tiny (+ off 2))))
-                       (tgt (sext 16 (jaudio-vpb-rd16 pa ram tiny (+ off 1))))
+                       (tgt (sext 16 (jaudio-vpb-rd16 pa ram tiny (1+ off))))
                        (delta (if (/= (logand *jaudio-flags* +jaudio-explicit-step+) 0) tgt (- tgt cur)))
                        (step (truncate (ash delta 16) +jaudio-frame-samples+)))
                   (declare (type s32 cur tgt delta step))

@@ -137,7 +137,7 @@
        (let ((sb (model-value :virtio-spi-base)))
          (declare (type u32 sb))
          (gic-spi *gic* sb (if (/= (vo-irq *vblk*) 0) 1 0))
-         (gic-spi *gic* (+ sb 1) (if (/= (vo-irq *vrng*) 0) 1 0))))
+         (gic-spi *gic* (1+ sb) (if (/= (vo-irq *vrng*) 0) 1 0))))
       (t nil))
     (feature-case
       (:ahci (gic-spi *gic* (model-value :ahci-spi) (if (/= (ahci-line *ahci*) 0) 1 0)))

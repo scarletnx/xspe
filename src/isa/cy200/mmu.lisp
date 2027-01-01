@@ -105,7 +105,7 @@ On hit, refills round-robin APT slot and returns slot index 0..15; returns 255 o
               (declare (type (unsigned-byte 64) pa-w) (type (unsigned-byte 8) slot))
               (setf (aref (cy200-apt-va cpu) slot) va-w
                     (aref (cy200-apt-pa cpu) slot) pa-w
-                    (cy200-apt-rr cpu) (logand (+ slot 1) 15))
+                    (cy200-apt-rr cpu) (logand (1+ slot) 15))
               (return-from cy200-pt-walk (the (unsigned-byte 8) slot))))))))
   (the (unsigned-byte 8) 255))
 

@@ -161,8 +161,8 @@
          (w0 (+ (gx-field COPY_FILTER_0 c0 k0) (gx-field COPY_FILTER_0 c1 k0)))
          (w1 (+ (gx-field COPY_FILTER_0 c2 k0) (gx-field COPY_FILTER_0 c3 k0) (gx-field COPY_FILTER_1 c4 k1)))
          (w2 (+ (gx-field COPY_FILTER_1 c5 k1) (gx-field COPY_FILTER_1 c6 k1)))
-         (ya (if (or (= y 0) (and (= y top) (gx-flag COPY clamp-top ctl))) y (- y 1)))
-         (yb (if (and (= y bottom) (gx-flag COPY clamp-bottom ctl)) y (+ y 1)))
+         (ya (if (or (= y 0) (and (= y top) (gx-flag COPY clamp-top ctl))) y (1- y)))
+         (yb (if (and (= y bottom) (gx-flag COPY clamp-bottom ctl)) y (1+ y)))
          (st *gx-copy-regs*))
     (declare (type u32 ctl k0 k1 ya yb) (type (unsigned-byte 8) w0 w1 w2))
     (setf (gxc-p0 st) (efb-rgba g x ya) (gxc-p1 st) (efb-rgba g x y) (gxc-p2 st) (efb-rgba g x yb)
@@ -356,7 +356,7 @@
    copy's last pair of pixels), as COPY-XFB and COPY-TEXTURE lay them; 0 for one with no pixel"
   (declare (type flipper g) (type u32 ctl w h dest stride))
   (if (gx-flag COPY xfb ctl)
-      (if (< w 2) 0 (+ (* (- h 1) stride 32) (* 2 (logand w #xFFFFFFFE))))
+      (if (< w 2) 0 (+ (* (1- h) stride 32) (* 2 (logand w #xFFFFFFFE))))
       (let* ((half (gx-field COPY half ctl))
              (ow (if (= half 1) (ash w -1) w)) (oh (if (= half 1) (ash h -1) h))
              (bits (copy-bits (copy-format ctl) (if (= (gx-get g PE_CONTROL format) 3) 1 0))))
@@ -364,7 +364,7 @@
         ;; the last texel is the one farthest on; a 32-bit one's green and blue sit 32 bytes past it
         (if (or (= ow 0) (= oh 0))
             0
-            (+ (- (copy-texel-at bits dest stride (- ow 1) (- oh 1)) dest)
+            (+ (- (copy-texel-at bits dest stride (1- ow) (1- oh)) dest)
                (case bits (4 1) (8 1) (16 2) (t 34)))))))
 
 (defun gx-copy (g)
@@ -484,7 +484,7 @@
   "bytes from destination covered by a copy of MODE, W x H texels/pixels, STRIDE 32-byte units"
   (declare (type u32 mode w h stride))
   (if (logbitp 6 mode)
-      (+ (* (- h 1) stride 32) (* 4 (ash w -1)))
+      (+ (* (1- h) stride 32) (* 4 (ash w -1)))
       (let* ((bits (copy-bits (ldb (byte 4 0) mode) 0))
              (tw (if (<= bits 8) 8 4)) (th (if (= bits 4) 8 4)) (tile (if (= bits 32) 64 32)))
         (declare (type u32 bits tw th tile))
@@ -500,7 +500,7 @@
           (hi (gx-page-idx (+ dest span -1))))
       (declare (type u32 lo hi))
       (when (and (< lo +host-pages+) (< hi +host-pages+) (<= lo hi))
-        (when (> lo 0) (setq lo (- lo 1)))
+        (when (> lo 0) (setq lo (1- lo)))
         (loop for k of-type u32 from lo to hi
               do (setf (aref pages k) (if (= delta 1) (min 255 (+ (aref pages k) 1)) (max 0 (- (aref pages k) 1))))))))
   nil)

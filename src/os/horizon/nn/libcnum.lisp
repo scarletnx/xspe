@@ -152,10 +152,10 @@
   (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) bits))
   (let ((p (skip-space s)) (neg 0) (n 0))
     (declare (type (unsigned-byte 64) p n) (type (unsigned-byte 32) neg))
-    (cond ((= (wr8 p) 45) (setq neg 1 p (+ p 1)))
-          ((= (wr8 p) 43) (setq p (+ p 1))))
+    (cond ((= (wr8 p) 45) (setq neg 1 p (1+ p)))
+          ((= (wr8 p) 43) (setq p (1+ p))))
     (loop while (and (>= (wr8 p) 48) (<= (wr8 p) 57))
-          do (setq n (wrap 64 (- (* n 10) (- (wr8 p) 48))) p (+ p 1)))
+          do (setq n (wrap 64 (- (* n 10) (- (wr8 p) 48))) p (1+ p)))
     (let ((v (if (= neg 1) n (wrap 64 (- 0 n)))))
       (declare (type (unsigned-byte 64) v))
       (if (= bits 32) (wrap 32 v) v))))
@@ -306,7 +306,7 @@
 
 (defhook libc-srand "srand"
   :family libc-str :ret :void :args ((seed :u32))
-  (setq *libc-rand* (wrap 32 (- seed 1)))
+  (setq *libc-rand* (wrap 32 (1- seed)))
   nil)
 
 (defhook libc-rand-r "rand_r"

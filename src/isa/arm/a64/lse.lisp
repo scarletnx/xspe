@@ -103,10 +103,10 @@
     `(if (or (= (bit-at rs 0) 1) (= (bit-at rt 0) 1))
          (raise :illegal)
          (let ((,old (lse-rmw ,w :cas
-                              (logior (xreg rt ,datasize) (ash (xreg (+ rt 1) ,datasize) ,datasize))
-                              (logior (xreg rs ,datasize) (ash (xreg (+ rs 1) ,datasize) ,datasize)))))
+                              (logior (xreg rt ,datasize) (ash (xreg (1+ rt) ,datasize) ,datasize))
+                              (logior (xreg rs ,datasize) (ash (xreg (1+ rs) ,datasize) ,datasize)))))
            (set-x rs ,datasize (wrap ,datasize ,old))
-           (set-x (+ rs 1) ,datasize (ash ,old ,(- datasize)))))))
+           (set-x (1+ rs) ,datasize (ash ,old ,(- datasize)))))))
 
 (defa64x casp-32 casp ((30 0)) (:doc "casp w") (:feature :lse)
   (:atomic :op :cas :width 64 :align 8 :fields ((:acquire l) (:release o0)) :rcsc t :when :lse :cost 3 :ref "[ARMARM] C3.2.12")

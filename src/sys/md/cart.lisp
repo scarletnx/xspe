@@ -73,7 +73,7 @@
   (declare (type u32 a))
   (let ((off (logior (ash (aref *ssf-banks* (logand (ash a -19) 7)) 19) (logand a #x7FFFE))))
     (declare (type u32 off))
-    (if (< (+ off 1) *rom-size*) (mem-read 16 (+ +rom+ off) :be) #xFFFF)))
+    (if (< (1+ off) *rom-size*) (mem-read 16 (+ +rom+ off) :be) #xFFFF)))
 
 (defun rom8 (a)
   "the ROM's byte at A, $FF past its end"
@@ -82,7 +82,7 @@
 
 (defun rom32 (a)
   (declare (type u32 a))
-  (logior (ash (rom8 a) 24) (ash (rom8 (+ a 1)) 16) (ash (rom8 (+ a 2)) 8) (rom8 (+ a 3))))
+  (logior (ash (rom8 a) 24) (ash (rom8 (1+ a)) 16) (ash (rom8 (+ a 2)) 8) (rom8 (+ a 3))))
 
 (defun header-regions ()
   "the header's regions as bits: 1 Japan, 4 the Americas, 8 Europe (0: none said)"

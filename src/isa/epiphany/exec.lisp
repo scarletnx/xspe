@@ -49,7 +49,7 @@
          (let ((k 0))
            (declare (type (unsigned-byte 32) k))
            (loop while (and (< k n) (= (ep-stop cpu) 0) (= (ep-exc cpu) 0))
-                 do (,step cpu) (setq k (+ k 1)))
+                 do (,step cpu) (setq k (1+ k)))
            k))
        (defun ,start (cpu pc sp)
          (declare (type epiphany cpu) (type (unsigned-byte 32) pc sp))

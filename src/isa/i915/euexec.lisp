@@ -176,7 +176,7 @@
 (defun eu-stride-of (code)
   "a vertical or horizontal stride's code as elements: 0 0, n 2^(n-1)"
   (declare (type u32 code))
-  (if (= code 0) 0 (ash 1 (- code 1))))
+  (if (= code 0) 0 (ash 1 (1- code))))
 
 (defun eu-imm-lane (ty imm i)
   "lane I of an immediate of type TY (an immediate's number) and bits IMM, as 32 bits"
@@ -417,7 +417,7 @@
          (src (* 32 (+ (eu-f ("SOURCES" "SRC0_OPERAND" "SRC_NR")) header)))
          (dst (* 32 (eu-f ("OPERAND_CONTROLS" "DST_OPERAND" "DST_NR")))) (comps 0) (mem (eu-dp-mem bti)))
     (declare (type u32 type ctl bti simd n regs header mlen rlen src dst comps mem))
-    (dotimes (k 4) (when (= (bit-field ctl k 1) 0) (setq comps (+ comps 1))))
+    (dotimes (k 4) (when (= (bit-field ctl k 1) 0) (setq comps (1+ comps))))
     (cond ((= type 2)
            ;; untyped atomic (GEN_AOP_AND 1, GEN_AOP_OR 2, GEN_AOP_ADD 7): SIMD16 (control bit 4 0) or SIMD8,
            ;; the address then the operand, a lane's old value back when bit 5 is set
@@ -457,7 +457,7 @@
                          (when (= type 5) (eu-grf-set (+ dst (* 4 i)) 4 0))))))))
           ((or (= simd 0) (= simd 3) (= mem #xFFFFFFFF)) (eu-refuse +eu-why-send+))
           ((= type 9)
-           (if (/= mlen (+ header (* regs (+ 1 comps))))
+           (if (/= mlen (+ header (* regs (1+ comps))))
                (eu-refuse +eu-why-send+)
                (dotimes (i n)
                  (when (= (bit-field on i 1) 1)
@@ -465,7 +465,7 @@
                      (declare (type u32 a j))
                      (dotimes (k 4)
                        (when (= (bit-field ctl k 1) 0)
-                         (setq j (+ j 1))
+                         (setq j (1+ j))
                          (eu-dp-write mem (wrap 32 (+ a (* 4 k))) (eu-grf-get (+ src (* 32 regs j) (* 4 i)) 4)))))))))
           ((= type 1)
            (if (or (/= mlen (+ header regs)) (/= rlen (* regs comps)))
@@ -477,7 +477,7 @@
                      (dotimes (k 4)
                        (when (= (bit-field ctl k 1) 0)
                          (eu-grf-set (+ dst (* 32 regs j) (* 4 i)) 4 (eu-dp-read mem (wrap 32 (+ a (* 4 k)))))
-                         (setq j (+ j 1)))))))))
+                         (setq j (1+ j)))))))))
           (t (eu-refuse +eu-why-send+))))
   nil)
 
@@ -700,15 +700,15 @@
         (let ((p (eu-pred w0 w1 (+ g i))) (c (+ g i)))
           (declare (type u32 p c))
           (setf (aref *eu-cip* c)
-                (cond ((= op (eu-op "if")) (if (= p 1) (+ ip 1) jip))
+                (cond ((= op (eu-op "if")) (if (= p 1) (1+ ip) jip))
                       ((= op (eu-op "else")) uip)
-                      ((= op (eu-op "while")) (if (= p 1) jip (+ ip 1)))
-                      ((= op (eu-op "break")) (if (= p 1) (+ uip 1) (+ ip 1)))
-                      ((= op (eu-op "continue")) (if (= p 1) uip (+ ip 1)))
-                      (t (+ ip 1)))))))
-    (cond ((= (eu-waiting-at (+ ip 1)) 1)
-           (if (and (= op (eu-op "while")) (= (eu-waiting-at jip) 1)) jip (+ ip 1)))
-          ((= op (eu-op "while")) (if (= (eu-waiting-at jip) 1) jip (+ ip 1)))
+                      ((= op (eu-op "while")) (if (= p 1) jip (1+ ip)))
+                      ((= op (eu-op "break")) (if (= p 1) (1+ uip) (1+ ip)))
+                      ((= op (eu-op "continue")) (if (= p 1) uip (1+ ip)))
+                      (t (1+ ip)))))))
+    (cond ((= (eu-waiting-at (1+ ip)) 1)
+           (if (and (= op (eu-op "while")) (= (eu-waiting-at jip) 1)) jip (1+ ip)))
+          ((= op (eu-op "while")) (if (= (eu-waiting-at jip) 1) jip (1+ ip)))
           (t jip))))
 
 ;;; ---- a step, a thread
@@ -726,8 +726,8 @@
             ((= op (eu-op "mad"))
              (eu-alu3-exec w0 w1)
              (dotimes (c 32)
-               (when (= (aref *eu-cip* c) ip) (setf (aref *eu-cip* c) (+ ip 1))))
-             (setq *eu-ip* (+ ip 1)))
+               (when (= (aref *eu-cip* c) ip) (setf (aref *eu-cip* c) (1+ ip))))
+             (setq *eu-ip* (1+ ip)))
             ((= (eu-f ("CONTROLS" "CONTROLS_A" "ACCESS_MODE")) 1) (eu-refuse +eu-why-operand+))
             ((or (> ec 4) (> (+ (eu-group w0 w1) n) 32)) (eu-refuse +eu-why-pred+))
             (t
@@ -747,8 +747,8 @@
                     ;; every channel at this instruction goes on, whatever lanes it had (a SIMD8 instruction
                     ;; of a SIMD16 thread leaves no channel behind)
                     (dotimes (c 32)
-                      (when (= (aref *eu-cip* c) ip) (setf (aref *eu-cip* c) (+ ip 1))))
-                    (setq *eu-ip* (+ ip 1))))))))
+                      (when (= (aref *eu-cip* c) ip) (setf (aref *eu-cip* c) (1+ ip))))
+                    (setq *eu-ip* (1+ ip))))))))
   nil)
 
 (defun eu-thread-start (dispatch)
@@ -880,7 +880,7 @@
             (loop for x from (f :cmd "GPGPU_WALKER" walker "Thread Group ID Starting X")
                     below (f :cmd "GPGPU_WALKER" walker "Thread Group ID X Dimension") do
               (dotimes (tx width)
-                (eu-thread-start (if (= tx (- width 1)) right (if (= simd 0) #xFF #xFFFF)))
+                (eu-thread-start (if (= tx (1- width)) right (if (= simd 0) #xFF #xFFFF)))
                 (eu-grf-set 4 4 x)
                 (eu-grf-set 24 4 y)
                 (eu-grf-set 28 4 z)

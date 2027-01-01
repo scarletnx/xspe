@@ -41,7 +41,7 @@
   (:when (= protection-absent 0)
     (crc-check (u 16)))
   (:let rate (:table aac-rate sampling-frequency-index) :keep t)
-  (:let samples (* 1024 (+ number-of-raw-data-blocks-in-frame 1)) :keep t))
+  (:let samples (* 1024 (1+ number-of-raw-data-blocks-in-frame)) :keep t))
 
 (defmediasyntax aac-asc (:spec "[AAC4] 1.6.2.1, 4.4.1" :root t :layer :bytes)
   (audio-object-type (u 5))

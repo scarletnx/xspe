@@ -144,7 +144,7 @@
     (loop
       (let ((d (watch-digit (host-arg-byte i *watch-k*) base)))
         (when (or (= d 255) (> v #xFFFFFFFF)) (return))
-        (setq v (+ (* v base) d) *watch-k* (+ *watch-k* 1) digits (+ digits 1))))
+        (setq v (+ (* v base) d) *watch-k* (+ *watch-k* 1) digits (1+ digits))))
     (let ((c (host-arg-byte i *watch-k*)))
       (if (or (= digits 0) (> v #xFFFFFFFF) (not (or (= c -1) (= c 44)))) arg-bad-number v))))
 

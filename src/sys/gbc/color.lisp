@@ -40,7 +40,7 @@
   "V into palette memory PAL at INDEX (BCPS or OCPS), which mode 3 loses -> the index after it"
   (declare (type (simple-array u8 (64)) pal) (type u8 index v))
   (unless (vram-blocked-p) (setf (aref pal (logand index 63)) v) (palettes-changed))
-  (if (logbitp 7 index) (logior #x80 (logand (+ index 1) 63)) index))
+  (if (logbitp 7 index) (logior #x80 (logand (1+ index) 63)) index))
 
 (defun cgb-pcm-nibble (ch)
   "4-bit digital PCM amplitude (0..15) of APU channel CH for PCM12 ($FF76) / PCM34 ($FF77)
@@ -115,8 +115,8 @@
           (declare (type u16 c))
           (if (= p 0)
               (setf (aref *bg-pal* (* 2 k)) (logand c #xFF) (aref *bg-pal* (+ (* 2 k) 1)) (ash c -8))
-              (setf (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k))) (logand c #xFF)
-                    (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k) 1)) (ash c -8)))))))
+              (setf (aref *obj-pal* (+ (* 8 (1- p)) (* 2 k))) (logand c #xFF)
+                    (aref *obj-pal* (+ (* 8 (1- p)) (* 2 k) 1)) (ash c -8)))))))
   (palettes-changed))
 
 ;;; ---- HDMA --------------------------------------------------------------------------------------------

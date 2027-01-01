@@ -21,6 +21,6 @@
 (defun ax-peek32 (addr)
   (declare (type u32 addr))
   (logior (axisb-map-peek8 addr)
-          (ash (axisb-map-peek8 (wrap 32 (+ addr 1))) 8)
+          (ash (axisb-map-peek8 (wrap 32 (1+ addr))) 8)
           (ash (axisb-map-peek8 (wrap 32 (+ addr 2))) 16)
           (ash (axisb-map-peek8 (wrap 32 (+ addr 3))) 24)))

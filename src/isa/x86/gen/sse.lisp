@@ -617,7 +617,7 @@
   (when (= (bit-at src 7) 1)
     (set-mem 8 rdi (wrap 8 dest)))
   (when (= (bit-at src 15) 1)
-    (set-mem 8 (+ rdi 1) (bit-field dest 8 8)))
+    (set-mem 8 (1+ rdi) (bit-field dest 8 8)))
   (when (= (bit-at src 23) 1)
     (set-mem 8 (+ rdi 2) (bit-field dest 16 8)))
   (when (= (bit-at src 31) 1)

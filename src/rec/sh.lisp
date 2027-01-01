@@ -347,7 +347,7 @@
                      (rec-emit-fallback at i insn (rec-step-address insn))
                      (when (= *rec-chain* 1)
                        (rec-emit-chain-add-native *rec-native-before*))
-                     (rec-exit-with (+ i 1))
+                     (rec-exit-with (1+ i))
                      (setq *rec-sh-br* 4)
                      nil))))
            (progn
@@ -355,7 +355,7 @@
              (rec-emit-fallback at i insn (rec-step-address insn))
              (when (= *rec-chain* 1)
                (rec-emit-chain-add-native *rec-native-before*))
-             (rec-exit-with (+ i 1))
+             (rec-exit-with (1+ i))
              (setq *rec-sh-br* 4)
              nil)))
       ;; Non-delayed conditional branch (BT, BF)

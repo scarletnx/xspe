@@ -223,7 +223,7 @@
   (unless (logbitp 31 (i386-cr0 *cpu*))
     (let* ((pc (wrap 32 (+ (aref (i386-sbase *cpu*) 1) (i386-eip *cpu*)))) (op (logand (pc-phys-read pc 1) #xFF)))
       (declare (type u32 pc op))
-      (when (and (= (logand op #xFE) #xF6) (= (logand (pc-phys-read (wrap 32 (+ pc 1)) 1) #x38) #x30))
+      (when (and (= (logand op #xFE) #xF6) (= (logand (pc-phys-read (wrap 32 (1+ pc)) 1) #x38) #x30))
         (setq *ticks* (+ *ticks* (if (= op #xF6) (pc-value :ticks-div8) (pc-value :ticks-div16)))))))
   nil)
 

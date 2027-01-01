@@ -49,7 +49,7 @@
   (declare (type u32 uid result))
   (let ((n 0))
     (dotimes (i +max-threads+)
-      (when (kcore-waits-for i +wt-eventflag+ uid) (evf-put-pattern i uid) (kcore-resume i result) (setq n (+ n 1))))
+      (when (kcore-waits-for i +wt-eventflag+ uid) (evf-put-pattern i uid) (kcore-resume i result) (setq n (1+ n))))
     n))
 
 (defphle #x55C20A00 "sceKernelCreateEventFlag" (name attr init opt)

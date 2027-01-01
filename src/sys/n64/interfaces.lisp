@@ -148,7 +148,7 @@
   (let* ((d (if (or (and (>= cart #x05000000) (< cart #x06000000)) (in-save-p cart)) 1 0))       ; the domain
          (page (ash 1 (+ (devreg pi page-size d) 2)))
          (pages (ceiling len page))
-         (halfwords (ash (+ len 1) -1))
+         (halfwords (ash (1+ len) -1))
          (rcp (+ (* pages (+ (devreg pi latency d) 1))
                  (* halfwords (+ (devreg pi pulse d) 1 (devreg pi release d) 1)))))
     (declare (type u64 page pages halfwords rcp))
@@ -164,24 +164,24 @@
       (loop while (> remaining 0) do
         (let* ((gap (logand dram 7)) (row-left (- #x800 (logand dram #x7FF)))
                (fetched (min remaining (min (- max-block gap) row-left)))
-               (pairs (logand (+ fetched 1) -2))          ; fetched in halfwords
+               (pairs (logand (1+ fetched) -2))          ; fetched in halfwords
                (stored (- fetched gap)))                  ; the last GAP bytes are dropped
           (declare (type (signed-byte 32) gap row-left fetched pairs stored))
           (unless (and (= first 1) (< fetched (- 127 gap)))
-            (setq stored (logand (+ stored 1) -2)))       ; whole pairs
+            (setq stored (logand (1+ stored) -2)))       ; whole pairs
           (when (and (> stored 0) (< dram *rdram-size*))
             (rdram-before-write dram (wrap 32 stored)))
           (let ((block-start dram))
             (declare (type u32 block-start))
             (dotimes (i stored)
               (when (< dram *rdram-size*) (mem-write 8 dram (cart-byte (+ cart i))) (code-write dram))
-              (setq dram (+ dram 1)))
+              (setq dram (1+ dram)))
             (when (> stored 0)
               (rdram-dma-hidden-write block-start (wrap 32 stored))))
           (setq cart (wrap 32 (+ cart pairs)) remaining (- remaining pairs)
                 dram (logand (+ dram 7) #xFFFFFFF8)
                 *pi-wr-len* (if (<= fetched 8) (- 127 gap) 127)
-                first 0 max-block (if (< row-left 8) (- 128 gap) 128) blocks (+ blocks 1))))
+                first 0 max-block (if (< row-left 8) (- 128 gap) 128) blocks (1+ blocks))))
       (setq *pi-dram* (logand dram #x00FFFFFF) *pi-cart* cart)
       blocks)))
 
@@ -463,7 +463,7 @@
                       (t 3))))
     (when (= (aref *pak-addr-error* port) 1) (setq status (logior status 4)))
     (setf (aref *pak-seen* port) 1 (aref *pak-addr-error* port) 0)
-    (mem-write 8 rx 5) (mem-write 8 (+ rx 1) 0) (mem-write 8 (+ rx 2) status))
+    (mem-write 8 rx 5) (mem-write 8 (1+ rx) 0) (mem-write 8 (+ rx 2) status))
   nil)
 (definsn joybus-pad info "00000000" (joybus-answer 3 (pad-info port rx)))
 (definsn joybus-pad reset "11111111" (:doc "the same, and the stick is centred")
@@ -515,7 +515,7 @@
 (defun rtc-info (rx)
   "type 0010h (Joybus RTC) and status byte"
   (declare (type u32 rx))
-  (mem-write 8 rx 0) (mem-write 8 (+ rx 1) #x10) (mem-write 8 (+ rx 2) (rtc-status-byte))
+  (mem-write 8 rx 0) (mem-write 8 (1+ rx) #x10) (mem-write 8 (+ rx 2) (rtc-status-byte))
   nil)
 
 (defun rtc-read-block (blk rx)
@@ -524,7 +524,7 @@
   (guest-zero rx 8)
   (cond ((= blk 0)
          (mem-write 8 rx (logand *rtc-ctrl* #xFF))
-         (mem-write 8 (+ rx 1) (logand (ash *rtc-ctrl* -8) #xFF)))
+         (mem-write 8 (1+ rx) (logand (ash *rtc-ctrl* -8) #xFF)))
         ((= blk 1)
          (dotimes (i 8) (mem-write 8 (+ rx i) (aref *rtc-sram* i))))
         ((= blk 2)
@@ -539,13 +539,13 @@
                 (year 2000) (month 1))
            (declare (type u64 total rem-m rem-h) (type u32 sec mins hrs days dow year month))
            (loop while (>= days (if (rtc-leap-p year) 366 365)) do
-             (setq days (- days (if (rtc-leap-p year) 366 365)) year (+ year 1)))
+             (setq days (- days (if (rtc-leap-p year) 366 365)) year (1+ year)))
            (loop while (>= days (rtc-days-in-month month year)) do
-             (setq days (- days (rtc-days-in-month month year)) month (+ month 1)))
+             (setq days (- days (rtc-days-in-month month year)) month (1+ month)))
            (mem-write 8 rx (bcd-byte sec))
-           (mem-write 8 (+ rx 1) (bcd-byte mins))
+           (mem-write 8 (1+ rx) (bcd-byte mins))
            (mem-write 8 (+ rx 2) (logior (bcd-byte hrs) #x80))
-           (mem-write 8 (+ rx 3) (bcd-byte (+ days 1)))
+           (mem-write 8 (+ rx 3) (bcd-byte (1+ days)))
            (mem-write 8 (+ rx 4) dow)
            (mem-write 8 (+ rx 5) (bcd-byte month))
            (mem-write 8 (+ rx 6) (bcd-byte (mod year 100)))
@@ -558,14 +558,14 @@
   (declare (type u32 blk data))
   (cond ((= blk 0)
          (setq *rtc-base-sec* (rtc-now-sec) *rtc-epoch-now* *now*
-               *rtc-ctrl* (logior (mem-read 8 data) (ash (mem-read 8 (+ data 1)) 8))))
+               *rtc-ctrl* (logior (mem-read 8 data) (ash (mem-read 8 (1+ data)) 8))))
         ((= blk 1)
          (unless (logbitp 0 *rtc-ctrl*)
            (dotimes (i 8) (setf (aref *rtc-sram* i) (mem-read 8 (+ data i))))))
         ((= blk 2)
          (unless (logbitp 1 *rtc-ctrl*)
            (let* ((sec (min 59 (unbcd-byte (mem-read 8 data))))
-                  (mins (min 59 (unbcd-byte (mem-read 8 (+ data 1)))))
+                  (mins (min 59 (unbcd-byte (mem-read 8 (1+ data)))))
                   (hrs (min 23 (unbcd-byte (logand (mem-read 8 (+ data 2)) #x3F))))
                   (month (max 1 (min 12 (unbcd-byte (mem-read 8 (+ data 5))))))
                   (yy (unbcd-byte (mem-read 8 (+ data 6))))
@@ -578,7 +578,7 @@
                (setq days (+ days (if (rtc-leap-p y) 366 365))))
              (loop for m of-type u32 from 1 below month do
                (setq days (+ days (rtc-days-in-month m year))))
-             (setq days (+ days (- day 1)))
+             (setq days (+ days (1- day)))
              (setq *rtc-base-sec* (wrap 64 (+ (* (the u64 days) 86400) (* (the u64 hrs) 3600) (* (the u64 mins) 60) sec))
                    *rtc-epoch-now* *now*)))))
   (rtc-status-byte))
@@ -588,7 +588,7 @@
 (defun eeprom-info (rx)
   "0080h 4 Kbit, 00C0h 16 Kbit, and not busy: writes complete at once"
   (declare (type u32 rx))
-  (mem-write 8 rx 0) (mem-write 8 (+ rx 1) (if (= *eeprom-size* 2048) #xC0 #x80)) (mem-write 8 (+ rx 2) 0)
+  (mem-write 8 rx 0) (mem-write 8 (1+ rx) (if (= *eeprom-size* 2048) #xC0 #x80)) (mem-write 8 (+ rx 2) 0)
   nil)
 (defun eeprom-block (n)
   "the address of block N, 8 bytes"
@@ -632,32 +632,32 @@
 ;;; at byte 63, the control byte, and after channel 4.
 (defcommands pif-block :width 8 :with ((at u32)) :items ((k) (pif-ram (+ (logand at 63) k))) :answers u32)
 (definsn pif-block skip  "00000000" (:doc "nothing for this channel") (+ at 65))
-(definsn pif-block reset "11111101" (:doc "a channel's reset: passed over") (+ at 1))
-(definsn pif-block pad   "11111111" (+ at 1))
+(definsn pif-block reset "11111101" (:doc "a channel's reset: passed over") (1+ at))
+(definsn pif-block pad   "11111111" (1+ at))
 (definsn pif-block end   "11111110" (* 5 64))
 (definsn pif-block exchange "skip-flag:1 rst-flag:1 send:6"
     (:doc "the bytes sent, the bytes of the answer (the last run's error bits go), then both")
   (let* ((i (logand at 63)) (ch (ash at -6)) (tx (+ +pif-ram+ i 2)) (answer 0) (next (* 5 64))
          (sf skip-flag) (rf rst-flag))
     (declare (type u32 i ch tx answer next sf rf) (ignorable sf rf))
-    (when (< (+ i 1) 63)
-      (setq answer (logand (pif-ram (+ i 1)) #x3F))
-      (set-pif-ram (+ i 1) answer)
+    (when (< (1+ i) 63)
+      (setq answer (logand (pif-ram (1+ i)) #x3F))
+      (set-pif-ram (1+ i) answer)
       (when (<= (+ i 2 send answer) 63)
         ;; LLE: TX byte bit 7 (0x80) skips this channel's exchange; bit 6 (0x40) resets it;
         ;; RX overrun returns 2 -> bit 6 (0x40) instead of no-device bit 7 (0x80) ([N64BREW] "PIF-NUS")
         (build-case
           (:hle
            (when (= (joybus-exchange ch tx send (+ tx send) answer) 0)
-             (set-pif-ram (+ i 1) (logior answer #x80))))
+             (set-pif-ram (1+ i) (logior answer #x80))))
           (t
            (unless (= sf 1)
              (when (and (= rf 1) (< ch 4))
                (setf (aref *pad-x* ch) 0 (aref *pad-y* ch) 0))
              (let ((res (joybus-exchange ch tx send (+ tx send) answer)))
                (declare (type u32 res))
-               (cond ((= res 0) (set-pif-ram (+ i 1) (logior answer #x80)))
-                     ((= res 2) (set-pif-ram (+ i 1) (logior answer #x40))))))))
+               (cond ((= res 0) (set-pif-ram (1+ i) (logior answer #x80)))
+                     ((= res 2) (set-pif-ram (1+ i) (logior answer #x40))))))))
         (setq next (+ at 66 send answer))))
     next))
 (define-commands pif-block :run pif-block-run)
@@ -947,7 +947,7 @@
   "a line in PClocks: H_SYNC's length + 1 VI clocks (the region's standard before the game sets it)"
   (let ((h (logand (devreg vi h-sync) #xFFF)))
     (when (= h 0) (setq h (if (= *tv* +tv-pal+) 3177 3093)))
-    (floor (* (+ h 1) +cpu-hz+) (vi-clock-hz))))
+    (floor (* (1+ h) +cpu-hz+) (vi-clock-hz))))
 
 (defun vi-half-lines ()
   (let ((v (logand (devreg vi v-sync) #x3FF)))
@@ -1086,7 +1086,7 @@
     (:hle (max 1 (floor (vi-clock-hz) (+ (devreg ai dacrate) 1))))
     (t (let* ((dac (+ (devreg ai dacrate) 1))
               (br (devreg ai bitrate))
-              (min-div (if (> br 0) (max 132 (* 66 (+ br 1))) 132))
+              (min-div (if (> br 0) (max 132 (* 66 (1+ br))) 132))
               (div (max min-div dac)))
          (declare (type u32 dac br min-div div))
          (max 1 (floor (vi-clock-hz) div))))))

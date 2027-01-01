@@ -219,7 +219,7 @@
          (ea (sm8500-get-rr cpu rs)))
     (declare (type u8 b rd rs) (type u16 ea))
     (sm8500-set-r cpu rd (sm8500-data-rd8 cpu ea))
-    (sm8500-set-rr cpu rs (wrap 16 (+ ea 1)))
+    (sm8500-set-rr cpu rs (wrap 16 (1+ ea)))
     (sm8500-add-cycles cpu 7))
   nil)
 
@@ -230,7 +230,7 @@
          (ea (sm8500-get-rr cpu rd)))
     (declare (type u8 b rd rs) (type u16 ea))
     (sm8500-data-wr8 cpu ea (sm8500-get-r cpu rs))
-    (sm8500-set-rr cpu rd (wrap 16 (+ ea 1)))
+    (sm8500-set-rr cpu rd (wrap 16 (1+ ea)))
     (sm8500-add-cycles cpu 7))
   nil)
 
@@ -338,7 +338,7 @@
 
 (definsn sm8500 exts "01001111" (:doc "EXTS rr")
   (let* ((r (sm8500-fetch8 cpu))
-         (lo (sm8500-rd8 (wrap 8 (+ r 1))))
+         (lo (sm8500-rd8 (wrap 8 (1+ r))))
          (res (sm8500-exts cpu lo)))
     (declare (type u8 r lo) (type u16 res))
     (sm8500-wr16 r res)
@@ -350,7 +350,7 @@
 (definsn sm8500 mult "01010000" (:doc "MULT rr, r (8x8->16 unsigned)")
   (let* ((rr (sm8500-fetch8 cpu))
          (r (sm8500-fetch8 cpu))
-         (res (sm8500-mult cpu (sm8500-rd8 (wrap 8 (+ rr 1))) (sm8500-rd8 r))))
+         (res (sm8500-mult cpu (sm8500-rd8 (wrap 8 (1+ rr))) (sm8500-rd8 r))))
     (declare (type u8 rr r) (type u16 res))
     (sm8500-wr16 rr res)
     (sm8500-add-cycles cpu 24))

@@ -501,9 +501,9 @@
            (:branch (:while (= (ash rout -4) (aref (aud-fm-sl fm) s)))
                     (:set (aref (aud-fm-eg-gen fm) s) +fm-sustain+))
            (:branch (:while (and (/= (ash rout -4) (aref (aud-fm-sl fm) s)) (= off 0) (= reset 0) (> shift 0)))
-                    (:set inc (ash 1 (ldb (byte 2 0) (- shift 1))))))
+                    (:set inc (ash 1 (ldb (byte 2 0) (1- shift))))))
   (:branch (:while (and (>= gen +fm-sustain+) (= off 0) (= reset 0) (> shift 0)))   ; sustain and release
-           (:set inc (ash 1 (ldb (byte 2 0) (- shift 1)))))
+           (:set inc (ash 1 (ldb (byte 2 0) (1- shift)))))
   (:set (aref (aud-fm-eg-rout fm) s) (logand (+ r inc) #x1FF))
   (:branch (:while (= reset 1)) (:set (aref (aud-fm-eg-gen fm) s) +fm-attack+))
   (:branch (:while (= key 0)) (:set (aref (aud-fm-eg-gen fm) s) +fm-release+))
@@ -586,12 +586,12 @@
   (:branch (:while (= (aud-fm-eg-state fm) 1))
            (:let (tm (unsigned-byte 36) (ldb (byte 36 0) (aud-fm-eg-timer fm))))
            (:let (low u32 (ctz 13 tm)))
-           (:set (aud-fm-eg-add fm) (if (> low 12) 0 (+ low 1)))
+           (:set (aud-fm-eg-add fm) (if (> low 12) 0 (1+ low)))
            (:set (aud-fm-eg-timer-lo fm) (logand tm 3)))
   (:branch (:while (or (= (aud-fm-eg-timerrem fm) 1) (= (aud-fm-eg-state fm) 1)))
            (:let (tm (unsigned-byte 36) (ldb (byte 36 0) (aud-fm-eg-timer fm))))
            (:branch (:while (= tm #xFFFFFFFFF)) (:set (aud-fm-eg-timer fm) 0) (:set (aud-fm-eg-timerrem fm) 1))
-           (:branch (:while (/= tm #xFFFFFFFFF)) (:set (aud-fm-eg-timer fm) (+ tm 1)) (:set (aud-fm-eg-timerrem fm) 0)))
+           (:branch (:while (/= tm #xFFFFFFFFF)) (:set (aud-fm-eg-timer fm) (1+ tm)) (:set (aud-fm-eg-timerrem fm) 0)))
   (:set (aud-fm-eg-state fm) (logxor (aud-fm-eg-state fm) 1)))
 
 ;;; One sample of the chip (NSLOTS 36 an OPL3, 18 an OPL2), in the chip's order: AUD-FM-OUTS takes A B C D, each

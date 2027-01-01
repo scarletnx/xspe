@@ -81,7 +81,7 @@
   (declare (type nvic n))
   (let ((pg (logand (nvic-prigroup n) 7)))
     (declare (type u32 pg))
-    (if (= pg 7) 0 (logand (wrap 32 (ash #xFF (+ pg 1))) #xFF))))
+    (if (= pg 7) 0 (logand (wrap 32 (ash #xFF (1+ pg))) #xFF))))
 
 (defun nvic-exc-prio (n exc)
   "Effective priority of EXC: -2 NMI, -1 HardFault, 0..255 configurable."
@@ -172,7 +172,7 @@
       (declare (type u32 d))
       (when (< d +nvic-stack+)
         (setf (aref (nvic-act-stack n) d) exc
-              (nvic-act-depth n) (+ d 1))))
+              (nvic-act-depth n) (1+ d))))
     (nvic-update n))
   nil)
 
@@ -185,8 +185,8 @@
       (setf (aref (nvic-pending n) exc) 1))
     (let ((d (nvic-act-depth n)))
       (declare (type u32 d))
-      (when (and (> d 0) (= (aref (nvic-act-stack n) (- d 1)) exc))
-        (setf (nvic-act-depth n) (- d 1))))
+      (when (and (> d 0) (= (aref (nvic-act-stack n) (1- d)) exc))
+        (setf (nvic-act-depth n) (1- d))))
     (nvic-update n))
   nil)
 
@@ -220,7 +220,7 @@
   (let ((base (+ 16 (ash word-idx 2))))
     (declare (type u32 base))
     (logior (aref (nvic-prio n) base)
-            (ash (aref (nvic-prio n) (+ base 1)) 8)
+            (ash (aref (nvic-prio n) (1+ base)) 8)
             (ash (aref (nvic-prio n) (+ base 2)) 16)
             (wrap 32 (ash (aref (nvic-prio n) (+ base 3)) 24)))))
 
@@ -237,7 +237,7 @@
 (defun nvic-shpr-read (n base)
   (declare (type nvic n) (type u32 base))
   (logior (aref (nvic-prio n) base)
-          (ash (aref (nvic-prio n) (+ base 1)) 8)
+          (ash (aref (nvic-prio n) (1+ base)) 8)
           (ash (aref (nvic-prio n) (+ base 2)) 16)
           (wrap 32 (ash (aref (nvic-prio n) (+ base 3)) 24))))
 
@@ -256,7 +256,7 @@
 (defun nvic-icsr-read (n)
   (declare (type nvic n))
   (let* ((d (nvic-act-depth n))
-         (vectactive (if (> d 0) (aref (nvic-act-stack n) (- d 1)) 0))
+         (vectactive (if (> d 0) (aref (nvic-act-stack n) (1- d)) 0))
          (rettobase (if (<= d 1) (ash 1 11) 0))
          (vectpend (nvic-highest-pending n))
          (isrpend 0))
@@ -441,11 +441,11 @@
         (let ((left cycles))
           (declare (type u32 left))
           (when (= cvr 0)
-            (setq cvr rvr left (- left 1)))
+            (setq cvr rvr left (1- left)))
           (if (> cvr left)
               (setf (nvic-syst-cvr n) (- cvr left))
               (let* ((rem (- left cvr))
-                     (period (+ rvr 1))
+                     (period (1+ rvr))
                      (m (mod rem period))
                      (new-cvr (if (= m 0) 0 (- period m))))
                 (declare (type u32 rem period m new-cvr))

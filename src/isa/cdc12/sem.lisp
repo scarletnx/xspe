@@ -221,14 +221,14 @@
       (let ((w (cdc12-io-in cpu)))
         (when (> w #o7777) (return))
         (wrw (waddr (bank +bank-i+) a) w))
-      (setq a (wrap 12 (+ a 1))))
+      (setq a (wrap 12 (1+ a))))
     (set-a a)))
 (defc12 out (:line :c160) (:doc "Normal output")
   (let ((a (rdw (place :f))))
     (loop
       (when (= a m) (return))
       (cdc12-io-out cpu (rdw (waddr (bank +bank-i+) a)))
-      (setq a (wrap 12 (+ a 1))))
+      (setq a (wrap 12 (1+ a))))
     (set-a a)))
 
 ;;; ---- the PP: jumps --------------------------------------------------------------------------
@@ -249,7 +249,7 @@
 (defc12 rjm (:line :pp) (:doc "Return jump to m + (d)")
   (let ((j (place :x)))
     (wrw j (wrap 12 (+ (insn-pc) 2)))
-    (branch-to (wrap 12 (+ j 1)))))
+    (branch-to (wrap 12 (1+ j)))))
 (defmacro jump-rel (test) `(when ,test (branch-to (adr-add (insn-pc) (rel6 d)))))
 (defc12 ujn (:line :pp) (:doc "Unconditional jump d") (jump-rel t))
 (defc12 zjn (:line :pp) (:doc "Zero jump d") (jump-rel (= (reg-a) 0)))
@@ -345,7 +345,7 @@
     (loop
       (when (= n 0) (return))
       (cm-to-pp (cdc12-cm-read cpu (reg-a)) at)
-      (setq at (wrap 12 (+ at 5)) n (- n 1))
+      (setq at (wrap 12 (+ at 5)) n (1- n))
       (set-a (+ (reg-a) 1)))
     (branch-to (+ (rdw (waddr 0 0)) 1))))
 (defc12 cwm (:line :pp) (:doc "Central write (d) words to (A) from m")
@@ -354,7 +354,7 @@
     (loop
       (when (= n 0) (return))
       (cdc12-cm-write cpu (reg-a) (pp-to-cm at))
-      (setq at (wrap 12 (+ at 5)) n (- n 1))
+      (setq at (wrap 12 (+ at 5)) n (1- n))
       (set-a (+ (reg-a) 1)))
     (branch-to (+ (rdw (waddr 0 0)) 1))))
 
@@ -448,7 +448,7 @@
       (let ((w (ch-do-in)))
         (when (> w #o7777) (block-wait at))
         (wrw (waddr 0 at) w))
-      (setq at (wrap 12 (+ at 1)))
+      (setq at (wrap 12 (1+ at)))
       (set-a (- (reg-a) 1))
       (when (= (reg-a) 0) (return)))
     (block-end)))
@@ -457,7 +457,7 @@
     (loop
       (when (= (ch-active-p) 0) (return))
       (when (= (ch-do-out (rdw (waddr 0 at))) 0) (block-wait at))
-      (setq at (wrap 12 (+ at 1)))
+      (setq at (wrap 12 (1+ at)))
       (set-a (- (reg-a) 1))
       (when (= (reg-a) 0) (return)))
     (block-end)))

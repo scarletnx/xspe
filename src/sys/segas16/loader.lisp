@@ -18,7 +18,7 @@
   (setq *prom-size* 0 *srom-size* 0)
   (if (and (>= sz 20)
            (= (mem-read 8 buf) #x53)        ; 'S'
-           (= (mem-read 8 (+ buf 1)) #x31)  ; '1'
+           (= (mem-read 8 (1+ buf)) #x31)  ; '1'
            (= (mem-read 8 (+ buf 2)) #x36)  ; '6'
            (= (mem-read 8 (+ buf 3)) #x42)) ; 'B'
       (let* ((plen (min (s16-rd32-be buf 4) +prom-max+))

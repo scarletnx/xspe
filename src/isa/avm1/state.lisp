@@ -161,7 +161,7 @@
             (declare (type (unsigned-byte 32) i))
             (loop (when (>= i n) (return))
                   (with-isa (avm1) (set-mem 8 (+ a i) 0))
-                  (setq i (+ i 1))))
+                  (setq i (1+ i))))
           a))))
 
 (defun avm1-make-str (cpu src len)
@@ -176,7 +176,7 @@
           (declare (type (unsigned-byte 32) i))
           (loop (when (>= i len) (return))
                 (set-mem 8 (+ s +str-data+ i) (mem 8 (+ src i)))
-                (setq i (+ i 1))))
+                (setq i (1+ i))))
         (set-mem 8 (+ s +str-data+ len) 0)))
     s))
 
@@ -195,7 +195,7 @@
         (loop (when (>= i la) (return 1))
               (unless (= (mem 8 (+ a +str-data+ i)) (mem 8 (+ b +str-data+ i)))
                 (return 0))
-              (setq i (+ i 1)))))))
+              (setq i (1+ i)))))))
 
 (defun avm1-make-obj (cpu cap)
   "allocate an object record with capacity CAP entries, or 0 if out of heap"
@@ -225,7 +225,7 @@
       (loop (when (>= i cnt) (return #xFFFFFFFF))
             (when (= (avm1-str-eq (mem 32 (+ ents (* i +ent-size+) +ent-key+)) key-str) 1)
               (return i))
-            (setq i (+ i 1))))))
+            (setq i (1+ i))))))
 
 (declaim (type (unsigned-byte 8) *avm1-res-tag*) (type (unsigned-byte 64) *avm1-res-val*))
 (defparameter *avm1-res-tag* 0)
@@ -269,7 +269,7 @@
               (declare (type (unsigned-byte 32) i))
               (loop (when (>= i (* cnt +ent-size+)) (return))
                     (set-mem 8 (+ nents i) (mem 8 (+ ents i)))
-                    (setq i (+ i 1))))
+                    (setq i (1+ i))))
             (set-mem 32 (+ obj +obj-cap+) ncap)
             (set-mem 32 (+ obj +obj-entries+) nents)
             (setq ents nents)))
@@ -277,7 +277,7 @@
           (set-mem 32 (+ e +ent-key+) key-str)
           (set-mem 32 (+ e +ent-tag+) tag)
           (set-mem 64 (+ e +ent-val+) val)
-          (set-mem 32 (+ obj +obj-count+) (+ cnt 1))
+          (set-mem 32 (+ obj +obj-count+) (1+ cnt))
           1)))))
 
 ;;; ECMA-262 / AVM1 type conversions

@@ -271,7 +271,7 @@
               (when (or (= st sys.ps3.lv2:prx-loaded) (= st sys.ps3.lv2:prx-started))
                 (let ((done (ps3-pretranslate-prx-slot slot rem)))
                   (declare (type u32 done))
-                  (when (> done 0) (setq mods (+ mods 1)))
+                  (when (> done 0) (setq mods (1+ mods)))
                   (setq total (+ total done)
                         rem (if (>= done rem) 0 (- rem done)))))))
           (setq *ps3-pretrans-rem* rem

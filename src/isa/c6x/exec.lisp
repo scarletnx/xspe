@@ -82,7 +82,7 @@
                        (setf (c6x-units cpu) (logior (c6x-units cpu) bit)
                              (c6x-pc cpu) (aref (c6x-lp-ipc cpu) (+ (* c 8) k)))
                        (,issue cpu word 0)))
-                   (setq k (+ k 1)))))
+                   (setq k (1+ k)))))
              (setq c (+ c (c6x-lp-ii cpu))))
            0))
        (defun ,pmem (cpu k loading)
@@ -134,7 +134,7 @@
                  ;; A refusal leaves the state as it is, with the pc at the instruction.
                  (when (= (c6x-stop cpu) 3) (return-from ,packet 0))
                  (,pmem cpu k loading)
-                 (setq k (+ k 1))))
+                 (setq k (1+ k))))
              (when (/= (c6x-stop cpu) 3) (setf (c6x-pc cpu) pc))
              0)))
        (defun ,step (cpu)
@@ -164,7 +164,7 @@
                  (setf (c6x-lat0 cpu) (aref (c6x-lq-lat0 cpu) (+ (* slot 8) k))
                        (c6x-lat1 cpu) (aref (c6x-lq-lat1 cpu) (+ (* slot 8) k)))
                  (,issue cpu (aref (c6x-lq-word cpu) (+ (* slot 8) k)) 0)
-                 (setq k (+ k 1)))
+                 (setq k (1+ k)))
                (setf (c6x-late cpu) 0 (aref (c6x-lq-n cpu) slot) 0))
              (let ((m (if (= (c6x-lp-on cpu) 0) (mcall pending-interrupt) 0)))
                (when (/= m 0) (mcall take-interrupt m)))
@@ -190,7 +190,7 @@
            (declare (type (unsigned-byte 32) k stopped))
            (loop while (and (< k n) (= stopped 0)) do
              (setq stopped (,step cpu))
-             (when (= stopped 0) (setq k (+ k 1))))
+             (when (= stopped 0) (setq k (1+ k))))
            k)))))
 
 (defmacro define-c6x-cpus ()

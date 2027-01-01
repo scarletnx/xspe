@@ -166,7 +166,7 @@
                         (declare (type u32 o))
                         (setf (aref (isa.score::score-r cpu) 4)
                               (logior (aref blks o)
-                                      (ash (aref blks (+ o 1)) 8)
+                                      (ash (aref blks (1+ o)) 8)
                                       (ash (aref blks (+ o 2)) 16)
                                       (ash (aref blks (+ o 3)) 24))))))
                  (t nil)))

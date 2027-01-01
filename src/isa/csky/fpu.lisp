@@ -293,7 +293,7 @@
            ,(cond (store `(f-mem-write ,bytes addr (reg fr f)))
                   ((and (eq keep :low) (= bytes 4)) `(f32-set f (f-mem-read ,bytes addr)))
                   (t `(f-put f (f-mem-read ,bytes addr))))
-           (setq addr (wrap 32 (+ addr ,bytes)) f (+ f 1) left (- left 1)))
+           (setq addr (wrap 32 (+ addr ,bytes)) f (1+ f) left (1- left)))
          ,@(when update `((set-reg r o1 addr)))))))
 
 (def-fp-multi nil (fldms.32 "fldms frz-frx, (rx)") 4 :low nil)

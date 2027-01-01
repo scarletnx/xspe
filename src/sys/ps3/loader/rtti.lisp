@@ -47,7 +47,7 @@
              (hi (+ lo (guest-ref elf64-phdr memsz ph))))
         (declare (type u64 lo hi))
         (when (and (= (guest-ref elf64-phdr type ph) pt-load) (< lo hi) (logtest (guest-ref elf64-phdr flags ph) pf-x))
-          (setq code-lo (min code-lo lo) code-hi (max code-hi hi) ncode (+ ncode 1)))))
+          (setq code-lo (min code-lo lo) code-hi (max code-hi hi) ncode (1+ ncode)))))
     (cond ((= ncode 0) (say 1 "rtti: the executable has no executable segment: no slot gives code"))
           ((> ncode 1) (say 1 "rtti: " (udec ncode) " executable segments: the code is their hull ["
                             (hex code-lo 8) ", " (hex code-hi 8) ")")))
@@ -81,7 +81,7 @@
                        (/= (ps3-vtsym-symbol m (+ *elf-names* name) (guest-ref elf64-sym value s)
                                              (guest-ref elf64-sym size s))
                            0))
-              (setq n (+ n 1))))))
+              (setq n (1+ n))))))
     n))
 
 (defun ldr-rtti-elf (elf size)

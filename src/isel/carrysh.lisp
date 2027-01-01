@@ -58,7 +58,7 @@
   (defun dshift-unify-hook (pattern subject vars bindings)
     "unify double-shift count patterns (wrap cw k), (- (wrap cw k)), (- (wrap cw k) 2^cw),
      and (- 2^cw (wrap cw k)) (cw in 5, 6) against integer or static count subjects, checking
-     consistency when k is already bound. Never matches bare arithmetic tiles like DEC (- x 1)."
+     consistency when k is already bound. Never matches bare arithmetic tiles like DEC (1- x)."
     (flet ((bind-count (w var val)
              (let ((b (assoc var bindings)))
                (cond

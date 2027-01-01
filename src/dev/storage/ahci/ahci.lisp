@@ -586,7 +586,7 @@
                    (present-p h p) (pci-cfg-master-p (ahci-cfg h))) do
     (let ((slot (ldb (byte 5 8) (preg h p +pcmd+))))
       (declare (type u32 slot))
-      (loop until (logbitp slot (preg h p +pci+)) do (setq slot (logand (+ slot 1) 31)))
+      (loop until (logbitp slot (preg h p +pci+)) do (setq slot (logand (1+ slot) 31)))
       (setf (preg h p +pcmd+) (logior (logand (preg h p +pcmd+) (wrap 32 (lognot #x1F00))) (ash slot 8)))
       (if (= (run-slot h p slot) 1)
           (setf (preg h p +pci+) (logand (preg h p +pci+) (wrap 32 (lognot (ash 1 slot)))))

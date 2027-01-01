@@ -207,8 +207,8 @@
   (if (< r 24)
       (logand (+ (ash cwp 4) (- r 8)) 127)
       (let ((prev (if (sparc-v9-p)
-                      (logand (- cwp 1) 7)
-                      (logand (+ cwp 1) 7))))
+                      (logand (1- cwp) 7)
+                      (logand (1+ cwp) 7))))
         (logand (+ (ash prev 4) (- r 24)) 127))))
 
 (defun sparc-rget (cpu r)
@@ -466,14 +466,14 @@ select the active global register bank for %g1..%g7."
   (declare (type sparc cpu) (type (unsigned-byte 8) fr))
   (let ((idx (sparc-dreg-idx fr)))
     (logior (ash (aref (sparc-f cpu) idx) 32)
-            (aref (sparc-f cpu) (+ idx 1)))))
+            (aref (sparc-f cpu) (1+ idx)))))
 
 (defun sparc-fset-d (cpu fr val)
   "Write 64-bit big-endian double-precision FP register (hi32 in f[idx], lo32 in f[idx+1])."
   (declare (type sparc cpu) (type (unsigned-byte 8) fr) (type (unsigned-byte 64) val))
   (let ((idx (sparc-dreg-idx fr)))
     (setf (aref (sparc-f cpu) idx) (bit-field val 32 32)
-          (aref (sparc-f cpu) (+ idx 1)) (bit-field val 0 32)))
+          (aref (sparc-f cpu) (1+ idx)) (bit-field val 0 32)))
   nil)
 
 (defun sparc-fp-rm (cpu)

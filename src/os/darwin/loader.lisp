@@ -175,7 +175,7 @@
                         (declare (type u64 va) (type u32 guard))
                         (loop
                           (when (>= guard 4096) (return))
-                          (setq guard (+ guard 1))
+                          (setq guard (1+ guard))
                           (let ((raw (ios-r64 va))
                                 (delta 0)
                                 (stride 4))
@@ -292,13 +292,13 @@
                    (loop while (< k filesize) do
                      (ios-w8 (wrap 64 (+ vmaddr k))
                              (mem-read 8 (wrap 32 (+ base fileoff k))))
-                     (setq k (+ k 1))))
+                     (setq k (1+ k))))
                  ;; Zero-fill BSS tail
                  (let ((k filesize))
                    (declare (type u64 k))
                    (loop while (< k vmsize) do
                      (ios-w8 (wrap 64 (+ vmaddr k)) 0)
-                     (setq k (+ k 1)))))))
+                     (setq k (1+ k)))))))
             ((= cmd +lc-main+)
              (when (< cmdsize 24) (return-from load-macho64 fmt-e-format))
              (setq main-entryoff (mem-read 64 (+ base pos 8) :le)

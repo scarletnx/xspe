@@ -135,7 +135,7 @@
                               (if (/= (logand flags ,(funcall flag "O_TRUNC")) 0) #o1000 0)
                               (if (/= (logand flags ,(funcall flag "O_APPEND")) 0) #o2000 0)))))
               (cond ((< h 0) (unix-host-error ,system h))
-                    (t (setf (aref *unix-fd* fd) (wrap 32 (+ h 1))) fd))))))))
+                    (t (setf (aref *unix-fd* fd) (wrap 32 (1+ h))) fd))))))))
 
 (defunix-serve "open" (system path flags mode)
   `(unix-open-at ,system ,path ,flags))

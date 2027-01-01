@@ -65,7 +65,7 @@
              (c (+ (- (hfp-char pa) (hfp-char pb)) 64)))
         (declare (type u128 pa pb r d q) (type s32 c))
         ;; a quotient of one or more has a digit before its point: the divisor counts as sixteen times itself
-        (when (>= r d) (setq d (wrap 128 (ash d 4)) c (+ c 1)))
+        (when (>= r d) (setq d (wrap 128 (ash d 4)) c (1+ c)))
         (dotimes (k 112)
           (setq r (wrap 128 (ash r 1)) q (wrap 128 (ash q 1)))
           (when (>= r d) (setq r (wrap 128 (- r d)) q (logior q 1))))
@@ -209,7 +209,7 @@
   (let ((x (wrap 128 (ash f (if (= (logand c 1) 1) 0 4)))) (root 0) (r 0))        ; 116 bits after the point
     (declare (type u128 x root r))
     ;; two bits of X, and zeros after them, for each bit of the root
-    (dotimes (k (* 4 (+ n 1)))
+    (dotimes (k (* 4 (1+ n)))
       (setq r (wrap 128 (logior (ash r 2) (if (< k 58) (logand (ash x (- (* 2 k) 114)) 3) 0))))
       (let ((try (logior (wrap 128 (ash root 2)) 1)))
         (declare (type u128 try))
@@ -252,7 +252,7 @@
   `(defs390 ,name (:since ,(if (= bits 32) :esa390 :zarch))
      (:doc ,(format nil "Convert from Fixed (~D to ~A HFP)" bits (hfp-len n)))
      (hfp-check ,n r1)
-     (let* ((v ,(if (= bits 32) '(g32 r2) '(g64 r2))) (s (bit-at v ,(- bits 1))) (m (if (= s 1) (wrap ,bits (- v)) v)))
+     (let* ((v ,(if (= bits 32) '(g32 r2) '(g64 r2))) (s (bit-at v ,(1- bits))) (m (if (= s 1) (wrap ,bits (- v)) v)))
        ;; the integer's 16 digits are the first of the fraction: 16^16 of it, characteristic 80
        (hfp-deliver ,n r1 (hfp-norm ,n s 80 (wrap 128 (ash (wrap 64 m) 48)))))))
 (def-hfp-from cefr 6 32)
@@ -265,7 +265,7 @@
 (defun hfp-to-int (rm s c f bits)
   "the integer in bits 0-63 and the condition code in bits 64-65: 3 when it is out of range, the nearest one then given"
   (declare (type u3 rm) (type u1 s) (type u7 c) (type u128 f) (type u8 bits))
-  (let ((k (- 112 (* 4 (- c 64)))) (m 0) (big 0) (most (wrap 64 (+ (- (ash 1 (- bits 1)) 1) s))))
+  (let ((k (- 112 (* 4 (- c 64)))) (m 0) (big 0) (most (wrap 64 (+ (- (ash 1 (1- bits)) 1) s))))
     (declare (type s32 k) (type (unsigned-byte 256) m) (type u1 big) (type u64 most))
     (cond ((= f 0) nil)
           ((> (- (integer-length f) k) 65) (setq big 1))

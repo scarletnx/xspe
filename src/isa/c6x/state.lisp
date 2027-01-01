@@ -235,7 +235,7 @@
 (defc6xfn (get-rf64 (unsigned-byte 64)) ((side (unsigned-byte 32)) (idx (unsigned-byte 32)))
   (let* ((even (mcall get-pair side idx)))
     (logior (mcall get-rf side even)
-            (ash (the (unsigned-byte 64) (mcall get-rf side (+ even 1))) 32))))
+            (ash (the (unsigned-byte 64) (mcall get-rf side (1+ even))) 32))))
 
 ;; 40-bit long register pair: low 32 bits in even reg, bits 39..32 in low 8 bits of odd reg
 (defc6xfn (get-rf40 (unsigned-byte 64)) ((side (unsigned-byte 32)) (idx (unsigned-byte 32)))
@@ -251,7 +251,7 @@
     (if (= (logand side 1) 0)
         (setf (aref (c6x-pw-a cpu) slot) (logior (aref (c6x-pw-a cpu) slot) (ash 1 i)))
         (setf (aref (c6x-pw-b cpu) slot) (logior (aref (c6x-pw-b cpu) slot) (ash 1 i))))
-    (setf (c6x-left cpu) (max (c6x-left cpu) (+ d 1)))
+    (setf (c6x-left cpu) (max (c6x-left cpu) (1+ d)))
     0))
 
 (defc6xfn set-rf64 ((side (unsigned-byte 32)) (idx (unsigned-byte 32)) (val (unsigned-byte 64))
@@ -259,7 +259,7 @@
   "Write the pair; SPLIT 1: the low word one cycle before the high word."
   (let* ((even (mcall get-pair side idx)))
     (mcall set-rf side even (ldb (byte 32 0) val) (- d split))
-    (mcall set-rf side (+ even 1) (ldb (byte 32 32) val) d)))
+    (mcall set-rf side (1+ even) (ldb (byte 32 32) val) d)))
 
 (defun c6x-set-cr (cpu idx val d)
   "Control register IDX becomes VAL at the end of the D-th cycle from now."
@@ -267,7 +267,7 @@
   (let ((slot (logand (+ (c6x-cycle cpu) d) 15)))
     (setf (aref (c6x-cw-val cpu) (+ (* slot 32) idx)) val)
     (setf (aref (c6x-cw-mask cpu) slot) (logior (aref (c6x-cw-mask cpu) slot) (ash 1 idx)))
-    (setf (c6x-left cpu) (max (c6x-left cpu) (+ d 1)))
+    (setf (c6x-left cpu) (max (c6x-left cpu) (1+ d)))
     0))
 
 (defun c6x-or-cr (cpu idx val d)
@@ -277,7 +277,7 @@
     (setf (aref (c6x-co-val cpu) n)
           (logior val (if (/= (logand (aref (c6x-co-mask cpu) slot) (ash 1 idx)) 0) (aref (c6x-co-val cpu) n) 0)))
     (setf (aref (c6x-co-mask cpu) slot) (logior (aref (c6x-co-mask cpu) slot) (ash 1 idx)))
-    (setf (c6x-left cpu) (max (c6x-left cpu) (+ d 1)))
+    (setf (c6x-left cpu) (max (c6x-left cpu) (1+ d)))
     0))
 
 ;; DLY and SPLIT are bound by DEFC6X from the pipeline type of the instruction, UNIT from
@@ -296,8 +296,8 @@
 
 (defc6xfn note-sat ((bit (unsigned-byte 32)) (d (unsigned-byte 32)))
   "A unit saturated: CSR.SAT, and in C64x+ its bit of SSR, follow the result by one cycle."
-  (c6x-or-cr cpu +cr-csr+ #x200 (+ d 1))
-  (feature-case (:c64xp (c6x-or-cr cpu +cr-ssr+ (ash 1 bit) (+ d 1))) (t 0)))
+  (c6x-or-cr cpu +cr-csr+ #x200 (1+ d))
+  (feature-case (:c64xp (c6x-or-cr cpu +cr-ssr+ (ash 1 bit) (1+ d))) (t 0)))
 (defmacro set-sat! () `(mcall note-sat (+ unit s) dly))
 
 ;;; ---- Predication test (creg:3, z:1) ----
@@ -337,12 +337,12 @@
 (defun c6x-mem-r16 (cpu addr)
   (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr))
   (logior (c6x-mem-r8 cpu addr)
-          (ash (c6x-mem-r8 cpu (wrap 32 (+ addr 1))) 8)))
+          (ash (c6x-mem-r8 cpu (wrap 32 (1+ addr))) 8)))
 
 (defun c6x-mem-w16 (cpu addr val)
   (declare (type c6x-cpu cpu) (type (unsigned-byte 32) addr val))
   (c6x-mem-w8 cpu addr (logand val #xff))
-  (c6x-mem-w8 cpu (wrap 32 (+ addr 1)) (logand (ash val -8) #xff))
+  (c6x-mem-w8 cpu (wrap 32 (1+ addr)) (logand (ash val -8) #xff))
   0)
 
 (defun c6x-mem-r32 (cpu addr)
@@ -364,7 +364,7 @@
     (loop while (< i n) do
       (setq v (logior v (ash (the (unsigned-byte 64) (c6x-mem-r8 cpu (c6x-circ addr (wrap 32 (+ addr i)) mask)))
                              (* 8 i))))
-      (setq i (+ i 1)))
+      (setq i (1+ i)))
     (the (unsigned-byte 64) v)))
 
 (defun c6x-st (cpu addr mask n val)
@@ -375,7 +375,7 @@
           (aref (c6x-sq-mask cpu) k) mask
           (aref (c6x-sq-len cpu) k) n
           (aref (c6x-sq-val cpu) k) val
-          (c6x-sq-n cpu) (+ k 1))
+          (c6x-sq-n cpu) (1+ k))
     0))
 
 (defun c6x-load-program (cpu base words)

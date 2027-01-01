@@ -303,7 +303,7 @@
 
 (defun nvrm-ref-vec-get32 (vec off)
   (logior (aref vec off)
-          (ash (aref vec (+ off 1)) 8)
+          (ash (aref vec (1+ off)) 8)
           (ash (aref vec (+ off 2)) 16)
           (ash (aref vec (+ off 3)) 24)))
 
@@ -1708,7 +1708,7 @@ holds a buffer (it keeps it), 2 the allocation, 3 the GPU's mapping, 4 the descr
                                                      (nvrm-const "NVOS32_ATTR_COHERENCY_CACHED"))
                                              (nvrm-const "NVOS32_ATTR2_GPU_CACHEABLE_NO"))))
     (when (/= st 0) (return-from nvrm-linux-mem-alloc (nvrm-linux-mem-fail b n 2 st)))
-    (setf (nvrmx-next-hmem e) (wrap 32 (+ hmem 1))
+    (setf (nvrmx-next-hmem e) (wrap 32 (1+ hmem))
           (nvrmm-hmem b) hmem (nvrmm-hvirt b) hvirt (nvrmm-bytes b) size (nvrmm-used b) 0)
     (setq st (nvrm-linux-rm-map-memory-dma n hdev hvirt hmem 0 size
                                            (if (/= video 0) 0 (nvrm-const "NVOS46_FLAGS_CACHE_SNOOP_ENABLE")) 0))
@@ -1732,8 +1732,8 @@ holds a buffer (it keeps it), 2 the allocation, 3 the GPU's mapping, 4 the descr
   "Take BYTES of B at the next GPU address that is a multiple of ALIGN, a power of 2 -> that address, or 0 when B has
 no room for them. They are given back with the whole buffer."
   (declare (type nvrm-linux-mem b) (type u64 bytes align))
-  (let* ((up (wrap 64 (+ (nvrmm-gpu-va b) (nvrmm-used b) (- align 1))))
-         (off (wrap 64 (- up (logand up (- align 1)) (nvrmm-gpu-va b)))))
+  (let* ((up (wrap 64 (+ (nvrmm-gpu-va b) (nvrmm-used b) (1- align))))
+         (off (wrap 64 (- up (logand up (1- align)) (nvrmm-gpu-va b)))))
     (declare (type u64 up off))
     (when (or (= bytes 0) (= (nvrmm-gpu-va b) 0) (> off (nvrmm-bytes b)) (> bytes (- (nvrmm-bytes b) off)))
       (return-from nvrm-linux-mem-take 0))
@@ -1753,7 +1753,7 @@ address, a multiple of 256, or 0 when B has no room for it. No program crosses a
     (when (or (= (nvrmm-map b) 0) (= bytes 0) (> room (nvrmm-bytes b)))
       (return-from nvrm-linux-prog-put 0))
     (setq va (nvrm-linux-mem-take b (wrap 64 bytes) 256))
-    (when (or (= va 0) (/= (ash va -32) (ash (wrap 64 (+ va (- bytes 1))) -32)))
+    (when (or (= va 0) (/= (ash va -32) (ash (wrap 64 (+ va (1- bytes))) -32)))
       (return-from nvrm-linux-prog-put 0))
     (host-nvrm-map-write-arg (nvrmm-map b) (wrap 64 (- va (nvrmm-gpu-va b))) arg-off bytes)
     va))

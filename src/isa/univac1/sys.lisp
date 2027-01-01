@@ -102,7 +102,7 @@
         (return-from u1-tape-read-fwd nil))
       (dotimes (i +u1-block-chars+)
         (setf (aref (univac-ri cpu) i) (u1-tape-get-char u pos i)))
-      (setf (aref (univac-tape-pos cpu) u) (+ pos 1)
+      (setf (aref (univac-tape-pos cpu) u) (1+ pos)
             (aref (univac-tape-dir cpu) u) 0)))
   nil)
 
@@ -118,7 +118,7 @@
       (when (= pos 0)
         (with-isa (univac1) (raise :tape-error :address insn))
         (return-from u1-tape-read-bwd nil))
-      (let ((blk (- pos 1)))
+      (let ((blk (1- pos)))
         (declare (type (unsigned-byte 16) blk))
         (dotimes (i +u1-block-chars+)
           (setf (aref (univac-ri cpu) i) (u1-tape-get-char u blk (- (- +u1-block-chars+ 1) i))))
@@ -149,7 +149,7 @@
               (declare (type (unsigned-byte 8) c) (type (unsigned-byte 16) idx))
               (setf (aref (univac-ro cpu) idx) c)
               (u1-tape-put-char u pos idx c)))))
-      (let ((npos (+ pos 1)))
+      (let ((npos (1+ pos)))
         (declare (type (unsigned-byte 16) npos))
         (setf (aref (univac-tape-pos cpu) u) npos
               (aref (univac-tape-density cpu) u) density
@@ -200,7 +200,7 @@ Returns 1 if queued, 0 if full."
           (declare (type (unsigned-byte 32) slot))
           (dotimes (i 12)
             (setf (aref (univac-kbd-buf cpu) (+ slot i)) (logand (aref w i) 63)))
-          (setf (univac-kbd-tl cpu) (wrap 32 (+ tl 1)))
+          (setf (univac-kbd-tl cpu) (wrap 32 (1+ tl)))
           1))))
 
 (defun u1-sys-type-in (cpu addr insn)
@@ -215,7 +215,7 @@ Returns 1 if queued, 0 if full."
           (declare (type (unsigned-byte 32) slot))
           (dotimes (i 12)
             (u1-put cpu addr i (aref (univac-kbd-buf cpu) (+ slot i))))
-          (setf (univac-kbd-hd cpu) (wrap 32 (+ hd 1))))))
+          (setf (univac-kbd-hd cpu) (wrap 32 (1+ hd))))))
   nil)
 
 (defun u1-sys-print-char (cpu c)

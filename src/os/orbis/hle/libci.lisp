@@ -34,10 +34,10 @@
   (declare (type u64 str endp base uns))
   (let ((p str) (neg 0) (b (wrap 32 base)) (v 0) (any 0) (over 0))
     (declare (type u64 p neg b v any over))
-    (loop while (let ((c (mem-read 8 p))) (or (= c 32) (and (>= c 9) (<= c 13)))) do (setq p (+ p 1)))
-    (cond ((= (mem-read 8 p) 45) (setq neg 1 p (+ p 1)))
-          ((= (mem-read 8 p) 43) (setq p (+ p 1))))
-    (when (and (or (= b 0) (= b 16)) (= (mem-read 8 p) 48) (= (logior (mem-read 8 (+ p 1)) 32) 120)
+    (loop while (let ((c (mem-read 8 p))) (or (= c 32) (and (>= c 9) (<= c 13)))) do (setq p (1+ p)))
+    (cond ((= (mem-read 8 p) 45) (setq neg 1 p (1+ p)))
+          ((= (mem-read 8 p) 43) (setq p (1+ p))))
+    (when (and (or (= b 0) (= b 16)) (= (mem-read 8 p) 48) (= (logior (mem-read 8 (1+ p)) 32) 120)
                (< (digit-value (mem-read 8 (+ p 2))) 16))
       (setq b 16 p (+ p 2)))
     (when (= b 0) (setq b (if (= (mem-read 8 p) 48) 8 10)))
@@ -51,7 +51,7 @@
               (if (or (= over 1) (> v (floor (- lim d) b)))
                   (setq over 1)
                   (setq v (+ (* v b) d)))
-              (setq any 1 p (+ p 1))))
+              (setq any 1 p (1+ p))))
           (unless (= endp 0) (mem-write 64 endp (if (= any 1) p str) :le))
           (cond ((= over 1) (set-errno 34) lim)
                 ((= neg 1) (wrap 64 (- 0 v)))
@@ -91,7 +91,7 @@
           (mem-write 32 (+ tm 4) (wrap 32 (mod (floor s 60) 60)) :le)
           (mem-write 32 (+ tm 8) (wrap 32 (floor s 3600)) :le)
           (mem-write 32 (+ tm 12) (wrap 32 d) :le)
-          (mem-write 32 (+ tm 16) (wrap 32 (- m 1)) :le)
+          (mem-write 32 (+ tm 16) (wrap 32 (1- m)) :le)
           (mem-write 32 (+ tm 20) (wrap 32 (- y 1900)) :le)
           (mem-write 32 (+ tm 24) (wrap 32 (mod (+ days 4) 7)) :le)
           (mem-write 32 (+ tm 28) (wrap 32 (- days (lci-days-from-civil y 1 1))) :le)
@@ -123,7 +123,7 @@
       (wrap 64 -1)
       (let* ((mon (lci-s32 (mem-read 32 (+ tm 16) :le))) (year (+ (lci-s32 (mem-read 32 (+ tm 20) :le)) 1900))
              (my (floor mon 12)) (m (- mon (* my 12)))
-             (days (lci-days-from-civil (+ year my) (+ m 1) 1))
+             (days (lci-days-from-civil (+ year my) (1+ m) 1))
              (tv (+ (* (+ days (- (lci-s32 (mem-read 32 (+ tm 12) :le)) 1)) 86400)
                     (* (lci-s32 (mem-read 32 (+ tm 8) :le)) 3600) (* (lci-s32 (mem-read 32 (+ tm 4) :le)) 60)
                     (lci-s32 (mem-read 32 tm :le)))))
@@ -152,7 +152,7 @@
   (declare (type u64 s v width pad))
   (let ((n 1) (k v) (div 1))
     (declare (type u64 n k div))
-    (loop while (>= k 10) do (setq k (floor k 10) n (+ n 1) div (* div 10)))
+    (loop while (>= k 10) do (setq k (floor k 10) n (1+ n) div (* div 10)))
     (dotimes (i (if (> width n) (- width n) 0)) (lci-put s pad))
     (dotimes (i n) (lci-put s (+ 48 (mod (floor v div) 10))) (setq div (floor div 10))))
   nil)
@@ -190,13 +190,13 @@
       (99 (lci-wday-name s wday 0) (lci-put s 32) (lci-mon-name s mon 0) (lci-put s 32)  ; c
           (lci-num s mday 2 32) (lci-put s 32) (lci-conv s 84 tm) (lci-put s 32) (lci-num s year 4 48))
       (100 (lci-num s mday 2 48)) (101 (lci-num s mday 2 32))                           ; d e
-      ((68 120) (lci-num s (+ mon 1) 2 48) (lci-put s 47) (lci-num s mday 2 48) (lci-put s 47)
+      ((68 120) (lci-num s (1+ mon) 2 48) (lci-put s 47) (lci-num s mday 2 48) (lci-put s 47)
        (lci-num s (mod year 100) 2 48))                                                 ; D x
-      (70 (lci-num s year 4 48) (lci-put s 45) (lci-num s (+ mon 1) 2 48) (lci-put s 45) (lci-num s mday 2 48))
+      (70 (lci-num s year 4 48) (lci-put s 45) (lci-num s (1+ mon) 2 48) (lci-put s 45) (lci-num s mday 2 48))
       (72 (lci-num s hr 2 48))                                                          ; H
       (73 (lci-num s (if (= (mod hr 12) 0) 12 (mod hr 12)) 2 48))                       ; I
-      (106 (lci-num s (+ yday 1) 3 48))                                                 ; j
-      (109 (lci-num s (+ mon 1) 2 48)) (77 (lci-num s mn 2 48))                         ; m M
+      (106 (lci-num s (1+ yday) 3 48))                                                 ; j
+      (109 (lci-num s (1+ mon) 2 48)) (77 (lci-num s mn 2 48))                         ; m M
       (110 (lci-put s 10)) (116 (lci-put s 9))                                          ; n t
       (112 (lci-put s (if (< hr 12) 65 80)) (lci-put s 77))                             ; p
       (114 (lci-conv s 73 tm) (lci-put s 58) (lci-num s mn 2 48) (lci-put s 58) (lci-num s sec 2 48)
@@ -219,14 +219,14 @@
         (setq *lci-out* 0 *lci-left* max)
         (loop while (and (> *lci-left* 0) (/= (mem-read 8 f) 0)) do
           (let ((c (mem-read 8 f)))
-            (if (and (= c 37) (/= (mem-read 8 (+ f 1)) 0))
-                (let ((k (mem-read 8 (+ f 1))))
+            (if (and (= c 37) (/= (mem-read 8 (1+ f)) 0))
+                (let ((k (mem-read 8 (1+ f))))
                   ;; the E and O modifiers: the "C" locale's own forms
                   (when (and (or (= k 69) (= k 79)) (/= (mem-read 8 (+ f 2)) 0))
-                    (setq f (+ f 1) k (mem-read 8 (+ f 1))))
+                    (setq f (1+ f) k (mem-read 8 (1+ f))))
                   (lci-conv s k tm)
                   (setq f (+ f 2)))
-                (progn (lci-put s c) (setq f (+ f 1))))))
+                (progn (lci-put s c) (setq f (1+ f))))))
         (if (= *lci-left* 0)
             (progn (mem-write 8 s 0) 0)
             (progn (mem-write 8 (+ s *lci-out*) 0) *lci-out*)))))
@@ -259,9 +259,9 @@
 (defparameter *lci-env-count* 0)
 (defun lci-strdup (p)
   (declare (type u64 p))
-  (let* ((n (cstr-len p #xFFFF)) (q (heap-alloc (+ n 1) 16)))
+  (let* ((n (cstr-len p #xFFFF)) (q (heap-alloc (1+ n) 16)))
     (declare (type u64 n q))
-    (when (/= q 0) (dotimes (i (+ n 1)) (mem-write 8 (+ q i) (mem-read 8 (+ p i)))))
+    (when (/= q 0) (dotimes (i (1+ n)) (mem-write 8 (+ q i) (mem-read 8 (+ p i)))))
     q))
 (defun lci-streq (a b)
   (declare (type u64 a b))
@@ -269,7 +269,7 @@
     (declare (type u64 i same))
     (loop while (= same 2) do
       (let ((x (mem-read 8 (+ a i))) (y (mem-read 8 (+ b i))))
-        (cond ((/= x y) (setq same 0)) ((= x 0) (setq same 1)) (t (setq i (+ i 1))))))
+        (cond ((/= x y) (setq same 0)) ((= x 0) (setq same 1)) (t (setq i (1+ i))))))
     (= same 1)))
 (defhle "libSceLibcInternal" "setenv" :ret :i32 :args ((name :addr) (val :addr) (overwrite :i32))
   (let ((bad (or (= name 0) (= (mem-read 8 name) 0))))
@@ -277,7 +277,7 @@
       (let ((i 0)) (declare (type u64 i))
         (loop while (/= (mem-read 8 (+ name i)) 0) do
           (when (= (mem-read 8 (+ name i)) 61) (setq bad t))
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
     (if bad
         (progn (set-errno 22) (wrap 64 -1))
         (let ((k -1))
@@ -306,7 +306,7 @@
       (let ((i 0)) (declare (type u64 i))
         (loop while (/= (mem-read 8 (+ name i)) 0) do
           (when (= (mem-read 8 (+ name i)) 61) (setq bad t))
-          (setq i (+ i 1)))))
+          (setq i (1+ i)))))
     (if bad
         (progn (set-errno 22) (wrap 64 -1))
         (progn

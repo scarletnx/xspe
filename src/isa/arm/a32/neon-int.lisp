@@ -78,8 +78,8 @@
 ;;; ---- element operations -----------------------------------------------------------
 
 (defmacro ones-of (esize) (- (ash 1 esize) 1))
-(defmacro min-of (esize) (- (ash 1 (- esize 1))))
-(defmacro max-of (esize) (- (ash 1 (- esize 1)) 1))
+(defmacro min-of (esize) (- (ash 1 (1- esize))))
+(defmacro max-of (esize) (- (ash 1 (1- esize)) 1))
 
 ;; VQADD, VQSUB of two ESIZE-bit elements, U unsigned
 (defmacro qadd (esize x y u &key sub)
@@ -116,7 +116,7 @@
     `(let ((,x ,a) (,y ,b))
        (if (and (= ,x (min-of ,esize)) (= ,y (min-of ,esize)))
            (progn (set-qc) (max-of ,esize))
-           (ash (+ (* 2 ,x ,y) ,(if round (ash 1 (- esize 1)) 0)) ,(- esize))))))
+           (ash (+ (* 2 ,x ,y) ,(if round (ash 1 (1- esize)) 0)) ,(- esize))))))
 
 ;; a signed 2*ESIZE-bit A plus or minus B, saturated (QC): 64 bits by overflow
 (defmacro qacc (w a b &key sub)
@@ -138,7 +138,7 @@
   `(if (q-odd-p vd vn vm)
        (raise :illegal)
        (let ((dd (dn-of vd d)) (nn (dn-of vn n)) (mm (dn-of vm m)))
-         (dotimes (r (+ q 1))
+         (dotimes (r (1+ q))
            (let ((x (dreg (+ nn r))) (y (dreg (+ mm r))) (z (dreg (+ dd r))))
              (declare (ignorable z))
              (set-dreg (+ dd r) (wrap 64 ,expr)))))))
@@ -201,7 +201,7 @@
     `(let* ((a (dreg nn)) (b (dreg mm)))
        (set-dreg dd (lanes ,esize (i)
                       (let* ((src (if (< i ,half) a b)) (k (* 2 (if (< i ,half) i (- i ,half))))
-                             (x (el ,esize src k)) (y (el ,esize src (+ k 1))))
+                             (x (el ,esize src k)) (y (el ,esize src (1+ k))))
                         ,expr))))))
 (defvfp (vpadd-i-a1 vpadd-i-t1)
   (if (= q 1) (raise :illegal) (neon-3same (0 1 2) (neon-pairwise esize (+ x y)))))
@@ -233,7 +233,7 @@
   `(neon-3narrow
      (let ((a (dpair nn)) (b (dpair mm)))
        (set-dreg dd (lanes esize (i)
-                      (ash (+ (,(if sub '- '+) (el esize2 a i) (el esize2 b i)) ,(if round '(ash 1 (- esize 1)) 0))
+                      (ash (+ (,(if sub '- '+) (el esize2 a i) (el esize2 b i)) ,(if round '(ash 1 (1- esize)) 0))
                            (- esize)))))))
 (defvfp (vaddhn-a1 vaddhn-t1) (neon-addhn nil nil))
 (defvfp (vsubhn-a1 vsubhn-t1) (neon-addhn t nil))
@@ -265,7 +265,7 @@
              (:crypto
               (let ((a (dreg (dn-of vn n))) (b (dreg (dn-of vm m))) (dd (dn-of vd d)))
                 (set-dreg dd (clmul64-lo a b))
-                (set-dreg (+ dd 1) (clmul64-hi a b))))
+                (set-dreg (1+ dd) (clmul64-hi a b))))
              (t (raise :illegal))))))
 
 ;; VQDMLAL, VQDMLSL, VQDMULL (signed; sizes 01 and 10): the doubled product
@@ -316,7 +316,7 @@
        (let ((dd (dn-of vd d)) (nn (dn-of vn n)))
          (with-scalar
            (let ((y (sext esize sc)))
-             (dotimes (r (+ q 1))
+             (dotimes (r (1+ q))
                (let ((a (dreg (+ nn r))))
                  (set-dreg (+ dd r) (lanes esize (i) (qdmulh esize (sext esize (el esize a i)) y ,round))))))))))
 (defvfp (vqdmulh-a2 vqdmulh-t2) (neon-qdmulh-scalar nil))
@@ -326,7 +326,7 @@
 ;; VPADDL, VPADAL (op 1 unsigned): adjacent pairs added into 2*esize elements, accumulated for VPADAL
 (defmacro neon-paddl (accumulate)
   `(neon-2misc (0 1 2)
-     (dotimes (r (+ q 1))
+     (dotimes (r (1+ q))
        (let ((a (dreg (+ mm r))) (c (dreg (+ dd r))))
          (declare (ignorable c))
          (set-dreg (+ dd r)

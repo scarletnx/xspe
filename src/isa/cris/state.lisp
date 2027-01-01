@@ -304,7 +304,7 @@
   "Set N, Z (and on v10 clear V, C; on v32 preserve V, C), and clear X."
   (let* ((nbits (case m (0 8) (1 16) (t 32)))
          (masked (ldb (byte nbits 0) val))
-         (n (ldb (byte 1 (- nbits 1)) masked))
+         (n (ldb (byte 1 (1- nbits)) masked))
          (z (b2i (= masked 0))))
     (with-isa (cris)
       (feature-case

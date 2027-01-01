@@ -203,7 +203,7 @@
             (declare (type (unsigned-byte 32) base))
             (dotimes (k +hook-weak-kind-count+)
               (setq n (wrap 64 (+ n (aref *hook-weak-calls* (+ base k))))))))
-        (let ((off (- kind 1)))
+        (let ((off (1- kind)))
           (declare (type (unsigned-byte 32) off))
           (dotimes (slot thread-max n)
             (setq n (wrap 64 (+ n (aref *hook-weak-calls* (+ (* slot +hook-weak-stride+) off))))))))))
@@ -213,7 +213,7 @@
   (let ((n 0))
     (declare (type (unsigned-byte 32) n))
     (dotimes (k +hook-weak-kind-count+ n)
-      (when (> (hook-weak-count (+ k 1)) 0) (setq n (+ n 1))))))
+      (when (> (hook-weak-count (1+ k)) 0) (setq n (1+ n))))))
 
 (defmacro def-hook-thread-tables ()
   "Per-thread hook resume state sized to SCHED:THREAD-MAX slots (saved AAPCS64 integer arg regs each)."
@@ -237,7 +237,7 @@
 (defun hook-tramp-at (site)
   (declare (type (unsigned-byte 32) site))
   (if (< site 1024)
-      (+ +hook-base+ (* 48 (+ site 1)))
+      (+ +hook-base+ (* 48 (1+ site)))
       (+ +hook-base+ #x100000 (* 48 (- site 1024)))))
 
 (declaim (notinline hook-call-guest))

@@ -107,7 +107,7 @@
   (cond ((= buffer 0) 3)
         ((< len 1) 26) ; CR_BUFFER_SMALL
         (t (mem-write 8 buffer 0)
-           (when (>= len 2) (mem-write 8 (+ buffer 1) 0))
+           (when (>= len 2) (mem-write 8 (1+ buffer) 0))
            0)))
 
 (defwin32-stdcall "CM_Get_Device_ID_ListW" :ret :u32 :args ((filter :addr) (buffer :addr) (len :u32) (flags :u32)) :win-ret win-configret :win-args (win-wchar* win-wchar* win-ulong win-ulong)

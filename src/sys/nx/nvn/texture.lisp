@@ -271,7 +271,7 @@
         (loop while (and (< level levels)
                          (>= (ash w (- level)) tx) (>= (ash h (- level)) ty)
                          (>= (if is3d (ash d (- level)) 1) tz))
-              do (setq level (+ level 1)))
+              do (setq level (1+ level)))
         (nw32 out level)
         (nw32 (+ out 4) tx)
         (nw32 (+ out 8) ty)
@@ -289,7 +289,7 @@
              (al (if (/= (logand flags +nvn-tex-flag-linear-rt+) 0) 128 32))
              (row (* (nvn-tex-block-bytes fmt) (floor (+ w bw -1) bw))))
         (declare (type (unsigned-byte 32) bw al row))
-        (logand (+ row al -1) (lognot (- al 1))))))
+        (logand (+ row al -1) (lognot (1- al))))))
 
 (defun nvn-tex-view-offset (fmt flags stride bits w h v &optional (depth 1) is-3d-p (levels 1))
   "where view V's first level and layer start in the storage (ScarletNX's view_offset); 0 for no view"
@@ -454,7 +454,7 @@
            (type (unsigned-byte 32) write))
   (let* ((orig-target (nr32 (+ tex +tex-target+)))
          (vs (if (= v 0) 0 (nr8 v)))
-         (eff-target (if (logbitp 3 vs) (nr8 (+ v 1)) orig-target))
+         (eff-target (if (logbitp 3 vs) (nr8 (1+ v)) orig-target))
          (eff-fmt (if (logbitp 2 vs) (nr16 (+ v 4)) (nr32 (+ tex +tex-format+))))
          (bwh (nvn-tex-block-wh eff-fmt))
          (bw (ldb (byte 8 0) bwh))
@@ -489,8 +489,8 @@
                  (type (unsigned-byte 64) rh-u rs slice-limit))
         (when (<= rs slice-limit)
           (let* ((is (if (> image 0) (the (unsigned-byte 64) image) (* rs rh-u)))
-                 (d1 (the (unsigned-byte 64) (- depth 1)))
-                 (rows (* rs (the (unsigned-byte 64) (- rh-u 1))))
+                 (d1 (the (unsigned-byte 64) (1- depth)))
+                 (rows (* rs (the (unsigned-byte 64) (1- rh-u))))
                  (rem (- #xFFFFFFFFFFFFFFFF rows rb))
                  (gpu (nr64 (+ tex +tex-gpu+)))
                  (sz (nr64 (+ tex +tex-size+))))
@@ -586,7 +586,7 @@
              (or (not (logbitp 0 s)) (= (nr16 (+ a 2)) (nr16 (+ b 2))))
              (or (not (logbitp 1 s)) (= (nr32 (+ a 6)) (nr32 (+ b 6))))
              (or (not (logbitp 2 s)) (= (nr16 (+ a 4)) (nr16 (+ b 4))))
-             (or (not (logbitp 3 s)) (= (nr8 (+ a 1)) (nr8 (+ b 1))))
+             (or (not (logbitp 3 s)) (= (nr8 (1+ a)) (nr8 (1+ b))))
              (or (not (logbitp 4 s)) (= (nr32 (+ a 10)) (nr32 (+ b 10)))))
         1 0)))
 
@@ -651,7 +651,7 @@
   (declare (type (unsigned-byte 64) tex v slot gpu-slot) (type (unsigned-byte 32) image))
   (let* ((vs (if (= v 0) 0 (nr8 v)))
          (fmt (if (logbitp 2 vs) (nr16 (+ v 4)) (nr32 (+ tex +tex-format+))))
-         (target (if (logbitp 3 vs) (nr8 (+ v 1)) (nr32 (+ tex +tex-target+))))
+         (target (if (logbitp 3 vs) (nr8 (1+ v)) (nr32 (+ tex +tex-target+))))
          (orig (nr32 (+ tex +tex-target+)))
          (tf (nvn-tic-format fmt))
          (word (ldb (byte 32 0) tf))
@@ -688,8 +688,8 @@
           (setq o4 (ash srgb 22))
           (if (= target #xA)
               (progn                                       ; a buffer texture: header BUFFER, type 1D_BUFFER
-                (setq o4 (logior o4 (ash 6 23) (logand (- w 1) #xFFFF)))
-                (setq o3 (logand (ash (wrap 32 (- w 1)) -16) #xFFFF)))
+                (setq o4 (logior o4 (ash 6 23) (logand (1- w) #xFFFF)))
+                (setq o3 (logand (ash (wrap 32 (1- w)) -16) #xFFFF)))
               (progn
                 ;; 1D arrays store layer count in height; normalize before block-height and layer-size math.
                 (when (= orig 3) (setq d h))
@@ -722,10 +722,10 @@
                          (setq d (if (and (= target 9) (= image 0)) (floor layers 6) layers))))
                       ((= target 8) (setq d (if (= image 1) 6 1)))
                       ((/= target 2) (setq d 1)))
-                (setq o4 (logior o4 (logand (wrap 32 (- w 1)) #xFFFF)))
-                (setq o5 (logior o5 (logand (wrap 32 (- h 1)) #xFFFF) (ash (logand (wrap 32 (- d 1)) #x3FFF) 16)))
+                (setq o4 (logior o4 (logand (wrap 32 (1- w)) #xFFFF)))
+                (setq o5 (logior o5 (logand (wrap 32 (1- h)) #xFFFF) (ash (logand (wrap 32 (1- d)) #x3FFF) 16)))
                 (let* ((levels (nr32 (+ tex +tex-levels+)))
-                       (maxl (cond ((>= levels 16) 15) ((> levels 0) (- levels 1)) (t 0)))
+                       (maxl (cond ((>= levels 16) 15) ((> levels 0) (1- levels)) (t 0)))
                        (lo (if (logbitp 0 vs) (min maxl (nr8 (+ v 2))) 0))
                        (hi (if (and (logbitp 0 vs) (/= (nr8 (+ v 3)) 0)) (min maxl (+ lo (nr8 (+ v 3)) -1)) maxl)))
                   (declare (type (unsigned-byte 32) levels maxl lo hi))
@@ -962,7 +962,7 @@
   (nvn-texture-view-set v 4) (nw16 (+ v 4) (wrap 16 format)) 0)
 (defhook nvn-texture-view-set-target "nvnTextureViewSetTarget"
   :family texture :ret :void :args ((v :addr) (target :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvntextureview* nvn-nvntexturetarget)
-  (nvn-texture-view-set v 8) (nw8 (+ v 1) (wrap 8 target)) 0)
+  (nvn-texture-view-set v 8) (nw8 (1+ v) (wrap 8 target)) 0)
 (defhook nvn-texture-view-set-swizzle "nvnTextureViewSetSwizzle"
   :family texture :ret :void :args ((v :addr) (r :i32) (g :i32) (b :i32) (a :i32)) :nvn-ret nvn-void :nvn-args (nvn-nvntextureview* nvn-nvntextureswizzle nvn-nvntextureswizzle nvn-nvntextureswizzle nvn-nvntextureswizzle)
   (nvn-texture-view-set v #x10)
@@ -982,7 +982,7 @@
   (nw32 format (nr16 (+ v 4))) (ldb (byte 1 2) (nr8 v)))
 (defhook nvn-texture-view-get-target "nvnTextureViewGetTarget"
   :family texture :ret :bool :args ((v :addr) (target :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvntextureview* nvn-nvntexturetarget*)
-  (nw32 target (nr8 (+ v 1))) (ldb (byte 1 3) (nr8 v)))
+  (nw32 target (nr8 (1+ v))) (ldb (byte 1 3) (nr8 v)))
 (defhook nvn-texture-view-get-swizzle "nvnTextureViewGetSwizzle"
   :family texture :ret :bool :args ((v :addr) (r :addr) (g :addr) (b :addr) (a :addr)) :nvn-ret nvn-nvnboolean :nvn-args (nvn-const-nvntextureview* nvn-nvntextureswizzle* nvn-nvntextureswizzle* nvn-nvntextureswizzle* nvn-nvntextureswizzle*)
   (nvn-texture-view-get-swizzle v r g b a))

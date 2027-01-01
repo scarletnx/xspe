@@ -261,7 +261,7 @@
                  (x86-put buf (+ jpos 2) 4 (wrap 32 (- target (+ jpos 6)))))
                (patch-jmp32 (jpos target)
                  ;; JMP rel32 is 5 bytes (E9 disp32)
-                 (x86-put buf (+ jpos 1) 4 (wrap 32 (- target (+ jpos 5)))))
+                 (x86-put buf (1+ jpos) 4 (wrap 32 (- target (+ jpos 5)))))
                (broadcast-xmm-to-wide (vreg)
                  (loop for lane from 1 below bpv do
                    (em f-vinsert vreg vreg vreg lane)))
@@ -516,7 +516,7 @@
             (setq pos (x86-align-loop-header buf pos lalign))
             (let ((main-loop pos))
               ;; Save C[k-1] before in-place overwrite
-              (em-mem f-movdqu-ld 14 7 (* 16 (- k 1)))
+              (em-mem f-movdqu-ld 14 7 (* 16 (1- k)))
               ;; Load & whiten k ciphertext blocks with drk[0]
               (dotimes (j k)
                 (em-mem f-movdqu-ld j 7 (* 16 j))
@@ -529,8 +529,8 @@
               (em-mem f-movdqu-ld 9 2 (* 16 nr))
               (dotimes (j k) (emit-round-op last-idx last-3op j))
               ;; Reverse-order XOR with prior ciphertext and store in place
-              (loop for j from (- k 1) downto 1 do
-                (em-mem f-movdqu-ld 10 7 (* 16 (- j 1)))
+              (loop for j from (1- k) downto 1 do
+                (em-mem f-movdqu-ld 10 7 (* 16 (1- j)))
                 (em f-pxor j 10)
                 (em-mem f-movdqu-st j 7 (* 16 j)))
               (em f-pxor 0 13)
@@ -636,7 +636,7 @@
                        ;; Assemble vec10 = [IV_prev (xmm13), C[0], ..., C[bpv-2]]
                        (em-mem f-vinsert 10 7 0 13 1)
                        (loop for lane from 2 below bpv do
-                         (em-mem f-vinsert 10 7 (* 16 (- lane 1)) 10 lane))
+                         (em-mem f-vinsert 10 7 (* 16 (1- lane)) 10 lane))
                        (em f-vpxor-w 0 10 0)
                        (em-mem f-vmovdqu-w-st 0 7 0)))))
         ;; Prologue
@@ -1055,7 +1055,7 @@
                              (em f-vpsrldq 0 (+ cur-base 0) (+ next-base 0) 14)
                              (em round-idx 1 17 1)
                              (em round-idx 2 17 2)
-                             (em f-vpsrldq 0 (+ cur-base 1) (+ next-base 1) 14)
+                             (em f-vpsrldq 0 (1+ cur-base) (1+ next-base) 14)
                              (em round-idx 3 17 3)
                              (em round-idx 0 18 0)
                              (em f-vpsrldq 0 (+ cur-base 2) (+ next-base 2) 14)
@@ -1068,7 +1068,7 @@
                              (em f-vpclmul (+ next-base 0) 12 (+ next-base 0) 0)
                              (em round-idx 1 19 1)
                              (em round-idx 2 19 2)
-                             (em f-vpclmul (+ next-base 1) 12 (+ next-base 1) 0)
+                             (em f-vpclmul (1+ next-base) 12 (1+ next-base) 0)
                              (em round-idx 3 19 3)
                              (em round-idx 0 20 0)
                              (em f-vpclmul (+ next-base 2) 12 (+ next-base 2) 0)
@@ -1081,7 +1081,7 @@
                              (em f-vpslldq 0 (+ cur-base 0) 13 2)
                              (em round-idx 1 21 1)
                              (em round-idx 2 21 2)
-                             (em f-vpslldq 0 (+ cur-base 1) 14 2)
+                             (em f-vpslldq 0 (1+ cur-base) 14 2)
                              (em round-idx 3 21 3)
                              (em round-idx 0 22 0)
                              (em f-vpslldq 0 (+ cur-base 2) 15 2)
@@ -1094,7 +1094,7 @@
                              (em f-vpxor-w (+ next-base 0) 13 (+ next-base 0))
                              (em round-idx 1 23 1)
                              (em round-idx 2 23 2)
-                             (em f-vpxor-w (+ next-base 1) 14 (+ next-base 1))
+                             (em f-vpxor-w (1+ next-base) 14 (1+ next-base))
                              (em round-idx 3 23 3)
                              (em round-idx 0 24 0)
                              (em f-vpxor-w (+ next-base 2) 15 (+ next-base 2))

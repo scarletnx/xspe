@@ -134,12 +134,12 @@
           (progn
             (when (and (= tag +gs-own-draw+) (/= (aref mask p) 0))
               (setf (aref *gs-owned* p) 1))
-            (setq p (+ p 1)))
-          (let ((q (+ p 1)))
+            (setq p (1+ p)))
+          (let ((q (1+ p)))
             (declare (type u32 q))
             (loop while (and (< q 512) (= (aref mask q) 1)
                              (or (/= tag +gs-own-draw+) (= (gs-page-xfer-p o q) 0)))
-                  do (setq q (+ q 1)))
+                  do (setq q (1+ q)))
             (let* ((a0 (ash (wrap 64 p) +gs-page-shift+))
                    (size (ash (wrap 64 (- q p)) +gs-page-shift+))
                    (s (if (= tag +gs-own-draw+) (core:gpuown-lookup o a0 +gs-page-bytes+) core:+gpuown-max+))
@@ -240,7 +240,7 @@
             (gs-own-drop-page p)
             ;; a buffer that starts within a page reaches into the next one
             (when two
-              (let ((p2 (logand (+ p 1) 511)))
+              (let ((p2 (logand (1+ p) 511)))
                 (setf (aref *gs-newer* p2) 1)
                 (gs-own-drop-page p2))))))))
   nil)
@@ -254,12 +254,12 @@
     (declare (type u32 p))
     (loop while (< p 512) do
       (if (= (aref *gs-newer* p) 0)
-          (setq p (+ p 1))
+          (setq p (1+ p))
           (let ((q p))
             (declare (type u32 q))
             (loop while (and (< q 512) (= (aref *gs-newer* q) 1)) do
               (setf (aref *gs-newer* q) 0)
-              (setq q (+ q 1)))
+              (setq q (1+ q)))
             (let ((went (gsvk:gsvk-upload-pages *gsm* p (- q p))))
               ;; what the presenter had no room for stays newer here
               (loop for r from (+ p went) below q do (setf (aref *gs-newer* r) 1) (setq *gs-any-newer* 1)))
@@ -300,13 +300,13 @@
                 (declare (type u32 p))
                 (loop while (<= p hi) do
                   (if (and (= (aref *gs-want* p) 1) (= (aref *gs-older* p) 0))
-                      (let ((q (+ p 1)))
+                      (let ((q (1+ p)))
                         (declare (type u32 q))
                         (loop while (and (<= q hi) (= (aref *gs-want* q) 1) (= (aref *gs-older* q) 0))
-                              do (setq q (+ q 1)))
+                              do (setq q (1+ q)))
                         (gs-own-land-run p q)
                         (setq p q))
-                      (setq p (+ p 1)))))
+                      (setq p (1+ p)))))
               ;; a transfer the device takes still going on: its pixels still to come are the device's alone
               (when (and (= (gsm-xfer-there *gsm*) 1) (= (gsm-xfer-dir *gsm*) 0))
                 (dotimes (p 512) (setf (aref *gs-mark* p) 0))
@@ -431,10 +431,10 @@
           (dotimes (i 1048576)
             (let ((d (gsvk:gsvk-word i)) (r (aref m i)))
               (unless (= d r)
-                (setq bad (+ bad 1))
+                (setq bad (1+ bad))
                 (unless (gsvk:gsvk-near-p i d r)
                   (when (= far 0) (setq first i))
-                  (setq far (+ far 1))))))
+                  (setq far (1+ far))))))
           (unless (= bad 0)
             (setq *gs-check-words* (+ *gs-check-words* bad) *gs-check-far* (+ *gs-check-far* far))
             (if (= far 0)
@@ -478,7 +478,7 @@
   (loop while (and (> *gs-hash-n* 0) (> (gsvk:gsvk-hashes) 0)) do
     (let* ((i *gs-hash-head*) (n (aref *gs-hash-pics* i)) (size (aref *gs-hash-sizes* i)) (hash (gsvk:gsvk-hash-take)))
       (declare (type u64 hash))
-      (setq *gs-hash-head* (logand (+ i 1) 7) *gs-hash-n* (- *gs-hash-n* 1))
+      (setq *gs-hash-head* (logand (1+ i) 7) *gs-hash-n* (- *gs-hash-n* 1))
       (when (= n *pictures*)
         (setq *pic-hash* hash *gs-hash-stale* 0))
       (pic-say-of n (ldb (byte 16 0) size) (ldb (byte 16 16) size) hash)))

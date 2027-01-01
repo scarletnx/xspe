@@ -15,15 +15,15 @@
     (loop while (or (= k 127) (/= q 0)) do
       (setq r (rem q 10))
       (setq q (truncate q 10))
-      (setq k (- k 1))
+      (setq k (1- k))
       (set-uc b k (+ (cc #\0) (if (< r 0) (- 0 r) r))))
     (when (< e 0)
-      (setq k (- k 1))
+      (setq k (1- k))
       (set-uc b k (cc #\-)))
     (setq i (lc-strlen head))
     (loop while (> i 0) do
-      (setq i (- i 1))
-      (setq k (- k 1))
+      (setq i (1- i))
+      (setq k (1- k))
       (set-uc b k (uc head i)))
     (p+ b k)))
 
@@ -38,8 +38,8 @@
   (let ((len 0) (p (null-ptr)))
     (declare (type libc-size len) (type libc-str p))
     (loop while (and (< len n) (/= (uc s len) 0)) do
-      (setq len (+ len 1)))
-    (setq p (allocate (+ len 1)))
+      (setq len (1+ len)))
+    (setq p (allocate (1+ len)))
     (unless (nullp p)
       (lc-memcpy p s len)
       (set-uc p len 0))

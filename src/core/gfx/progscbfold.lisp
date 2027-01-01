@@ -235,7 +235,7 @@
               (return)))
           (when (= e +progs-cbfold-progs+)
             (setq e (pcf-next-evict c))
-            (setf (pcf-next-evict c) (mod (+ e 1) +progs-cbfold-progs+)))
+            (setf (pcf-next-evict c) (mod (1+ e) +progs-cbfold-progs+)))
           (setf (pcf-tracked c) (+ (pcf-tracked c) 1)))
         (setf (aref (pcf-valid c) e) 1
               (aref (pcf-address c) e) address
@@ -480,7 +480,7 @@
     (when (or (>= e +progs-cbfold-progs+) (>= made +progs-cbfold-max-vars+) (>= vslot (+progs-entries+)))
       (return-from progs-cbfold-commit-variant 0))
     (progs-cbfold-store-variant c e made (pcf-sc-var c) vslot)
-    (setf (aref (pcf-made c) e) (+ made 1)
+    (setf (aref (pcf-made c) e) (1+ made)
           (pcf-variants-made c) (+ (pcf-variants-made c) 1))
     1))
 

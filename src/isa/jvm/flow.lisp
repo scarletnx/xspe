@@ -75,5 +75,5 @@
       (when (= (mem 32 (+ p 8 (* 8 k))) key)
         (setq target (sext 32 (mem 32 (+ p 12 (* 8 k)))))
         (return))
-      (setq k (+ k 1)))
+      (setq k (1+ k)))
     (jump target)))

@@ -50,12 +50,12 @@
 ;; DCP: M <- M - 1, compare A with M
 (defop (dcp :undoc) "Decrement then Compare (DCM)" :rmw
     ((:zp #xC7) (:zpx #xD7) (:abs #xCF) (:absx #xDF) (:absy #xDB) (:indx #xC3) (:indy #xD3))
-  (let ((r (wrap 8 (- v 1)))) (compare (reg-a) r) r))
+  (let ((r (wrap 8 (1- v)))) (compare (reg-a) r) r))
 
 ;; ISC: M <- M + 1, A <- A - M - (1 - C) (SBC, the decimal mode's included)
 (defop (isc :undoc) "Increment then SBC (ISB, INS)" :rmw
     ((:zp #xE7) (:zpx #xF7) (:abs #xEF) (:absx #xFF) (:absy #xFB) (:indx #xE3) (:indy #xF3))
-  (let ((r (wrap 8 (+ v 1)))) (sbc-op r) r))
+  (let ((r (wrap 8 (1+ v)))) (sbc-op r) r))
 
 ;;; ---- loads and stores of A AND X -----------------------------------------------------------
 

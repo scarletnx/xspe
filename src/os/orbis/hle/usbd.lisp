@@ -153,7 +153,7 @@
 ;; the setup packet: requestType, request, value, index, length (little-endian)
 (defhle "libSceUsbd" "sceUsbdFillControlSetup" :ret :void :args ((buffer :addr) (type :u8) (request :u8) (value :u16) (index :u16) (length :u16))
   (when (/= buffer 0)
-    (mem-write 8 buffer type) (mem-write 8 (+ buffer 1) request) (mem-write 16 (+ buffer 2) value :le)
+    (mem-write 8 buffer type) (mem-write 8 (1+ buffer) request) (mem-write 16 (+ buffer 2) value :le)
     (mem-write 16 (+ buffer 4) index :le) (mem-write 16 (+ buffer 6) length :le))
   0)
 (defhle "libSceUsbd" "sceUsbdControlTransferGetSetup" :ret :addr :args ((t0 :addr)) (if (= t0 0) 0 (mem-read 64 (+ t0 48) :le)))

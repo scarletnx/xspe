@@ -250,7 +250,7 @@
   (vu-vmap ft (lambda (a) a) (vfv fs)))
 ;; MR32: "ft.x <- fs.y, ft.y <- fs.z, ft.z <- fs.w, ft.w <- fs.x"
 (defmips vmr32 (:asm "vmr32" dest ft fs) (:doc "VU0 Move and Rotate per Word")
-  (vu-lanes ft (vf fs (wrap 2 (+ l 1)))))
+  (vu-lanes ft (vf fs (wrap 2 (1+ l)))))
 
 ;; FTOIn, ITOFn: eefloat.lisp's EE-FTOI-FORM, EE-ITOF-FORM
 (defmacro vu-cvt-family (base fn docname)
@@ -351,7 +351,7 @@
   (let* ((q (vi is))
          (v (if (vu0-window-p q) (vu0-window-read (logand q 63)) (mem-read 128 (vu0-addr q 0) :le))))
     (vu-lanes ft (lane-le 32 v l))
-    (set-vi is (+ q 1))))
+    (set-vi is (1+ q))))
 (defmips vlqd (:asm "vlqd" dest ft is) (:doc "VU0 Load Quadword with Pre-Decrement")
   (let* ((q (if (= is 0) 0 (wrap 16 (- (vi is) 1))))
          (v (if (vu0-window-p q) (vu0-window-read (logand q 63)) (mem-read 128 (vu0-addr q 0) :le))))
@@ -369,7 +369,7 @@
 (defmips vsqi (:asm "vsqi" dest fs it) (:doc "VU0 Store Quadword with Post-Increment")
   (let ((q (vi it)))
     (vu-store-lanes q)
-    (set-vi it (+ q 1))))
+    (set-vi it (1+ q))))
 (defmips vsqd (:asm "vsqd" dest fs it) (:doc "VU0 Store Quadword with Pre-Decrement")
   (let ((q (if (= it 0) 0 (wrap 16 (- (vi it) 1)))))
     (vu-store-lanes q)

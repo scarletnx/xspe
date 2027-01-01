@@ -98,16 +98,16 @@
     (declare (type u32 to m))
     (unless (= m 0) (guest-move to src m))
     (out word (logior (ash m 14) (ash id 10) 2))
-    (out (+ word 1) to))
+    (out (1+ word) to))
   nil)
 
 (defun soc-addr-in (word)
   "the console's sockaddr in the static buffer whose descriptor is word WORD of the request: T with
    *LOOPNET-ADDR* and *LOOPNET-PORT* set; NIL when it is not an IPv4 one of 8 bytes or more"
   (declare (type u32 word))
-  (let ((at (in (+ word 1))) (size (ash (in word) -14)))
+  (let ((at (in (1+ word))) (size (ash (in word) -14)))
     (declare (type u32 at size))
-    (if (or (< size 8) (/= (rd8 (+ at 1)) 2))
+    (if (or (< size 8) (/= (rd8 (1+ at)) 2))
         nil
         (progn (net-addr-v4 (logior (ash (rd8 (+ at 4)) 24) (ash (rd8 (+ at 5)) 16) (ash (rd8 (+ at 6)) 8)
                                     (rd8 (+ at 7)))
@@ -117,7 +117,7 @@
 (defun soc-addr-put (ea addr port)
   "the console's sockaddr of ADDR:PORT at EA (8 bytes)"
   (declare (type u32 ea addr port))
-  (wr8 ea 8) (wr8 (+ ea 1) 2)
+  (wr8 ea 8) (wr8 (1+ ea) 2)
   (wr8 (+ ea 2) (ldb (byte 8 8) port)) (wr8 (+ ea 3) (ldb (byte 8 0) port))
   (dotimes (k 4) (wr8 (+ ea 4 k) (ldb (byte 8 (- 24 (* 8 k))) addr)))
   nil)
@@ -129,8 +129,8 @@
    InitializeSockets, a descriptor the game does not hold)"
   (declare (type u32 fd))
   (cond ((= *soc-started* 0) (soc-reply 1 0 +soc-not-started+) 32)
-        ((or (= fd 0) (> fd 32) (= (aref *soc-open* (- fd 1)) 0)) (soc-reply 1 0 +soc-bad-descriptor+) 32)
-        (t (- fd 1))))
+        ((or (= fd 0) (> fd 32) (= (aref *soc-open* (1- fd)) 0)) (soc-reply 1 0 +soc-bad-descriptor+) 32)
+        (t (1- fd))))
 
 (defun soc-blocks-p (s v flags)
   "T when the answer V of socket S's call is EAGAIN and the call waits: S blocking, no MSG_DONTWAIT"
@@ -170,7 +170,7 @@
         (t (let ((s (net-open +net-inet+ (in 2) 0)))
              (declare (type u32 s))
              (unless (= s +net-fail+) (soc-held s))
-             (soc-answer (if (= s +net-fail+) (soc-value s) (+ s 1))))))
+             (soc-answer (if (= s +net-fail+) (soc-value s) (1+ s))))))
   nil)
 
 (defun soc-error-of (n)
@@ -192,7 +192,7 @@
                 (soc-held e)
                 (soc-addr-put *soc-scratch* (net-v4) *net-port*))
               (soc-reply 2 2 0)
-              (out 2 (if (= e +net-fail+) (soc-value e) (+ e 1)))
+              (out 2 (if (= e +net-fail+) (soc-value e) (1+ e)))
               (soc-static-out 0 *soc-scratch* (if (= e +net-fail+) 0 (min 8 room)) 3))))))
   nil)
 
@@ -295,7 +295,7 @@
   (let ((r 32))
     (declare (type u32 r))
     (dotimes (k 32)
-      (when (and (= r 32) (= (aref *soc-opt-level* k) (+ level 1)) (= (aref *soc-opt-name* k) (logior (ash s 16) name)))
+      (when (and (= r 32) (= (aref *soc-opt-level* k) (1+ level)) (= (aref *soc-opt-name* k) (logior (ash s 16) name)))
         (setq r k)))
     r))
 
@@ -342,7 +342,7 @@
                  (if (= k 32)
                      (soc-answer (soc-error-of 42))
                      (progn
-                       (setf (aref *soc-opt-level* k) (+ level 1) (aref *soc-opt-name* k) (logior (ash s 16) name)
+                       (setf (aref *soc-opt-level* k) (1+ level) (aref *soc-opt-name* k) (logior (ash s 16) name)
                              (aref *soc-opt-value* k) value)
                        (when (first-time-p (logior #x5C000000 (ash (logand level #xFF) 16) name))
                          (say 1 "ctr: soc:U: option " (hex level 4) "/" (hex name 4) " set to " (hex value 8)
@@ -380,8 +380,8 @@
           (let* ((e (+ *soc-scratch* (* k 12))) (fd (rd32 e)) (want (rd32 (+ e 4))) (got 0))
             (declare (type u32 e fd want got))
             (cond ((= fd #xFFFFFFFF) nil)
-                  ((or (= fd 0) (> fd 32) (= (aref *soc-open* (- fd 1)) 0)) (setq got #x80))
-                  (t (let ((p (net-events (- fd 1))))
+                  ((or (= fd 0) (> fd 32) (= (aref *soc-open* (1- fd)) 0)) (setq got #x80))
+                  (t (let ((p (net-events (1- fd))))
                        (declare (type u32 p))
                        (when (and (/= (logand p +net-pollin+) 0) (logbitp 0 want)) (setq got 1))
                        ;; libctru's POLLOUT is 0x10 alone; the console's own 8
@@ -390,7 +390,7 @@
                        (when (/= (logand p +net-pollerr+) 0) (setq got (logior got #x20)))
                        (when (/= (logand p +net-pollhup+) 0) (setq got (logior got #x40))))))
             (wr32 (+ e 8) got)
-            (unless (= got 0) (setq ready (+ ready 1)))))
+            (unless (= got 0) (setq ready (1+ ready)))))
         (if (and (= ready 0) (/= timeout 0) (not final))
             (soc-park (if (logbitp 31 timeout) 0 (+ *ticks* (max 1 (ns-ticks (* timeout 1000000))))))
             (progn (soc-reply 2 2 0)
@@ -406,13 +406,13 @@
   (declare (type u32 at n))
   (let ((v 0) (part 0) (parts 0) (digits 0) (ok t) (done nil))
     (declare (type u32 v part parts digits))
-    (dotimes (i (+ n 1))
+    (dotimes (i (1+ n))
       (unless done
         (let ((c (if (< i n) (rd8 (+ at i)) 0)))
           (declare (type u32 c))
-          (cond ((and (>= c 48) (<= c 57) (< digits 3)) (setq part (+ (* part 10) (- c 48)) digits (+ digits 1)))
+          (cond ((and (>= c 48) (<= c 57) (< digits 3)) (setq part (+ (* part 10) (- c 48)) digits (1+ digits)))
                 ((and (or (= c 46) (= c 0)) (> digits 0) (<= part 255) (< parts 4))
-                 (setq v (logior (ash v 8) part) parts (+ parts 1) part 0 digits 0)
+                 (setq v (logior (ash v 8) part) parts (1+ parts) part 0 digits 0)
                  (when (= c 0) (setq done t)))
                 (t (setq ok nil done t))))))
     (when (and ok (= parts 4)) (setq *soc-addr* v))

@@ -256,7 +256,7 @@
   "bytes fetched per mode line for normal/narrow/wide DMACTL width + HSCROL expansion"
   (declare (type u8 mode hscroll-p))
   (let* ((wmode (logand *antic-dmactl* 3))
-         (eff (if (and (= hscroll-p 1) (< wmode 3) (> wmode 0)) (+ wmode 1) wmode))
+         (eff (if (and (= hscroll-p 1) (< wmode 3) (> wmode 0)) (1+ wmode) wmode))
          (base (case mode
                  ((8 9) 8)
                  ((6 7 #xA #xB #xC) 16)
@@ -375,7 +375,7 @@
         (declare (type u32 x))
         (loop while (< x +screen-w+) do
           (let ((nib (logior (ash (if (= (aref *pf-code* x) 2) 1 0) 3)
-                             (ash (if (= (aref *pf-code* (+ x 1)) 2) 1 0) 2)
+                             (ash (if (= (aref *pf-code* (1+ x)) 2) 1 0) 2)
                              (ash (if (= (aref *pf-code* (+ x 2)) 2) 1 0) 1)
                              (if (= (aref *pf-code* (+ x 3)) 2) 1 0)))
                 (c 0)
@@ -415,7 +415,7 @@
                 m0 (gtia-missile-hit 0 cc) m1 (gtia-missile-hit 1 cc)
                 m2 (gtia-missile-hit 2 cc) m3 (gtia-missile-hit 3 cc))
           ;; Update all 16 collision latches (M0PF..M3PF, P0PF..P3PF, M0PL..M3PL, P0PL..P3PL)
-          (let ((pf-bit (if (> pfc 0) (ash 1 (- pfc 1)) 0))
+          (let ((pf-bit (if (> pfc 0) (ash 1 (1- pfc)) 0))
                 (pl-mask (logior p0 (ash p1 1) (ash p2 2) (ash p3 3))))
             (declare (type u8 pf-bit pl-mask))
             (when (/= pf-bit 0)
@@ -586,7 +586,7 @@
                     (dx (+ left-pad sx)))
                (declare (type u32 px dx) (type u8 ch cc csel glyph b))
                (when (= b 1)
-                 (setf (aref *pf-code* dx) (+ csel 1)
+                 (setf (aref *pf-code* dx) (1+ csel)
                        (aref *pf-color* dx) (aref *gtia-colpf* csel)))))))
         ((8 #xA #xD #xE) ; 2-bpp bitmap modes: 8 (8px/dot), A (4px/dot), D/E (2px/dot)
          (let ((sh (case mode (8 3) (#xA 2) (t 1))))
@@ -674,7 +674,7 @@
     (let ((hops 0))
       (declare (type u8 hops))
       (loop while (< hops 8) do
-        (setq hops (+ hops 1))
+        (setq hops (1+ hops))
         (let* ((ir (antic-ram-byte *dl-pc*))
                (mode (logand ir #x0F)))
           (declare (type u8 ir mode))
@@ -694,7 +694,7 @@
                (declare (type u8 cnt))
                (setq *dl-ir* ir
                      *dl-row* 0
-                     *dl-end-row* (- cnt 1)
+                     *dl-end-row* (1- cnt)
                      *dl-vscrol-on* 0)
                (return)))
             (t ; Graphics / character mode 2..F
@@ -706,9 +706,9 @@
                        *dl-pc* (wrap 16 (+ *dl-pc* 2)))))
              (let* ((h (antic-mode-height mode))
                     (vs (if (logbitp 5 ir) 1 0))
-                    (vval (min (logand *antic-vscrol* #x0F) (- h 1)))
+                    (vval (min (logand *antic-vscrol* #x0F) (1- h)))
                     (start-r (if (and (= *dl-vscrol-on* 0) (= vs 1)) vval 0))
-                    (end-r (if (and (= *dl-vscrol-on* 1) (= vs 0)) vval (- h 1))))
+                    (end-r (if (and (= *dl-vscrol-on* 1) (= vs 0)) vval (1- h))))
                (declare (type u8 h vs vval start-r end-r))
                (setq *dl-ir* ir
                      *dl-row* start-r
@@ -758,7 +758,7 @@
               (when (>= mode 2)
                 (setq *dl-msc* (wrap 16 (+ *dl-msc* (antic-mode-bytes mode hscroll-p)))))
               (setq *dl-row* 0 *dl-end-row* 0 *dl-fetch-next* 1))
-            (setq *dl-row* (+ row 1)))))
+            (setq *dl-row* (1+ row)))))
   nil)
 
 (defun antic-reset ()

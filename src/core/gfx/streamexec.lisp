@@ -178,7 +178,7 @@
           (aref (sxe-pick-vram sx) idx) 0
           (aref (sxe-pick-cost sx) idx) 0
           (aref (sxe-pick-base-cost sx) idx) 0
-          (sxe-count sx) (+ idx 1))
+          (sxe-count sx) (1+ idx))
     idx))
 
 (defun sx-rec-draw (sx queue items bytes vram read-mask write-mask tag)
@@ -286,7 +286,7 @@
               (q   (aref queues i))
               (done 0))
           (declare (type u32 sid q done) (type u64 val))
-          (loop for j from (+ i 1) below n
+          (loop for j from (1+ i) below n
                 while (= done 0)
                 do (let ((kj (aref kinds j)))
                      (declare (type u32 kj))
@@ -298,7 +298,7 @@
                              (= (aref queues j) q)
                              (>= (aref svals j) val))
                         (setf (aref flags i) (logior (aref flags i) +sx-flag-coalesced+))
-                        (setq coalesced (+ coalesced 1)
+                        (setq coalesced (1+ coalesced)
                               done 1))))))))
     ;; Step 1b: Monotonic syncpoint elision via SP-RT-SYNC-TABLE
     (dotimes (i n)
@@ -313,21 +313,21 @@
              (if (= (sp-rt-sync-signal st q sid val) 1)
                  (progn
                    (setf (aref order live) i)
-                   (setq live (+ live 1)))
+                   (setq live (1+ live)))
                  (progn
                    (setf (aref flags i) (logior (aref flags i) +sx-flag-coalesced+))
-                   (setq coalesced (+ coalesced 1)))))
+                   (setq coalesced (1+ coalesced)))))
             ((= k +sx-cmd-sync-wait+)
              (if (= (sp-rt-sync-wait-needed-p st q sid val) 1)
                  (progn
                    (setf (aref order live) i)
-                   (setq live (+ live 1)))
+                   (setq live (1+ live)))
                  (progn
                    (setf (aref flags i) (logior (aref flags i) +sx-flag-elided+))
-                   (setq elided (+ elided 1)))))
+                   (setq elided (1+ elided)))))
             (t
              (setf (aref order live) i)
-             (setq live (+ live 1)))))))
+             (setq live (1+ live)))))))
     (setf (sxe-live-count sx) live
           (sxe-stat-elided sx) elided
           (sxe-stat-coalesced sx) coalesced)
@@ -377,7 +377,7 @@
           (let ((widx (aref order i)))
             (declare (type u32 widx))
             (when (= (aref kinds widx) +sx-cmd-sync-wait+)
-              (let ((j (+ i 1)))
+              (let ((j (1+ i)))
                 (declare (type u32 j))
                 (loop while (and (< j live) (= changed 0)) do
                   (let* ((cidx (aref order j))
@@ -400,20 +400,20 @@
                                       (and (= (aref queues midx) (aref queues cidx))
                                            (/= (aref kinds midx) +sx-cmd-sync-wait+)))
                               (setq ok 0)))
-                          (setq k (+ k 1)))
+                          (setq k (1+ k)))
                         (when (= ok 1)
                           ;; Shift order[i..j-1] right by 1 and place cidx at order[i]
                           (let ((m j))
                             (declare (type u32 m))
                             (loop while (> m i) do
-                              (setf (aref order m) (aref order (- m 1)))
-                              (setq m (- m 1))))
+                              (setf (aref order m) (aref order (1- m)))
+                              (setq m (1- m))))
                           (setf (aref order i) cidx
                                 (aref flags cidx) (logior cf +sx-flag-hoisted+))
-                          (setq hoisted (+ hoisted 1)
+                          (setq hoisted (1+ hoisted)
                                 changed 1)))))
-                  (setq j (+ j 1))))))
-          (setq i (+ i 1)))))
+                  (setq j (1+ j))))))
+          (setq i (1+ i)))))
     (setf (sxe-stat-hoisted sx) hoisted)
     hoisted))
 
@@ -483,11 +483,11 @@
             (when (and (< base +sp-inf+) (> base cost))
               (setq saved-cost (pp-rt-sat-add saved-cost (- base cost))))
             (cond ((= mode +sp-pick-cpu+)
-                   (setq n-cpu (+ n-cpu 1) cpu-items (pp-rt-sat-add cpu-items ia)))
+                   (setq n-cpu (1+ n-cpu) cpu-items (pp-rt-sat-add cpu-items ia)))
                   ((= mode +sp-pick-gpu+)
-                   (setq n-gpu (+ n-gpu 1) gpu-items (pp-rt-sat-add gpu-items ia)))
+                   (setq n-gpu (1+ n-gpu) gpu-items (pp-rt-sat-add gpu-items ia)))
                   ((= mode +sp-pick-split+)
-                   (setq n-split (+ n-split 1)
+                   (setq n-split (1+ n-split)
                          cpu-items (pp-rt-sat-add cpu-items ia)
                          gpu-items (pp-rt-sat-add gpu-items ib))))))))
     (setf (sxe-stat-cpu sx) n-cpu

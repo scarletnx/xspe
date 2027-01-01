@@ -458,22 +458,22 @@
         (declare (type u32 p u start))
         (when (< v 0)
           (setf (aref *nb-scratch* p) 45)
-          (setq p (+ p 1) start p))
+          (setq p (1+ p) start p))
         (if (= u 0)
-            (progn (setf (aref *nb-scratch* p) 48) (setq p (+ p 1)))
+            (progn (setf (aref *nb-scratch* p) 48) (setq p (1+ p)))
             (progn
               (loop while (> u 0) do
                 (setf (aref *nb-scratch* p) (wrap 8 (+ 48 (mod u 10))))
-                (setq u (truncate u 10) p (+ p 1)))
+                (setq u (truncate u 10) p (1+ p)))
               ;; reverse digits in [start .. p-1]
-              (let ((lo start) (hi (- p 1)))
+              (let ((lo start) (hi (1- p)))
                 (declare (type u32 lo hi))
                 (loop while (< lo hi) do
                   (let ((tmp (aref *nb-scratch* lo)))
                     (declare (type u8 tmp))
                     (setf (aref *nb-scratch* lo) (aref *nb-scratch* hi)
                           (aref *nb-scratch* hi) tmp))
-                  (setq lo (+ lo 1) hi (- hi 1))))))
+                  (setq lo (1+ lo) hi (1- hi))))))
         (- p off)))
 
     (defun np-data (h)
@@ -548,7 +548,7 @@
                   (setq p (+ p (np-put-s32 p r)))
                   (setq p (+ p (nb-put-str *nb-scratch* p "): the host's network is down")))
                   (setf (aref *nb-scratch* p) 10)
-                  (setq p (+ p 1))
+                  (setq p (1+ p))
                   (nb-lsc (nb-const (nb-abi :nr-write)) 2 (sext 64 (host-buf-addr *nb-scratch* 128))
                           (- p 128) 0 0 0))))))
       (= *np-state* 1))
@@ -624,7 +624,7 @@
                 ((> res 0) (setf (aref *np-ready* h) (logior (aref *np-ready* h) (logand res #xFFFF))))
                 ((and (< res 0) (/= res (- (nb-const (nb-abi :ecanceled)))))
                  (setf (aref *np-ready* h) (logior (aref *np-ready* h) (nb-const (nb-abi :poll-err))))))))
-          (setq head (wrap 32 (+ head 1))))
+          (setq head (wrap 32 (1+ head))))
         (host-atomic-store32 *np-cq-head* head))
       nil)
 
@@ -721,8 +721,8 @@
         (declare (type u32 sz poff aoff) (type u64 to-addr me-addr lp-addr))
         (nb-zero-scratch 72)
         (nb-poke-sa-fam to-addr sz (nb-const (nb-abi :af-inet)))
-        (setf (aref *nb-scratch* (+ poff 1)) 53
-              (aref *nb-scratch* (+ aoff 0)) 8 (aref *nb-scratch* (+ aoff 1)) 8
+        (setf (aref *nb-scratch* (1+ poff)) 53
+              (aref *nb-scratch* (+ aoff 0)) 8 (aref *nb-scratch* (1+ aoff)) 8
               (aref *nb-scratch* (+ aoff 2)) 8 (aref *nb-scratch* (+ aoff 3)) 8)
         (host-poke32 lp-addr sz)
         (let* ((cr (nb-if (nb-win32-p)
@@ -783,12 +783,12 @@
       (declare (type u32 pos len))
       (let ((i pos) (v 0) (any 0))
         (declare (type u32 i v any))
-        (loop while (and (< i len) (or (= (aref *nb-buf* i) 32) (= (aref *nb-buf* i) 9))) do (setq i (+ i 1)))
+        (loop while (and (< i len) (or (= (aref *nb-buf* i) 32) (= (aref *nb-buf* i) 9))) do (setq i (1+ i)))
         (loop while (< i len) do
           (let ((d (nb-hex-digit (aref *nb-buf* i))))
             (declare (type u32 d))
             (when (>= d 16) (return))
-            (setq v (wrap 32 (logior (ash v 4) d)) any 1 i (+ i 1))))
+            (setq v (wrap 32 (logior (ash v 4) d)) any 1 i (1+ i))))
         (values v i any)))
 
     (defun nb-parse-ipv4-buf (pos len)
@@ -803,13 +803,13 @@
             (cond
               ((and (>= c 48) (<= c 57))
                (when (and (= digits 1) (= part 0)) (setq bad 1))
-               (setq part (+ (* part 10) (- c 48)) digits (+ digits 1))
+               (setq part (+ (* part 10) (- c 48)) digits (1+ digits))
                (when (> part 255) (setq bad 1 part 0)))
               ((and (= c 46) (> digits 0) (< parts 3))
                (case parts (0 (setq b0 part)) (1 (setq b1 part)) (2 (setq b2 part)))
-               (setq parts (+ parts 1) part 0 digits 0))
+               (setq parts (1+ parts) part 0 digits 0))
               (t (setq bad 1))))
-          (setq i (+ i 1)))
+          (setq i (1+ i)))
         (setq b3 part)
         (if (and (= bad 0) (= parts 3) (> digits 0))
             (values b0 b1 b2 b3 1)
@@ -822,18 +822,18 @@
         (let ((n (nb-read-file-buf (host-buf-addr *nb-scratch* 128)))
               (i 0))
           (declare (type u32 n i))
-          (loop while (and (< i n) (/= (aref *nb-buf* i) 10)) do (setq i (+ i 1)))
-          (when (< i n) (setq i (+ i 1)))
+          (loop while (and (< i n) (/= (aref *nb-buf* i) 10)) do (setq i (1+ i)))
+          (when (< i n) (setq i (1+ i)))
           (loop while (< i n) do
             (let ((ls i) (le i))
               (declare (type u32 ls le))
-              (loop while (and (< le n) (/= (aref *nb-buf* le) 10)) do (setq le (+ le 1)))
+              (loop while (and (< le n) (/= (aref *nb-buf* le) 10)) do (setq le (1+ le)))
               (let ((j ls) (k 0) (match 1))
                 (declare (type u32 j k match))
                 (loop while (and (< j le) (/= (aref *nb-buf* j) 32) (/= (aref *nb-buf* j) 9)) do
                   (when (or (>= k 63) (/= (aref *nb-buf* j) (aref *nb-iface* (+ 32 k))))
                     (setq match 0))
-                  (setq j (+ j 1) k (+ k 1)))
+                  (setq j (1+ j) k (1+ k)))
                 (when (and (= match 1) (= (aref *nb-iface* (+ 32 k)) 0))
                   (multiple-value-bind (dest j1 ok1) (nb-parse-hex j le)
                     (multiple-value-bind (gw j2 ok2) (nb-parse-hex j1 le)
@@ -844,7 +844,7 @@
                           ;; restores the 4 network-order bytes on both LE and BE Linux hosts.
                           (host-poke32 (host-buf-addr *nb-iface* 8) gw)
                           (return)))))))
-              (setq i (if (< le n) (+ le 1) n))))))
+              (setq i (if (< le n) (1+ le) n))))))
       nil)
 
     (defun nb-linux-wireless ()
@@ -855,7 +855,7 @@
           (declare (type u32 p k))
           (loop while (and (< k 63) (/= (aref *nb-iface* (+ 32 k)) 0)) do
             (setf (aref *nb-scratch* p) (aref *nb-iface* (+ 32 k)))
-            (setq p (+ p 1) k (+ k 1)))
+            (setq p (1+ p) k (1+ k)))
           (nb-put-cstr *nb-scratch* p "/wireless")
           (if (= (nb-lsc (nb-const (nb-abi :nr-faccessat)) (nb-const (nb-abi :at-fdcwd))
                          (sext 64 (host-buf-addr *nb-scratch* 128)) 0 0 0 0) 0)
@@ -871,15 +871,15 @@
         (loop while (and (< i n) (< (aref *nb-iface* 13) +nb-iface-dns+)) do
           (let ((le i))
             (declare (type u32 le))
-            (loop while (and (< le n) (/= (aref *nb-buf* le) 10)) do (setq le (+ le 1)))
+            (loop while (and (< le n) (/= (aref *nb-buf* le) 10)) do (setq le (1+ le)))
             (let ((j i))
               (declare (type u32 j))
-              (loop while (and (< j le) (or (= (aref *nb-buf* j) 32) (= (aref *nb-buf* j) 9))) do (setq j (+ j 1)))
+              (loop while (and (< j le) (or (= (aref *nb-buf* j) 32) (= (aref *nb-buf* j) 9))) do (setq j (1+ j)))
               (when (and (<= (+ j 11) le)
                          (nb-match-str *nb-buf* j "nameserver")
                          (or (= (aref *nb-buf* (+ j 10)) 32) (= (aref *nb-buf* (+ j 10)) 9)))
                 (setq j (+ j 11))
-                (loop while (and (< j le) (or (= (aref *nb-buf* j) 32) (= (aref *nb-buf* j) 9))) do (setq j (+ j 1)))
+                (loop while (and (< j le) (or (= (aref *nb-buf* j) 32) (= (aref *nb-buf* j) 9))) do (setq j (1+ j)))
                 (multiple-value-bind (b0 b1 b2 b3 ok) (nb-parse-ipv4-buf j le)
                   (when (= ok 1)
                     (let ((cnt (aref *nb-iface* 13)))
@@ -888,8 +888,8 @@
                             (aref *nb-iface* (+ 16 (* 4 cnt) 1)) b1
                             (aref *nb-iface* (+ 16 (* 4 cnt) 2)) b2
                             (aref *nb-iface* (+ 16 (* 4 cnt) 3)) b3
-                            (aref *nb-iface* 13) (+ cnt 1)))))))
-            (setq i (if (< le n) (+ le 1) n)))))
+                            (aref *nb-iface* 13) (1+ cnt)))))))
+            (setq i (if (< le n) (1+ le) n)))))
       nil)))
 
 ;;; ---- the 18 DEFHOST-BODY definitions ----------------------------------------------------------
@@ -1339,7 +1339,7 @@
                     (declare (type u64 src dst))
                     (dotimes (b psz) (host-poke8 (+ dst b) (host-peek8 (+ src b)))))
                   (setf (aref *nb-poll-map* k) i
-                        k (+ k 1))))
+                        k (1+ k))))
               (when (and (> k 0) (< (nb-wsa-poll qbase k 0) 0))
                 (return-from nb-poll (nb-fail)))
               (dotimes (j k)
@@ -1361,7 +1361,7 @@
                  (rev (if (not (nb-has h)) #x20 (nb-poll-in (host-peek16 (+ base (* i psz) rev-off))))))
             (declare (type u32 h rev))
             (mem-write 32 (+ ea (* 12 i) 8) rev :le)
-            (when (/= rev 0) (setq got (+ got 1)))))
+            (when (/= rev 0) (setq got (1+ got)))))
         got))))
 
 (defhost-if "HOST-NET-IFACE" (ea)
@@ -1455,7 +1455,7 @@
                         (let ((cnt (aref *nb-iface* 13)))
                           (declare (type u32 cnt))
                           (dotimes (i 4) (setf (aref *nb-iface* (+ 16 (* 4 cnt) i)) (host-peek8 (+ dsa aoff i))))
-                          (setf (aref *nb-iface* 13) (+ cnt 1)))))
+                          (setf (aref *nb-iface* 13) (1+ cnt)))))
                     (setq dns (nb-peek-ptr (+ dns (nb-const (nb-abi :win-da-next))))))
                   (when (/= fname 0)
                     (nb-wsa-wc2mb (nb-const (nb-abi :cp-utf8)) 0 fname -1
@@ -1555,17 +1555,17 @@
                          (dotimes (k count)
                            (let ((base (+ out (* 4 k))))
                              (declare (type u32 base))
-                             (when (and (= (mem-read 8 base) b0) (= (mem-read 8 (+ base 1)) b1)
+                             (when (and (= (mem-read 8 base) b0) (= (mem-read 8 (1+ base)) b1)
                                         (= (mem-read 8 (+ base 2)) b2) (= (mem-read 8 (+ base 3)) b3))
                                (setq seen 1))))
                          (when (= seen 0)
                            (let ((base (+ out (* 4 count))))
                              (declare (type u32 base))
                              (mem-write 8 base b0)
-                             (mem-write 8 (+ base 1) b1)
+                             (mem-write 8 (1+ base) b1)
                              (mem-write 8 (+ base 2) b2)
                              (mem-write 8 (+ base 3) b3))
-                           (setq count (+ count 1)))))
+                           (setq count (1+ count)))))
                      (setq a (nb-peek-ptr (+ a (nb-const (nb-abi :ai-next-off)))))))
                  (nb-if (nb-win32-p)
                    (nb-wsa-freeaddrinfo list)
@@ -1585,7 +1585,7 @@
           (nb-zero-scratch 32)
           (nb-poke-sa-fam sa sz (nb-const (nb-abi :af-inet)))
           (setf (aref *nb-scratch* (+ aoff 0)) (ldb (byte 8 24) a4)
-                (aref *nb-scratch* (+ aoff 1)) (ldb (byte 8 16) a4)
+                (aref *nb-scratch* (1+ aoff)) (ldb (byte 8 16) a4)
                 (aref *nb-scratch* (+ aoff 2)) (ldb (byte 8 8) a4)
                 (aref *nb-scratch* (+ aoff 3)) (ldb (byte 8 0) a4))
           (let ((r (nb-if (nb-win32-p)
@@ -1598,5 +1598,5 @@
                   (declare (type u32 len))
                   (loop while (and (< len +nb-name-max+) (< len max) (/= (aref *nb-name* len) 0)) do
                     (mem-write 8 (+ out len) (host-host-to-guest-byte (aref *nb-name* len)))
-                    (setq len (+ len 1)))
+                    (setq len (1+ len)))
                   (the s32 len))))))))

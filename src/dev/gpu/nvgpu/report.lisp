@@ -202,8 +202,8 @@
     ((red-add) (wrap 32 (+ old payload)))
     ((red-min) (if signed (if (< (sext 32 old) (sext 32 payload)) old payload) (min old payload)))
     ((red-max) (if signed (if (> (sext 32 old) (sext 32 payload)) old payload) (max old payload)))
-    ((red-inc) (if (>= old payload) 0 (wrap 32 (+ old 1))))
-    ((red-dec) (if (or (= old 0) (> old payload)) payload (- old 1)))
+    ((red-inc) (if (>= old payload) 0 (wrap 32 (1+ old))))
+    ((red-dec) (if (or (= old 0) (> old payload)) payload (1- old)))
     ((red-and) (logand old payload))
     ((red-or) (logior old payload))
     ((red-xor) (logxor old payload))
@@ -339,10 +339,10 @@
               (aref *mx-zpass-red-signed* i) red-signed
               (aref *mx-zpass-pa-ok* i) pa-ok
               (aref *mx-zpass-pa* pbase) pa0
-              (aref *mx-zpass-pa* (+ pbase 1)) pa1
+              (aref *mx-zpass-pa* (1+ pbase)) pa1
               (aref *mx-zpass-pa* (+ pbase 2)) pa2
               (aref *mx-zpass-pa* (+ pbase 3)) pa3)
-        (setq *mx-zpass-n* (+ i 1))
+        (setq *mx-zpass-n* (1+ i))
         1))))
 
 (defun mx-report-reset ()

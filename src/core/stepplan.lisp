@@ -382,7 +382,7 @@
                            (unless (rassoc j out)
                              (fill (remove-if (lambda (i) (nth i at)) (hangs j)) q j at
                                    (lambda (at) (try (cdr rest) (cons (cons q j) out) at skip)))))
-                         (when (> skip 0) (try (cdr rest) out at (- skip 1)))))
+                         (when (> skip 0) (try (cdr rest) out at (1- skip)))))
                    nil)
                  (fill (ls q j at then)
                    "THEN with each choice of words for the lanes LS that makes lane J result Q. The neighbour of the word in
@@ -568,7 +568,7 @@
   (defun step-moves (step operand)
     "how many lanes of OPERAND, a vector's, do not have the word that comes after their neighbour's in one of STEP's lists"
     (let ((starts (mapcar #'car (step-places step))))
-      (loop for (a b) on (cdr operand) count (and a b (or (/= b (+ a 1)) (member b starts))))))
+      (loop for (a b) on (cdr operand) count (and a b (or (/= b (1+ a)) (member b starts))))))
 
   (defun step-turned (step fit shape)
     "the STEP-MOVES of FIT's operands (STEP-FIT), of SHAPE, their free lanes filled"

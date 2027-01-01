@@ -45,7 +45,7 @@
       (let ((n 0))
         (declare (type (unsigned-byte 32) n))
         (loop while (and (< n 32) (zerop (logand v (ash #x80000000 (- n)))))
-              do (setq n (+ n 1)))
+              do (setq n (1+ n)))
         n)))
 
 ;;; ---- Helper macro to define both reg (rb) and imm (imm) forms ----

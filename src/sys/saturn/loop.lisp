@@ -81,7 +81,7 @@
       (let ((slept (sh-stop cpu)))
         (declare (type u8 slept))
         (saturn-sh2-step-one cpu)
-        (setq n (+ n 1))
+        (setq n (1+ n))
         ;; SLEEP (sh-stop = 1): skip only when already halted before the step so a delay-slot
         ;; SLEEP still checks any pending interrupt on the very next cycle.
         (when (and (= slept 1) (= (sh-stop cpu) 1) (= (sh-taken cpu) 0))
@@ -103,7 +103,7 @@
       (return-from saturn-sh2-run max))
     (when (or (<= max 1) (>= (sh-stop cpu) 2))
       (return-from saturn-sh2-run 1))
-    (return-from saturn-sh2-run (+ 1 (saturn-sh2-slice cpu (- max 1)))))
+    (return-from saturn-sh2-run (+ 1 (saturn-sh2-slice cpu (1- max)))))
   (saturn-sh2-slice cpu max))
 
 (defun saturn-step (cpi)

@@ -34,7 +34,7 @@
   (let ((n (ab-len bc)))
     (if (< n (air-bc-cap))
         (progn (setf (aref (ab-buf bc) n) b)
-               (setf (ab-len bc) (+ n 1)))
+               (setf (ab-len bc) (1+ n)))
         (setf (ab-overflow bc) 1)))
   nil)
 
@@ -61,7 +61,7 @@
   "Emit unsigned VAL as a WIDTH-bit variable-bit-rate integer."
   (declare (type air-bc bc) (type u64 val) (type u8 width))
   (let* ((v val)
-         (step (- width 1))
+         (step (1- width))
          (mask (- (ash 1 step) 1))
          (cont (ash 1 step)))
     (declare (type u64 v mask cont) (type u8 step))
@@ -93,13 +93,13 @@
 (defun ab-write-u16-le (buf pos val)
   (declare (type (simple-array (unsigned-byte 8) (262144)) buf) (type u32 pos) (type u16 val))
   (setf (aref buf pos) (ldb (byte 8 0) val)
-        (aref buf (+ pos 1)) (ldb (byte 8 8) val))
+        (aref buf (1+ pos)) (ldb (byte 8 8) val))
   nil)
 
 (defun ab-write-u32-le (buf pos val)
   (declare (type (simple-array (unsigned-byte 8) (262144)) buf) (type u32 pos) (type u32 val))
   (setf (aref buf pos) (ldb (byte 8 0) val)
-        (aref buf (+ pos 1)) (ldb (byte 8 8) val)
+        (aref buf (1+ pos)) (ldb (byte 8 8) val)
         (aref buf (+ pos 2)) (ldb (byte 8 16) val)
         (aref buf (+ pos 3)) (ldb (byte 8 24) val))
   nil)

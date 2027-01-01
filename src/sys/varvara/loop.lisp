@@ -67,10 +67,10 @@
         (let ((n (host-arg i +stage+ #xff00)))
           (when (<= n 0) (return))
           (dotimes (k n) (console-in (mem-read 8 (+ +stage+ k)) 2))
-          (let ((last (<= (host-arg (+ i 1) +stage+ #xff00) 0)))
+          (let ((last (<= (host-arg (1+ i) +stage+ #xff00) 0)))
             (console-in 10 (if last 4 3))
             (when last (return)))
-          (setq i (+ i 1))))))
+          (setq i (1+ i))))))
   nil)
 
 (defun console-frame ()
@@ -83,7 +83,7 @@
             (declare (type u64 k))
             (loop (when (or (>= k n) (= *busy* 1) (= *halted* 1)) (return))
                   (console-in (mem-read 8 (+ +stage+ k)) 1)
-                  (setq k (+ k 1)))
+                  (setq k (1+ k)))
             (setq *in-at* (+ *in-at* k))))
         (progn
           (setq *input-ended* 1)

@@ -163,7 +163,7 @@
     (loop while (< k len) do
       (when (= (mem-read 8 (wrap 32 (+ path k))) 47)
         (setq at (wrap 32 (+ path k 1))))
-      (setq k (wrap 32 (+ k 1))))
+      (setq k (wrap 32 (1+ k))))
     at))
 
 ;;; memory cards in two slots, whose files all games of a machine share, and save states: what a card holds is the
@@ -201,9 +201,9 @@
              (progn
                (setf (aref ,on p) 0)
                (if (= (aref ,has p) 0)
-                   (say 0 "card: the state was made with a card in slot " (udec (+ p 1)) ", this run has none")
+                   (say 0 "card: the state was made with a card in slot " (udec (1+ p)) ", this run has none")
                    (progn (setq ,wait 60)
-                          (say 0 "card: the card in slot " (udec (+ p 1)) " is not as it was when the state was "
+                          (say 0 "card: the card in slot " (udec (1+ p)) " is not as it was when the state was "
                                "made: it stays as it is now, and the game finds that it was changed")))
                1)))
        (defun ,step ()
@@ -246,7 +246,7 @@
     ;; memory, and a guest that watches it (src/sys/ps3/lv2/pgfault.lisp) would see an access that nobody made
     (loop while (and (< n max) (/= (logand (wrap 32 (+ ea n)) 7) 0)) do
       (when (= (mem-read 8 (wrap 32 (+ ea n))) 0) (return-from cstr-len n))
-      (setq n (wrap 32 (+ n 1))))
+      (setq n (wrap 32 (1+ n))))
     (loop while (>= (wrap 32 (- max n)) 8) do
       (let ((w (guest-word-read 64 (wrap 32 (+ ea n)))))
         (declare (type u64 w))
@@ -257,7 +257,7 @@
           (return))
         (setq n (wrap 32 (+ n 8)))))
     (loop while (and (< n max) (/= (mem-read 8 (wrap 32 (+ ea n))) 0)) do
-      (setq n (wrap 32 (+ n 1))))
+      (setq n (wrap 32 (1+ n))))
     n))
 
 (defun guest-zero (ea n)
@@ -271,9 +271,9 @@
           (declare (type u64 head))
           (loop while (> head 0) do
             (mem-write 8 p 0)
-            (setq p (wrap 64 (+ p 1))
-                  rem (wrap 64 (- rem 1))
-                  head (wrap 64 (- head 1))))))
+            (setq p (wrap 64 (1+ p))
+                  rem (wrap 64 (1- rem))
+                  head (wrap 64 (1- head))))))
       (loop while (>= rem 64) do
         (guest-word-write 64 p 0)
         (guest-word-write 64 (wrap 64 (+ p 8)) 0)
@@ -312,9 +312,9 @@
           rem (wrap 64 (- rem 8)))
     (guest-word-write 64 d (guest-word-read 64 s)))
   (loop while (> rem 0) do
-    (setq s (wrap 64 (- s 1))
-          d (wrap 64 (- d 1))
-          rem (wrap 64 (- rem 1)))
+    (setq s (wrap 64 (1- s))
+          d (wrap 64 (1- d))
+          rem (wrap 64 (1- rem)))
     (mem-write 8 d (mem-read 8 s)))
   nil)
 
@@ -347,9 +347,9 @@
               rem (wrap 64 (- rem 8))))
       (loop while (> rem 0) do
         (mem-write 8 d (mem-read 8 s))
-        (setq s (wrap 64 (+ s 1))
-              d (wrap 64 (+ d 1))
-              rem (wrap 64 (- rem 1))))
+        (setq s (wrap 64 (1+ s))
+              d (wrap 64 (1+ d))
+              rem (wrap 64 (1- rem))))
       nil)))
 
 ;; little-endian reads (ISO 9660 keeps both orders, other formats only LE fields)
@@ -395,7 +395,7 @@
       (unless (= (upcase8 (mem-read 8 (wrap 32 (+ a i))))
                  (upcase8 (mem-read 8 (wrap 32 (+ b i)))))
         (return-from bytes-equal-ci nil))
-      (setq i (wrap 32 (+ i 1))))
+      (setq i (wrap 32 (1+ i))))
     t))
 
 ;; T when the LEN-byte path at PATH ends with the SUFFIX-LEN bytes at SUFFIX-EA (ASCII case-insensitive)
@@ -433,10 +433,10 @@
 (defun civil-to-days (y m d epoch)
   "signed days from EPOCH (e.g. +CIVIL-EPOCH-1970+) to proleptic Gregorian date Y-M-D"
   (declare (type (signed-byte 64) y m d epoch))
-  (let* ((yy (if (<= m 2) (- y 1) y))
+  (let* ((yy (if (<= m 2) (1- y) y))
          (era (floor yy 400))
          (yoe (- yy (* era 400)))
-         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (- d 1)))
+         (doy (+ (floor (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) (1- d)))
          (doe (+ (* yoe 365) (floor yoe 4) (- (floor yoe 100)) doy)))
     (declare (type (signed-byte 64) yy era yoe doy doe))
     (- (+ (* era 146097) doe) epoch)))

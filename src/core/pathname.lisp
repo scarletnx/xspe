@@ -171,7 +171,7 @@
     (if (< n +pn-max-path+)
         (progn
           (setf (aref (pnb-data buf) n) b
-                (pnb-len buf) (wrap 32 (+ n 1)))
+                (pnb-len buf) (wrap 32 (1+ n)))
           t)
         (progn
           (setf (pnb-overflow buf) 1)
@@ -232,7 +232,7 @@
           (loop while (< i na) do
             (when (/= (aref da i) (aref db i))
               (return-from pn-buf-equal-p nil))
-            (setq i (wrap 32 (+ i 1))))
+            (setq i (wrap 32 (1+ i))))
           t))))
 
 (defun pn-buf-equal-ci-p (a b)
@@ -247,7 +247,7 @@
           (loop while (< i na) do
             (when (/= (pn-ascii-lower (aref da i)) (pn-ascii-lower (aref db i)))
               (return-from pn-buf-equal-ci-p nil))
-            (setq i (wrap 32 (+ i 1))))
+            (setq i (wrap 32 (1+ i))))
           t))))
 
 (defun pn-buf-write-console (buf)
@@ -257,7 +257,7 @@
     (declare (type u32 n i))
     (loop while (< i n) do
       (host-write-char (aref d i))
-      (setq i (wrap 32 (+ i 1)))))
+      (setq i (wrap 32 (1+ i)))))
   nil)
 
 ;;; ---- 3. Inline byte-slice macros (avoid ctil multi-array specialization blowup) ------------------
@@ -480,7 +480,7 @@
       (setf (aref (pn-seg-kind dst) i) (aref (pn-seg-kind src) i)
             (aref (pn-seg-off dst) i)  (aref (pn-seg-off src) i)
             (aref (pn-seg-len dst) i)  (aref (pn-seg-len src) i))
-      (setq i (wrap 32 (+ i 1)))))
+      (setq i (wrap 32 (1+ i)))))
   (%pn-copy-slice (pn-name-buf dst) 0 (pn-name-buf src) 0 (pn-name-len src))
   (%pn-copy-slice (pn-type-buf dst) 0 (pn-type-buf src) 0 (pn-type-len src))
   dst)
@@ -592,11 +592,11 @@
                 (aref (pn-seg-off p) cnt) used
                 (aref (pn-seg-len p) cnt) slen
                 (pn-dir-used p) (wrap 32 (+ used slen))
-                (pn-dir-count p) (wrap 32 (+ cnt 1))))
+                (pn-dir-count p) (wrap 32 (1+ cnt))))
         (setf (aref (pn-seg-kind p) cnt) kind
               (aref (pn-seg-off p) cnt) 0
               (aref (pn-seg-len p) cnt) 0
-              (pn-dir-count p) (wrap 32 (+ cnt 1))))
+              (pn-dir-count p) (wrap 32 (1+ cnt))))
     t))
 
 (defun pn-dir-push-seg (p buf kind)
@@ -717,11 +717,11 @@
     (cond
       ((and (= slen 1) (= (aref d off) 46))
        (%pn-dir-push-raw dst src-buf 0 0 +pn-seg-cur+))
-      ((and (= slen 2) (= (aref d off) 46) (= (aref d (wrap 32 (+ off 1))) 46))
+      ((and (= slen 2) (= (aref d off) 46) (= (aref d (wrap 32 (1+ off))) 46))
        (%pn-dir-push-raw dst src-buf 0 0 +pn-seg-up+))
       ((and (= slen 1) (= (aref d off) 42))
        (%pn-dir-push-raw dst src-buf 0 0 +pn-seg-wild+))
-      ((and (= slen 2) (= (aref d off) 42) (= (aref d (wrap 32 (+ off 1))) 42))
+      ((and (= slen 2) (= (aref d off) 42) (= (aref d (wrap 32 (1+ off))) 42))
        (%pn-dir-push-raw dst src-buf 0 0 +pn-seg-wild-inf+))
       (t
        (%pn-dir-push-raw dst src-buf off slen +pn-seg-normal+)))))
@@ -735,13 +735,13 @@
     (loop while (< i n) do
       (when (= (aref d i) 46)
         (setq dot i))
-      (setq i (wrap 32 (+ i 1))))
+      (setq i (wrap 32 (1+ i))))
     ;; Split on the last '.' only when it is neither leading (dotfiles like ".bashrc")
     ;; nor trailing (names like "foo."): preserves exact round-trip formatting.
-    (if (and (/= dot +pn-none+) (> dot pos) (< (wrap 32 (+ dot 1)) n))
+    (if (and (/= dot +pn-none+) (> dot pos) (< (wrap 32 (1+ dot)) n))
         (let ((nlen (wrap 32 (- dot pos)))
-              (toff (wrap 32 (+ dot 1)))
-              (tlen (wrap 32 (- n (wrap 32 (+ dot 1))))))
+              (toff (wrap 32 (1+ dot)))
+              (tlen (wrap 32 (- n (wrap 32 (1+ dot))))))
           (declare (type u32 nlen toff tlen))
           (if (and (= nlen 1) (= (aref d pos) 42))
               (setf (pn-name-kind dst) +pn-comp-wild+
@@ -800,7 +800,7 @@
       (let ((j 2))
         (declare (type u32 j))
         (loop while (and (< j n) (not (pn-sep-byte-p (aref d j) sep alt))) do
-          (setq j (wrap 32 (+ j 1))))
+          (setq j (wrap 32 (1+ j))))
         (let ((hlen (wrap 32 (- j 2))))
           (declare (type u32 hlen))
           (if (> hlen +pn-max-host+)
@@ -812,7 +812,7 @@
         (setf (pn-dir-kind dst) +pn-dir-absolute+)
         (setq pos j)
         (loop while (and (< pos n) (pn-sep-byte-p (aref d pos) sep alt)) do
-          (setq pos (wrap 32 (+ pos 1))))))
+          (setq pos (wrap 32 (1+ pos))))))
     ;; Optional single-letter drive prefix (e.g. C:\... or C:rel).
     (when (and (= pos 0)
                (logtest sflags +pns-flag-drive-root+)
@@ -830,22 +830,22 @@
                (pn-sep-byte-p (aref d pos) sep alt))
       (setf (pn-dir-kind dst) +pn-dir-absolute+)
       (loop while (and (< pos n) (pn-sep-byte-p (aref d pos) sep alt)) do
-        (setq pos (wrap 32 (+ pos 1)))))
+        (setq pos (wrap 32 (1+ pos)))))
     ;; Parse remaining directory segments and optional trailing file name/type.
     (loop while (< pos n) do
       (let ((j pos))
         (declare (type u32 j))
         (loop while (and (< j n) (not (pn-sep-byte-p (aref d j) sep alt))) do
-          (setq j (wrap 32 (+ j 1))))
+          (setq j (wrap 32 (1+ j))))
         (if (< j n)
             (progn
               (when (= (pn-dir-kind dst) +pn-dir-none+)
                 (setf (pn-dir-kind dst) +pn-dir-relative+))
               (when (> j pos)
                 (%pn-parse-dir-seg dst src-buf pos (wrap 32 (- j pos))))
-              (setq pos (wrap 32 (+ j 1)))
+              (setq pos (wrap 32 (1+ j)))
               (loop while (and (< pos n) (pn-sep-byte-p (aref d pos) sep alt)) do
-                (setq pos (wrap 32 (+ pos 1)))))
+                (setq pos (wrap 32 (1+ pos)))))
             (let ((flen (wrap 32 (- n pos))))
               (declare (type u32 flen))
               (cond
@@ -853,11 +853,11 @@
                  (when (= (pn-dir-kind dst) +pn-dir-none+)
                    (setf (pn-dir-kind dst) +pn-dir-relative+))
                  (%pn-dir-push-raw dst src-buf 0 0 +pn-seg-cur+))
-                ((and (= flen 2) (= (aref d pos) 46) (= (aref d (wrap 32 (+ pos 1))) 46))
+                ((and (= flen 2) (= (aref d pos) 46) (= (aref d (wrap 32 (1+ pos))) 46))
                  (when (= (pn-dir-kind dst) +pn-dir-none+)
                    (setf (pn-dir-kind dst) +pn-dir-relative+))
                  (%pn-dir-push-raw dst src-buf 0 0 +pn-seg-up+))
-                ((and (= flen 2) (= (aref d pos) 42) (= (aref d (wrap 32 (+ pos 1))) 42))
+                ((and (= flen 2) (= (aref d pos) 42) (= (aref d (wrap 32 (1+ pos))) 42))
                  (when (= (pn-dir-kind dst) +pn-dir-none+)
                    (setf (pn-dir-kind dst) +pn-dir-relative+))
                  (%pn-dir-push-raw dst src-buf 0 0 +pn-seg-wild-inf+))
@@ -941,7 +941,7 @@
       (loop while (< i nc) do
         (unless (%pn-seg-eq-p a i b i fold)
           (return-from pn-equal-p nil))
-        (setq i (wrap 32 (+ i 1)))))
+        (setq i (wrap 32 (1+ i)))))
     t))
 
 (defun pn-pathname-host (out p)
@@ -1040,7 +1040,7 @@
                                              (aref (pn-seg-off p) i)
                                              (aref (pn-seg-len p) i))))
           (return-from %pn-dir-wild-p t)))
-      (setq i (wrap 32 (+ i 1))))
+      (setq i (wrap 32 (1+ i))))
     nil))
 
 (defun pn-wild-p (p &optional (field-key +pn-field-all+))
@@ -1103,7 +1103,7 @@
       (loop while (< i nc) do
         (%pn-append-seg out p i)
         (pn-buf-push out sep)
-        (setq i (wrap 32 (+ i 1))))))
+        (setq i (wrap 32 (1+ i))))))
   nil)
 
 (defun %pn-append-file (out p)
@@ -1204,7 +1204,7 @@
             (unless (%pn-seg-eq-p p i defaults i fold)
               (setq match nil)
               (return))
-            (setq i (wrap 32 (+ i 1))))
+            (setq i (wrap 32 (1+ i))))
           (when match
             (if (= pc dc)
                 (setq dir-eq t)
@@ -1218,7 +1218,7 @@
            (loop while (< i pc) do
              (%pn-append-seg out p i)
              (pn-buf-push out sep)
-             (setq i (wrap 32 (+ i 1))))))
+             (setq i (wrap 32 (1+ i))))))
         (t
          (%pn-append-directory out p)))
       (let ((same-file (and (%pn-name-eq-p p defaults fold)
@@ -1278,8 +1278,8 @@
                    (setq out-used (wrap 32 (+ out-used sl))))
                  (setf (aref tmp-off out-cnt) 0
                        (aref tmp-len out-cnt) 0))
-             (setq out-cnt (wrap 32 (+ out-cnt 1))))
-           (setq i (wrap 32 (+ i 1))))))
+             (setq out-cnt (wrap 32 (1+ out-cnt))))
+           (setq i (wrap 32 (1+ i))))))
       ((= pdk +pn-dir-none+)
        (when same-vol
          (setq out-dk ddk)
@@ -1298,8 +1298,8 @@
                      (setq out-used (wrap 32 (+ out-used sl))))
                    (setf (aref tmp-off out-cnt) 0
                          (aref tmp-len out-cnt) 0))
-               (setq out-cnt (wrap 32 (+ out-cnt 1))))
-             (setq i (wrap 32 (+ i 1)))))))
+               (setq out-cnt (wrap 32 (1+ out-cnt))))
+             (setq i (wrap 32 (1+ i)))))))
       (t
        ;; Relative directory in PATH: append onto DEFAULTS's directory when on same volume.
        (if (and same-vol (/= ddk +pn-dir-none+))
@@ -1320,8 +1320,8 @@
                          (setq out-used (wrap 32 (+ out-used sl))))
                        (setf (aref tmp-off out-cnt) 0
                              (aref tmp-len out-cnt) 0))
-                   (setq out-cnt (wrap 32 (+ out-cnt 1))))
-                 (setq i (wrap 32 (+ i 1))))))
+                   (setq out-cnt (wrap 32 (1+ out-cnt))))
+                 (setq i (wrap 32 (1+ i))))))
            (setq out-dk +pn-dir-relative+))
        (let ((pc (pn-dir-count path)) (i 0))
          (declare (type u32 pc i))
@@ -1344,8 +1344,8 @@
                  (setf (aref tmp-kind out-cnt) sk
                        (aref tmp-off out-cnt) 0
                        (aref tmp-len out-cnt) 0))
-             (setq out-cnt (wrap 32 (+ out-cnt 1))))
-           (setq i (wrap 32 (+ i 1)))))))
+             (setq out-cnt (wrap 32 (1+ out-cnt))))
+           (setq i (wrap 32 (1+ i)))))))
     ;; Commit syntax, host, device, name, type, and staged directory into DST.
     (let* ((use-path-host (/= (pn-host-kind path) +pn-comp-none+))
            (use-path-dev  (/= (pn-dev-kind path) +pn-comp-none+))
@@ -1409,7 +1409,7 @@
           (setf (aref (pn-seg-kind dst) i) (aref tmp-kind i)
                 (aref (pn-seg-off dst) i)  (aref tmp-off i)
                 (aref (pn-seg-len dst) i)  (aref tmp-len i))
-          (setq i (wrap 32 (+ i 1)))))
+          (setq i (wrap 32 (1+ i)))))
       (if (/= ovf 0)
           (progn
             (setf (pn-flags dst) (logior drv-bit +pn-flag-overflow+))
@@ -1441,14 +1441,14 @@
            (setq flen 1)))
         (when (or (= tk +pn-comp-lit+) (= tk +pn-comp-wild+))
           (setf (aref fbuf flen) 46)
-          (setq flen (wrap 32 (+ flen 1)))
+          (setq flen (wrap 32 (1+ flen)))
           (if (= tk +pn-comp-lit+)
               (progn
                 (%pn-copy-slice fbuf flen (pn-type-buf dst) 0 (pn-type-len dst))
                 (setq flen (wrap 32 (+ flen (pn-type-len dst)))))
               (progn
                 (setf (aref fbuf flen) 42)
-                (setq flen (wrap 32 (+ flen 1))))))
+                (setq flen (wrap 32 (1+ flen))))))
         (when (> flen 0)
           (when (= (pn-dir-kind dst) +pn-dir-none+)
             (setf (pn-dir-kind dst) +pn-dir-relative+))
@@ -1472,11 +1472,11 @@
                             (aref (pn-seg-off dst) cnt) used
                             (aref (pn-seg-len dst) cnt) flen
                             (pn-dir-used dst) (wrap 32 (+ used flen))
-                            (pn-dir-count dst) (wrap 32 (+ cnt 1)))))
+                            (pn-dir-count dst) (wrap 32 (1+ cnt)))))
                 (setf (aref (pn-seg-kind dst) cnt) sk
                       (aref (pn-seg-off dst) cnt) 0
                       (aref (pn-seg-len dst) cnt) 0
-                      (pn-dir-count dst) (wrap 32 (+ cnt 1))
+                      (pn-dir-count dst) (wrap 32 (1+ cnt))
                       (pn-flags dst) (logand (pn-flags dst)
                                              (logxor #xFFFFFFFF +pn-flag-normalized+)))))))))
   (setf (pn-name-kind dst) +pn-comp-none+
@@ -1511,20 +1511,20 @@
           ((= sk +pn-seg-cur+) nil)
           ((= sk +pn-seg-up+)
            (cond
-             ((and (> top 0) (= (aref st-kind (wrap 32 (- top 1))) +pn-seg-normal+))
-              (setq top (wrap 32 (- top 1))))
+             ((and (> top 0) (= (aref st-kind (wrap 32 (1- top))) +pn-seg-normal+))
+              (setq top (wrap 32 (1- top))))
              ((and (= top 0) (= dk +pn-dir-absolute+))
               ;; Absolute root clamps '..' so normalization never escapes above root.
               nil)
              (t
               (setf (aref st-kind top) +pn-seg-up+
                     (aref st-src top) i)
-              (setq top (wrap 32 (+ top 1))))))
+              (setq top (wrap 32 (1+ top))))))
           (t
            (setf (aref st-kind top) sk
                  (aref st-src top) i)
-           (setq top (wrap 32 (+ top 1))))))
-      (setq i (wrap 32 (+ i 1))))
+           (setq top (wrap 32 (1+ top))))))
+      (setq i (wrap 32 (1+ i))))
     ;; Compact kept directory bytes into local stack buffer before writing DST.
     (let ((used 0) (k 0))
       (declare (type u32 used k))
@@ -1541,7 +1541,7 @@
                 (setq used (wrap 32 (+ used sl))))
               (setf (aref tmp-off k) 0
                     (aref tmp-len k) 0)))
-        (setq k (wrap 32 (+ k 1))))
+        (setq k (wrap 32 (1+ k))))
       (pn-copy dst src)
       (setf (pn-dir-count dst) top
             (pn-dir-used dst) used)
@@ -1557,7 +1557,7 @@
           (setf (aref (pn-seg-kind dst) m) (aref st-kind m)
                 (aref (pn-seg-off dst) m)  (aref tmp-off m)
                 (aref (pn-seg-len dst) m)  (aref tmp-len m))
-          (setq m (wrap 32 (+ m 1)))))
+          (setq m (wrap 32 (1+ m)))))
       (setf (pn-flags dst) (logior (pn-flags dst) +pn-flag-normalized+))
       t)))
 
@@ -1578,7 +1578,7 @@
                                                (aref (pn-seg-off p) i)
                                                (aref (pn-seg-len p) i)))
           (return-from %pn-has-traversal-p t)))
-      (setq i (wrap 32 (+ i 1)))))
+      (setq i (wrap 32 (1+ i)))))
   ;; Assemble combined name[.type] so a '..' split across name and type (e.g. "sub\..\secret"
   ;; parsed as name="sub\." and type="\secret") cannot evade traversal detection.
   (let ((fbuf (make-array 321 :element-type 'u8 :initial-element 0))
@@ -1589,7 +1589,7 @@
       (setq flen (pn-name-len p)))
     (when (= (pn-type-kind p) +pn-comp-lit+)
       (setf (aref fbuf flen) 46)
-      (setq flen (wrap 32 (+ flen 1)))
+      (setq flen (wrap 32 (1+ flen)))
       (%pn-copy-slice fbuf flen (pn-type-buf p) 0 (pn-type-len p))
       (setq flen (wrap 32 (+ flen (pn-type-len p)))))
     (when (and (> flen 0) (%pn-slice-has-sep-dotdot-p fbuf 0 flen))
@@ -1617,7 +1617,7 @@
                                         (aref (pn-seg-len p) i)
                                         sep alt))
           (return-from %pn-has-raw-sep-p t))
-        (setq i (wrap 32 (+ i 1)))))
+        (setq i (wrap 32 (1+ i)))))
     (when (and (= (pn-name-kind p) +pn-comp-lit+)
                (%pn-slice-has-sep-p (pn-name-buf p) 0 (pn-name-len p) sep alt))
       (return-from %pn-has-raw-sep-p t))
@@ -1663,21 +1663,21 @@
         (loop while (< i rn) do
           (when (= (aref (pn-seg-kind root) i) +pn-seg-normal+)
             (setf (aref r-segs rk) i)
-            (setq rk (wrap 32 (+ rk 1))))
-          (setq i (wrap 32 (+ i 1)))))
+            (setq rk (wrap 32 (1+ rk))))
+          (setq i (wrap 32 (1+ i)))))
       (let ((pn (pn-dir-count path)) (i 0))
         (declare (type u32 pn i))
         (loop while (< i pn) do
           (when (= (aref (pn-seg-kind path) i) +pn-seg-normal+)
             (setf (aref p-segs pk) i)
-            (setq pk (wrap 32 (+ pk 1))))
-          (setq i (wrap 32 (+ i 1)))))
+            (setq pk (wrap 32 (1+ pk))))
+          (setq i (wrap 32 (1+ i)))))
       (when (= (pn-name-kind root) +pn-comp-lit+)
         (%pn-copy-slice r-file 0 (pn-name-buf root) 0 (pn-name-len root))
         (setq rflen (pn-name-len root)))
       (when (= (pn-type-kind root) +pn-comp-lit+)
         (setf (aref r-file rflen) 46)
-        (setq rflen (wrap 32 (+ rflen 1)))
+        (setq rflen (wrap 32 (1+ rflen)))
         (%pn-copy-slice r-file rflen (pn-type-buf root) 0 (pn-type-len root))
         (setq rflen (wrap 32 (+ rflen (pn-type-len root)))))
       (when (= (pn-name-kind path) +pn-comp-lit+)
@@ -1685,7 +1685,7 @@
         (setq pflen (pn-name-len path)))
       (when (= (pn-type-kind path) +pn-comp-lit+)
         (setf (aref p-file pflen) 46)
-        (setq pflen (wrap 32 (+ pflen 1)))
+        (setq pflen (wrap 32 (1+ pflen)))
         (%pn-copy-slice p-file pflen (pn-type-buf path) 0 (pn-type-len path))
         (setq pflen (wrap 32 (+ pflen (pn-type-len path)))))
       (let ((r-tot (wrap 32 (+ rk (if (> rflen 0) 1 0))))
@@ -1715,7 +1715,7 @@
                             (%pn-slice-eq-p r-file 0 rflen p-file 0 pflen fold)))))
             (unless ok
               (return-from pn-confined-p nil)))
-          (setq i (wrap 32 (+ i 1))))
+          (setq i (wrap 32 (1+ i))))
         t))))
 
 (defun pn-resolve-under (dst root-dir candidate)
@@ -1766,14 +1766,14 @@
             (setf (aref r-off rk) r-used
                   (aref r-len rk) sl)
             (setq r-used (wrap 32 (+ r-used sl)))
-            (setq rk (wrap 32 (+ rk 1)))))
-        (setq i (wrap 32 (+ i 1)))))
+            (setq rk (wrap 32 (1+ rk)))))
+        (setq i (wrap 32 (1+ i)))))
     (when (= (pn-name-kind root-dir) +pn-comp-lit+)
       (%pn-copy-slice r-file 0 (pn-name-buf root-dir) 0 (pn-name-len root-dir))
       (setq rflen (pn-name-len root-dir)))
     (when (= (pn-type-kind root-dir) +pn-comp-lit+)
       (setf (aref r-file rflen) 46)
-      (setq rflen (wrap 32 (+ rflen 1)))
+      (setq rflen (wrap 32 (1+ rflen)))
       (%pn-copy-slice r-file rflen (pn-type-buf root-dir) 0 (pn-type-len root-dir))
       (setq rflen (wrap 32 (+ rflen (pn-type-len root-dir)))))
     (unless (pn-merge dst candidate root-dir)
@@ -1805,14 +1805,14 @@
         (loop while (< i pn) do
           (when (= (aref (pn-seg-kind dst) i) +pn-seg-normal+)
             (setf (aref p-segs pk) i)
-            (setq pk (wrap 32 (+ pk 1))))
-          (setq i (wrap 32 (+ i 1)))))
+            (setq pk (wrap 32 (1+ pk))))
+          (setq i (wrap 32 (1+ i)))))
       (when (= (pn-name-kind dst) +pn-comp-lit+)
         (%pn-copy-slice p-file 0 (pn-name-buf dst) 0 (pn-name-len dst))
         (setq pflen (pn-name-len dst)))
       (when (= (pn-type-kind dst) +pn-comp-lit+)
         (setf (aref p-file pflen) 46)
-        (setq pflen (wrap 32 (+ pflen 1)))
+        (setq pflen (wrap 32 (1+ pflen)))
         (%pn-copy-slice p-file pflen (pn-type-buf dst) 0 (pn-type-len dst))
         (setq pflen (wrap 32 (+ pflen (pn-type-len dst)))))
       (let ((r-tot (wrap 32 (+ rk (if (> rflen 0) 1 0))))
@@ -1842,7 +1842,7 @@
             (unless ok
               (pn-clear dst)
               (return-from pn-resolve-under nil)))
-          (setq i (wrap 32 (+ i 1))))
+          (setq i (wrap 32 (1+ i))))
         t))))
 
 ;;; ---- 13. Eval-time Common Lisp string adapters (not lowered into runtime C99) --------------------

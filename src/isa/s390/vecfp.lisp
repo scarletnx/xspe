@@ -144,7 +144,7 @@
              (let* ((w (bfp-compare fmt (ael) (bel) (bit-at m6 2))) (o (wrap 2 w)))
                (declare (type (unsigned-byte 256) w) (type (unsigned-byte 2) o))
                (if ,test
-                   (progn (setq hits (wrap 3 (+ hits 1)))
+                   (progn (setq hits (wrap 3 (1+ hits)))
                           (bfp-word (bfp-by fmt #xFFFFFFFF #xFFFFFFFFFFFFFFFF (ones 128)) (bfp-flags w)))
                    (bfp-word 0 (bfp-flags w))))
            (when (= m5 1) (set-cc (cond ((= hits n) 0) ((= hits 0) 3) (t 1)))))))))
@@ -209,12 +209,12 @@
   (fp-form-1 (m6 7 (2 3))
     (let ((count (if (= n 1) 1 (ash n -1))))
       (declare (type (unsigned-byte 3) count))
-      (bfp-each (i count) (:vix (* 2 i) :fmt (+ fmt 1)) (bfp-lengthen fmt (bfp-get a fmt (* 2 i)))))))
+      (bfp-each (i count) (:vix (* 2 i) :fmt (1+ fmt)) (bfp-lengthen fmt (bfp-get a fmt (* 2 i)))))))
 (def-vector vled "Vector FP Load Rounded"
   (fp-form-1 (m6 3 (3 4))
     (let ((rm (m-mode m5)))
       (declare (type (unsigned-byte 3) rm))
-      (bfp-each (i n) (:to (* 2 i) :fmt (- fmt 1)) (without-inexact (bfp-shorten fmt rm (ael)))))))
+      (bfp-each (i n) (:to (* 2 i) :fmt (1- fmt)) (without-inexact (bfp-shorten fmt rm (ael)))))))
 
 ;;; ---- Sign, class, minimum and maximum ------------------------------------------------------------
 
@@ -242,7 +242,7 @@
       (declare (type (unsigned-byte 3) hits))
       (bfp-each (i n) ()
           (if (= (bit-at u12 (- 11 (bfp-class fmt (ael)))) 1)
-              (progn (setq hits (wrap 3 (+ hits 1))) (bfp-word (bfp-by fmt #xFFFFFFFF #xFFFFFFFFFFFFFFFF (ones 128)) 0))
+              (progn (setq hits (wrap 3 (1+ hits))) (bfp-word (bfp-by fmt #xFFFFFFFF #xFFFFFFFFFFFFFFFF (ones 128)) 0))
               0)
         (set-cc (cond ((= hits n) 0) ((= hits 0) 3) (t 1)))))))
 

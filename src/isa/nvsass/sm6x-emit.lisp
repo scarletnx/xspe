@@ -369,7 +369,7 @@
 (defun sass-patch-scope (idx close-idx bar)
   "The scope opened at IDX closes at CLOSE-IDX: its lanes go on after that instruction."
   (declare (type u32 idx close-idx bar) (ignore bar))
-  (setf (aref *sass-code-lo* idx) (sm6x-w ssy :target (sass-rel24 idx (+ close-idx 1))))
+  (setf (aref *sass-code-lo* idx) (sm6x-w ssy :target (sass-rel24 idx (1+ close-idx))))
   0)
 
 (defun sass-patch-branch (idx target-idx pp pp-not)
@@ -405,7 +405,7 @@ The lanes that are done leave by a SYNC of their own, so a turn pushes no diverg
          (slot (logand (ash idx -1) 3))
          (insn (wrap 32 (- (+ first slot) 1)))
          (q (cond ((= slot 0)
-                   (logior (the u64 (sass-ctrl-of first)) (ash (the u64 (sass-ctrl-of (+ first 1))) 21)
+                   (logior (the u64 (sass-ctrl-of first)) (ash (the u64 (sass-ctrl-of (1+ first))) 21)
                            (ash (the u64 (sass-ctrl-of (+ first 2))) 42)))
                   ((< insn *sass-pc*) (aref *sass-code-lo* insn))
                   (t +sm6x-nop+))))

@@ -110,26 +110,26 @@
   (declare (type u32 a))
   (if (= (logand a 1) 0)
       (mem-read 16 (+ +dmem+ (logand a #xFFF)))
-      (logior (ash (dmem8 a) 8) (dmem8 (+ a 1)))))
+      (logior (ash (dmem8 a) 8) (dmem8 (1+ a)))))
 
 (defun %set-dmem16 (a x)
   (declare (type u32 a x))
   (if (= (logand a 1) 0)
       (mem-write 16 (+ +dmem+ (logand a #xFFF)) (logand x #xFFFF))
-      (progn (set-dmem8 a (ash x -8)) (set-dmem8 (+ a 1) x)))
+      (progn (set-dmem8 a (ash x -8)) (set-dmem8 (1+ a) x)))
   nil)
 
 (defun %dmem32 (a)
   (declare (type u32 a))
   (if (= (logand a 3) 0)
       (mem-read 32 (+ +dmem+ (logand a #xFFF)))
-      (logior (ash (dmem8 a) 24) (ash (dmem8 (+ a 1)) 16) (ash (dmem8 (+ a 2)) 8) (dmem8 (+ a 3)))))
+      (logior (ash (dmem8 a) 24) (ash (dmem8 (1+ a)) 16) (ash (dmem8 (+ a 2)) 8) (dmem8 (+ a 3)))))
 
 (defun %set-dmem32 (a x)
   (declare (type u32 a x))
   (if (= (logand a 3) 0)
       (mem-write 32 (+ +dmem+ (logand a #xFFF)) x)
-      (progn (set-dmem8 a (ash x -24)) (set-dmem8 (+ a 1) (ash x -16))
+      (progn (set-dmem8 a (ash x -24)) (set-dmem8 (1+ a) (ash x -16))
              (set-dmem8 (+ a 2) (ash x -8)) (set-dmem8 (+ a 3) x)))
   nil)
 
@@ -389,12 +389,12 @@
   `(let ((v ,x))
      (declare (type u32 v))
      (set-vbyte ,(vreg vs) ,e (ldb (byte 8 8) v))
-     ,@(unless (= e 15) `((set-vbyte ,(vreg vs) ,(+ e 1) (ldb (byte 8 0) v))))
+     ,@(unless (= e 15) `((set-vbyte ,(vreg vs) ,(1+ e) (ldb (byte 8 0) v))))
      nil))
 
 ;; MFC2: the signed 16 bits at byte E of vs
 (defmacro mfc2 ((vs e))
-  `(sext 16 (logior (ash (vbyte ,(vreg vs) ,e) 8) (vbyte ,(vreg vs) ,(+ e 1)))))
+  `(sext 16 (logior (ash (vbyte ,(vreg vs) ,e) 8) (vbyte ,(vreg vs) ,(1+ e)))))
 
 ;;; ---- loads and stores (rspvu.lisp's LWC2 and SWC2) ------------------------------------------
 

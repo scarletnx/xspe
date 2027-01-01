@@ -73,7 +73,7 @@
 (defpf-at texcoord (c 3) 76 none "its coordinates at the pixel"
   (let ((at (cond ((= c 0) 12) ((= c 1) 14) (t 22))))
     (declare (type u32 at))
-    (set-registers (s (pf-interp va at)) (tt (pf-interp va (+ at 1))))))
+    (set-registers (s (pf-interp va at)) (tt (pf-interp va (1+ at))))))
 (defpf tex-kind 79 word "unit 0's kind: 3 projects by q; 5 is off; 1, 2 and 4 are not described"
   (let* ((kind (ldb (byte 3 28) v)) (q (pf-interp va 16)))
     (declare (type u32 kind q))
@@ -93,7 +93,7 @@
   "texel coordinate V in SIZE by wrap MODE [SCARLETNX] (raster.c wrap)"
   `(let ((m ,mode) (v ,v) (size ,size))
      (declare (type u32 m) (type s32 v size))
-     (cond ((or (= m 0) (= m 4)) (if (and (= m 4) (< v 0)) (mod v size) (max 0 (min v (- size 1)))))
+     (cond ((or (= m 0) (= m 4)) (if (and (= m 4) (< v 0)) (mod v size) (max 0 (min v (1- size)))))
            ((= m 1) v)
            ((= m 3) (let ((c (mod v (* 2 size)))) (declare (type s32 c)) (if (>= c size) (- (* 2 size) 1 c) c)))
            (t (mod v size)))))
@@ -137,14 +137,14 @@
   "colour modifier M on the source colour C: its three channels; the unassigned ones 0 [SCARLETNX] (raster.c color_modifier)"
   `(let* ((m ,m) (c ,c) (k (ash m -2))
           (pick (cond ((= k 0) (if (< m 2) (logand c #xFFFFFF) (* #x10101 (pf-byte c 3))))
-                      (t (* #x10101 (pf-byte c (- k 1))))))
+                      (t (* #x10101 (pf-byte c (1- k))))))
           (none (or (= m 6) (= m 7) (= m 10) (= m 11) (= m 14) (= m 15))))
      (declare (type u32 m c k pick))
      (if none 0 (if (= (logand m 1) 1) (logxor pick #xFFFFFF) pick))))
 (defmacro pf-alpha-mod (m c)
   "alpha modifier M: alpha, red, green, blue, each also as 255 less it [SCARLETNX] (raster.c alpha_modifier)"
   `(let* ((m ,m) (c ,c) (k (ash m -1))
-          (x (if (= k 0) (pf-byte c 3) (pf-byte c (- k 1)))))
+          (x (if (= k 0) (pf-byte c 3) (pf-byte c (1- k)))))
      (declare (type u32 m c k x))
      (if (= (logand m 1) 1) (- 255 x) x)))
 
@@ -271,7 +271,7 @@
 (defpf stencil-op 114 none "the stencil that the action leaves, through the write mask [SCARLETNX] (raster.c stencil_action)"
   (let* ((old (ldb (byte 8 24) (reg zword))) (ref (reg ref)) (a (reg action)) (mask (reg smask))
          (n (cond ((= a 0) old) ((= a 1) 0) ((= a 2) ref) ((= a 3) (+ (min old 254) 1)) ((= a 4) (- (max old 1) 1)) ((= a 5) (logxor old #xFF))
-                  ((= a 6) (ldb (byte 8 0) (+ old 1))) (t (ldb (byte 8 0) (- (+ old 256) 1))))))
+                  ((= a 6) (ldb (byte 8 0) (1+ old))) (t (ldb (byte 8 0) (- (+ old 256) 1))))))
     (declare (type u32 old ref a mask n))
     (set-registers (sbyte (logior (logand n mask) (logand old (logxor mask #xFF)))))))
 

@@ -57,7 +57,7 @@
 (defun machine-peek (address)
   "four bytes from ADDRESS in the CPU's space, the lowest first: --peek 0x400 gives $400-$4FF"
   (declare (type u32 address))
-  (logior (nes-peek8 (logand address #xFFFF)) (ash (nes-peek8 (logand (+ address 1) #xFFFF)) 8)
+  (logior (nes-peek8 (logand address #xFFFF)) (ash (nes-peek8 (logand (1+ address) #xFFFF)) 8)
           (ash (nes-peek8 (logand (+ address 2) #xFFFF)) 16) (ash (nes-peek8 (logand (+ address 3) #xFFFF)) 24)))
 
 (defun machine-boot ()

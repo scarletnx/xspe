@@ -95,12 +95,12 @@
       (setq first (+ first (devfield memctl com-delay floating)) seq (+ seq (devfield memctl com-delay floating))))
     (when (= (devfield memctl delay pre-strobe dev) 1)    ; COM3
       (setq least (devfield memctl com-delay strobe)))
-    (when (< first 6) (setq first (+ first 1)))
+    (when (< first 6) (setq first (1+ first)))
     (setq first (+ first at 2) seq (+ seq at 2))
     (when (< first (+ least 6)) (setq first (+ least 6)))
     (when (< seq (+ least 2)) (setq seq (+ least 2)))
     (+ first (* seq (- (cond ((= (devfield memctl delay bits-32 dev) 1) 1)
-                             ((= (devfield memctl delay bits-16 dev) 1) (ash (+ bytes 1) -1))
+                             ((= (devfield memctl delay bits-16 dev) 1) (ash (1+ bytes) -1))
                              (t bytes))
                        1)))))
 
@@ -139,7 +139,7 @@
         (let ((n (r3k-icache-fetch *itag* p (if (= (bit-field *cache-ctl* 8 2) 0) 1 0))))
           (declare (type u32 n))
           (wrap 32 (+ 1 (* n (if (< p #x800000) 1 word)))))
-        (if (or (< p #x800000) (and (>= p #x1F801000) (< p #x1F803000))) (wrap 32 (+ 1 word)) word))))
+        (if (or (< p #x800000) (and (>= p #x1F801000) (< p #x1F803000))) (wrap 32 (1+ word)) word))))
 
 (defun fetch-run-cycles (a p n)
   "the cycles each of the N instructions from virtual A, physical P in RAM, costs to fetch and run when that is
@@ -202,7 +202,7 @@
                (declare (type u32 refill))
                (setf (aref *itag* idx) (logior line (logand #xF (ash #xF w))))
                (setq total (+ total refill) clean 0
-                     last-f (if (= k 1) (+ 1 refill) 1)))))
+                     last-f (if (= k 1) (1+ refill) 1)))))
           (setq q (wrap 32 (+ q (* 4 k))) left (- left k)))))))
 
 (defun bus-error ()

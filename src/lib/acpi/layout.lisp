@@ -129,7 +129,7 @@
   "the 12-byte GAS at EA as (gas SPACE WIDTH OFFSET ACCESS ADDRESS)"
   (declare (type u32 ea))
   (host-write-string "(gas ") (put-space (mem-read 8 ea))
-  (host-write-char 32) (host-write-dec (mem-read 8 (+ ea 1)))
+  (host-write-char 32) (host-write-dec (mem-read 8 (1+ ea)))
   (host-write-char 32) (host-write-dec (mem-read 8 (+ ea 2)))
   (host-write-char 32) (host-write-dec (mem-read 8 (+ ea 3)))
   (host-write-char 32) (put-hex (le-read (+ ea 4) 8))

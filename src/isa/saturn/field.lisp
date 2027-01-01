@@ -97,7 +97,7 @@
   (let ((r x))
     (declare (type (unsigned-byte 64) r))
     (dotimes (k ln)
-      (setq r (set-nib r (+ st k) (wrap 4 (- (- base 1) (nib x (+ st k)))))))
+      (setq r (set-nib r (+ st k) (wrap 4 (- (1- base) (nib x (+ st k)))))))
     (with-saturn (set-reg carry 0))
     r))
 

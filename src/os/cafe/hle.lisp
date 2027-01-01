@@ -388,8 +388,8 @@
         (declare (type u8 b))
         (when (or (= b 0) (>= n 128)) (return h))
         (setq h (wrap 32 (* (logxor h b) #x01000193))
-              p (wrap 32 (+ p 1))
-              n (+ n 1))))))
+              p (wrap 32 (1+ p))
+              n (1+ n))))))
 
 (defun cafe-register-unknown-import (name-backing-addr)
   "Assign a deduplicated thunk slot (>= +cafe-unk-base+) and save the symbol name for first-call logging."
@@ -411,11 +411,11 @@
               (declare (type u8 b))
               (when (= b 0) (return))
               (setf (aref *cafe-unk-names* (+ off len)) b)
-              (setq len (+ len 1))))
+              (setq len (1+ len))))
           (setf (aref *cafe-unk-hashes* slot) h
                 (aref *cafe-unk-lens* slot) len
                 (aref *cafe-unk-seen* slot) 0
-                *cafe-unk-count* (+ slot 1))
+                *cafe-unk-count* (1+ slot))
           (cafe-install-thunk id)
           (cafe-thunk-addr id)))))
 
@@ -451,19 +451,19 @@
     (declare (type u32 head tail sz) (type (signed-byte 32) sa))
     (if (< sa 0)
         (let* ((mag (wrap 32 (- 0 sa)))
-               (al (if (and (> mag 0) (= (logand mag (- mag 1)) 0)) mag 4)))
+               (al (if (and (> mag 0) (= (logand mag (1- mag)) 0)) mag 4)))
           (declare (type u32 mag al))
           (if (or (< tail head) (< (- tail head) sz))
               0
-              (let ((p (logand (wrap 32 (- tail sz)) (lognot (- al 1)))))
+              (let ((p (logand (wrap 32 (- tail sz)) (lognot (1- al)))))
                 (declare (type u32 p))
                 (if (< p head)
                     0
                     (progn
                       (cafe-hw-write32 (wrap 32 (+ heap 16)) p)
                       p)))))
-        (let* ((al (if (and (> sa 0) (= (logand sa (- sa 1)) 0)) (wrap 32 sa) 4))
-               (p64 (logand (+ (the u64 head) (- al 1)) (lognot (the u64 (- al 1)))))
+        (let* ((al (if (and (> sa 0) (= (logand sa (1- sa)) 0)) (wrap 32 sa) 4))
+               (p64 (logand (+ (the u64 head) (1- al)) (lognot (the u64 (1- al)))))
                (end64 (+ p64 sz)))
           (declare (type u32 al) (type u64 p64 end64))
           (if (> end64 (the u64 tail))
@@ -500,8 +500,8 @@
          (tail (cafe-hw-read32 (wrap 32 (+ heap 16))))
          (sa (sext 32 align-u32))
          (mag (if (< sa 0) (wrap 32 (- 0 sa)) (wrap 32 sa)))
-         (al (if (and (> mag 0) (= (logand mag (- mag 1)) 0)) mag 4))
-         (p64 (logand (+ (the u64 head) (- al 1)) (lognot (the u64 (- al 1))))))
+         (al (if (and (> mag 0) (= (logand mag (1- mag)) 0)) mag 4))
+         (p64 (logand (+ (the u64 head) (1- al)) (lognot (the u64 (1- al))))))
     (declare (type u32 head tail mag al) (type (signed-byte 32) sa) (type u64 p64))
     (if (>= p64 (the u64 tail)) 0 (wrap 32 (- (the u64 tail) p64)))))
 
@@ -530,7 +530,7 @@
     (when (and (>= size 8)
                (< (+ (the u64 dst) (the u64 size)) #x100000000)
                (< (+ (the u64 src) (the u64 size)) #x100000000))
-      (let* ((last (- size 1))
+      (let* ((last (1- size))
              (d0 (cafe-hw-backing dst))
              (d1 (if (/= d0 #xFFFFFFFF) (cafe-hw-backing (wrap 32 (+ dst last))) #xFFFFFFFF))
              (s0 (if (/= d1 #xFFFFFFFF) (cafe-hw-backing src) #xFFFFFFFF))
@@ -549,7 +549,7 @@
                   (setq i (- i 8))
                   (mem-write 64 (+ d0 i) (mem-read 64 (+ s0 i))))
                 (loop while (> i 0) do
-                  (setq i (- i 1))
+                  (setq i (1- i))
                   (mem-write 8 (+ d0 i) (mem-read 8 (+ s0 i)))))
               (let ((i 0))
                 (declare (type u32 i))
@@ -558,13 +558,13 @@
                   (setq i (+ i 8)))
                 (loop while (< i size) do
                   (mem-write 8 (+ d0 i) (mem-read 8 (+ s0 i)))
-                  (setq i (+ i 1)))))
+                  (setq i (1+ i)))))
           (return-from cafe-mem-move dst))))
     (if (and (> dst src) (< dst (wrap 32 (+ src size))))
         (let ((i size))
           (declare (type u32 i))
           (loop while (> i 0) do
-            (setq i (- i 1))
+            (setq i (1- i))
             (cafe-hw-write8 (wrap 32 (+ dst i)) (cafe-hw-read8 (wrap 32 (+ src i))))))
         (dotimes (i size)
           (cafe-hw-write8 (wrap 32 (+ dst i)) (cafe-hw-read8 (wrap 32 (+ src i)))))))
@@ -576,7 +576,7 @@
   (let ((b (ldb (byte 8 0) val)))
     (declare (type u8 b))
     (when (and (>= size 8) (< (+ (the u64 dst) (the u64 size)) #x100000000))
-      (let* ((last (- size 1))
+      (let* ((last (1- size))
              (d0 (cafe-hw-backing dst))
              (d1 (if (/= d0 #xFFFFFFFF) (cafe-hw-backing (wrap 32 (+ dst last))) #xFFFFFFFF)))
         (declare (type u32 last d0 d1))
@@ -591,7 +591,7 @@
               (setq i (+ i 8)))
             (loop while (< i size) do
               (mem-write 8 (+ d0 i) b)
-              (setq i (+ i 1))))
+              (setq i (1+ i))))
           (return-from cafe-mem-set dst))))
     (dotimes (i size)
       (cafe-hw-write8 (wrap 32 (+ dst i)) b)))
@@ -609,7 +609,7 @@
         (when (< *os-report-len* 1024)
           (setf (aref *os-report-buf* *os-report-len*) b)
           (setq *os-report-len* (+ *os-report-len* 1)))
-        (setq p (wrap 32 (+ p 1)) n (+ n 1)))))
+        (setq p (wrap 32 (1+ p)) n (1+ n)))))
   nil)
 
 (defun cafe-screen-clear (disp colour)
@@ -1023,7 +1023,7 @@
       (if (or (= owner 0) (= cnt 0) (= owner cur))
           (progn
             (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-            (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1)))
+            (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (1+ cnt)))
             (cafe-mtx-track-acquire sched:*thr-current* mtx))
           (cafe-sched-block-call cpu +cafe-wait-mutex+ mtx))))
   nil)
@@ -1038,7 +1038,7 @@
         (if (or (= owner 0) (= cnt 0) (= owner cur))
             (progn
               (cafe-hw-write32 (wrap 32 (+ mtx #x1C)) cur)
-              (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (+ cnt 1)))
+              (cafe-hw-write32 (wrap 32 (+ mtx #x20)) (wrap 32 (1+ cnt)))
               (cafe-mtx-track-acquire sched:*thr-current* mtx)
               1)
             0))))
@@ -1050,7 +1050,7 @@
           (cnt (cafe-hw-read32 (wrap 32 (+ mtx #x20)))))
       (declare (type u32 cur owner cnt))
       (when (and (= owner cur) (> cnt 0))
-        (let ((nc (- cnt 1)))
+        (let ((nc (1- cnt)))
           (declare (type u32 nc))
           (cafe-hw-write32 (wrap 32 (+ mtx #x20)) nc)
           (when (= nc 0)
@@ -1181,7 +1181,7 @@
       0
       (let ((c (cafe-hw-read32 (wrap 32 (+ sem #x0C)))))
         (declare (type u32 c))
-        (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (+ c 1)))
+        (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (1+ c)))
         (cafe-sched-wake-one +cafe-wait-sema+ sem)
         c)))
 
@@ -1192,7 +1192,7 @@
         (declare (type u32 c))
         (if (> c 0)
             (progn
-              (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (- c 1)))
+              (cafe-hw-write32 (wrap 32 (+ sem #x0C)) (wrap 32 (1- c)))
               c)
             (progn
               (cafe-sched-block-call cpu +cafe-wait-sema+ sem)
@@ -1225,13 +1225,13 @@
                0)
               (t
                (let ((slot (if (/= (logand flags 2) 0)
-                               (if (= first 0) (- cap 1) (- first 1))
+                               (if (= first 0) (1- cap) (1- first))
                                (mod (+ first used) cap))))
                  (declare (type u32 slot))
                  (when (/= (logand flags 2) 0)
                    (cafe-hw-write32 (wrap 32 (+ mq #x34)) slot))
                  (cafe-mem-move (wrap 32 (+ buf (* slot 16))) msg 16)
-                 (cafe-hw-write32 (wrap 32 (+ mq #x38)) (+ used 1))
+                 (cafe-hw-write32 (wrap 32 (+ mq #x38)) (1+ used))
                  (cafe-sched-wake-one +cafe-wait-msgq-recv+ mq)
                  1))))))
 
@@ -1250,8 +1250,8 @@
                0)
               (t
                (cafe-mem-move msg (wrap 32 (+ buf (* first 16))) 16)
-               (cafe-hw-write32 (wrap 32 (+ mq #x34)) (mod (+ first 1) cap))
-               (cafe-hw-write32 (wrap 32 (+ mq #x38)) (- used 1))
+               (cafe-hw-write32 (wrap 32 (+ mq #x34)) (mod (1+ first) cap))
+               (cafe-hw-write32 (wrap 32 (+ mq #x38)) (1- used))
                (cafe-sched-wake-one +cafe-wait-msgq-send+ mq)
                1)))))
 
@@ -1525,7 +1525,7 @@
 (defcafe fs-read-file
   (if (or (< handle 1) (> handle +cafe-fs-max+))
       +fs-status-not-found+
-      (cafe-fs-read-at handle buf size count (aref *fs-pos* (- handle 1)) 1)))
+      (cafe-fs-read-at handle buf size count (aref *fs-pos* (1- handle)) 1)))
 
 (defcafe fs-read-file-pos
   (cafe-fs-read-at handle buf size count (the u64 pos) 0))
@@ -1585,8 +1585,8 @@
         (declare (type u8 b))
         (when (or (= b 0) (>= n 128)) (return h))
         (setq h (wrap 32 (* (logxor h b) #x01000193))
-              p (wrap 32 (+ p 1))
-              n (+ n 1))))))
+              p (wrap 32 (1+ p))
+              n (1+ n))))))
 
 (defmacro define-uc-helper ()
   `(defun cafe-uc-default-u32 (key-ea)
@@ -1618,7 +1618,7 @@
           (cond ((and (= dtype 1) (>= dsize 1)) (cafe-hw-write8 dptr (ldb (byte 8 0) val)))
                 ((and (= dtype 2) (>= dsize 2))
                  (cafe-hw-write8 dptr (ldb (byte 8 8) val))
-                 (cafe-hw-write8 (wrap 32 (+ dptr 1)) (ldb (byte 8 0) val)))
+                 (cafe-hw-write8 (wrap 32 (1+ dptr)) (ldb (byte 8 0) val)))
                 ((and (or (= dtype 3) (= dtype 4)) (>= dsize 4))
                  (cafe-hw-write32 dptr val)))))))
   0)
@@ -2082,7 +2082,7 @@ unknown data imports resolve to a deduplicated zeroed guest RAM slot."
                 (known (/= id +cafe-unknown-stub+))
                 (sz (if known 4 64))
                 (al (if known 4 16))
-                (cur (logand (+ *cafe-data-cursor* (- al 1)) (lognot (- al 1))))
+                (cur (logand (+ *cafe-data-cursor* (1- al)) (lognot (1- al))))
                 (slot (if (<= (+ cur sz) +cafe-data-end+) cur +cafe-data-end+)))
            (declare (type u32 id sz al cur slot))
            (when (<= (+ cur sz) +cafe-data-end+)

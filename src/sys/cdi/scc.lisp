@@ -391,9 +391,9 @@
     (declare (type u32 base))
     (case bytes
       (1 (scc-read-byte base))
-      (2 (logior (ash (scc-read-byte base) 8) (scc-read-byte (+ base 1))))
+      (2 (logior (ash (scc-read-byte base) 8) (scc-read-byte (1+ base))))
       (t (logior (ash (scc-read-byte base) 24)
-                 (ash (scc-read-byte (+ base 1)) 16)
+                 (ash (scc-read-byte (1+ base)) 16)
                  (ash (scc-read-byte (+ base 2)) 8)
                  (scc-read-byte (+ base 3)))))))
 
@@ -404,9 +404,9 @@
     (case bytes
       (1 (scc-write-byte base (wrap 8 v)))
       (2 (scc-write-byte base (ldb (byte 8 8) v))
-         (scc-write-byte (+ base 1) (ldb (byte 8 0) v)))
+         (scc-write-byte (1+ base) (ldb (byte 8 0) v)))
       (t (scc-write-byte base (ldb (byte 8 24) v))
-         (scc-write-byte (+ base 1) (ldb (byte 8 16) v))
+         (scc-write-byte (1+ base) (ldb (byte 8 16) v))
          (scc-write-byte (+ base 2) (ldb (byte 8 8) v))
          (scc-write-byte (+ base 3) (ldb (byte 8 0) v)))))
   nil)

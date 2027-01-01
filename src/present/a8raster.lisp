@@ -361,7 +361,7 @@
     (dotimes (v 16)
       (when (and (logbitp v mask) (< n +a8r-nvary-max+))
         (setf (aref *a8r-vary* n) v)
-        (setq n (+ n 1))))
+        (setq n (1+ n))))
     (when (and (< n +a8r-nvary-max+) (or (= n 0) (logbitp 16 *a8r-reads*))) (setf (aref *a8r-vary* n) 16)))
   nil)
 
@@ -718,8 +718,8 @@ round, as the table may have been given back between two targets of one draw"
       (dotimes (x w)
         (let ((at (+ ea (* y pitch) (* 4 x))) (p (+ base (* 4 (+ (* y w) x)))))
           (declare (type u32 at p))
-          (setf (aref *sw-color* p) (/ (float (mem-read 8 (+ at 1)) 1.0) 255.0)
-                (aref *sw-color* (+ p 1)) (/ (float (mem-read 8 (+ at 2)) 1.0) 255.0)
+          (setf (aref *sw-color* p) (/ (float (mem-read 8 (1+ at)) 1.0) 255.0)
+                (aref *sw-color* (1+ p)) (/ (float (mem-read 8 (+ at 2)) 1.0) 255.0)
                 (aref *sw-color* (+ p 2)) (/ (float (mem-read 8 (+ at 3)) 1.0) 255.0)
                 (aref *sw-color* (+ p 3)) (/ (float (mem-read 8 at) 1.0) 255.0)))))))
 
@@ -734,8 +734,8 @@ round, as the table may have been given back between two targets of one draw"
         (let ((at (+ ea (* y pitch) (* 4 x))) (p (+ base (* 4 (+ (* y w) x)))))
           (declare (type u32 at p))
           (mem-write 8 at (sw-unorm-int (aref *sw-color* (+ p 3)) 8))
-          (mem-write 8 (+ at 1) (sw-unorm-int (aref *sw-color* p) 8))
-          (mem-write 8 (+ at 2) (sw-unorm-int (aref *sw-color* (+ p 1)) 8))
+          (mem-write 8 (1+ at) (sw-unorm-int (aref *sw-color* p) 8))
+          (mem-write 8 (+ at 2) (sw-unorm-int (aref *sw-color* (1+ p)) 8))
           (mem-write 8 (+ at 3) (sw-unorm-int (aref *sw-color* (+ p 2)) 8)))))))
 
 (defun a8r-wait-slot (s)
@@ -949,7 +949,7 @@ round, as the table may have been given back between two targets of one draw"
                    (setq *a8r-surf-next* 0))
                  (setf (aref *a8r-sf-at* slot) *a8r-surf-next*) (setq *a8r-surf-next* (+ *a8r-surf-next* size))
                  (setf (aref *a8r-sf-gpu* slot) 0 (aref *a8r-sf-cclear* slot) 0)
-                 (gpumeta-register *a8r-gm-tbl* (+ 1 slot)
+                 (gpumeta-register *a8r-gm-tbl* (1+ slot)
                                    (logior +gm-flag-compressible+ +gm-flag-sample-comp+ +gm-flag-scanout-comp+))))
       (setf (aref *a8r-sf-size* slot) size))
     (if (> size (if (= depth 1) +a8r-depth-bytes+ +a8r-surf-bytes+)) 0 1)))
@@ -988,7 +988,7 @@ round, as the table may have been given back between two targets of one draw"
              (declare (type u32 p dst))
              (isa.adreno::host-adreno-map-write32
               m dst (logior (f16-bits (f32-bits (aref *sw-color* p)))
-                            (ash (f16-bits (f32-bits (aref *sw-color* (+ p 1)))) 16)))
+                            (ash (f16-bits (f32-bits (aref *sw-color* (1+ p)))) 16)))
              (isa.adreno::host-adreno-map-write32
               m (+ dst 4) (logior (f16-bits (f32-bits (aref *sw-color* (+ p 2))))
                                   (ash (f16-bits (f32-bits (aref *sw-color* (+ p 3)))) 16)))))))
@@ -1012,7 +1012,7 @@ round, as the table may have been given back between two targets of one draw"
              (declare (type u32 p))
              (isa.adreno::host-adreno-map-write32
               m (+ at (* y pitch) (* 4 x))
-              (logior (sw-unorm-int (aref *sw-color* p) 8) (ash (sw-unorm-int (aref *sw-color* (+ p 1)) 8) 8)
+              (logior (sw-unorm-int (aref *sw-color* p) 8) (ash (sw-unorm-int (aref *sw-color* (1+ p)) 8) 8)
                       (ash (sw-unorm-int (aref *sw-color* (+ p 2)) 8) 16) (ash (sw-unorm-int (aref *sw-color* (+ p 3)) 8) 24)))))))))
   (a8r-sync-surf slot 1))
 
@@ -1035,7 +1035,7 @@ round, as the table may have been given back between two targets of one draw"
                   (p (+ base (* 4 (+ (* y w) x)))))
              (declare (type u32 src w0 w1 p))
              (setf (aref *sw-color* p) (bits-f32 (bits16-f32 (ldb (byte 16 0) w0)))
-                   (aref *sw-color* (+ p 1)) (bits-f32 (bits16-f32 (ldb (byte 16 16) w0)))
+                   (aref *sw-color* (1+ p)) (bits-f32 (bits16-f32 (ldb (byte 16 16) w0)))
                    (aref *sw-color* (+ p 2)) (bits-f32 (bits16-f32 (ldb (byte 16 0) w1)))
                    (aref *sw-color* (+ p 3)) (bits-f32 (bits16-f32 (ldb (byte 16 16) w1))))))))
       ((= rt 5)
@@ -1051,7 +1051,7 @@ round, as the table may have been given back between two targets of one draw"
            (let ((v (isa.adreno::host-adreno-map-read32 m (+ at (* y pitch) (* 4 x)))) (p (+ base (* 4 (+ (* y w) x)))))
              (declare (type u32 v p))
              (setf (aref *sw-color* p) (bits-f32 v)
-                   (aref *sw-color* (+ p 1)) 0.0
+                   (aref *sw-color* (1+ p)) 0.0
                    (aref *sw-color* (+ p 2)) 0.0
                    (aref *sw-color* (+ p 3)) 1.0)))))
       (t
@@ -1113,7 +1113,7 @@ round, as the table may have been given back between two targets of one draw"
           (aref st isa.adreno::+adr-st-zoff+) 0
           (aref st isa.adreno::+adr-st-zscale+) #x3f800000
           (aref st isa.adreno::+adr-st-sc-tl+) 0
-          (aref st isa.adreno::+adr-st-sc-br+) (logior (wrap 32 (- sw 1)) (ash (wrap 32 (- sh 1)) 16)))
+          (aref st isa.adreno::+adr-st-sc-br+) (logior (wrap 32 (1- sw)) (ash (wrap 32 (1- sh)) 16)))
     (if (= at 0) 0
         (let ((pre (a8r-barrier-code *a8r-last-pass* 1)) (res 0))
           (declare (type u8 pre) (type u32 res))
@@ -1185,7 +1185,7 @@ round, as the table may have been given back between two targets of one draw"
           (when (= (aref *a8r-sf-cclear* slot) 1)
             (a8r-flush-color-clear slot))
           (when (= (aref *a8r-sf-gpu* slot) 1)
-            (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 slot) +gm-use-cpu-readback+)
+            (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (1+ slot) +gm-use-cpu-readback+)
             (when (and (= (aref *sw-sf-used* slot) 1) (= (aref *sw-sf-depth* slot) 0))
               (if (= (aref *a8r-sf-inplace* slot) 1) (progn (a8r-sync-guest slot 2) (a8r-load-guest slot)) (a8r-download slot)))
             (setf (aref *a8r-sf-gpu* slot) 0)))
@@ -1211,7 +1211,7 @@ round, as the table may have been given back between two targets of one draw"
       (when (= (aref *a8r-sf-cclear* i) 1)
         (a8r-flush-color-clear i))
       (when (= (aref *a8r-sf-gpu* i) 1)
-        (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 i) +gm-use-cpu-readback+)
+        (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (1+ i) +gm-use-cpu-readback+)
         (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0))
           (if (= (aref *a8r-sf-inplace* i) 1) (progn (a8r-sync-guest i 2) (a8r-load-guest i)) (a8r-download i)))
         (setf (aref *a8r-sf-gpu* i) 0))
@@ -1243,7 +1243,7 @@ round, as the table may have been given back between two targets of one draw"
                  (< address (+ (aref *sw-sf-address* i) (* (aref *sw-sf-height* i) (a8r-gpitch i)))))
         (a8r-flush-batch)
         (a8r-wait-all)
-        (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 i) +gm-use-cpu-readback+)
+        (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (1+ i) +gm-use-cpu-readback+)
         (when (= (aref *a8r-sf-cclear* i) 1) (a8r-flush-color-clear i))
         (a8r-sync-guest i 2)
         (setf (aref *sw-sf-dirty* i) 0)
@@ -1309,7 +1309,7 @@ round, as the table may have been given back between two targets of one draw"
              (let ((vm (aref (isa.adreno::kmd-map *a8r-k*) 2)) (nvtx 0))
                (declare (type u32 vm nvtx))
                (dotimes (i ,(find-symbol "TOUCH-CONTROL-COUNT" lib-pkg))
-                 (let* ((id (+ i 1))
+                 (let* ((id (1+ i))
                         (rx (floor (* w (,(find-symbol "TOUCH-RECT-X" lib-pkg) id)) 1000))
                         (ry (floor (* h (,(find-symbol "TOUCH-RECT-Y" lib-pkg) id)) 1000))
                         (rw (max 8 (floor (* w (,(find-symbol "TOUCH-RECT-W" lib-pkg) id)) 1000)))
@@ -1333,9 +1333,9 @@ round, as the table may have been given back between two targets of one draw"
                              (if (logbitp (- 4 k) bits)
                                  (let ((k0 k))
                                    (declare (type u32 k0))
-                                   (loop while (and (< k 5) (logbitp (- 4 k) bits)) do (setq k (+ k 1)))
+                                   (loop while (and (< k 5) (logbitp (- 4 k) bits)) do (setq k (1+ k)))
                                    (setq nvtx (a8r-touch-push-rect vm nvtx w h (+ gx k0) (+ gy j) (+ gx k) (+ gy j 1) gcol)))
-                                 (setq k (+ k 1))))))))))
+                                 (setq k (1+ k))))))))))
                (when (and (> nvtx 0) (= (bufplan-memory-case (:adreno vtx) (:host-wc 0) (:host-wb 1)) 1))
                  (isa.adreno::kmd-sync-cache *a8r-k* 2 +a8r-touch-vtx-off+ (* nvtx 32) 1))
                (setq *a8r-touch-w* w *a8r-touch-h* h *a8r-touch-mask* mask *a8r-touch-nvtx* nvtx)
@@ -1357,7 +1357,7 @@ round, as the table may have been given back between two targets of one draw"
           (aref st isa.adreno::+adr-st-zoff+) 0
           (aref st isa.adreno::+adr-st-zscale+) #x3f800000
           (aref st isa.adreno::+adr-st-sc-tl+) 0
-          (aref st isa.adreno::+adr-st-sc-br+) (logior (wrap 32 (- w 1)) (ash (wrap 32 (- h 1)) 16)))
+          (aref st isa.adreno::+adr-st-sc-br+) (logior (wrap 32 (1- w)) (ash (wrap 32 (1- h)) 16)))
     (setq isa.adreno::*adr-pre-sync* 1 isa.adreno::*adr-post-sync* 0)
     (isa.adreno::adr-reset-ext)
     (let ((res (isa.adreno::adreno-draw *a8r-k* at scratch dst-iova dst-pitch w h
@@ -1448,7 +1448,7 @@ round, as the table may have been given back between two targets of one draw"
               (when (>= (aref *a8r-scanout-rel* before) 0)
                 (isa.adreno::host-adreno-close (aref *a8r-scanout-rel* before)))
               (setf (aref *a8r-scanout-rel* before) rel))
-            (setq *a8r-scanout-next* (mod (+ si 1) 3)
+            (setq *a8r-scanout-next* (mod (1+ si) 3)
                   *a8r-scanout-shown* (+ *a8r-scanout-shown* 1)
                   *a8-shown* (+ *a8-shown* 1)
                   *a8-shown-direct* (+ *a8-shown-direct* 1)
@@ -1485,7 +1485,7 @@ round, as the table may have been given back between two targets of one draw"
       (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address)
                  (= (aref *a8r-sf-gpu* i) 1)
                  (let ((rk (a8r-slot-rt i))) (or (= rk 0) (= rk 2))))
-        (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 i) +gm-use-scanout+)
+        (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (1+ i) +gm-use-scanout+)
         (let ((w (min width (aref *sw-sf-width* i))) (h (min height (aref *sw-sf-height* i))))
           (declare (type u32 w h))
           (bufplan-case (:adreno a8-picture :screen)
@@ -1589,11 +1589,11 @@ round, as the table may have been given back between two targets of one draw"
                    (= (f32-bits (aref *a8r-sf-cg* slot)) (f32-bits g))
                    (= (f32-bits (aref *a8r-sf-cb* slot)) (f32-bits b))
                    (= (f32-bits (aref *a8r-sf-ca* slot)) (f32-bits a))
-                   (= (gpumeta-state *a8r-gm-tbl* (+ 1 slot)) +gm-state-fast-cleared+))
+                   (= (gpumeta-state *a8r-gm-tbl* (1+ slot)) +gm-state-fast-cleared+))
           (setq *a8r-gm-clears-elided* (+ *a8r-gm-clears-elided* 1)))
         (when (= (aref *a8r-sf-cclear* slot) 1)
           (setq *a8r-pp-dead-clears* (+ *a8r-pp-dead-clears* 1)))
-        (gpumeta-on-clear *a8r-gm-tbl* *a8r-gm-prof* (+ 1 slot)
+        (gpumeta-on-clear *a8r-gm-tbl* *a8r-gm-prof* (1+ slot)
                           (f32-bits r) (f32-bits g) (f32-bits b) (f32-bits a) 1)
         (setf (aref *a8r-sf-cclear* slot) 1
               (aref *a8r-sf-cr* slot) r (aref *a8r-sf-cg* slot) g
@@ -1615,7 +1615,7 @@ round, as the table may have been given back between two targets of one draw"
       (a8r-wait-all)
       (when (= (aref *a8r-sf-cclear* slot) 1)
         (a8r-flush-color-clear slot))
-      (gpumeta-on-clear *a8r-gm-tbl* *a8r-gm-prof* (+ 1 slot)
+      (gpumeta-on-clear *a8r-gm-tbl* *a8r-gm-prof* (1+ slot)
                         (f32-bits r) (f32-bits g) (f32-bits b) (f32-bits a) 0)
       (when (= depth-on 1)
         (gpumeta-on-clear *a8r-gm-tbl* *a8r-gm-prof* (+ 1 +sw-surfaces+ zslot) (f32-bits z) 0 0 0 0))
@@ -1710,7 +1710,7 @@ round, as the table may have been given back between two targets of one draw"
       0
       (let* ((base (* 6 rt))
              (sc (a8r-factor (aref *sw-blend* base)))
-             (dc (a8r-factor (aref *sw-blend* (+ base 1))))
+             (dc (a8r-factor (aref *sw-blend* (1+ base))))
              (oc (a8r-op (aref *sw-blend* (+ base 2))))
              (sa (a8r-factor (aref *sw-blend* (+ base 3))))
              (da (a8r-factor (aref *sw-blend* (+ base 4))))
@@ -1813,7 +1813,7 @@ round, as the table may have been given back between two targets of one draw"
     (declare (type u32 tm bytes swap addr fmt row src))
     (if (= (aref *sw-tx-layout* u) (gfx-code texture-layout linear))
         (if (= src pitch)
-            (isa.adreno::host-adreno-map-from-guest tm off addr (+ (* pitch (- h 1)) row) swap)
+            (isa.adreno::host-adreno-map-from-guest tm off addr (+ (* pitch (1- h)) row) swap)
             (dotimes (y h)
               (isa.adreno::host-adreno-map-from-guest tm (+ off (* y pitch)) (wrap 32 (+ addr (* y src))) row swap)))
         (dotimes (y h)
@@ -1851,7 +1851,7 @@ round, as the table may have been given back between two targets of one draw"
           (when (and (< addr se) (< sa end))
             (a8r-flush-batch)
             (a8r-wait-all)
-            (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (+ 1 s) +gm-use-texture-sample+)
+            (gpumeta-on-use *a8r-gm-tbl* *a8r-gm-prof* (1+ s) +gm-use-texture-sample+)
             (a8r-sync-guest s 2))))))
   nil)
 
@@ -1959,7 +1959,7 @@ round, as the table may have been given back between two targets of one draw"
                                     (= (aref *a8r-tc-meta* i) meta) (= (aref *a8r-tc-border* i) border))
                            (setq hit i)
                            (return))
-                         (setq p (logand (+ p 1) ht-mask))))))))
+                         (setq p (logand (1+ p) ht-mask))))))))
               (cond
                 ;; exact cache hit: reuse decoded RGBA8 in bo 6 with zero CPU texel decoding
                 ((and (< hit +a8r-tc-max+) (= (aref *a8r-tc-hash* hit) chash))
@@ -1985,9 +1985,9 @@ round, as the table may have been given back between two targets of one draw"
                        (ins tb))
                    (declare (type u32 idx ins))
                    (loop while (/= (aref *a8r-tc-ht* ins) #xFFFFFFFF)
-                         do (setq ins (logand (+ ins 1) ht-mask)))
+                         do (setq ins (logand (1+ ins) ht-mask)))
                    (setq off *a8r-tc-next* *a8r-tc-next* (+ *a8r-tc-next* dbytes)
-                         *a8r-tc-n* (+ idx 1) *a8r-tc-misses* (+ *a8r-tc-misses* 1))
+                         *a8r-tc-n* (1+ idx) *a8r-tc-misses* (+ *a8r-tc-misses* 1))
                    (setf (aref *a8r-tc-ht* ins) idx
                          (aref *a8r-tc-addr* idx) addr (aref *a8r-tc-fmt* idx) fmt
                          (aref *a8r-tc-dim* idx) dim (aref *a8r-tc-pitch* idx) gpitch
@@ -2068,8 +2068,8 @@ round, as the table may have been given back between two targets of one draw"
                                                                        (a8r-wrap (aref *sw-tx-addr-u* u))
                                                                        (a8r-wrap (aref *sw-tx-addr-v* u))) 1))
                   (return 0))
-                (setq u (+ u 1)))))
-          (setq u (+ u 1))))))
+                (setq u (1+ u)))))
+          (setq u (1+ u))))))
 
 ;;; ---- the fragment program
 
@@ -2114,7 +2114,7 @@ round, as the table may have been given back between two targets of one draw"
           (setq *a8r-reads* (aref *a8r-p-reads* c))
           (a8r-varyings-ready)
           (return-from a8r-program (if (= (aref *a8r-p-n* c) 0) #xFFFFFFFF c)))
-        (setq b (logand (+ b 1) ht-mask))))
+        (setq b (logand (1+ b) ht-mask))))
     (setq *a8r-reads* +a8r-reads-all+)
     (a8r-varyings-ready)
     (let ((n (a8r-fp-compile)) (epoch *a8r-prog-epoch*))
@@ -2135,7 +2135,7 @@ round, as the table may have been given back between two targets of one draw"
               (aref *a8r-p-quad* i) isel::*ad-full-quad* (aref *a8r-p-cbn* i) (if (= n 0) 0 isel::*ad-cb-n*)
               (aref *a8r-p-reads* i) *a8r-reads*)
         (dotimes (j (aref *a8r-p-cbn* i)) (setf (aref *a8r-p-cb* (+ (* 1008 i) j)) (aref isel::*ad-cb-src* j)))
-        (setq *a8r-nprog* (+ i 1))
+        (setq *a8r-nprog* (1+ i))
         (if (= n 0) #xFFFFFFFF i)))))
 
 ;;; ---- the vertices: an index a corner, then each vertex once, the position and the draw's varyings
@@ -2171,7 +2171,7 @@ round, as the table may have been given back between two targets of one draw"
    vertex records they name, each once (*A8R-VTX-AT*, -N*, -END*) -> the corners, or 0 with no room"
   (declare (type u32 nvary voff pkind))
   (let* ((m (aref (isa.adreno::kmd-map *a8r-k*) 2))
-         (stride (* 16 (+ nvary 1)))
+         (stride (* 16 (1+ nvary)))
          (vpp (cond ((= pkind 1) 2) ((= pkind 2) 1) (t 3)))
          (slot-end (+ (* (+ *a8r-ring-cur* 1) +a8r-vtx-slot-bytes+)))
          (corners (* vpp *sw-ntri*)) (base (+ voff (a8r-index-bytes corners))) (n 0) (ix voff))
@@ -2198,7 +2198,7 @@ round, as the table may have been given back between two targets of one draw"
                                                          (cond ((= v 16) (f32-bits (sw-v r 3)))
                                                                ((> v 16) 0)
                                                                (t (f32-bits (sw-v r (+ 4 (* 4 v) j)))))))))
-              (setq n (+ n 1))))
+              (setq n (1+ n))))
           (isa.adreno::host-adreno-map-write32 m ix (aref *a8r-rec-place* r))
           (setq ix (+ ix 4)))))
     (a8r-vertices-placed base n stride)
@@ -2208,7 +2208,7 @@ round, as the table may have been given back between two targets of one draw"
   "the draw's varyings the pair places"
   (let ((n 0))
     (declare (type u32 n))
-    (loop (when (or (>= n +a8r-nvary-max+) (= (aref *a8r-vary* n) 255)) (return n)) (setq n (+ n 1)))))
+    (loop (when (or (>= n +a8r-nvary-max+) (= (aref *a8r-vary* n) 255)) (return n)) (setq n (1+ n)))))
 
 ;;; ---- the vertices by the chip: the draw's vertex program in its vertex stage (PRESENT-SW-GPU-DRAW-VP). The pair's graph
 ;;; (PRESENT-GRV-VP-GRAPH) through grvadreno.lisp, its inputs as the pair's interpreter takes them (PRESENT-GRV-VP-INPUTS),
@@ -2266,11 +2266,11 @@ round, as the table may have been given back between two targets of one draw"
     (dotimes (v nvary)
       (let ((o (+ (aref *a8r-vary* v) 1)))
         (declare (type u32 o))
-        (cond ((= o 17) (setq w (+ v 1)))
+        (cond ((= o 17) (setq w (1+ v)))
               ;; the clip w is the last; the machine has 16 outputs
               ((or (> o 15) (/= w 0)) (return-from a8r-vp-place 0))
-              (t (dotimes (c 4) (setf (aref isel::*ad-outloc* (+ (* 4 o) c)) (+ (* 4 (+ v 1)) c)))
-                 (setq slots (+ slots 1))))))
+              (t (dotimes (c 4) (setf (aref isel::*ad-outloc* (+ (* 4 o) c)) (+ (* 4 (1+ v)) c)))
+                 (setq slots (1+ slots))))))
     (dotimes (k 64) (when (= (aref isel::*ad-outloc* k) isel::+ad-no-inloc+) (isel::grv-output-drop k)))
     (isel::grv-dead)
     (dotimes (x isel::*grv-n*)
@@ -2279,7 +2279,7 @@ round, as the table may have been given back between two targets of one draw"
     (dotimes (a 16)
       (when (logbitp a mask)
         (dotimes (c 4) (setf (aref isel::*ad-inloc* (+ (* 4 a) c)) (+ (* 4 (+ slots nin)) c)))
-        (setq nin (+ nin 1))))
+        (setq nin (1+ nin))))
     (setf (aref *a8r-vp-inputs* i) mask (aref *a8r-vp-nin* i) nin (aref *a8r-vp-first* i) slots (aref *a8r-vp-w* i) w)
     ;; a program that reads no input at all has no vertex to fetch
     (if (= nin 0) 0 slots)))
@@ -2309,7 +2309,7 @@ round, as the table may have been given back between two targets of one draw"
               (aref *a8r-vp-regs* i) isel::*ad-footprint* (aref *a8r-vp-stack* i) (if (= isel::*ad-stack* 0) 0 (+ isel::*ad-stack* 1))
               (aref *a8r-vp-cbn* i) (if (= n 0) 0 isel::*ad-cb-n*))
         (dotimes (j (aref *a8r-vp-cbn* i)) (setf (aref *a8r-vp-cb* (+ (* 1008 i) j)) (aref isel::*ad-cb-src* j)))
-        (setq *a8r-nvp* (+ i 1))
+        (setq *a8r-nvp* (1+ i))
         (when (> n 0) (setq *a8r-vp-compiled* (+ *a8r-vp-compiled* 1)) (return-from a8r-vp-program i))
         (a8r-vp-why +a8r-v-compile+)
         (host-write-string "present: a vertex program stays the CPU's: ")
@@ -2332,7 +2332,7 @@ round, as the table may have been given back between two targets of one draw"
       (let ((k (* 3 i)))
         (declare (type u32 k))
         (setf (aref *sw-ta* i) (if (= listed 1) (aref *sw-vp-idx-buf* k) k)
-              (aref *sw-tb* i) (if (= listed 1) (aref *sw-vp-idx-buf* (+ k 1)) (+ k 1))
+              (aref *sw-tb* i) (if (= listed 1) (aref *sw-vp-idx-buf* (1+ k)) (1+ k))
               (aref *sw-tc* i) (if (= listed 1) (aref *sw-vp-idx-buf* (+ k 2)) (+ k 2))
               (aref *sw-tkind* i) 0)))))
 
@@ -2538,10 +2538,10 @@ round, as the table may have been given back between two targets of one draw"
                  (mpitch (if (= (aref *a8r-sf-inplace* mslot) 1) (a8r-gpitch mslot) (a8r-pitch mslot)))
                  (mkind (a8r-slot-rt mslot))
                  (mb (a8r-blend-for i))
-                 (base (+ isa.adreno::+adr-ex-mrt-base+ (* 6 (- i 1)))))
+                 (base (+ isa.adreno::+adr-ex-mrt-base+ (* 6 (1- i)))))
             (declare (type u32 mslot mpitch mkind mb base) (type (unsigned-byte 64) miova))
             (setf (aref ex base) (ldb (byte 32 0) miova)
-                  (aref ex (+ base 1)) (ldb (byte 32 32) miova)
+                  (aref ex (1+ base)) (ldb (byte 32 32) miova)
                   (aref ex (+ base 2)) mpitch
                   (aref ex (+ base 3)) mkind
                   (aref ex (+ base 4)) mb
@@ -2615,7 +2615,7 @@ round, as the table may have been given back between two targets of one draw"
              (nvary (a8r-nvary))
              (vat (if (= *a8r-vp* 1) (aref *a8r-vp-at* *a8r-vp-now*) 0))
              (vsn (if (= *a8r-vp* 1) (+ (aref *a8r-vp-n* *a8r-vp-now*) 64) *a8r-vs-n*))
-             (stride (* 16 (if (= *a8r-vp* 1) (aref *a8r-vp-nin* *a8r-vp-now*) (+ nvary 1))))
+             (stride (* 16 (if (= *a8r-vp* 1) (aref *a8r-vp-nin* *a8r-vp-now*) (1+ nvary))))
              (vpp (cond ((= pkind 1) 2) ((= pkind 2) 1) (t 3)))
              ;; the room it takes at most: each corner a vertex of its own
              (vbytes (+ (a8r-index-bytes (* vpp *sw-ntri*)) (logand (+ (* vpp *sw-ntri* stride) 63) (lognot 63))))

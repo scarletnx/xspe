@@ -148,25 +148,25 @@
 (defun t3420-img-r16le (d u off)
   (declare (type tape3420 d) (type u32 u off))
   (logior (t3420-img-r8 d u off)
-          (ash (t3420-img-r8 d u (+ off 1)) 8)))
+          (ash (t3420-img-r8 d u (1+ off)) 8)))
 
 (defun t3420-img-w16le (d u off v)
   (declare (type tape3420 d) (type u32 u off v))
   (t3420-img-w8 d u off (logand v #xFF))
-  (t3420-img-w8 d u (+ off 1) (logand (ash v -8) #xFF))
+  (t3420-img-w8 d u (1+ off) (logand (ash v -8) #xFF))
   nil)
 
 (defun t3420-img-r32le (d u off)
   (declare (type tape3420 d) (type u32 u off))
   (logior (t3420-img-r8 d u off)
-          (ash (t3420-img-r8 d u (+ off 1)) 8)
+          (ash (t3420-img-r8 d u (1+ off)) 8)
           (ash (t3420-img-r8 d u (+ off 2)) 16)
           (ash (t3420-img-r8 d u (+ off 3)) 24)))
 
 (defun t3420-img-w32le (d u off v)
   (declare (type tape3420 d) (type u32 u off v))
   (t3420-img-w8 d u off (logand v #xFF))
-  (t3420-img-w8 d u (+ off 1) (logand (ash v -8) #xFF))
+  (t3420-img-w8 d u (1+ off) (logand (ash v -8) #xFF))
   (t3420-img-w8 d u (+ off 2) (logand (ash v -16) #xFF))
   (t3420-img-w8 d u (+ off 3) (logand (ash v -24) #xFF))
   nil)
@@ -188,7 +188,7 @@
     (dotimes (i 24)
       (setf (aref (tape3420-sense d) (+ base i)) 0))
     (setf (aref (tape3420-sense d) base) (wrap 8 s0)
-          (aref (tape3420-sense d) (+ base 1)) (wrap 8 s1)
+          (aref (tape3420-sense d) (1+ base)) (wrap 8 s1)
           ;; Byte 3: 3420/3803 format/density indicators; byte 6: model code
           (aref (tape3420-sense d) (+ base 3)) (if (= (aref (tape3420-umode d) u7) +ccw-mode-6250+) #x04 #x00)
           (aref (tape3420-sense d) (+ base 6)) (cond ((= mdl +tape3420-model-3480+) #x80)
@@ -287,7 +287,7 @@
 
 (defun t3420-pad2 (n)
   (declare (type u32 n))
-  (logand (+ n 1) #xFFFFFFFE))
+  (logand (1+ n) #xFFFFFFFE))
 
 (defun t3420-read-fwd-record (d u max-count)
   "Read one forward record into BUF. Returns status byte: CE|DE ok, CE|DE|UX on tape mark/EOM, CE|DE|UC on error."
@@ -562,7 +562,7 @@
         (guard 0))
     (declare (type u32 st guard))
     (loop while (< guard 4096) do
-      (setq guard (+ guard 1))
+      (setq guard (1+ guard))
       (if (/= forward-p 0)
           (progn
             (setq st (t3420-read-fwd-record d u 0))
@@ -712,7 +712,7 @@
   (let* ((idx (tape3420-sense-idx d))
          (b (tape3420-sense-byte d (t3420-u d) idx)))
     (declare (type u32 idx b))
-    (setf (tape3420-sense-idx d) (if (< (+ idx 1) 24) (+ idx 1) 0))
+    (setf (tape3420-sense-idx d) (if (< (1+ idx) 24) (1+ idx) 0))
     b))
 
 (defun t3420-buf-pop (d)
@@ -720,7 +720,7 @@
   (let* ((idx (logand (tape3420-buf-idx d) #xFFFF))
          (b (aref (tape3420-buf d) idx)))
     (declare (type u32 idx b))
-    (setf (tape3420-buf-idx d) (logand (+ idx 1) #xFFFF))
+    (setf (tape3420-buf-idx d) (logand (1+ idx) #xFFFF))
     b))
 
 (defun t3420-buf-push (d v)
@@ -728,7 +728,7 @@
   (let ((idx (logand (tape3420-buf-idx d) #xFFFF)))
     (declare (type u32 idx))
     (setf (aref (tape3420-buf d) idx) (wrap 8 v)
-          (tape3420-buf-idx d) (logand (+ idx 1) #xFFFF)))
+          (tape3420-buf-idx d) (logand (1+ idx) #xFFFF)))
   nil)
 
 (defdevice tape3420 :size 64 :width 32 :state (tape3420 d :declared t))

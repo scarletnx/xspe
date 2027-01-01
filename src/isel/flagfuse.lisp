@@ -621,7 +621,7 @@
     (let* ((mask (1- (ash 1 w)))
            (sign (ash 1 (1- w)))
            (smax (1- sign)))
-      (remove-duplicates (list 0 1 2 smax sign (1+ sign) (logand (- mask 1) mask) mask))))
+      (remove-duplicates (list 0 1 2 smax sign (1+ sign) (logand (1- mask) mask) mask))))
 
   (defun eval-sample-expr (expr env)
     "Evaluate core expression EXPR with leaf bindings ENV (alist leaf -> int)."

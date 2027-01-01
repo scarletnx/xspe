@@ -24,7 +24,7 @@
         (setq *v* (logand *v* #x0FFF))
         (cond ((= y 29) (setq *v* (logxor (logand *v* #x7C1F) #x0800)))
               ((= y 31) (setq *v* (logand *v* #x7C1F)))
-              (t (setq *v* (logior (logand *v* #x7C1F) (ash (+ y 1) 5)))))))
+              (t (setq *v* (logior (logand *v* #x7C1F) (ash (1+ y) 5)))))))
   nil)
 
 (definsn dot coarse-x "00001 ---" (inc-coarse-x))

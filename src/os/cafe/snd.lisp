@@ -90,7 +90,7 @@
   "Read unsigned big-endian 16-bit integer from guest address EA."
   (declare (type u32 ea))
   (logior (ash (cafe-hw-read8 ea) 8)
-          (cafe-hw-read8 (wrap 32 (+ ea 1)))))
+          (cafe-hw-read8 (wrap 32 (1+ ea)))))
 
 (defun cafe-ax-reads16 (ea)
   "Read signed big-endian 16-bit integer from guest address EA."
@@ -103,7 +103,7 @@
   "Write big-endian 16-bit integer VAL to guest address EA."
   (declare (type u32 ea val))
   (cafe-hw-write8 ea (logand (ash val -8) #xFF))
-  (cafe-hw-write8 (wrap 32 (+ ea 1)) (logand val #xFF))
+  (cafe-hw-write8 (wrap 32 (1+ ea)) (logand val #xFF))
   nil)
 
 (defun cafe-ax-voice-addr (slot)
@@ -604,13 +604,13 @@
       ((= fmt +ax-fmt-pcm16+)
        (let ((s (cafe-ax-reads16 (wrap 32 (+ data (ash cur 1))))))
          (declare (type (signed-byte 32) s))
-         (setf (aref *ax-v-cur-off* i) (wrap 32 (+ cur 1)))
+         (setf (aref *ax-v-cur-off* i) (wrap 32 (1+ cur)))
          (values (the (signed-byte 16) s) 1)))
       ((= fmt +ax-fmt-pcm8+)
        (let* ((u (cafe-hw-read8 (wrap 32 (+ data cur))))
               (s (ash (if (>= u 128) (- (the (signed-byte 32) u) 256) (the (signed-byte 32) u)) 8)))
          (declare (type u32 u) (type (signed-byte 32) s))
-         (setf (aref *ax-v-cur-off* i) (wrap 32 (+ cur 1)))
+         (setf (aref *ax-v-cur-off* i) (wrap 32 (1+ cur)))
          (values (the (signed-byte 16) s) 1)))
       (t
        ;; 4-bit DSP-ADPCM through core:with-adpcm (dsp): 8-byte frames (header + 14 nibbles)
@@ -626,11 +626,11 @@
               (ps (aref *ax-v-adpcm-ps* i))
               (pred (logand (ash ps -4) 7))
               (cbase (+ (* i 16) (* pred 2)))
-              (next-cur (wrap 32 (+ cur 1)))
+              (next-cur (wrap 32 (1+ cur)))
               (out 0))
          (declare (type u32 b u cbase next-cur) (type u8 ps pred) (type (signed-byte 16) out))
          (with-adpcm (dsp ps ((aref *ax-v-adpcm-coefs* cbase)
-                              (aref *ax-v-adpcm-coefs* (+ cbase 1))))
+                              (aref *ax-v-adpcm-coefs* (1+ cbase))))
                      ((aref *ax-v-adpcm-yn1* i) (aref *ax-v-adpcm-yn2* i))
            (setq out (the (signed-byte 16) (adpcm-next u))))
          (if (> next-cur end)

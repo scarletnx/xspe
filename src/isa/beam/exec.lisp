@@ -38,7 +38,7 @@
               (when (or (/= (beam-halt cpu) +halt-run+) (/= (beam-exc cpu) 0) (>= n max))
                 (return n))
               (,(beam-sym isa "STEP") cpu)
-              (setq n (+ n 1)))))))))
+              (setq n (1+ n)))))))))
 
 (defmacro define-beam-cpus ()
   `(progn ,@(loop for m in (beam-models) append (beam-cpu-forms m))))

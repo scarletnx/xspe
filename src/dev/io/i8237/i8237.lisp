@@ -162,7 +162,7 @@
                     (i8237-amask d) (logior (i8237-amask d) (ash 1 c))))
           +i8237-tc+)
         (progn
-          (setf (aref (i8237-cur-cnt d) c) (- cnt 1))
+          (setf (aref (i8237-cur-cnt d) c) (1- cnt))
           0))))
 
 (defun i8237-usable-p (d ch want-xfer)
@@ -186,7 +186,7 @@
                (xfer (ldb (byte 2 2) (aref (i8237-ch-mode d) c)))
                (v (cond ((= xfer +i8237-xfer-verify+) 0)
                         ((= (i8237-word-mode d) 1)
-                         (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (+ pa 1)) 8)))
+                         (logior (dev-dma-read8 pa) (ash (dev-dma-read8 (1+ pa)) 8)))
                         (t (dev-dma-read8 pa)))))
           (declare (type u32 pa xfer v))
           (logior v (i8237-advance d c 0))))))
@@ -204,7 +204,7 @@
           (unless (= xfer +i8237-xfer-verify+)
             (dev-dma-write8 pa (logand val #xFF))
             (when (= (i8237-word-mode d) 1)
-              (dev-dma-write8 (+ pa 1) (ldb (byte 8 8) val))))
+              (dev-dma-write8 (1+ pa) (ldb (byte 8 8) val))))
           (i8237-advance d c 0)))))
 
 (defun i8237-m2m-step (d)

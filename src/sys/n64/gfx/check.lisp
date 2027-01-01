@@ -83,7 +83,7 @@
                 (if (= xbus 1)
                     (mem-read 64 (+ +dmem+ (logand a #xFF8)))
                     (let ((p (logand a #xFFFFF8))) (if (< p *rdram-size*) (mem-read 64 p) 0)))))
-        (setf (aref *captured-n* b) (+ n 1))))
+        (setf (aref *captured-n* b) (1+ n))))
     (if (= *dp-capture* 2)
         (setq *dpc-current* (rdp-process *rdp* *dpc-current* *dpc-end* xbus))
         (setq *dpc-current* *dpc-end*)))
@@ -114,7 +114,7 @@
     (setq *dma-writes* 0 *dma-hash* +gfx-fnv-offset+)
     (setq *dp-capture* 1)
     (loop while (and (= (logand *sp-status* 1) 0) (< steps +gfx-check-steps+)) do
-      (setq steps (+ steps 1))
+      (setq steps (1+ steps))
       (rsp-step *rsp*)
       (let ((e (mips-exc *rsp*)))
         (when (/= e 0)

@@ -159,7 +159,7 @@
 
 (defun va-word (cpu va)
   (declare (type hexagon cpu) (type u32 va))
-  (logior (va-byte cpu va) (ash (va-byte cpu (+ va 1)) 8) (ash (va-byte cpu (+ va 2)) 16) (ash (va-byte cpu (+ va 3)) 24)))
+  (logior (va-byte cpu va) (ash (va-byte cpu (1+ va)) 8) (ash (va-byte cpu (+ va 2)) 16) (ash (va-byte cpu (+ va 3)) 24)))
 
 (defun semihost (cpu)
   "the semihosting call of trap0(#0) -> +run-go+, +run-exit+ or +run-fault+"
@@ -171,7 +171,7 @@
       ((= op 4)
        (let ((a arg))
          (declare (type u32 a))
-         (loop (let ((c (va-byte cpu a))) (when (= c 0) (return)) (host-write-char c)) (setq a (wrap 32 (+ a 1)))))
+         (loop (let ((c (va-byte cpu a))) (when (= c 0) (return)) (host-write-char c)) (setq a (wrap 32 (1+ a)))))
        +run-go+)
       ((= op 5)
        (let ((fd (va-word cpu arg)) (buf (va-word cpu (+ arg 4))) (len (va-word cpu (+ arg 8))))
@@ -292,7 +292,7 @@
         ;; a thread runs while MODECTL.E has it (the core's copy is the owner's)
         (when (and (logbitp k (aref (hex-s (dsp-thread *dsp-owner*)) +modectl+))
                    (/= (hex-stop (dsp-thread k)) 5))
-          (setq on (+ on 1))
+          (setq on (1+ on))
           (setq r (run-thread k budget))
           (setq most (max most *turn-n*)))))
     ;; the threads ran in parallel: the clock advances by the most packets one ran

@@ -151,7 +151,7 @@
        (loop
          (let ((a (+ dbase (ash q 4))))
            (gif-path-qword 1 (bswap 64 (mem-read 64 a)) (bswap 64 (mem-read 64 (+ a 8)))))
-         (setq q (logand (+ q 1) #x3FF) n (+ n 1))
+         (setq q (logand (1+ q) #x3FF) n (1+ n))
          (when (or (gif-idle-p *gif1*) (>= n 1024)) (return))))
       (t
        (ps2-gs-sync-all)
