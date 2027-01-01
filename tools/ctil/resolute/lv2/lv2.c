@@ -475,6 +475,7 @@ static uint32_t guard_secs = GUARD_SECS;
 static int guard_given;
 static int watchdog_running;
 static uint64_t watch_tid;
+static uint32_t watch_over; /* its last act */
 static struct still watched;
 
 /* --profile: opt-in ~2 ms sampling profiler riding on the watch thread + mem_watch page-fault context (default OFF) */
@@ -482,6 +483,9 @@ enum { PROF_IDLE = 0, PROF_ARMING = 1, PROF_ARMED = 2, PROF_RECOVERING = 3 };
 static uint32_t prof_period_us;
 static volatile uint32_t prof_active;
 static int mem_watched;
+static uint64_t mem_watch_tid;
+static uint32_t watch_queue; /* where its events come */
+static uint32_t mem_watch_stop, mem_watch_over;
 static volatile uint32_t prof_state;
 static volatile uint32_t prof_io_busy;
 static volatile uint32_t prof_stalled;
@@ -830,9 +834,8 @@ static void prof_say_armed(void);
 static void prof_arm_tick(void);
 static void prof_finish_and_dump(void);
 
-static void watch(void *arg)
+static void watch_loop(void)
 {
-	(void)arg;
 	still_begin(&watched, life_sign(), lv2_usec());
 	for (;;) {
 		LV2_SC(sys_timer_usleep, __atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) ? prof_period_us : WATCHDOG_POLL_US);
@@ -859,6 +862,13 @@ static void watch(void *arg)
 		if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE))
 			prof_arm_tick();
 	}
+}
+
+static void watch(void *arg)
+{
+	(void)arg;
+	watch_loop();
+	__atomic_store_n(&watch_over, 1u, __ATOMIC_RELEASE);
 }
 
 static void watchdog_start(void)
@@ -919,6 +929,7 @@ static void watchdog_stop(void)
 	watchdog_running = 0;
 	if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE)) {
 		lv2_thread_join(watch_tid);
+		watch_tid = 0;
 		prof_finish_and_dump();
 	}
 	if (guard_given) { /* what a limit is chosen by */
@@ -926,6 +937,42 @@ static void watchdog_stop(void)
 		put_num(__atomic_load_n(&watched.longest, __ATOMIC_RELAXED) / 1000u, 10, 1);
 		lv2_puts(" ms\n");
 	}
+}
+
+/* the thread *TID, told to end already, is waited for -> 0, or 1 when OVER did not come in THREAD_END_US */
+enum { THREAD_END_US = 200000, THREAD_LOOK_US = 1000 };
+static int thread_ends(uint64_t *tid, const uint32_t *over)
+{
+	uint32_t us;
+	if (!*tid)
+		return 0;
+	for (us = 0; !__atomic_load_n(over, __ATOMIC_ACQUIRE); us += THREAD_LOOK_US) {
+		if (us >= THREAD_END_US)
+			return 1;
+		LV2_SC(sys_timer_usleep, THREAD_LOOK_US);
+	}
+	lv2_thread_join(*tid);
+	*tid = 0;
+	return 0;
+}
+
+/* the watching threads end before LV2 puts another program in this one's place: one asleep in a call of LV2, or that
+ * wakes in the middle, is one thing more that it must undo there. The sound is closed by then (WATCHDOG_STOP), and the
+ * one on guest memory sleeps on its queue until an event of another source than a fault comes. LEAVE_WATCH alone stays:
+ * it is there for the call itself */
+static void watches_end(void)
+{
+	uint32_t port = 0, left;
+	__atomic_store_n(&mem_watch_stop, 1u, __ATOMIC_RELEASE);
+	if (mem_watch_tid && !LV2_CALL(0, "a port to the watch on guest memory", sys_event_port_create, lv2_ptr(&port), 1 /* local */, 0) &&
+	    !LV2_CALL(0, "a port to the watch on guest memory", sys_event_port_connect_local, port, watch_queue))
+		LV2_CALL(0, "the end of the watch on guest memory", sys_event_port_send, port, 0, 0, 0);
+	left = (uint32_t)thread_ends(&watch_tid, &watch_over);
+	left |= (uint32_t)thread_ends(&mem_watch_tid, &mem_watch_over) << 1;
+	lv2_step(left == 0 ? "the watching threads are over" :
+		 left == 1 ? "the watch on the run did not end in 200 ms" :
+		 left == 2 ? "the watch on guest memory did not end in 200 ms" :
+			     "neither watching thread ended in 200 ms");
 }
 
 /* the program at PATH in the place of this one, with ARGV (sys_game_process_exitspawn2's); it comes back when that did
@@ -941,6 +988,7 @@ static void start_other(const char *path, uint32_t argv)
 	leaving = seq;
 	lv2_thread_start(&id, leave_watch, (void *)(uintptr_t)seq, 500, 0x4000, "leave");
 	close_all(1);
+	watches_end();
 	lv2_puts(CTIL_NAME ": starts ");
 	lv2_puts(path);
 	lv2_putc('\n');
@@ -1622,7 +1670,6 @@ static void mem_init(void)
  * a stopped thread's registers are [RPCS3]'s, lv2/sys_mmapper.h and lv2/sys_ppu_thread.h (facts only) -- */
 
 #define FAULT_KEY 0xFFFE000000000000ull
-static uint32_t watch_queue;
 /* what STOOD-STILL asks of this thread: where is the main one? */
 enum { ASK_NONE, ASK_OPEN, ASK_TAKEN, ASK_OVER };
 static uint32_t where_asked;
@@ -1914,17 +1961,18 @@ static void prof_finish_and_dump(void)
 	lv2_putc('\n');
 }
 
-static void mem_watch(void *arg)
+static void mem_watch_loop(void)
 {
 	static struct fault_context ctx;
 	struct lv2_regs e;
-	(void)arg;
 	for (;;) {
 		do {
 			e = (struct lv2_regs){ .r3 = watch_queue };
 			lv2_sc_regs(LV2_NR_sys_event_queue_receive, &e);
 			if (e.r3)
 				return; /* the queue is gone: the process ends */
+			if (e.r4 != FAULT_KEY && __atomic_load_n(&mem_watch_stop, __ATOMIC_ACQUIRE))
+				return; /* WATCHES_END */
 		} while (e.r4 != FAULT_KEY);
 		if (__atomic_load_n(&where_asked, __ATOMIC_ACQUIRE) != ASK_NONE) {
 			uint32_t open = ASK_OPEN;
@@ -2042,6 +2090,13 @@ static void mem_watch(void *arg)
 	die();
 }
 
+static void mem_watch(void *arg)
+{
+	(void)arg;
+	mem_watch_loop();
+	__atomic_store_n(&mem_watch_over, 1u, __ATOMIC_RELEASE);
+}
+
 static void mem_watch_start(uint32_t area)
 {
 	struct {
@@ -2055,8 +2110,10 @@ static void mem_watch_start(uint32_t area)
 	    LV2_CALL(0, "the watch on guest memory", sys_mmapper_enable_page_fault_notification, area, watch_queue) ||
 	    lv2_thread_start(&id, mem_watch, NULL, 0, 0x4000, "memhole"))
 		lv2_puts(CTIL_NAME ": no watch: an access where guest memory has no part ends the run with no word\n");
-	else
+	else {
+		mem_watch_tid = id;
 		mem_watched = 1;
+	}
 }
 
 /* the end of a run with no sign of life for US. LV2 tells nobody another thread's registers but for one that a page fault

@@ -40,6 +40,12 @@
 (defsvc-decl 129 sys-event-queue-destroy "sys_event_queue_destroy" :ret s32 :args ((equeue-id u32) (mode s32)))
 (defsvc-decl 130 sys-event-queue-receive "sys_event_queue_receive" :ret s32
   :args ((equeue-id u32) (event u32) (timeout u64)))
+(defsvc-decl 134 sys-event-port-create "sys_event_port_create" :ret s32
+  :args ((eport-id u32) (port-type s32) (name u64)))
+(defsvc-decl 136 sys-event-port-connect-local "sys_event_port_connect_local" :ret s32
+  :args ((eport-id u32) (equeue-id u32)))
+(defsvc-decl 138 sys-event-port-send "sys_event_port_send" :ret s32
+  :args ((eport-id u32) (data1 u64) (data2 u64) (data3 u64)))
 (defsvc-decl 141 sys-timer-usleep "sys_timer_usleep" :ret s32 :args ((usec u64)))
 (defsvc-decl 144 sys-time-get-timezone "sys_time_get_timezone" :ret s32 :args ((timezone u32) (summertime u32)))
 (defsvc-decl 145 sys-time-get-current-time "sys_time_get_current_time" :ret s32 :args ((sec u32) (nsec u32)))

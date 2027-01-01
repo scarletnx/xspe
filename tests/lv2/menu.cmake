@@ -55,9 +55,9 @@ function(run which status asks log says)
     endif()
 endfunction()
 run(menu 0 "exitspawn of /app_home/kit.gba.self \\[games/a game.gba\\] \\[--scale\\] \\[2\\]:" bar.log
-    "the menu: PASS\nkit: starts /app_home/kit.gba.self\n$")
+    "the menu: PASS\nkit: the watching threads are over\nkit: starts /app_home/kit.gba.self\n$")
 run(kit 0 "exitspawn of /app_home/bar.self:" kit.gba.log
-    "an option: --saves\nan option: here\nthe kit: PASS\nkit: the run is over, status 0\nkit: starts /app_home/bar.self\n$")
+    "an option: --saves\nan option: here\nthe kit: PASS\nkit: the run is over, status 0\nkit: the watching threads are over\nkit: starts /app_home/bar.self\n$")
 # a part that never closes: after 5 seconds the program ends, and the system's menu is there
 run(hang 70 "process exit 70\n" kit.gba.log
     "kit: closes what never closes\nkit: the next program did not come in 5 seconds: this one ends\n$")

@@ -143,7 +143,7 @@
     (cond ((= s obj-max) cell_esrch)
           (t (setf (eq-count s) 0 (eq-head s) 0) cell_ok))))
 
-(deflv2 134 "sys_event_port_create" ((eport-id u32) (port-type s32) (name u64))
+(deflv2 "sys_event_port_create" ; eport-id port-type name
   (cond ((= eport-id 0) cell_efault)
         ((not (or (= port-type sys_event_port_local) (= port-type sys_event_port_ipc))) cell_einval)
         (t (obj-create obj-eport 0 eport-id
@@ -155,7 +155,7 @@
           ((/= (ep-queue s) 0) cell_eisconn)
           (t (obj-delete s) cell_ok))))
 
-(deflv2 136 "sys_event_port_connect_local" ((eport-id u32) (equeue-id u32))
+(deflv2 "sys_event_port_connect_local" ; eport-id equeue-id
   (let ((s (obj-find eport-id obj-eport)) (q (obj-find equeue-id obj-equeue)))
     (cond ((or (= s obj-max) (= q obj-max)) cell_esrch)
           ((/= (aref *obj-attr* s) sys_event_port_local) cell_einval)
@@ -175,7 +175,7 @@
           ((= (ep-queue s) 0) cell_enotconn)
           (t (setf (ep-queue s) 0) cell_ok))))
 
-(deflv2 138 "sys_event_port_send" ((eport-id u32) (data1 u64) (data2 u64) (data3 u64))
+(deflv2 "sys_event_port_send" ; eport-id data1 data2 data3
   (let ((s (obj-find eport-id obj-eport)))
     (cond ((= s obj-max) cell_esrch)
           ((or (= (ep-queue s) 0) (/= (aref *obj-kind* (- (ep-queue s) 1)) obj-equeue)) cell_enotconn)
