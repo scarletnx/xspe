@@ -2269,6 +2269,20 @@ xspe_lower_test(unit_stream WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/s
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/unit_stream.lisp)
+# :STREAM staged-word FIFO across locked push/sync and re-entrant STAGE refusal (#5512)
+xspe_lower_test(sched_stream_staged NO_ECL WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
+    ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/stream_staged.lisp)
+set_tests_properties(lower_sched_stream_staged PROPERTIES TIMEOUT 30)
 # LIB:LIB-SOUND-OUT :STREAM unit (src/lib/sound.lisp) over real OS threads with CORE:CONCPLAN
 xspe_lower_test(sound_stream WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostmode.lisp
     ${XSPE_LIB}
