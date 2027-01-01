@@ -110,7 +110,7 @@
                (t nil))))
 
   (defun rec-lv-pure-field-expr-p (x fields)
-    "true when X mentions only instruction FIELDS, constants and pure scalar operations (no regs, flags, places, memory)"
+    "true when X mentions only instruction FIELDS, constants and declared pure operations (CORE:PURE-OP-P)"
     (cond ((null x) t)
           ((eq x t) t)
           ((integerp x) t)
@@ -118,8 +118,7 @@
           ((atom x) nil)
           ((eq (car x) 'quote) t)
           ((member (car x) '(:reg :flag :rf :place :effect :unknown)) nil)
-          ((member (car x) '(= /= < > <= >= eql eq not and or if bit-at ldb byte logand logior logxor lognot
-                             ash + - * sext wrap b2i))
+          ((or (eq (car x) 'if) (core:pure-op-p (car x)))
            (every (lambda (sub) (rec-lv-pure-field-expr-p sub fields)) (cdr x)))
           (t nil)))
 

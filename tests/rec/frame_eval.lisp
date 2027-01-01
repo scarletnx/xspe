@@ -199,6 +199,25 @@
     (assert (and (> k 0) (= (a64-lv-flow-w k w-ok) 0) (= (a64-lv-flow-w k w-bad) 3)))
     (a64-lv-uses k w-ok) (assert (= (aref *a64-lv-bits* 0) (logior (ash 1 2) (ash 1 3))))
     (a64-lv-defs k w-ok) (assert (= (aref *a64-lv-bits* 0) (ash 1 1))))
+  ;; ands-log-imm-64/32 (uses integer-length & ones via core:pure-op-p): valid -> :next, reserved -> :exit/:raise
+  (let* ((w-tst64 #xF240005F)   ; tst x2, #1 (ands xzr, x2, #1)
+         (w-and64 #xF2401C41)   ; ands x1, x2, #0xFF
+         (w-bad64 #xF200FC5F)   ; reserved n=0, imms=#x3F
+         (w-tst32 #x7200005F)   ; tst w2, #1 (ands wzr, w2, #1)
+         (w-bad32 #x7240005F)   ; reserved n=1
+         (k64 (a64-lv-insn w-tst64))
+         (k32 (a64-lv-insn w-tst32)))
+    (assert (and (> k64 0) (= (a64-lv-flow-w k64 w-tst64) 0) (= (a64-lv-exit k64 w-tst64) 0)
+                 (= (a64-lv-flow-w k64 w-and64) 0) (= (a64-lv-exit k64 w-and64) 0)
+                 (= (a64-lv-flow-w k64 w-bad64) 3) (= (a64-lv-exit k64 w-bad64) 3)
+                 (> k32 0) (= (a64-lv-flow-w k32 w-tst32) 0) (= (a64-lv-exit k32 w-tst32) 0)
+                 (= (a64-lv-flow-w k32 w-bad32) 3) (= (a64-lv-exit k32 w-bad32) 3)))
+    (a64-lv-uses k64 w-tst64) (assert (= (aref *a64-lv-bits* 0) (ash 1 2)))
+    (a64-lv-defs k64 w-tst64) (assert (= (aref *a64-lv-bits* 0) 0))
+    (a64-lv-uses k64 w-and64) (assert (= (aref *a64-lv-bits* 0) (ash 1 2)))
+    (a64-lv-defs k64 w-and64) (assert (= (aref *a64-lv-bits* 0) (ash 1 1)))
+    (a64-lv-uses k32 w-tst32) (assert (= (aref *a64-lv-bits* 0) (ash 1 2)))
+    (a64-lv-defs k32 w-tst32) (assert (= (aref *a64-lv-bits* 0) 0)))
   ;; b +16, b.eq +16, bl +16, ret x30
   (let* ((w-b #x14000004) (k-b (a64-lv-insn w-b))
          (w-beq #x54000080) (k-beq (a64-lv-insn w-beq))
