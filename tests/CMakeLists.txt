@@ -787,6 +787,11 @@ xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/etc.li
 # the abstract graphics state (src/core/gfx/gfx.lisp): 32 vertex attributes, array/buffer texture kinds and
 # subresources, viewport swizzle, conservative rasterization, stream-out, conditional rendering, compute dispatch
 xspe_eval_test(core_gfx ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_RTCACHE} ${xspe_tests}/core/gfx.lisp)
+# gfx.lisp must define SHADE-SLOT before gfx-so-decode-hw-attr expands (gfx-code shade-slot ...) without shade.lisp (#5359)
+list(FIND XSPE_CORE "${PROJECT_SOURCE_DIR}/src/core/gfx/gfx.lisp" _xspe_gfx_idx)
+math(EXPR _xspe_gfx_len "${_xspe_gfx_idx} + 1")
+list(SUBLIST XSPE_CORE 0 ${_xspe_gfx_len} _xspe_core_up_to_gfx)
+xspe_eval_test(core_gfx_shade_slot_order ${_xspe_core_up_to_gfx} ${xspe_tests}/core/gfx_shade_slot_order.lisp)
 xspe_eval_test(core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)
 xspe_eval_test(core_perf_gpuown_guard ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/perf_gpuown_guard.lisp)
 set_tests_properties(core_perf_gpuown_guard PROPERTIES LABELS perf)

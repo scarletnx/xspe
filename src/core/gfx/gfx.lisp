@@ -211,6 +211,41 @@
 
 ;;; ---- the vocabulary --------------------------------------------------------------------------------
 
+;; what a shader input or output slot carries (defined here before gfx-so-decode-hw-attr expands gfx-code,
+;; because XSPE_CORE loads gfx.lisp before shade.lisp)
+(defgfxenum shade-slot
+  none
+  attribute                             ; vertex input: an attribute (index = location)
+  varying                               ; out of one stage, interpolated into the next (index = location)
+  position                              ; vertex output: clip-space position
+  point-size                            ; vertex output: x
+  clip-distance                         ; vertex output: one distance (index = plane)
+  frag-coord                            ; fragment input: window x y z, 1/w
+  front-facing                          ; fragment input: 0xFFFFFFFF (-1) front-facing, 0 back-facing
+  color                                 ; fragment output: colour target (index = target)
+  depth                                 ; fragment output: depth
+  vertex-id                             ; vertex input: VertexIndex (uint bits in every component)
+  instance-id                           ; vertex input: InstanceIndex (uint bits in every component)
+  point-coord                           ; fragment input: PointCoord (x, y, 0, 1)
+  y-direction                           ; fragment input: window Y direction (+1.0 top-left, -1.0 bottom-left)
+  local-id                              ; compute input: LocalInvocationId (x, y, z, packed)
+  group-id                              ; compute input: WorkgroupId (x, y, z, 0)
+  primitive-id                          ; geometry/tess/fragment built-in: primitive index
+  layer                                 ; geometry/tess/fragment built-in: render-target array layer
+  viewport-index                        ; geometry/tess/fragment built-in: viewport index
+  invocation-id                         ; geometry/tess-control input: invocation index within primitive/patch
+  sample-id                             ; fragment input: MSAA sample index (BuiltIn SampleId / SV_SampleIndex)
+  tess-coord                            ; tess-eval input: domain coordinates (u, v, w, 0)
+  tess-level-outer                      ; tess-control output / tess-eval input: outer tessellation levels (4)
+  tess-level-inner                      ; tess-control output / tess-eval input: inner tessellation levels (2)
+  patch-vertices-in                     ; tess-control / tess-eval input: input patch vertex count
+  patch-varying                         ; tess-control output / tess-eval input: per-patch varying (index = location)
+  mesh-prim-indices                     ; mesh output: per-primitive vertex indices (1/2/3 indices per primitive)
+  mesh-prim-count                       ; mesh output: active vertex and primitive output counts
+  mesh-cull-prim                        ; mesh output: per-primitive cull flag (non-zero culls primitive)
+  task-payload                          ; task output / mesh input: workgroup payload passed from task to mesh
+  stencil-ref)                          ; fragment output: shader-specified stencil reference (SV_StencilRef / FragStencilRefEXT)
+
 (defgfxenum topology
   point-list line-list line-strip triangle-list triangle-strip triangle-fan
   line-list-with-adjacency line-strip-with-adjacency triangle-list-with-adjacency
