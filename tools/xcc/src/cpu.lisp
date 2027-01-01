@@ -42,10 +42,10 @@
       ("3dnow-a" #x80000001 0 3 30 0 "__3dNOW_A__") ("3dnow" #x80000001 0 3 31 0 "__3dNOW__")))
 
   (defun words (s)
-    "the words of S, between spaces"
+    "the words of S, between spaces and ends of lines"
     (let ((out '()) (cur '()))
       (loop for c across s
-            do (if (char= c #\Space)
+            do (if (member c '(#\Space #\Newline))
                    (when cur (push (coerce (nreverse cur) 'string) out) (setq cur '()))
                    (push c cur)))
       (when cur (push (coerce (nreverse cur) 'string) out))

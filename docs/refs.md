@@ -5142,6 +5142,34 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   "Other Built-in Functions Provided by GCC". tools/xcc/src/parse.lisp and
   pdecl.lisp; `xcc_gnu89` and `xcc_knr` hold the differences against the
   build's GCC.
+- **[GCC16-OPTIONS]** Free Software Foundation. "Using the GNU Compiler
+  Collection (GCC)", GCC 16.1.0, "Option Summary" and "Option Index"
+  (https://gcc.gnu.org/onlinedocs/gcc-16.1.0/gcc/Option-Summary.html), read
+  on 2027-01-01, and the same of GCC 15.1.0: the names of the options and how each
+  takes its argument. tools/xcc/src/optab.lisp and optnames.lisp; the
+  descriptions are xcc's own. gcc 14.2.0 was run with each `-f` and `-W` name
+  for its exit status and its silence (tests/xcc/opts.cmake). What the
+  manual's "Environment Variables" and `-dumpbase` say is from memory
+  *(unverified)*.
+- **[GCC-OLDOPTS]** Free Software Foundation. The option summaries of older
+  GCCs, for the options taken out since, read on 2027-01-01: GCC 4.9.4 and 3.4.6
+  (https://gcc.gnu.org/onlinedocs/gcc-4.9.4/gcc/Option-Summary.html,
+  https://gcc.gnu.org/onlinedocs/gcc-3.4.6/gcc/Option-Summary.html) and
+  GCC 2.95.3 (https://gcc.gnu.org/onlinedocs/gcc-2.95.3/gcc_2.html).
+- **[GCC16-CPP]** Free Software Foundation. "The C Preprocessor", GCC 16,
+  "Invocation" and "Common Predefined Macros": `-dM`, `-dD`, `-P`, `-Wp,-MD,`
+  and `__STRICT_ANSI__`. From memory *(unverified)*.
+- **[CLANG-CLREF]** LLVM Project. "Clang command line argument reference"
+  (https://clang.llvm.org/docs/ClangCommandLineReference.html), read
+  on 2027-01-01: the names of Clang's options. tools/xcc/src/optab.lisp and
+  optnames.lisp.
+- **[CLANG-DIAGREF]** LLVM Project. "Diagnostic flags in Clang"
+  (https://clang.llvm.org/docs/DiagnosticsReference.html), read
+  on 2027-01-01: the names of Clang's warnings. tools/xcc/src/optnames.lisp.
+- **[LD-MANUAL]** Free Software Foundation. "The GNU linker", "Command-line
+  Options" (https://sourceware.org/binutils/docs/ld/Options.html): the names
+  of the options that `-Wl,` carries. From memory *(unverified)*.
+  tools/xcc/src/optab.lisp.
 - **[GCC15-CPUINFO]** Free Software Foundation. GCC 15.2.0,
   `gcc/common/config/i386/cpuinfo.h` (tag `releases/gcc-15.2.0`,
   GPL-3.0-or-later WITH GCC-exception-3.1), read on 2026-12-13 for facts

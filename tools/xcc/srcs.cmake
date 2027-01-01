@@ -44,7 +44,8 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/cxx/over.lisp tools/xcc/cxx/expr.lisp tools/xcc/cxx/declare.lisp tools/xcc/cxx/init.lisp
         tools/xcc/cxx/stmt.lisp tools/xcc/cxx/class.lisp tools/xcc/cxx/tmpl.lisp tools/xcc/cxx/check.lisp
         tools/xcc/cxx/mangle.lisp tools/xcc/cxx/toir.lisp tools/xcc/src/cxfront.lisp
-        tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
+        tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/optnames.lisp tools/xcc/src/optab.lisp
+        tools/xcc/src/opts.lisp tools/xcc/src/main.lisp
         tools/xcc/src/libcm.lisp tools/xcc/src/libc.lisp
         src/lib/libc/cform.lisp src/lib/libc/stdio.lisp src/lib/libc/printf.lisp src/lib/libc/scanf.lisp
         src/lib/libc/wchar.lisp src/lib/libc/uchar.lisp src/lib/libc/wctype.lisp tools/xcc/src/libcc.lisp)

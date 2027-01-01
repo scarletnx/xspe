@@ -79,7 +79,8 @@ foreach(c
         "-mtune=x86-64-v3|-mtune=x86-64-v3: no cost model's core of that name"
         "-mtune=bogus|-mtune=bogus: no cost model's core of that name. xcc takes native, generic, core2"
         "-t aarch64-aapcs -mtune=cortex-a99|-mtune=cortex-a99: no cost model's core of that name. xcc takes native, generic, a64-a53 (cortex-a53)"
-        "-mfpmath=sse|-mfpmath=sse is not taken: a machine option")
+        "-mno-sse2|-mno-sse or -mno-sse2 is not taken: cbcaot's code for x86-64 uses the SSE registers"
+        "-t mipsel-o32 -mavx|features of an x86 CPU, and the target is mipsel-o32")
     string(REPLACE "|" ";" c "${c}")
     list(GET c 0 flags)
     list(GET c 1 want)

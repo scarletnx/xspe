@@ -442,6 +442,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DINC=${PROJECT_BINARY_DIR}/tools/xcc/gen
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ccline -P ${cc_t}/ccline.cmake)
+    # the options of GCC and Clang, beside a GCC of the host where there is one
+    find_program(XSPE_TEST_GCC NAMES gcc gcc16 gcc15 gcc14 gcc13 DOC "a GCC that xcc's option test compares with")
+    mark_as_advanced(XSPE_TEST_GCC)
+    add_test(NAME xcc_opts
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_opts "-DGCC=$<$<BOOL:${XSPE_TEST_GCC}>:${XSPE_TEST_GCC}>"
+            -P ${cc_t}/opts.cmake)
     # deep nesting is taken or refused by a stated limit, never a crash
     add_test(NAME xcc_deep
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep

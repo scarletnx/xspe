@@ -7,7 +7,7 @@
 # - in an object, a built-in header's tokens stay built in (--tree);
 # - -E: -std= gives __STDC_VERSION__, -D and -U act in their order;
 # - -MD, -MF and -MT: the dependency file, with the header -I found;
-# - each flag that xcc does not take yet refused by name, with its reason;
+# - flags that xcc does not take refused by name, with the reason (opts.cmake has the classes);
 #   -Wall and -Wextra taken, with no warnings (the maintainer's choice); an
 #   object of another target or --native, a native object and -o with two
 #   files refused (the link: cclink.cmake).
@@ -105,17 +105,8 @@ endif()
 
 # FLAGS|WORDS: refused, by a message with WORDS
 foreach(c
-        "-Wpedantic|-Wpedantic is not taken: warnings"
-        "-Wl,--as-needed|-Wl,--as-needed is not taken: an option of the linker"
-        "-Wl,--stack,8m|-Wl,--stack,8m is not taken: an option of the linker"
         "-S|-S is not taken: assembly text"
-        "-Ofast|-Ofast is not taken: this level of optimisation"
-        "-std=c89|-std=c89 is not taken: this version of C"
-        "-mfpmath=sse|-mfpmath=sse is not taken: a machine option"
-        "-fomit-frame-pointer|-fomit-frame-pointer is not taken: an option of the code"
-        "-ftrapv|-ftrapv is not taken: an option of the code"
-        "-pie|-pie is not taken: an executable at any address"
-        "-shared|-shared is not taken: a shared library")
+        "-ftrapv|-ftrapv is not taken: signed arithmetic wraps")
     string(REPLACE "|" ";" c "${c}")
     list(GET c 0 flag)
     list(GET c 1 want)
@@ -124,19 +115,14 @@ foreach(c
         string(APPEND bad "${flag} gave ${rc}, not '${want}':\n${e}\n")
     endif()
 endforeach()
-# a PE's stack alone is set: elsewhere -Wl,--stack is refused like the linker's other options
-if(NOT WIN32)
-    execute_process(COMMAND ${XCC} -Wl,--stack,8388608 -c ${t}/ccline.c -o ${OUT}/no.o ERROR_VARIABLE e RESULT_VARIABLE rc)
-    if(rc EQUAL 0 OR NOT e MATCHES "^xcc: -Wl,--stack,8388608 is not taken: an option of the linker")
-        string(APPEND bad "-Wl,--stack,8388608 gave ${rc}:\n${e}\n")
+# a PE's stack alone is set: a link of another target refuses -Wl,--stack, on any host; -c has no link to set it in
+foreach(c "-t;x86_64-sysv" "--os=windows;-t;x86_64-sysv")
+    execute_process(COMMAND ${XCC} ${c} -Wl,--stack,8388608 ${t}/ccline.c -I ${t}/inc -o ${OUT}/no
+        ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(rc EQUAL 0 OR NOT e MATCHES "-Wl,--stack,8388608 is not taken: an option of the linker")
+        string(APPEND bad "${c} -Wl,--stack,8388608 gave ${rc}:\n${e}\n")
     endif()
-endif()
-# nor where the host is Windows and the target is no PE
-execute_process(COMMAND ${XCC} --os=windows -t x86_64-sysv -Wl,--stack,8388608 -c ${t}/ccline.c -o ${OUT}/no.o
-    ERROR_VARIABLE e RESULT_VARIABLE rc)
-if(rc EQUAL 0 OR NOT e MATCHES "-Wl,--stack,8388608 is not taken")
-    string(APPEND bad "--os=windows -t x86_64-sysv -Wl,--stack gave ${rc}:\n${e}\n")
-endif()
+endforeach()
 # the flags that change nothing xcc makes are taken; -Wall and -Wextra too, with no warning (docs/todo.md, "xcc")
 execute_process(COMMAND ${XCC} -O2 -Os -w -Werror -Wall -Wextra -Wno-unused-variable -ffp-contract=off -std=gnu99
     -fPIC -fpie -fno-strict-aliasing -fno-common -pipe -x c

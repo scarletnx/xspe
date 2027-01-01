@@ -527,6 +527,51 @@ system C library on any host; the flags that change nothing are taken;
 CMake knows xcc by a compiler module; the object of `-c` stays the
 unit's C after the preprocessor.
 
+### The options of GCC and Clang
+
+xcc takes the options of GCC ([GCC16-OPTIONS]) and Clang ([CLANG-CLREF],
+[CLANG-DIAGREF]), and those of older GCCs ([GCC-OLDOPTS]), so that software
+builds with `CC=xcc` and its own flags. They are data: `src/optab.lisp` has a
+line for each option (its spelling, its argument, its class, what it does)
+and `src/optnames.lisp` the names without effect. `src/opts.lisp` makes the
+parser, `xcc --help` and [options.md](options.md), the list of every option,
+from the two (`xcc --help=options > tools/xcc/options.md`; `xcc_opts`
+compares them).
+
+| Class | What xcc does | Example |
+| --- | --- | --- |
+| done | what the manual says | `-fshort-enums`, `-funsigned-char`, `-fpack-struct=2`, `-MMD` |
+| no effect | nothing, and says nothing: no program can tell | `-fno-strict-aliasing`, `-pipe`, `-Wshadow` |
+| warning | `xcc: warning: OPTION has no effect: WHY`, status 0: a check or a hardening that xcc does not make | `-fstack-protector-strong`, `-fcf-protection`, `-fprofile-arcs` |
+| refused | `xcc: OPTION is not taken: WHY`, status 1: without it the program or its ABI would be another | `-mregparm=3`, `-fsanitize=address`, `-ftrapv`, `-fopenmp` |
+| unknown | refused, as GCC does | `-fno-such-option` |
+
+- An option of the class "no effect" gives no message, for configure scripts
+  read one as a refusal. This holds for the 1400 warnings that GCC and Clang
+  have and xcc does not give: `-Wshadow` is taken, and nothing is checked.
+- `-Werror` makes the warnings of the class "warning" errors, and `-w`
+  silences them.
+- The last option of a set counts: `-ftrapv -fno-trapv` is silent, and
+  `-funsigned-char -fsigned-char` gives a signed `char`.
+- An unknown `-Wno-NAME` is taken, and named only beside another message, as
+  GCC does; `-Wunknown-warning-option` names it always. An unknown `-WNAME`
+  is refused, as by GCC (Clang warns).
+- An option that only the link reads (`-shared`, `-pie`, `-rdynamic`, `-Wl,`)
+  says nothing in a run with `-c`.
+- `-fwrapv` holds always: signed arithmetic wraps. `-ffast-math` and `-Ofast`
+  change no arithmetic. xcc defines no `__OPTIMIZE__` and no
+  `__FAST_MATH__`, and `-D_FORTIFY_SOURCE` has no checked functions to choose.
+- `-funsigned-char`, `-fshort-enums` and `-mno-FEATURE` are in the object's
+  head, since the link compiles the object. The library that the link adds
+  keeps the target's own types, and so do files without the option.
+- The environment: `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
+  `LIBRARY_PATH` and `SOURCE_DATE_EPOCH` (`__DATE__` and `__TIME__`).
+- xcc defines neither `__GNUC__` nor `__clang__`.
+
+A new option is a line in `*opts-run*`. The options of a width (`-m16`) go
+under the comment THE WIDTHS, those of `long double` under THE LONG DOUBLES;
+options that cancel one another share a `:key`.
+
 ### From a C file to a native object
 
 | Host | Object | Now | Not there |
@@ -1040,9 +1085,8 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
 
 ### What is there
 
-`-c`, `-E`, `-M`, and `-MM`, with `-o`, `-D`, `-U`, `-I`, `-iquote`,
-`-isystem`, `-include`, `-imacros`, `-std=`, `-MD`, `-MMD`, `-MF`, `-MT`,
-`-MQ`, `-MP`, `--os=`, and `--version`, and the link (above):
+`-c`, `-E`, `-M`, and `-MM`, the link (above), and the options of GCC and
+Clang ([options.md](options.md)):
 
 - `xcc --ar <q|r|d|t|x|s>[csuDv] ARCHIVE [FILE ...]` creates, appends to,
   replaces in, deletes from, lists, extracts from, or validates static
@@ -1073,8 +1117,8 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   a decimal constant that `long` does not hold is `unsigned long`; and
   gnu89's `inline`, which `-fgnu89-inline` gives the other versions. The
   C library that the link adds stays C99's. xcc also takes what C99 added
-  where GCC refuses it in gnu89 (`for (int ...)`). `-std=c89` and `c90` are
-  refused. An object of `xcc -c` names its dialect in its head.
+  where GCC refuses it in gnu89 (`for (int ...)`). `-std=c89`, `c90` and
+  `-ansi` are the same, with `__STRICT_ANSI__`, as the other `-std=cNN` are. An object of `xcc -c` names its dialect in its head.
 - `-MD`, `-MMD`, `-M`, and `-MM` write each file the unit read from the disk,
   its includes and `#embed`s, with gcc's names for the file and the target
   ([GCC16]); `-M`/`-MM` emit only the dependency rule (to `-MF`, `-o`, or
@@ -1091,22 +1135,10 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   thread-local objects keep their own alignment. `-Wall` adds
   `-Wunused-variable`, `-Wunused-function` and `-Wunused-but-set-variable`;
   `-Wextra` adds `-Wunused-parameter`; `-Wunused` enables all four unused
-  checks. `-Wno-NAME` turns a warning off (unknown `-Wno-NAME` is accepted
-  as a no-op), `-w` suppresses all warnings, `-Werror` / `-Werror=NAME`
+  checks. `-Wno-NAME` turns a warning off (an unknown `-Wno-NAME` is
+  named beside another message only), `-w` suppresses all warnings, `-Werror` / `-Werror=NAME`
   promote warnings to errors, and `-Wno-error` / `-Wno-error=NAME` keep them
   as warnings (`xcc_warn`).
-- Taken, because they change nothing that xcc makes: `-O`, `-O0` to `-O3`,
-  `-Os` (xcc has one level), `-ffp-contract=off` (xcc never contracts),
-  `-fPIC`, `-fpic`, `-fPIE`, `-fpie` and their `-fno-` forms (an object is
-  C, and cbcaot's executable is static at the image's base), `-static` and
-  `-no-pie` (the only executable cbcaot writes), `-fno-strict-aliasing`
-  (xcc's lowering does not use the types for aliasing), `-fno-common` (a
-  name that two files define is refused), `-pipe` and `-x c` (`-x none`);
-  GCC's optimiser switches `-fno-inline`, `-fno-inline-functions`,
-  `-fno-early-inlining`, `-fno-tree-dse`,
-  `-fno-tree-loop-distribute-patterns`, `-fno-tracer`, `-fno-ipa-ra`,
-  `-funroll-loops`, `-funroll-all-loops` and `-fno-trapping-math` (xcc's
-  inliner and `noinline` change no result).
 - `-fpermissive` gives implicit `int` and implicit function declarations,
   as GCC's does ([GCC16-MANUAL]). What else GCC then lets pass, xcc still
   refuses by name.
@@ -1170,99 +1202,9 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   `libcbcaot_lib.dylib` (`cbcaot_lib_macos`), and `tools/dist/dist.sh`
   bundles them alongside `libc/` for `macos-x86_64` and `macos-arm64`
   (`xcc_macho`, `xcc_march`).
-- Refused by name, with the reason, each other flag: `-m...`, `-f...`,
-  `-Wl,` (but `-Wl,--stack,N` for a PE executable: xcc gives cbcaot
-  `--stack=N`, the header's SizeOfStackReserve, without which the stack is the
-  runtime's), `-S`, `-shared`, `-pie`, `-rdynamic`, `-x` of
-  another language, the other `-W...` ... (`*refused*` in `main.lisp`), and
-  the inputs that are not C (`.s`, `.so`, `.m`, a native `.o`, an archive
-  member that xcc did not write).
-
-## GCC's torture tests
-
-`-DXSPE_GCC_TORTURE=ON` (with `-DXSPE_ENABLE_TESTING=ON`, x86-64 Linux)
-fetches GCC 16.2.0's release (107 MB, `cpmfile.json`, [GCC-TORTURE]),
-unpacks `gcc.c-torture` into the build folder and adds the tests of the
-label `torture`. Nothing of GCC goes into git.
-
-```sh
-ctest --test-dir build -j4 -L torture
-```
-
-`tests/xcc/torture.cmake` runs four sets for `x86_64-sysv`: `compile` (every
-function parsed and lowered, `-k --bitcode`; `-c` alone stops after the
-preprocessor) and `execute`, `ieee` and `builtins` (linked with xcc's
-library and run). It honours the `dg-` directives and `.x` flags of the
-suite, at one level of optimisation (`XSPE_GCC_TORTURE_LEVEL`, `-O2`) and in
-`gnu23`, GCC 16's default, where a test names no standard. It does not match
-diagnostics (`UNSUPPORTED`) or scan dumps (`UNCHECKED`). The one test of
-`unsorted/` is not run.
-Each compile runs under `ulimit -v` of 6 GiB and each test program under
-1 GiB, so that one test cannot take the machine's memory. The same harness
-with system gcc in xcc's place passes every test that it runs (GCC 16.2.1,
-2026-12-24), so a failure is xcc's and not the harness's.
-
-`tests/golden/xcc_torture_<set>.out` holds the counts, the causes of failure
-ranked, and each test that does not pass. A regression and a repair both fail
-the set's test until `-DXSPE_ACCEPT=ON` writes the file again. One test by
-hand:
-
-```sh
-cmake -DXCC=build/tools/xcc/xcc -DROOT=build/gcc-torture/gcc-16.2.0/gcc/testsuite/gcc.c-torture \
-    -DSET=execute -DSHARD=0 -DSHARDS=1 -DOUT=build/t -DLEVEL=-O2 '-DONLY=^20000112-1\.c$' \
-    -P tests/xcc/torture.cmake
-```
-
-## xcc in Lisp
-
-xcc is written in Lisp (`src/`), in the static subset (`docs/lisp.md`), lowered to C by `ctil` and built as the
-`xcc` target (`tools/xcc/CMakeLists.txt`). The original C implementation (`ar.c`, `cc.h`, `cpu.c`, `lower.c`,
-`main.c`, `parse.c`, `pp.c`, `util.c`) has been retired after reaching byte-for-byte parity across all targets and
-modes. `libc/` stays C.
-
-| Part | Lisp | Gate |
-| --- | --- | --- |
-| Names, files, messages | `src/text.lisp` | (by the others) |
-| Strings of the command line | `src/str.lisp` | (by the others) |
-| Targets | `src/target.lisp`, `gen/targets.lisp` (`targets.cmake`) | `xcc_layout_*`, `xcc_march` |
-| CPU (`-march`, `-mtune`, `-mcpu`, `native`, `--host-cpu`) | `src/cpu.lisp`, `gen/cpumodel.lisp` (`cpumodel.cmake`) | `xcc_march`, `xcc_nocc` |
-| Preprocessor | `src/ppdata.lisp`, `src/pp.lisp`, `src/ppexpr.lisp`, `src/ppdir.lisp` | `xcc_options`, `xcc_ccline`, `xcc_march` |
-| Command line, `@FILE`, `-E`, `-MD`, objects of `xcc -c` as input | `src/main.lisp` | `xcc_ccline`, `xcc_cmake` |
-| Archives of the link, `-l` | `src/ar.lisp`, `src/main.lisp` | `xcc_cclink` |
-| Types, tree, symbols, parser, warnings, `-c`, `--tree` | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/clex.lisp`, `src/cgram.lisp`, `src/pwarn.lisp`, `src/main.lisp` | `xcc_tree`, `xcc_refuse`, `xcc_warn`, `xcc_ccline` |
-| Lowering, `--bitcode`, `--lisp`, `--image`, `--exe`, `-k`, `--frame`, `--native` | `src/ir*.lisp`, `src/lower.lisp`, `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/lbitf.lisp`, `src/linl.lisp`, `src/lstmt.lisp`, `src/lout.lisp` | `xcc_bitcode`, `xcc_run_*`, `xcc_*_aot`, `xcc_aotlib`, `xcc_resolute` |
-| Link (`-o`, `-nostdlib`, `--cbcaot`, `--cbcaot-a64`, `--libc-dir`, archive member selection, `cbcaot --exec`) | `src/main.lisp`, `src/ar.lisp` | `xcc_cclink`, `xcc_march`, `xcc_exec`, `xcc_nocc` |
-
-The store is a structure of arrays of fixed size: no allocation as it runs. pp.c's token buffers are ranges of one
-pool in four regions (`pp.lisp`); a capacity that is full stops the run with the name of its setting (`xcc-tok-t`,
-`xcc-names` and others, `ctil --set xcc-NAME=VALUE`).
-
-The host's CPU comes from the host functions `host-cpuid` and `host-xgetbv0` (`src/lib/hosts.lisp`,
-`tools/ctil/resolute/common/cpuidrt.h`), which give 0 on a host that is not x86. The host's system and CPU are build
-constants (`--set xcc-host-linux=1`, `--set xcc-host-aarch64=1`), as `XCC_HOST_LINUX` and `__aarch64__` are to the C.
-
-The C23 and GNU grammar is one `defgrammar` of `ebnf/` in `cgram.lisp`, with named predicates (a typedef name,
-the start of a type) and actions that call the meaning of each construct in `parse.lisp` and `pdecl.lisp`.
-`clex.lisp` gives each token its kind. The parser stops at its first error: it keeps the first message and reads
-every token after it as the end, so that each loop stops. A rule that nests takes stack, so a source with some
-ten thousand nested parentheses ends the program (C11 asks for 63 levels). The
-types are made once in a run, by its target; the nodes, the lists and the symbols of every unit are one pool
-each, and a unit keeps its tokens' state (`ast.lisp`), as the link wants every unit at once. `strtod` and `strtof`
-of a floating constant are the host's (`host-strtod`), and `--tree` prints a double as glibc's `%a` does.
-
-lower.c's tables of each unit are one table each, by symbol or by node, as the units share one pool. lower.c
-leaves a refused item by `longjmp`; `lower.lisp` keeps the first message, sets `bad`, and each function returns
-after a call that can refuse (with `-k`, `guarded` takes the item's words away and goes on). The listing of
-`--bitcode` is written after the lowering, from the words (each line is a function of its word and address), in
-parts of `xcc-out` bytes, as a program's listing is larger than one buffer.
-
-The link uses four host interfaces in `src/lib/hosts.lisp` (`host-self-dir`, `host-file-exec-p`, `host-exec-run`,
-`host-file-chmod-exec`) and build-tree default paths provided separately in `tools/xcc/xcc_paths.c` (`host-xcc-path-byte`:
-`XCC_LIBC_DIR`, `XCC_CBCAOT`, `XCC_CBCAOT_A64`), with automatic dist discovery beside the running binary when those paths
-are empty.
-
-All runtime modes of `xcc` (`-E`, `-c`,
-`--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and the link) run in Lisp (`tools/xcc/src/`).
+- Refused by name, with the reason, the inputs that are not C: `.s`, `.m`,
+  a native `.o`, an archive member that xcc did not write. Each option's
+  class is in "The options of GCC and Clang".
 
 ## Not done
 

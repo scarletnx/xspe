@@ -27,7 +27,9 @@
   (npath) (path +list-cap+) (nincdir) (incdir +list-cap+) (nsysdir) (sysdir +list-cap+)
   (nlibdir) (libdir +list-cap+) (nlib) (lib +list-cap+) (narchive) (archive +list-cap+)
   (nso) (so +shared-cap+) (optional +shared-cap+) (matched) (nneeded) (needed +shared-cap+)
-  (nqdir) (qdir +list-cap+))
+  (nqdir) (qdir +list-cap+) (nafter) (after +list-cap+)
+  ;; the linker's arguments (-Wl, and -Xlinker), and the compiler's own (-Wp, -Xpreprocessor and -Xclang)
+  (nld) (ld +list-cap+) (nwp) (wp +list-cap+))
 (defaccess ag *ag*)
 
 (defstore mn *mn*
@@ -36,7 +38,12 @@
   (cbcaot) (cbcaot-a64) (cbcaot-mop) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
   (want-c) (tu-obj) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared) (stack-flag)
-  (own-libc))
+  (own-libc)
+  ;; the places in the three lists of arguments; what xcc is asked to say of itself, and of what
+  (arg-at) (wp-at) (ld-at) (say) (say-arg) (verbose) (say-unknown)
+  (syntax-only) (save-temps) (iprefix) (sysroot) (no-lines) (dump-macros) (char-sign) (short-enums) (pack)
+  ;; the features that -mNAME adds to -march='s and that -mno-NAME takes from it; the checks of -fsanitize=
+  (feat-on nil (unsigned-byte 64)) (feat-off nil (unsigned-byte 64)) (san nil (unsigned-byte 64)) (san-arg))
 (defaccess mn *mn*)
 
 (defstore lk *lk*
@@ -112,7 +119,7 @@
      (write-msg)))
 
 (defun usage ()
-  "main.c's usage -> 2"
+  "main.c's usage -> 1"
   (msg-lit "usage: xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] --tree FILE.c
        xcc [-t TARGET] [-D NAME[=VALUE]] [-I DIR] [--base ADDRESS] [--min-base ADDRESS] [--frame] [-k]
            --bitcode|--lisp [-o OUT] [--image BIN] FILE.c...
@@ -124,10 +131,10 @@
            [--cbcaot PATH] [--cbcaot-a64 PATH] [--cbcaot-mop PATH] [--libc-dir DIR]
            [--aot-shared] [--own-libc]
            (the link: the program and xcc's library, then cbcaot --exec)
-       xcc --targets | --version
+       xcc --targets | --version | --help
 ")
   (write-msg)
-  2)
+  1)
 
 ;; build-tree default paths provided by tools/xcc/xcc_paths.c (0: libc-dir, 1: cbcaot, 2: cbcaot-a64, 3: cbcaot-mop)
 ;; so xcc.c holds no worktree/build paths and is shared across worktrees and with xcc_nodirs.
@@ -136,6 +143,14 @@
 (defhost host-xcc-path-byte ((which u32) (k u32)) s32
   (let ((s (build-setting (case which (0 "xcc-libc-dir") (1 "xcc-cbcaot") (2 "xcc-cbcaot-a64") (3 "xcc-cbcaot-mop") (t "")))))
     (if (and s (< k (length s))) (char-code (char s k)) -1)))
+
+(defhost host-xcc-env-byte ((which u32) (k u32)) s32
+  (progn which k -1))
+
+(defhost host-xcc-date-byte ((k u32)) s32
+  (let ((s "Jan  1 197000:00:00")) (if (< k (length s)) (char-code (char s k)) -1)))
+
+(defhost host-xcc-stdin-byte () s32 -1)
 
 (defun st-build-path (which)
   "build-tree default path WHICH (0: libc-dir, 1: cbcaot, 2: cbcaot-a64, 3: cbcaot-mop) as a string handle, or 0 when empty"
@@ -300,6 +315,26 @@
 
 ;;; ---- the arguments ---------------------------------------------------------------------------------------
 
+(defmacro with-staged-st ((h len) &body body)
+  "Stage string handle H at +stage+ with length bound to LEN, run BODY if it fits, and restore scratch."
+  (let ((s (gensym "S")))
+    `(let ((,s (tx nscr)))
+       (declare (type (unsigned-byte 32) ,s))
+       (scr-st ,h)
+       (let ((,len (- (tx nscr) ,s)))
+         (declare (type (unsigned-byte 32) ,len))
+         (when (= (scr-to-stage ,s ,len) 1) ,@body))
+       (setf (tx nscr) ,s))))
+
+(defun st-exists-p (h)
+  "does the host file named by string H exist (main.c's cc_exists)"
+  (declare (type (unsigned-byte 32) h))
+  (when (= (st-length h) 0) (return-from st-exists-p nil))
+  (let ((fd -1))
+    (declare (type (signed-byte 32) fd))
+    (with-staged-st (h len) (setq fd (lib::host-file-open +stage+ len)))
+    (when (>= fd 0) (lib::host-file-close fd) t)))
+
 (defun arg-push (h)
   (declare (type (unsigned-byte 32) h))
   (cond ((>= (ag n) +args-cap+) (xcc-full +full-strs+))
@@ -318,6 +353,8 @@
       (let ((name (st-sub h 1 (st-length h))))
         (declare (type (unsigned-byte 32) name))
         (block rsp
+          ;; a file that is not there: the argument stands as it is, as GCC's does
+          (when (not (st-exists-p name)) (arg-push h) (return-from rsp 1))
           (when (>= depth 8)
             (say "xcc: response files nested past 8: " (:st name))
             (return-from rsp 0))
@@ -338,6 +375,9 @@
                         do (let ((c (tx text p)))
                              (declare (type (unsigned-byte 32) c))
                              (cond ((and (= q 0) (rsp-space-p c)) (setq p (+ p 1) more 0))
+                                   ;; '\\' takes the next byte as it is, in quotes too; on Windows it is a path's
+                                   ((and (= +host-win32+ 0) (= c 92) (/= (tx text (+ p 1)) 0))
+                                    (st-byte (tx text (+ p 1))) (setq p (+ p 2)))
                                    ((and (= q 0) (or (= c 34) (= c 39))) (setq q c p (+ p 1)))
                                    ((and (/= q 0) (= c q)) (setq q 0 p (+ p 1)))
                                    (t (st-byte c) (setq p (+ p 1))))))
@@ -363,7 +403,8 @@
     ok))
 
 (defun list-add (which h)
-  "string H at the end of list WHICH (0 path, 1 -I, 2 -isystem, 3 -L, 4 -l, 5 archives, 6 -iquote)"
+  "string H at the end of list WHICH (0 path, 1 -I, 2 -isystem, 3 -L, 4 -l, 5 archives, 6 -iquote,
+   7 -idirafter, 8 the linker's arguments, 9 the compiler's own)"
   (declare (type (unsigned-byte 32) which h))
   (macrolet ((add (n arr)
                `(if (>= (ag ,n) +list-cap+)
@@ -371,139 +412,112 @@
                     (setf (ag ,arr (ag ,n)) h (ag ,n) (+ (ag ,n) 1)))))
     (case which
       (0 (add npath path)) (1 (add nincdir incdir)) (2 (add nsysdir sysdir)) (3 (add nlibdir libdir))
-      (4 (add nlib lib)) (5 (add narchive archive)) (t (add nqdir qdir)))))
+      (4 (add nlib lib)) (5 (add narchive archive)) (7 (add nafter after)) (8 (add nld ld)) (9 (add nwp wp))
+      (t (add nqdir qdir)))))
 
 ;;; ---- the options --------------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  ;; main.c's cc_std
+  ;; -std='s names and what __STDC_VERSION__ or __cplusplus is ("": C90, which has no __STDC_VERSION__): C, then
+  ;; GNU C90, then C++ ([GCC16-MANUAL], "C Dialect Options")
   (defparameter *stds*
     '(("c99" "199901L") ("gnu99" "199901L") ("c9x" "199901L") ("gnu9x" "199901L")
-      ("c11" "201112L") ("gnu11" "201112L") ("c1x" "201112L") ("gnu1x" "201112L")
+      ("iso9899:1999" "199901L") ("iso9899:199x" "199901L")
+      ("c11" "201112L") ("gnu11" "201112L") ("c1x" "201112L") ("gnu1x" "201112L") ("iso9899:2011" "201112L")
       ("c17" "201710L") ("gnu17" "201710L") ("c18" "201710L") ("gnu18" "201710L")
-      ("c23" "202311L") ("gnu23" "202311L") ("c2x" "202311L") ("gnu2x" "202311L")
-      ;; GNU C90, which has no __STDC_VERSION__
-      ("gnu89" "") ("gnu90" "")
+      ("iso9899:2017" "201710L") ("iso9899:2018" "201710L")
+      ("c23" "202311L") ("gnu23" "202311L") ("c2x" "202311L") ("gnu2x" "202311L") ("iso9899:2024" "202311L")
+      ("gnu89" "") ("gnu90" "") ("c89" "") ("c90" "") ("iso9899:1990" "") ("iso9899:199409" "199409L")
       ;; C++ standards ([N4950], C++26)
-      ("c++11" "201103L") ("gnu++11" "201103L")
-      ("c++14" "201402L") ("gnu++14" "201402L")
-      ("c++17" "201703L") ("gnu++17" "201703L")
-      ("c++20" "202002L") ("gnu++20" "202002L")
-      ("c++23" "202302L") ("gnu++23" "202302L")
+      ("c++98" "199711L") ("gnu++98" "199711L") ("c++03" "199711L") ("gnu++03" "199711L")
+      ("c++11" "201103L") ("gnu++11" "201103L") ("c++0x" "201103L") ("gnu++0x" "201103L")
+      ("c++14" "201402L") ("gnu++14" "201402L") ("c++1y" "201402L") ("gnu++1y" "201402L")
+      ("c++17" "201703L") ("gnu++17" "201703L") ("c++1z" "201703L") ("gnu++1z" "201703L")
+      ("c++20" "202002L") ("gnu++20" "202002L") ("c++2a" "202002L") ("gnu++2a" "202002L")
+      ("c++23" "202302L") ("gnu++23" "202302L") ("c++2b" "202302L") ("gnu++2b" "202302L")
       ("c++26" "202400L") ("gnu++26" "202400L") ("c++2c" "202400L") ("gnu++2c" "202400L")))
   (defconstant +std-gnu89+ (+ 1 (position "gnu89" *stds* :key #'first :test #'string=)))
-  (defconstant +std-cxx-first+ (+ 1 (position "c++11" *stds* :key #'first :test #'string=)))
-  ;; main.c's cc_warn_names
-  (defparameter *warn-names*
-    '(("all" 109) ("extra" 2) ("unused" 15) ("unused-variable" 1) ("unused-parameter" 2) ("unused-function" 4)
-      ("unused-but-set-variable" 8) ("conversion" 16) ("overflow" 32) ("return-type" 64)
-      ("local-alignment" 256)
-      ("missing-declarations" 128) ("shadow" 128) ("attributes" 128) ("invalid-offsetof" 128)
-      ("missing-field-initializers" 128) ("shadow-uncaptured-local" 128) ("implicit-fallthrough" 128)
-      ("type-limits" 128) ("braced-scalar-init" 128) ("unused-private-field" 128)
-      ("nullability-completeness" 128) ("array-bounds" 128) ("stringop-overread" 128)
-      ("stringop-overflow" 128) ("sign-conversion" 128) ("deprecated-declarations" 128)
-      ("unused-value" 128) ("extra-semi-stmt" 128) ("reserved-identifier" 128)
-      ("cast-function-type-mismatch" 128) ("c99-extensions" 128) ("error-all" 128)))
-  ;; main.c's cc_taken
-  (defparameter *taken*
-    '("-O" "-O0" "-O1" "-O2" "-O3" "-Os" "-ffp-contract=off" "-fPIC" "-fpic" "-fPIE" "-fpie" "-fno-PIC"
-      "-fno-pic" "-fno-PIE" "-fno-pie" "-fno-strict-aliasing" "-fno-common" "-no-pie" "-pipe"
-      "-fwrapv" "-fno-strict-overflow"
-      "-fno-rtti" "-frtti" "-fno-exceptions" "-fvisibility=hidden" "-fvisibility=default"
-      "-fvisibility-inlines-hidden" "-fno-unswitch-loops" "-mcx16" "-mtls-dialect=gnu2" "-mtls-dialect=gnu"
-      ;; GCC's own optimiser passes, on or off: no correct program computes another result for them
-      "-fno-inline" "-fno-inline-functions" "-fno-early-inlining" "-fno-tree-dse" "-fno-tree-loop-distribute-patterns"
-      "-fno-tracer" "-fno-ipa-ra" "-funroll-loops" "-funroll-all-loops" "-fno-trapping-math"))
-  ;; main.c's cc_refused: flag, prefix, why
-  (defparameter *refused*
-    '(("-S" 0 "assembly text: xcc makes C bitcode, and writes no assembly")
-      ("-Wl," 1 "an option of the linker: xspe has no linker yet")
-      ("-Wa," 1 "an option of the assembler: xspe has no assembler yet")
-      ("-Wp," 1 "an option of the preprocessor by this path: not there yet (-D, -U and -I are)")
-      ("-Werror=" 1 "warnings: xcc does not know this warning name")
-      ("-Wno-error=" 1 "warnings: xcc does not know this warning name")
-      ("-W" 1 "warnings: xcc does not know this warning flag")
-      ("-pedantic" 1 "warnings: xcc does not take -pedantic")
-      ("-m" 1 "a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=")
-      ("-f" 1 "an option of the code: xcc takes only those that change nothing it makes (README.md, \"What is there\")")
-      ("-shared" 0 "a shared library: cbcaot writes a static executable only")
-      ("-rdynamic" 0 "the names of the executable for a dynamic loader: cbcaot writes a static executable only")
-      ("-pie" 0 "an executable at any address: cbcaot's executable is at the image's base")
-      ("-nostdlib" 1 "an option of the link: xcc has -nostdlib alone")
-      ("-framework" 0 "an Apple framework of the link: xcc links its own objects and archives only")
-      ("-x" 1 "a language by name: xcc compiles C and C++ (-x c, -x c++, -x none)")
-      ("-idirafter" 1 "a directory of headers: not there yet (-I is there)")
-      ("--sysroot" 1 "a system root: xcc has its own headers, and no linker yet")
-      ("-B" 1 "a directory of the compiler's parts: not there yet")
-      ("-std=" 1 "this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90")
-      ("-O" 1 "this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os")))
-  ;; main.c's cc_refused_ext
+  (defconstant +std-cxx-first+ (+ 1 (position "c++98" *stds* :key #'first :test #'string=)))
+  ;; the checks of -fsanitize= ([GCC16-MANUAL], "Instrumentation Options"; [CLANG-CLREF]), a bit each; then the sets
+  (defparameter *sans*
+    '("address" "kernel-address" "hwaddress" "kernel-hwaddress" "pointer-compare" "pointer-subtract" "thread" "leak"
+      "memory" "kernel-memory" "type" "realtime" "numerical" "dataflow" "fuzzer" "fuzzer-no-link" "kcfi" "cfi" "cfi-icall"
+      "cfi-vcall" "cfi-nvcall" "cfi-mfcall" "cfi-cast-strict" "cfi-derived-cast" "cfi-unrelated-cast" "safe-stack"
+      "shadow-call-stack" "scudo" "memtag-stack" "memtag-heap" "memtag-globals" "shift-exponent" "shift-base"
+      "integer-divide-by-zero" "unreachable" "vla-bound" "null" "return" "signed-integer-overflow" "bounds"
+      "bounds-strict" "alignment" "object-size" "float-divide-by-zero" "float-cast-overflow" "nonnull-attribute"
+      "returns-nonnull-attribute" "bool" "enum" "vptr" "pointer-overflow" "builtin" "function" "array-bounds"
+      "local-bounds" "unsigned-integer-overflow" "unsigned-shift-base" "implicit-conversion"
+      "implicit-integer-sign-change" "implicit-signed-integer-truncation" "implicit-unsigned-integer-truncation"
+      "implicit-bitfield-conversion" "nullability" "alloc-token"))
+  (defparameter *san-sets*
+    (flet ((m (&rest names)
+             (let ((r 0))
+               (dolist (n names r) (setq r (logior r (ash 1 (position n *sans* :test #'string=))))))))
+      (let ((shift (m "shift-exponent" "shift-base"))
+            (implicit (m "implicit-integer-sign-change" "implicit-signed-integer-truncation"
+                         "implicit-unsigned-integer-truncation" "implicit-bitfield-conversion" "implicit-conversion")))
+        (list (list "shift" shift)
+              (list "undefined" (logior shift (m "integer-divide-by-zero" "unreachable" "vla-bound" "null" "return"
+                                                 "signed-integer-overflow" "bounds" "array-bounds" "alignment" "object-size"
+                                                 "float-cast-overflow" "nonnull-attribute" "returns-nonnull-attribute"
+                                                 "bool" "enum" "vptr" "pointer-overflow" "builtin" "function")))
+              (list "integer" (logior shift implicit (m "integer-divide-by-zero" "signed-integer-overflow"
+                                                        "unsigned-integer-overflow" "unsigned-shift-base")))
+              (list "implicit-integer-truncation" (m "implicit-signed-integer-truncation" "implicit-unsigned-integer-truncation"))
+              (list "nullability-arg" (m "nullability")) (list "nullability-assign" (m "nullability"))
+              (list "nullability-return" (m "nullability"))
+              (list "memtag" (m "memtag-stack" "memtag-heap" "memtag-globals"))
+              (list "all" (- (ash 1 64) 1))))))
+  ;; the input files that are not C: the extension, and why
   (defparameter *refused-ext*
     '((".s" "assembly: xspe has no assembler yet")(".S" "assembly: xspe has no assembler yet")
-      (".asm" "assembly: xspe has no assembler yet")
+      (".sx" "assembly: xspe has no assembler yet") (".asm" "assembly: xspe has no assembler yet")
       (".dylib" "a shared library: xspe has no linker yet") (".dll" "a shared library: xspe has no linker yet")
       (".lib" "a library: xspe has no linker yet") (".m" "Objective-C: xcc compiles C")
-      (".mm" "Objective-C++: xcc compiles C"))))
+      (".mm" "Objective-C++: xcc compiles C") (".f" "Fortran: xcc compiles C") (".f90" "Fortran: xcc compiles C")))
+  ;; the machines of Clang's triples ([CLANG-CLREF], --target), and xcc's target for each
+  (defparameter *triples*
+    '(("x86_64" "x86_64-sysv") ("amd64" "x86_64-sysv") ("i386" "i386-sysv") ("i486" "i386-sysv") ("i586" "i386-sysv")
+      ("i686" "i386-sysv") ("aarch64" "aarch64-aapcs") ("arm64" "aarch64-aapcs"))))
 
 (defmacro st-word-at (h from text)
   "are the bytes of H from FROM to its end the literal TEXT"
   `(and (= (st-length ,h) (+ ,from ,(length text)))
         ,@(loop for c across text for k from 0 collect `(= (st-at ,h (+ ,from ,k)) ,(char-code c)))))
 
-(defun std-version (h from)
-  "the -std= version named by string H from byte FROM -> 1 + its place in *stds*, 0 for one xcc does not take"
-  (declare (type (unsigned-byte 32) h from))
-  (macrolet ((each ()
-               `(cond ,@(loop for (name) in *stds* for i from 1 collect `((st-word-at h from ,name) ,i)) (t 0))))
-    (each)))
+(defmacro st-words (h entries)
+  "the value of the entry (WORD VALUE) of ENTRIES, a parameter of the build, whose word the string H is; 0 for none"
+  `(cond ,@(loop for (w v) in (symbol-value entries) collect `((st-word-at ,h 0 ,w) ,v)) (t 0)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *std-index* (loop for (n) in *stds* for i from 1 collect (list n i)))
+  (defparameter *san-bits* (append (loop for n in *sans* for i from 0 collect (list n (ash 1 i))) *san-sets*))
+  (unless (<= (length *sans*) 64) (error "main.lisp: more than 64 checks of -fsanitize=")))
+
+(defun std-find (h)
+  "the -std= version that the string H names -> 1 + its place in *stds*, 0 for one xcc does not take"
+  (declare (type (unsigned-byte 32) h))
+  (st-words h *std-index*))
 
 (defun all-std (k)
   (declare (type (unsigned-byte 32) k))
   (macrolet ((each () `(case k ,@(loop for (nil v) in *stds* for i from 1 collect `((,i) (bytes-lit all-byte ,v))))))
     (each)))
 
-(defun warn-lookup (h from)
-  "the bits of the warning named by H from byte FROM, 0 for one xcc does not know (main.c's cc_warn_lookup)"
-  (declare (type (unsigned-byte 32) h from))
-  (macrolet ((each ()
-               `(cond ,@(loop for (name bits) in *warn-names* collect `((st-word-at h from ,name) ,bits)) (t 0))))
+(defun std-versioned-p (k)
+  "does version K of *stds* have a __STDC_VERSION__"
+  (declare (type (unsigned-byte 32) k))
+  (macrolet ((each () `(case k ,@(loop for (nil v) in *stds* for i from 1 when (string= v "") collect `((,i) nil)) (t t))))
     (each)))
 
-(defun warn-flag (a)
-  "a warning flag (-w, -W..., -Wno-..., -Werror[=...], -Wno-error[=...]) -> 1 when taken (main.c's
-   cc_warn_flag)"
-  (declare (type (unsigned-byte 32) a))
-  (let ((b 0))
-    (declare (type (unsigned-byte 32) b))
-    (cond ((st-is a "-w") (setf (cw inhibit) 1) 1)
-          ((st-is a "-Werror") (setf (cw werror) 1 (cw noerr) 0) 1)
-          ((st-is a "-Wno-error") (setf (cw werror) 0 (cw err) 0 (cw noerr) #xFFFFFFFF) 1)
-          ((and (st-starts a "-Werror=") (> (st-length a) 8))
-           (setq b (warn-lookup a 8))
-           (if (= b 0) 0
-               (progn (setf (cw on) (logior (cw on) b) (cw err) (logior (cw err) b)
-                            (cw noerr) (logand (cw noerr) (logxor b #xFFFFFFFF)))
-                      1)))
-          ((and (st-starts a "-Wno-error=") (> (st-length a) 11))
-           (setq b (warn-lookup a 11))
-           (if (= b 0) 0
-               (progn (setf (cw err) (logand (cw err) (logxor b #xFFFFFFFF)) (cw noerr) (logior (cw noerr) b))
-                      1)))
-          ((and (st-starts a "-Wno-") (> (st-length a) 5))
-           (setq b (warn-lookup a 5))
-           ;; an unknown -Wno-NAME stays taken, and does nothing
-           (when (/= b 0) (setf (cw on) (logand (cw on) (logxor b #xFFFFFFFF))))
-           1)
-          ((and (st-starts a "-W") (> (st-length a) 2))
-           (setq b (warn-lookup a 2))
-           (if (= b 0) 0 (progn (setf (cw on) (logior (cw on) b)) 1)))
-          (t 0))))
-
-(defun taken-p (a)
-  "a flag of a C compiler that changes nothing xcc makes (main.c's cc_taken)"
-  (declare (type (unsigned-byte 32) a))
-  (macrolet ((each () `(or ,@(loop for f in *taken* collect `(st-is a ,f)))))
+(defun std-strict-p (k)
+  "is version K of *stds* one of ISO C, without GNU's extensions: __STRICT_ANSI__ is defined ([GCC16-CPP])"
+  (declare (type (unsigned-byte 32) k))
+  (macrolet ((each ()
+               `(case k ,@(loop for (n) in *stds* for i from 1
+                                when (and (< i +std-cxx-first+) (char/= (char n 0) #\g)) collect `((,i) t))
+                  (t nil))))
     (each)))
 
 (defmacro def-whys (fn table field)
@@ -518,24 +532,12 @@
          (declare (type (unsigned-byte 32) k))
          (case k ,@(loop for name in names for i from 1 collect `((,i) (,name))))))))
 
-(def-whys refused-why *refused* 2)
 (def-whys refused-ext-why *refused-ext* 1)
 
 (defun say-refused (h)
   "string H is not taken: \"... is not taken: \" then what the caller adds"
   (declare (type (unsigned-byte 32) h))
   (msg-lit "xcc: ") (msg-st h) (msg-lit " is not taken: "))
-
-(defun refuse (a)
-  "a flag of main.c's cc_refused: its message -> 1; 0 for another"
-  (declare (type (unsigned-byte 32) a))
-  (let ((k (macrolet ((each ()
-                        `(cond ,@(loop for (flag prefix) in *refused* for i from 1
-                                       collect `(,(if (= prefix 1) `(st-starts a ,flag) `(st-is a ,flag)) ,i))
-                               (t 0))))
-             (each))))
-    (declare (type (unsigned-byte 32) k))
-    (if (= k 0) 0 (progn (say-refused a) (refused-why k) (say " " :doc) 1))))
 
 (defun refuse-file (h)
   "an input that is not C: its message -> 1 (main.c's cc_refuse_file)"
@@ -573,7 +575,10 @@
 
 (defstore oh *oh*
   ;; main.c's struct objhead: the target, march and mtune (strings, 0 for none), native, debug
-  (tg) (march) (mtune) (native) (debug) (gnu89) (ginl) (perm))
+  (tg) (march) (mtune) (native) (debug) (gnu89) (ginl) (perm)
+  ;; the plain char's sign (0 the target's, 1 signed, 2 unsigned), and the features that -mno-NAME took away,
+  ;; and -fshort-enums
+  (csign) (shorte) (feat-off nil (unsigned-byte 64)))
 (defaccess oh *oh*)
 
 (defun obj-byte (start off)
@@ -601,6 +606,16 @@
           ((is "gnu89") (setf (oh gnu89) 1) 1)
           ((is "gnu89-inline") (setf (oh ginl) 1) 1)
           ((is "permissive") (setf (oh perm) 1) 1)
+          ((is "signed-char") (setf (oh csign) 1) 1)
+          ((is "unsigned-char") (setf (oh csign) 2) 1)
+          ((is "short-enums") (setf (oh shorte) 1) 1)
+          ((starts "no-feature=")
+           (macrolet ((each ()
+                        `(cond ,@(loop for f in *feats* for k from 0
+                                       collect `((is ,(concatenate 'string "no-feature=" (first f)))
+                                                 (setf (oh feat-off) (logior (oh feat-off) ,(ash 1 k))) 1))
+                               (t 0))))
+             (each)))
           ((and (= n 1) (= (at 0) 103)) (setf (oh debug) 1) 1)
           ((and (> n 6) (< (- n 6) 64) (starts "march=")) (setf (oh march) (obj-st start s 6 n)) 1)
           ((and (> n 6) (< (- n 6) 64) (starts "mtune=")) (setf (oh mtune) (obj-st start s 6 n)) 1)
@@ -610,7 +625,8 @@
   "the text at START (or streamed when +stream-start+) is an object of xcc -c: 1, its head in *oh*;
    0 for C; #xFFFFFFFF for the head of an object that xcc cannot read (main.c's cc_object)"
   (declare (type (unsigned-byte 32) start))
-  (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0 (oh gnu89) 0 (oh ginl) 0 (oh perm) 0)
+  (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0 (oh gnu89) 0 (oh ginl) 0 (oh perm) 0
+        (oh csign) 0 (oh shorte) 0 (oh feat-off) 0)
   (macrolet ((starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (obj-byte start ,k) ,(char-code c))))))
     (cond ((not (starts "#pragma xcc object ")) 0)
           ((not (starts "#pragma xcc object 1 ")) #xFFFFFFFF)
@@ -669,9 +685,10 @@
   "the unit's NTOK tokens (from (PP TBASE)) as C text, which xcc reads again to the same tokens, after the
    output's -> 1, or 0 with a message where a '#' would start a line (main.c's cc_pp_text)"
   (declare (type (unsigned-byte 32) ntok))
-  (let ((prev 0) (line 0) (file #xFFFFFFFF) (col 0) (mark 0) (pack-emitted 0) (resync 1) (i 1) (ok 1) (tb0 (pp tbase))
+  (let ((np (if (and (= (mn no-lines) 1) (= (mn want-e) 1)) 1 0)) (out0 (tx nout))
+        (prev 0) (line 0) (file #xFFFFFFFF) (col 0) (mark 0) (pack-emitted 0) (resync 1) (i 1) (ok 1) (tb0 (pp tbase))
         (lm-cur #xFFFFFFFF) (lm-base (pp lmh-base)) (lm-end (pp nlmh)))
-    (declare (type (unsigned-byte 32) prev line file col mark pack-emitted resync i tb0 lm-cur lm-base lm-end)
+    (declare (type (unsigned-byte 32) np out0 prev line file col mark pack-emitted resync i tb0 lm-cur lm-base lm-end)
              (type (unsigned-byte 8) ok))
     (out-lit "#pragma xcc object 1 ")
     (out-target-name (mn tg))
@@ -687,7 +704,17 @@
     (cond ((>= (mn std-value) +std-gnu89+) (out-lit " gnu89"))
           ((= (mn ginl) 1) (out-lit " gnu89-inline")))
     (if (= (mn permissive) 1) (out-lit " permissive") nil)
+    (case (mn char-sign) (1 (out-lit " signed-char")) (2 (out-lit " unsigned-char")))
+    (when (= (mn short-enums) 1) (out-lit " short-enums"))
+    (when (/= (mn feat-off) 0)
+      (macrolet ((each ()
+                   `(progn ,@(loop for f in *feats* for k from 0
+                                   collect `(when (/= (logand (mn feat-off) ,(ash 1 k)) 0)
+                                              (out-lit ,(concatenate 'string " no-feature=" (first f))))))))
+        (each)))
     (out-byte 10)
+    ;; -P: no head and no line markers
+    (when (= np 1) (setf (tx nout) out0))
     (loop while (and (= ok 1) (< i ntok) (/= (tk kind (+ tb0 i)) +ck-eof+))
           do (let* ((ti (+ tb0 i)) (f (tk file ti)) (len (tk len ti))
                     (built (if (/= (logand (tk fl ti) +ctf-builtin+) 0) 1 0)))
@@ -695,7 +722,7 @@
                (unless (or (and (= built 1) (or (file-name-is f "<builtins>") (file-name-is f "<target>")
                                                 (file-name-is f "<command line>")))
                            (= len 0))
-                 (when (/= built mark)
+                 (when (and (/= built mark) (= np 0))
                    (when (/= col 0) (out-byte 10))
                    (if (= built 1) (out-lit "#pragma xcc builtin on") (out-lit "#pragma xcc builtin off"))
                    (out-byte 10)
@@ -726,15 +753,27 @@
                                  (declare (type (signed-byte 64) al))
                                  (when (> al 0) (setq tline (ldb (byte 32 0) al))))
                                (return)))))
-                       (when (or (= resync 1) (/= f file) (/= lm-hit lm-cur) (< tline line) (> tline (+ line 8)))
+                       ;; in -E's text the rest of a line stays behind the macro that starts it; the next line's marker
+                       ;; puts the number right
+                       (when (and (= (mn want-e) 1) (/= col 0) (= (logand (tk fl ti) +ctf-bol+) 0)
+                                  (or (= resync 1) (/= f file) (/= lm-hit lm-cur) (/= tline line)))
+                         (setq resync 1 f file lm-hit lm-cur tline line))
+                       (when (and (or (= resync 1) (/= f file) (/= lm-hit lm-cur) (< tline line) (> tline (+ line 8)))
+                                  (not (and (= (mn want-e) 1) (/= col 0) (= (logand (tk fl ti) +ctf-bol+) 0))))
                          (when (/= col 0) (out-byte 10))
-                         (out-lit "# ") (out-udec tline) (out-byte 32)
-                         (if (and (/= lm-hit #xFFFFFFFF) (= (pp lmh-has lm-hit) 1))
-                             (out-quoted-fnb (pp lmh-nstart lm-hit) (pp lmh-nlen lm-hit))
-                             (out-quoted f))
-                         (out-byte 10)
+                         (when (= np 0)
+                           (out-lit "# ") (out-udec tline) (out-byte 32)
+                           (if (and (/= lm-hit #xFFFFFFFF) (= (pp lmh-has lm-hit) 1))
+                               (out-quoted-fnb (pp lmh-nstart lm-hit) (pp lmh-nlen lm-hit))
+                               (out-quoted f))
+                           (out-byte 10))
                          (setq file f lm-cur lm-hit line tline col 0 resync 0))
                        (loop while (< line tline) do (out-byte 10) (lo-line) (setq line (+ line 1) col 0))))
+                   ;; -E's text is read by line (a configure script's grep): a macro that starts one starts one there
+                   (when (and (= (mn want-e) 1) (/= col 0) (not hash) (/= (logand (tk fl ti) +ctf-bol+) 0)
+                              (or (/= (logand (tk fl ti) +ctf-macro+) 0) (= f (pp synfile))))
+                     (out-byte 10)
+                     (setq line (+ line 1) col 0))
                    (cond
                      ((and hash (= col 0))
                       (msg-lit "xcc: ")
@@ -768,8 +807,40 @@
     (when (= ok 1)
       (when (/= col 0) (out-byte 10))
       (when (/= pack-emitted 0) (out-lit "#pragma pack()") (out-byte 10))
-      (when (= mark 1) (out-lit "#pragma xcc builtin off") (out-byte 10)))
+      (when (and (= mark 1) (= np 0)) (out-lit "#pragma xcc builtin off") (out-byte 10)))
     ok))
+
+(defun out-token (i)
+  "token I's text, a space before it where the text had one"
+  (declare (type (unsigned-byte 32) i))
+  (when (/= (logand (tk fl i) +ctf-space+) 0) (out-byte 32))
+  (dotimes (k (tk len i)) (out-byte (tb i k))))
+
+(defun dump-macros ()
+  "-dM: each macro that stands at the end of the unit, as its #define ([GCC16-CPP], \"Invocation\")"
+  (dotimes (m (pp nm))
+    (when (= (pp mac-undef m) 0)
+      (out-lit "#define ")
+      (out-name (pp mac-name m))
+      (when (= (pp mac-fn m) 1)
+        (out-byte 40)
+        (dotimes (k (pp mac-nparam m))
+          (when (> k 0) (out-byte 44))
+          (let ((nm (pp mac-param (+ (pp mac-pstart m) k))))
+            (declare (type (unsigned-byte 32) nm))
+            (if (and (= (pp mac-variadic m) 1) (= k (- (pp mac-nparam m) 1)) (= nm (lit-sym "__VA_ARGS__")))
+                (out-lit "...")
+                (progn (out-name nm)
+                       (when (and (= (pp mac-variadic m) 1) (= k (- (pp mac-nparam m) 1))) (out-lit "..."))))))
+        (out-byte 41))
+      (out-byte 32)
+      (dotimes (k (pp mac-nbody m))
+        (let ((i (+ (pp mac-body m) k)))
+          (declare (type (unsigned-byte 32) i))
+          (if (= k 0) (dotimes (j (tk len i)) (out-byte (tb i j))) (out-token i))))
+      (out-byte 10)
+      (lo-line)))
+  0)
 
 (defun write-out-to (to)
   "the output to the file named by string TO -> 1, or 0"
@@ -795,11 +866,23 @@
            (when (/= (tx fnb (+ (pp dep-nstart j) q)) (tx fnb (+ (pp dep-nstart k) q))) (setq same 0)))
          (= same 1))))
 
+(defun st-cat (a b)
+  "the string A, then B, as a new one"
+  (declare (type (unsigned-byte 32) a b))
+  (let ((from (st-begin)))
+    (declare (type (unsigned-byte 32) from))
+    (dotimes (k (st-length a)) (st-byte (st-at a k)))
+    (dotimes (k (st-length b)) (st-byte (st-at b k)))
+    (st-end from)))
+
 (defun write-deps (in out)
   "-MD/-MMD/-M/-MM: the targets, each disk file read once, and -MP phony header rules -> 1, or 0"
   (declare (type (unsigned-byte 32) in out))
   (let* ((path (cond ((/= (mn dep-file) 0) 0)
                      ((= (mn want-m) 1) 0)
+                     ((= (mn link-mode) 1)
+                      ;; GCC's name for a unit of a link: PROGRAM-UNIT.d ([GCC16-MANUAL], "Overall Options", -dumpbase)
+                      (st-cat (st-cat (cc-with-ext (mn link-out) "") (st-lit "-")) (cc-with-ext (cc-base in) ".d")))
                      (t (cc-with-ext (if (/= (mn to-given) 0) (mn to-given) (cc-base in)) ".d"))))
          (p (cond ((/= (mn dep-file) 0) (mn dep-file))
                   ((= (mn want-m) 1) (mn to))
@@ -843,7 +926,8 @@
   (when (= (lo-open out) 0)
     (if (= out 0) (say "xcc: cannot write the standard output") (say "xcc: cannot write " (:st out)))
     (return-from cc-unit 0))
-  (if (= (pp-text ntok) 0)
+  (when (and (/= (mn dump-macros) 0) (= (mn want-e) 1)) (dump-macros))
+  (if (and (not (and (= (mn dump-macros) 1) (= (mn want-e) 1))) (= (pp-text ntok) 0))
       (progn (setf (tx nout) 0) (lo-close) (when (/= out 0) (st-file-remove out)) (write-msg) 0)
       (let ((ok (lo-close)))
         (declare (type (unsigned-byte 32) ok))
@@ -1374,6 +1458,16 @@
   (declare (type (unsigned-byte 32) h))
   (or (st-is h "c") (st-is h "m") (st-is h "pthread") (st-is h "rt") (st-is h "xnet")))
 
+(defun feat-on (mask)
+  "-mNAME: the features of MASK, which a -mno-NAME before it no longer takes away"
+  (declare (type (unsigned-byte 64) mask))
+  (setf (mn feat-on) (logior (mn feat-on) mask) (mn feat-off) (logand (mn feat-off) (logxor mask +u64-max+))))
+
+(defun feat-off (mask)
+  "-mno-NAME: without the features of MASK"
+  (declare (type (unsigned-byte 64) mask))
+  (setf (mn feat-off) (logior (mn feat-off) mask) (mn feat-on) (logand (mn feat-on) (logxor mask +u64-max+))))
+
 (defun link-cpu ()
   "the link's -march and -mtune: as given, else the objects' (each the same), and -g of any (main.c) -> 0, or
    the exit status after a message"
@@ -1391,6 +1485,7 @@
             (return-from objs 2))
           (when (and (/= start #xFFFFFFFF) (= (cc-object start) 1))
             (when (= (oh debug) 1) (setf (mn debug-info) 1))
+            (when (/= (oh feat-off) 0) (feat-off (oh feat-off)))
             (cond ((and (/= (oh march) 0) (= om 0)) (setq om (oh march) omp pn))
                   ((and (/= (oh march) 0) (not (st-eq om (oh march))) (= (mn march-given) 0))
                    (msg-lit "xcc: ") (msg-st omp) (msg-lit " is for -march=") (msg-st om) (msg-lit " and ")
@@ -1418,26 +1513,6 @@
        (when (or (= ,n 0) (/= (st-at ,v (- ,n 1)) 47)) (st-byte 47))
        ,@(loop for c across rel collect `(st-byte ,(char-code c)))
        (st-end ,b))))
-
-(defmacro with-staged-st ((h len) &body body)
-  "Stage string handle H at +stage+ with length bound to LEN, run BODY if it fits, and restore scratch."
-  (let ((s (gensym "S")))
-    `(let ((,s (tx nscr)))
-       (declare (type (unsigned-byte 32) ,s))
-       (scr-st ,h)
-       (let ((,len (- (tx nscr) ,s)))
-         (declare (type (unsigned-byte 32) ,len))
-         (when (= (scr-to-stage ,s ,len) 1) ,@body))
-       (setf (tx nscr) ,s))))
-
-(defun st-exists-p (h)
-  "does the host file named by string H exist (main.c's cc_exists)"
-  (declare (type (unsigned-byte 32) h))
-  (when (= (st-length h) 0) (return-from st-exists-p nil))
-  (let ((fd -1))
-    (declare (type (signed-byte 32) fd))
-    (with-staged-st (h len) (setq fd (lib::host-file-open +stage+ len)))
-    (when (>= fd 0) (lib::host-file-close fd) t)))
 
 (defun st-exec-ok-p (h)
   "is the host path named by string H an executable file (main.c's cc_exec_ok)"
@@ -1896,43 +1971,282 @@
         ((/= (mn want-code) 0) (msg-lit "--bitcode"))
         (t (msg-lit "--image"))))
 
-(defmacro opt-dispatch (h more next-form rest-fn &rest clauses)
-  "Declarative CLI flag dispatch over argument string H (MORE = another arg follows).
-   Shorthands: (:flag NAME slot val ...), (:next NAME slot), (:val NAME var body...),
-   (:val-off NAME hvar ovar body...), (:eq-val PREFIX slot), (:list NAME which),
-   (:dep-tgt NAME byte-fn), (:inc-buf NAME byte-fn); other clauses pass through to COND."
-  `(cond
-     ,@(loop for cl in clauses
-             collect
-             (let* ((tag (first cl)) (name (second cl))
-                    (len (if (stringp name) (length name) 0))
-                    (match-val `(or (and (st-is ,h ,name) ,more) (and (st-starts ,h ,name) (> (st-length ,h) ,len))))
-                    (take-val `(if (st-is ,h ,name) ,next-form (,rest-fn ,len))))
-               (case tag
-                 (:flag    `((st-is ,h ,name)
-                             (setf ,@(loop for (s v) on (cddr cl) by #'cddr
-                                           collect (if (consp s) s `(mn ,s)) collect v))))
-                 (:next    `((and (st-is ,h ,name) ,more) (setf (mn ,(third cl)) ,next-form)))
-                 (:val     `(,match-val
-                             (let ((,(third cl) ,take-val)) (declare (type (unsigned-byte 32) ,(third cl))) ,@(cdddr cl))))
-                 (:val-off `(,match-val
-                             (let* ((,(fourth cl) (if (st-is ,h ,name) 0 ,len))
-                                    (,(third cl) (if (= ,(fourth cl) 0) ,next-form ,h)))
-                               (declare (type (unsigned-byte 32) ,(fourth cl) ,(third cl))) ,@(cddddr cl))))
-                 (:eq-val  `((and (st-starts ,h ,name) (> (st-length ,h) ,len)) (setf (mn ,(third cl)) (,rest-fn ,len))))
-                 (:list    `(,match-val (list-add ,(third cl) ,take-val)))
-                 (:dep-tgt (let ((v (gensym "V")) (k (gensym "K")))
-                             `(,match-val
-                               (when (> (bf ndt) 0) (dt-byte 32))
-                               (let ((,v ,take-val)) (declare (type (unsigned-byte 32) ,v))
-                                 (dotimes (,k (st-length ,v)) (,(third cl) (st-at ,v ,k)))))))
-                 (:inc-buf (let ((v (gensym "V")) (k (gensym "K")) (bf (third cl)))
-                             `(,match-val
-                               (bytes-lit ,bf "#include \"")
-                               (let ((,v ,take-val)) (declare (type (unsigned-byte 32) ,v))
-                                 (dotimes (,k (st-length ,v)) (,bf (st-at ,v ,k))))
-                               (,bf 34) (,bf 10))))
-                 (t cl))))))
+;;; ---- what the options do (optab.lisp's :do and :undo) ------------------------------------------------------
+
+(defmacro out-line (text)
+  "the output's text, the literal TEXT and the end of the line to stdout"
+  `(progn (out-lit ,text) (out-byte 10) (write-out-stdout) (setf (tx nout) 0)))
+
+(defmacro opt-fail (&rest parts)
+  "a message of PARTS, and the run ends with 1"
+  `(progn (say ,@parts) (setf (op exit) 1)))
+
+(defun set-language (v)
+  (declare (type (unsigned-byte 32) v))
+  (cond ((or (st-is v "c") (st-is v "none") (st-is v "cpp-output") (st-is v "c-header")) (setf (mn lang-cxx) 0))
+        ((or (st-is v "c++") (st-is v "c++-header") (st-is v "c++-cpp-output")) (setf (mn lang-cxx) 1))
+        (t (opt-fail "xcc: -x " (:st v) " is not taken: xcc compiles C and C++ (-x c, -x c++, -x none) " :doc))))
+
+(defun set-std (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((k (std-find v)))
+    (declare (type (unsigned-byte 32) k))
+    (if (= k 0)
+        (opt-fail "xcc: -std=" (:st v) " is not taken: this version of C: xcc takes those of C89 to C23 and of C++98 to C++26 " :doc)
+        (setf (mn std-value) k))))
+
+(defun set-pack (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((n (strtoull0 v)))
+    (declare (type (unsigned-byte 64) n))
+    (if (or (= n 1) (= n 2) (= n 4) (= n 8) (= n 16))
+        (setf (mn pack) (ldb (byte 32 0) n))
+        (opt-fail "xcc: -fpack-struct=" (:st v) " is not taken: the alignment is 1, 2, 4, 8 or 16"))))
+
+(defun set-olevel (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((ok 1))
+    (declare (type (unsigned-byte 8) ok))
+    (dotimes (k (st-length v)) (unless (<= 48 (st-at v k) 57) (setq ok 0)))
+    (if (= ok 1)
+        (setf (mn no-opt) (if (= (strtoull0 v) 0) 1 0))
+        (opt-fail "xcc: -O" (:st v) " is not taken: a level is a number, s, z, g or fast"))))
+
+(defun target-of (v)
+  "the target that the string V names, #xFFFFFFFF for none"
+  (declare (type (unsigned-byte 32) v))
+  (let ((s (tx nscr)))
+    (declare (type (unsigned-byte 32) s))
+    (scr-st v)
+    (prog1 (target-find-scr s (- (tx nscr) s)) (setf (tx nscr) s))))
+
+(defun set-target (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((tg (target-of v)))
+    (declare (type (unsigned-byte 32) tg))
+    (if (= tg #xFFFFFFFF)
+        (opt-fail "xcc: no target " (:st v))
+        (setf (mn tg) tg (mn target-given) 1))))
+
+(defun st-has (h from word)
+  "does the string H hold the string WORD at byte FROM or after"
+  (declare (type (unsigned-byte 32) h from word))
+  (let ((r nil))
+    (loop for i from from below (st-length h)
+          do (let ((k 0))
+               (declare (type (unsigned-byte 32) k))
+               (loop while (and (< k (st-length word)) (= (st-at h (+ i k)) (st-at word k))) do (setq k (+ k 1)))
+               (when (= k (st-length word)) (setq r t))))
+    r))
+
+(defun set-triple (v)
+  "Clang's --target=: xcc's own name of a target, or a machine, and the system that the rest names"
+  (declare (type (unsigned-byte 32) v))
+  (if (/= (target-of v) #xFFFFFFFF)
+      (set-target v)
+      (let ((n 0) (name 0))
+        (declare (type (unsigned-byte 32) n name))
+        (loop while (and (< n (st-length v)) (/= (st-at v n) 45)) do (setq n (+ n 1)))
+        (let ((cpu (st-sub v 0 n)))
+          (declare (type (unsigned-byte 32) cpu))
+          (macrolet ((each () `(cond ,@(loop for (w tg) in *triples* collect `((st-is cpu ,w) (setq name (st-lit ,tg)))))))
+            (each)))
+        (if (= name 0)
+            (opt-fail "xcc: --target=" (:st v) " is not taken: xcc knows no such machine (--targets has its names) " :doc)
+            (progn
+              (set-target name)
+              (let ((os (cond ((st-has v n (st-lit "linux")) 1)
+                              ((or (st-has v n (st-lit "darwin")) (st-has v n (st-lit "macos")) (st-has v n (st-lit "apple"))) 2)
+                              ((or (st-has v n (st-lit "windows")) (st-has v n (st-lit "mingw"))) 3)
+                              ((or (st-has v n (st-lit "none")) (st-has v n (st-lit "elf"))) 0)
+                              (t #xFFFFFFFF))))
+                (declare (type (unsigned-byte 32) os))
+                (when (/= os #xFFFFFFFF) (setf (mn host-os) os (mn os-given) 1))))))))
+
+(defun set-os (v)
+  (declare (type (unsigned-byte 32) v))
+  (let ((os (parse-os-name v 0)))
+    (declare (type (unsigned-byte 32) os))
+    (if (= os #xFFFFFFFF)
+        (opt-fail "xcc: unknown OS " (:st v) ": expected linux, macos, darwin, apple, windows, win32, or none")
+        (setf (mn host-os) os (mn os-given) 1))))
+
+(defun say-host-cpu ()
+  (setf (op exit) 0)
+  (when (= (host-xcc-cpu) 0)
+    (setf (tx nout) 0)
+    (if (= (cpu-host) 0)
+        (opt-fail "xcc: --host-cpu: this xcc cannot read CPUID (the C compiler that built it has no <cpuid.h>) " :doc)
+        (write-out-stdout))))
+
+(defmacro include-line (fn v)
+  "#include \"V\" at the end of the buffer that FN writes"
+  `(let ((h ,v))
+     (declare (type (unsigned-byte 32) h))
+     (bytes-lit ,fn "#include \"")
+     (dotimes (k (st-length h)) (,fn (st-at h k)))
+     (,fn 34) (,fn 10)))
+
+(defun dep-target (v quote-p)
+  "-MT V, or with QUOTE-P 1 -MQ V"
+  (declare (type (unsigned-byte 32) v quote-p))
+  (when (> (bf ndt) 0) (dt-byte 32))
+  (dotimes (k (st-length v)) (if (= quote-p 1) (dt-quote-byte (st-at v k)) (dt-byte (st-at v k)))))
+
+(defun prefix-map (v)
+  "-fmacro-prefix-map=OLD=NEW"
+  (declare (type (unsigned-byte 32) v))
+  (if (and (st-has v 0 (st-lit "=")) (< (pp nfmap) +fmap-cap+))
+      (setf (pp fmap (pp nfmap)) v (pp nfmap) (+ (pp nfmap) 1))
+      (opt-fail "xcc: -fmacro-prefix-map=" (:st v) " is not taken: it is OLD=NEW, at most 64 of them")))
+
+(defun st-commas (v list)
+  "the parts of the string V between its ',' at the end of the argument list LIST (8 the linker's, 9 the
+   compiler's own)"
+  (declare (type (unsigned-byte 32) v list))
+  (let ((from 0))
+    (declare (type (unsigned-byte 32) from))
+    (loop for k from 0 to (st-length v)
+          do (when (or (= k (st-length v)) (= (st-at v k) 44))
+               (when (> k from) (list-add list (st-sub v from k)))
+               (setq from (+ k 1))))))
+
+(defun wp-args (v) (declare (type (unsigned-byte 32) v)) (st-commas v 9))
+(defun arg-again (v) (declare (type (unsigned-byte 32) v)) (list-add 9 v))
+
+(defun wp-dep-file ()
+  "the preprocessor's own -MD and -MMD (-Wp,-MD,FILE) take their file as the next argument ([GCC16-CPP])"
+  (when (and (= (op ns) 1) (< (mn wp-at) (ag nwp)) (/= (st-at (ag wp (mn wp-at)) 0) 45))
+    (setf (mn dep-file) (ag wp (mn wp-at)) (mn wp-at) (+ (mn wp-at) 1))))
+
+(defun san-bits (h)
+  (declare (type (unsigned-byte 32) h))
+  (the (unsigned-byte 64) (st-words h *san-bits*)))
+
+(defun sanitize (v on)
+  "-fsanitize=V (ON 1) or -fno-sanitize=V: the checks asked for, by name"
+  (declare (type (unsigned-byte 32) v on))
+  (let ((from 0))
+    (declare (type (unsigned-byte 32) from))
+    (loop for k from 0 to (st-length v)
+          do (when (or (= k (st-length v)) (= (st-at v k) 44))
+               (let* ((w (st-sub v from k)) (b (san-bits w)))
+                 (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) b))
+                 (cond ((or (= b 0) (and (= on 1) (st-is w "all")))
+                        (opt-fail "xcc: -fsanitize=" (:st w) " is not taken: GCC and Clang have no check of this name"))
+                       ((= on 1) (setf (mn san) (logior (mn san) b) (mn san-arg) v))
+                       (t (setf (mn san) (logand (mn san) (logxor b +u64-max+))))))
+               (setq from (+ k 1))))))
+
+(defun warn-bits (bits on)
+  "-W of the warnings of BITS (ON 1), or its -Wno-"
+  (declare (type (unsigned-byte 32) bits on))
+  (setf (cw on) (if (= on 1) (logior (cw on) bits) (logand (cw on) (logxor bits #xFFFFFFFF)))))
+
+(defun warn-error (v on)
+  "-Werror=V (ON 1) or -Wno-error=V: a name that GCC and Clang have"
+  (declare (type (unsigned-byte 32) v on))
+  (let ((found (opt-find (st-cat (st-lit "-W") v) 0)) (b 0))
+    (declare (type (unsigned-byte 32) found b))
+    (cond ((= found 0)
+           (msg-lit "xcc: ")
+           (if (= on 1) (msg-lit "-Werror=") (msg-lit "-Wno-error="))
+           (opt-fail (:st v) " is not taken: warnings: no warning has this name"))
+          (t (setq b (aref *o-bits* (op rec)))
+             (if (= on 1)
+                 (setf (cw on) (logior (cw on) b) (cw err) (logior (cw err) b) (cw noerr) (logand (cw noerr) (logxor b #xFFFFFFFF)))
+                 (setf (cw err) (logand (cw err) (logxor b #xFFFFFFFF)) (cw noerr) (logior (cw noerr) b)))))))
+
+;;; ---- the loop over the arguments ---------------------------------------------------------------------------
+
+(defun opt-next ()
+  "the argument after the one being read, of the same space -> a string, 0 when there is none"
+  (case (op ns)
+    (0 (when (< (mn arg-at) (ag n)) (setf (mn arg-at) (+ (mn arg-at) 1)) (return-from opt-next (ag h (- (mn arg-at) 1)))))
+    (1 (when (< (mn wp-at) (ag nwp)) (setf (mn wp-at) (+ (mn wp-at) 1)) (return-from opt-next (ag wp (- (mn wp-at) 1)))))
+    (126 (when (< (mn ld-at) (ag nld)) (setf (mn ld-at) (+ (mn ld-at) 1)) (return-from opt-next (ag ld (- (mn ld-at) 1))))))
+  0)
+
+(defun msg-space (ns)
+  (declare (type (unsigned-byte 32) ns))
+  (case ns (126 (msg-lit "-Wl,")) (37 (msg-lit "-Wa,"))))
+
+(declaim (ftype function opt-act opt-undo-act))
+
+(defun opt-run (h v neg)
+  "the option that OPT-FIND found for H, with the argument V; NEG 1 for its negative"
+  (declare (type (unsigned-byte 32) h v neg))
+  (let* ((r (op rec)) (c (if (= neg 1) (aref *o-nclass* r) (aref *o-class* r))) (key (aref *o-key* r))
+         (act (if (= neg 1) (aref *o-undo* r) (aref *o-act* r))) (bits (aref *o-bits* r)))
+    (declare (type (unsigned-byte 32) r c key act bits))
+    (cond ((= c +oc-bad+)
+           (msg-lit "xcc: ") (msg-space (op ns)) (msg-st h)
+           (opt-fail " is not taken: the option has no such value " :doc))
+          ((or (= c +oc-warn+) (= c +oc-error+))
+           (setf (op pend key) h (op prec key) (logior (* r 2) (if (= c +oc-error+) 1 0)) (op pns key) (op ns)))
+          (t (setf (op pend key) 0)
+             (when (/= bits 0) (warn-bits bits (- 1 neg)))
+             (when (/= act 0)
+               (if (= neg 1)
+                   (opt-undo-act act v h (if (or (= (op arg) 0) (= (op arg) #xFFFFFFFF)) 0 1))
+                   (opt-act act v h (if (or (= (op arg) 0) (= (op arg) #xFFFFFFFF)) 0 1))))))))
+
+(defun opt-one (h space)
+  "the argument H of SPACE (0 the command line, 1 -Wp, and -Xclang, 126 -Wl, 37 -Wa,), an option"
+  (declare (type (unsigned-byte 32) h space))
+  (setf (op ns) space)
+  (let* ((ns (if (= space 1) 0 space)) (neg 0) (g h) (found 0) (miss 0))
+    (declare (type (unsigned-byte 32) ns neg g found miss))
+    ;; the linker reads a long option with one '-' too
+    (when (and (= ns 126) (= (st-at h 0) 45) (/= (st-at h 1) 45) (> (st-length h) 2))
+      (setq g (st-cat (st-lit "-") h) found (opt-find g ns)))
+    (when (= found 0) (setq g h found (opt-find g ns) miss (op miss)))
+    (when (and (= found 0) (= ns 0))
+      (let ((p (opt-positive h)))
+        (declare (type (unsigned-byte 32) p))
+        (when (and (/= p 0) (= (opt-find p 0) 1) (/= (aref *o-nclass* (op rec)) +oc-none+)) (setq g p neg 1 found 1))))
+    (cond
+      ((= found 1)
+       (let ((v 0) (at (op arg)) (lack 0))
+         (declare (type (unsigned-byte 32) v at lack))
+         (cond ((= at 0))
+               ((= at #xFFFFFFFF) (setq v (opt-next)) (when (= v 0) (setq lack 1)))
+               (t (setq v (st-sub g (- at 1) (st-length g)))))
+         (if (= lack 1)
+             (progn (msg-lit "xcc: ") (msg-space ns) (msg-st h) (opt-fail " is not taken: its argument is missing"))
+             (opt-run h v neg))))
+      ((/= miss 0)
+       (msg-lit "xcc: ") (msg-space ns) (msg-st h) (opt-fail " is not taken: its argument is missing"))
+      ;; GCC takes an unknown -Wno-NAME, and names it beside another message only ([GCC16-MANUAL], "Warning Options")
+      ((and (= ns 0) (st-starts h "-Wno-"))
+       (when (< (op nunk) +opt-unk-cap+) (setf (op unk (op nunk)) h (op nunk) (+ (op nunk) 1))))
+      (t (msg-lit "xcc: ") (msg-space ns) (msg-st h)
+         (opt-fail " is not taken: an unrecognized command-line option " :doc)))))
+
+(defun ld-keyword (v)
+  "the linker's -z V: the record of \"-z=V\"; the linker warns of a keyword that it does not know"
+  (declare (type (unsigned-byte 32) v))
+  (let ((h (st-cat (st-lit "-z=") v)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= (opt-find h 126) 1)
+        (opt-run h 0 0)
+        (say "xcc: warning: -z " (:st v) " has no effect: xcc's link does not know this keyword"))))
+
+(defun ld-args (v) (declare (type (unsigned-byte 32) v)) (st-commas v 8))
+
+(defun as-args (v)
+  "-Wa,V: the assembler's options"
+  (declare (type (unsigned-byte 32) v))
+  (let ((from 0))
+    (declare (type (unsigned-byte 32) from))
+    (loop for k from 0 to (st-length v)
+          do (when (or (= k (st-length v)) (= (st-at v k) 44))
+               (when (= (st-at v from) 45) (opt-one (st-sub v from k) 37))
+               (setq from (+ k 1))))))
+
+(def-opt-acts opt-act *opt-acts*)
+(def-opt-acts opt-undo-act *opt-undos*)
+(def-opt-unless)
 
 (defun stack-flag-p (h)
   "H past \"-Wl,--stack,\" is a number of 1 to 10 digits -> 1 or nil"
@@ -1943,159 +2257,126 @@
           do (unless (<= 48 (st-at h k) 57) (setq ok 0)))
     (= ok 1)))
 
+(defun file-arg (h)
+  "the argument H, which is a file: C, a library, an archive or the standard input (\"-\")"
+  (declare (type (unsigned-byte 32) h))
+  (cond ((or (shared-path-p h) (ext-is h ".dll") (ext-is h ".lib")) (unless (= (shared-queue h) 1) (setf (op exit) 1)))
+        ((ext-is h ".a") (list-add 5 h))
+        ((= (refuse-file h) 1) (setf (op exit) 1))
+        (t (list-add 0 h))))
+
 (defun options ()
-  "main.c's loop over the arguments -> #xFFFFFFFF to go on, or the exit status"
-  (let ((a 0) (n (ag n)))
-    (declare (type (unsigned-byte 32) a n))
-    (block opts
-      (loop while (< a n)
-            do (let ((h (ag h a)) (more (< (+ a 1) n)))
-                 (declare (type (unsigned-byte 32) h))
-                 (macrolet ((next () `(progn (setq a (+ a 1)) (ag h a)))
-                            (rest (k) `(st-sub h ,k (st-length h))))
-                   (opt-dispatch h more (next) rest
-                     ((st-is h "--targets")
-                      (setf (tx nout) 0)
-                      (dotimes (k +ntargets+) (out-target-name k) (out-byte 10))
-                      (write-out-stdout)
-                      (return-from opts 0))
-                     ((and (st-is h "-t") more)
-                      (let* ((v (next)) (s (tx nscr)) (tg 0))
-                        (declare (type (unsigned-byte 32) v s tg))
-                        (scr-st v)
-                        (setq tg (target-find-scr s (- (tx nscr) s)))
-                        (setf (tx nscr) s)
-                        (when (= tg #xFFFFFFFF) (say "xcc: no target " (:st v)) (return-from opts 2))
-                        (setf (mn tg) tg (mn target-given) 1)))
-                     (:flag "--tree" want-tree 1)
-                     (:flag "--bitcode" want-code 1)
-                     (:flag "--frame" frame-only 1)
-                     (:flag "-k" keep-going 1)
-                     (:flag "--lisp" want-code 2)
-                     (:next "--image" image-file)
-                     ((and (st-is h "--exe") more)
-                      (setf (mn exe-file) (next))
-                      (when (= (mn want-code) 0) (setf (mn want-code) 1)))
-                     (:flag "--native" native-memory 1)
-                     (:flag "-fexceptions" exceptions 1)
-                     (:flag "-fno-exceptions" exceptions 0)
-                     (:flag "-static" static-link 1)
-                     (:flag "--standalone" standalone 1)
-                     (:flag "--aot-shared" aot-shared 1)
-                     ;; the one option of a linker that is taken: a PE's stack is in its header, which cbcaot writes
-                     ((and (st-starts h "-Wl,--stack,") (stack-flag-p h)) (setf (mn stack-flag) h))
-                     (:flag "--own-libc" own-libc 1)
-                     (:next "--cbcaot" cbcaot)
-                     (:next "--cbcaot-a64" cbcaot-a64)
-                     (:next "--cbcaot-mop" cbcaot-mop)
-                     (:next "--libc-dir" libc-given)
-                     (:val  "-o" v (setf (mn to) v))
-                     ((and (st-is h "--base") more) (setf (mn base) (strtoull0 (next))))
-                     ((and (st-is h "--min-base") more) (setf (mn min-base) (strtoull0 (next))))
-                     ((and (st-starts h "--min-base=") (> (st-length h) 11))
-                      (let ((b (st-begin)))
-                        (declare (type (unsigned-byte 32) b))
-                        (loop for k from 11 below (st-length h) do (st-byte (st-at h k)))
-                        (setf (mn min-base) (strtoull0 (st-end b)))))
-                     (:val-off "-D" v off (define v off))
-                     (:list "-I" 1)
-                     ((st-is h "--host-cpu")
-                      (when (/= (host-xcc-cpu) 0) (return-from opts 0))
-                      (setf (tx nout) 0)
-                      (when (= (cpu-host) 0)
-                        (say "xcc: --host-cpu: this xcc cannot read CPUID (the C compiler that built it has no <cpuid.h>) " :doc)
-                        (return-from opts 2))
-                      (write-out-stdout)
-                      (return-from opts 0))
-                     ((st-is h "--version")
-                      (setf (tx nout) 0)
-                      (out-lit "xcc (xspe): C to the C bitcode of src/isa/cbc, tools/xcc/README.md")
-                      (out-byte 10)
-                      (write-out-stdout)
-                      (return-from opts 0))
-                     (:flag "-c" want-c 1)
-                     (:flag "--tu-obj" tu-obj 1)
-                     (:flag "-E" want-e 1)
-                     (:val-off "-U" v off (bytes-lit defs-byte "#undef ") (defs-st v off) (defs-byte 10))
-                     ((or (and (st-is h "--os") more) (and (st-starts h "--os=") (> (st-length h) 5)))
-                      (let* ((eqp (st-starts h "--os="))
-                             (v (if eqp h (next)))
-                             (off (if eqp 5 0))
-                             (os (parse-os-name v off)))
-                        (declare (type (unsigned-byte 32) v off os))
-                        (when (= os #xFFFFFFFF)
-                          (say "xcc: unknown OS " (:st (if eqp (st-sub v 5 (st-length v)) v))
-                               ": expected linux, macos, darwin, apple, windows, win32, or none")
-                          (return-from opts 2))
-                        (setf (mn host-os) os (mn os-given) 1)))
-                     (:flag "-MD" want-deps 1)
-                     (:flag "-MMD" want-deps 2)      ; -MMD leaves out built-in and -isystem headers
-                     (:flag "-M" want-m 1 want-deps 1)
-                     (:flag "-MM" want-m 1 want-deps 2)
-                     (:flag "-MP" want-mp 1)
-                     (:val  "-MF" v (setf (mn dep-file) v))
-                     (:dep-tgt "-MT" dt-byte)
-                     (:dep-tgt "-MQ" dt-quote-byte)
-                     ((and (st-starts h "-std=") (/= (std-version h 5) 0)) (setf (mn std-value) (std-version h 5)))
-                     (:flag "-nostdlib" no-libc 1 no-start 1)
-                     (:flag "-nodefaultlibs" no-libc 1)
-                     (:flag "-nostartfiles" no-start 1)
-                     (:flag "-nostdinc" (pp nostdinc) 1)
-                     (:flag "-ffreestanding" (pp freestanding) 1)
-                     (:flag "-fhosted" (pp freestanding) 0)
-                     (:flag "-fgnu89-inline" ginl 1)
-                     ;; GCC 14 made these errors; this gives back implicit int and implicit declarations. What else GCC
-                     ;; then lets pass, xcc still refuses by name
-                     (:flag "-fpermissive" permissive 1)
-                     (:flag "-O0" no-opt 1)
-                     ((or (st-is h "-O") (st-is h "-O1") (st-is h "-O2") (st-is h "-O3") (st-is h "-Os"))
-                      (setf (mn no-opt) 0))
-                     ((or (= (warn-flag h) 1) (taken-p h)))
-                     (:eq-val "-march=" march-given)
-                     (:eq-val "-mcpu=" mcpu-given)
-                     (:eq-val "-mtune=" mtune-given)
-                     ((or (st-is h "-m32") (st-is h "-m64"))
-                      ;; the target of that width: an x86 one (README.md, "Targets")
-                      (setf (mn target-given) 1 (mn tg) (if (= (st-at h 2) 51) +tg-i386+ +tg-x86-64+)))
-                     (:flag "-###" dry-run 1)
-                     (:flag "-Q" want-q 1)
-                     (:flag "--help=target" want-help-target 1)
-                     ((and (st-is h "-x") more (or (st-is (ag h (+ a 1)) "c") (st-is (ag h (+ a 1)) "none")))
-                      ;; the files after it are C (or by their names)
-                      (setf (mn lang-cxx) 0)
-                      (setq a (+ a 1)))
-                     ((and (st-is h "-x") more (or (st-is (ag h (+ a 1)) "c++") (st-is (ag h (+ a 1)) "c++-header")))
-                      (setf (mn lang-cxx) 1)
-                      (setq a (+ a 1)))
-                     ((or (st-is h "-xc") (st-is h "-xnone")) (setf (mn lang-cxx) 0))
-                     (:flag "-xc++" lang-cxx 1)
-                     ((and (st-is h "-x") more)
-                      (say "xcc: -x " (:st (ag h (+ a 1)))
-                           " is not taken: xcc compiles C and C++ (-x c, -x c++, -x none) " :doc)
-                      (return-from opts 2))
-                     ((st-starts h "-g")
-                      ;; debug information, which the link says once that it does not write (C4); -g0 asks for none
-                      (setf (mn debug-info) (if (st-is h "-g0") 0 1)))
-                     ;; GCC's macro ([GCC16]); the link takes xcc's C library, which stands for libpthread
-                     ((st-is h "-pthread") (define (st-lit "_REENTRANT") 0))
-                     ;; -imacros: read after -D/-U and before -include (keep macros/deps, discard tokens)
-                     (:inc-buf "-imacros" imac-byte)
-                     ;; -include: read before the main file, after -D, -U and -imacros, as from #include "FILE"
-                     (:inc-buf "-include" incl-byte)
-                     (:list "-iquote" 6)
-                     (:list "-isystem" 2)
-                     (:list "-L" 3)
-                     (:list "-l" 4)
-                     ((and (/= (st-at h 0) 45) (or (shared-path-p h) (ext-is h ".dll") (ext-is h ".lib")))
-                      (unless (= (shared-queue h) 1) (return-from opts 2)))
-                     ((and (/= (st-at h 0) 45) (ext-is h ".a")) (list-add 5 h))
-                     ((/= (st-at h 0) 45)
-                      (when (= (refuse-file h) 1) (return-from opts 2))
-                      (list-add 0 h))
-                     ((= (refuse h) 1) (return-from opts 2))
-                     (t (say "xcc: no option " (:st h)) (return-from opts (usage))))))
-               (setq a (+ a 1)))
-      #xFFFFFFFF)))
+  "the arguments, each by the table -> #xFFFFFFFF to go on, or the exit status"
+  (setf (op exit) #xFFFFFFFF (mn arg-at) 0 (mn wp-at) 0 (mn ld-at) 0 (op nunk) 0)
+  (loop while (and (< (mn arg-at) (ag n)) (= (op exit) #xFFFFFFFF))
+        do (let ((h (ag h (mn arg-at))))
+             (declare (type (unsigned-byte 32) h))
+             (setf (mn arg-at) (+ (mn arg-at) 1))
+             (if (and (= (st-at h 0) 45) (> (st-length h) 1)) (opt-one h 0) (file-arg h))))
+  (loop while (and (< (mn wp-at) (ag nwp)) (= (op exit) #xFFFFFFFF))
+        do (let ((h (ag wp (mn wp-at))))
+             (declare (type (unsigned-byte 32) h))
+             (setf (mn wp-at) (+ (mn wp-at) 1))
+             (opt-one h 1)))
+  (op exit))
+
+(defun link-options ()
+  "the linker's arguments, in a run that links -> #xFFFFFFFF to go on, or the exit status"
+  (loop while (and (< (mn ld-at) (ag nld)) (= (op exit) #xFFFFFFFF))
+        do (let ((h (ag ld (mn ld-at))))
+             (declare (type (unsigned-byte 32) h))
+             (setf (mn ld-at) (+ (mn ld-at) 1))
+             (if (= (st-at h 0) 45) (opt-one h 126) (file-arg h))))
+  (op exit))
+
+(defun say-unknown-warnings ()
+  "a note of each -Wno-NAME that xcc does not know: with -Wunknown-warning-option, or beside another message"
+  (dotimes (k (op nunk))
+    (say "xcc: warning: " (:st (op unk k)) " has no effect: neither GCC nor Clang has a warning of this name"))
+  (setf (op nunk) 0))
+
+(defun opt-verdict ()
+  "what stands of the options that xcc cannot do, now that the target and the kind of run are known: a message
+   each -> #xFFFFFFFF to go on, or 1"
+  (let ((bad 0))
+    (declare (type (unsigned-byte 32) bad))
+    (dotimes (key +nopt-keys+)
+      (let* ((h (op pend key)) (r (ash (op prec key) -1)) (err (logand (op prec key) 1)))
+        (declare (type (unsigned-byte 32) h r err))
+        (when (and (/= h 0) (or (= (aref *o-link* r) 0) (= (mn link-mode) 1)) (= (opt-unless-p (aref *o-unless* r)) 0))
+          (cond ((or (= err 1) (and (= (cw werror) 1) (= (cw inhibit) 0)))
+                 (msg-lit "xcc: ") (msg-space (op pns key)) (msg-st h) (msg-lit " is not taken: ")
+                 (msg-opt-text (- (aref *o-why* r) 1)) (say " " :doc)
+                 (setq bad 1))
+                ((= (cw inhibit) 0)
+                 (msg-lit "xcc: warning: ") (msg-space (op pns key)) (msg-st h) (msg-lit " has no effect: ")
+                 (msg-opt-text (- (aref *o-why* r) 1)) (say " " :doc))))))
+    (when (/= (mn san) 0)
+      (say "xcc: -fsanitize=" (:st (mn san-arg)) " is not taken: xcc puts no checks in the program " :doc)
+      (setq bad 1))
+    (when (and (= (mn say-unknown) 1) (= (cw inhibit) 0))
+      (say-unknown-warnings)
+      (when (and (= (cw werror) 1) (> (op nunk) 0)) (setq bad 1)))
+    (if (= bad 1) 1 #xFFFFFFFF)))
+
+;;; ---- what xcc says of itself ---------------------------------------------------------------------------------
+
+(defun msg-machine (out-p)
+  "the target as CPU-xspe-OS, to the message, or to the output with OUT-P 1"
+  (declare (type (unsigned-byte 32) out-p))
+  (let ((n (tx nout)) (k 0))
+    (declare (type (unsigned-byte 32) n k))
+    (out-target-name (mn tg))
+    (setq k n)
+    (loop while (and (< k (tx nout)) (/= (tx out k) 45)) do (setq k (+ k 1)))
+    (setf (tx nout) k)
+    (case (mn host-os)
+      (1 (out-lit "-xspe-linux")) (2 (out-lit "-xspe-darwin")) (3 (out-lit "-xspe-windows")) (t (out-lit "-xspe-elf")))
+    (when (= out-p 0)
+      (loop for i from n below (tx nout) do (msg-byte (tx out i)))
+      (setf (tx nout) n))))
+
+(defun say-answer ()
+  "-dumpmachine and the -print- options that need the target or the directories -> the exit status"
+  (setf (tx nout) 0)
+  (case (mn say)
+    (1 (msg-machine 1) (out-byte 10))
+    (2 (out-lit "install: ") (out-st (cc-libc-dir)) (out-byte 10)
+     (out-lit "programs: =") (out-st (mn self-dir)) (out-byte 10)
+     (out-lit "libraries: =") (out-st (cc-libc-dir))
+     (dotimes (k (ag nlibdir)) (out-byte 58) (out-st (ag libdir k)))
+     (out-byte 10))
+    (3 (let ((found 0))
+         (declare (type (unsigned-byte 32) found))
+         (dotimes (k (ag nlibdir))
+           (when (= found 0)
+             (let ((p (st-cat (st-cat (ag libdir k) (st-lit "/")) (mn say-arg))))
+               (declare (type (unsigned-byte 32) p))
+               (when (st-exists-p p) (setq found p)))))
+         (out-st (if (/= found 0) found (mn say-arg)))
+         (out-byte 10)))
+    (t (out-st (cc-libc-dir)) (out-byte 10)))
+  (write-out-stdout)
+  0)
+
+(defun env-dirs (which list)
+  "the directories of a variable of the host's that compilers own (xcc_paths.c: 0 CPATH, 1 C_INCLUDE_PATH,
+   2 CPLUS_INCLUDE_PATH, 3 LIBRARY_PATH) at the end of LIST; an empty one is the directory of the run ([GCC16-MANUAL],
+   \"Environment Variables\")"
+  (declare (type (unsigned-byte 32) which list))
+  (let ((k 0) (b (st-begin)) (c (host-xcc-env-byte which 0)))
+    (declare (type (unsigned-byte 32) k b) (type (signed-byte 32) c))
+    (when (>= c 0)
+      (loop
+        (if (or (< c 0) (= c (if (= +host-win32+ 1) 59 58)))
+            (let ((h (st-end b)))
+              (declare (type (unsigned-byte 32) h))
+              (list-add list (if (= (st-length h) 0) (st-lit ".") h))
+              (when (< c 0) (return))
+              (setq b (st-begin)))
+            (st-byte (wrap 32 c)))
+        (setq k (+ k 1) c (host-xcc-env-byte which k))))))
+
 (defun ar-arg-match (mname)
   "is bare member name MNAME requested by any archive member argument from index 3 -> 1 or 0"
   (declare (type (unsigned-byte 32) mname))
@@ -2173,23 +2454,31 @@
 (defun main-args ()
   "main.c's main to the link's archives -> #xFFFFFFFF to go on, or the exit status"
   (block run
-    (when (= (args-read) 0) (return-from run 2))
+    (when (= (args-read) 0) (return-from run 1))
     (when (and (> (ag n) 0) (st-is (ag h 0) "--ar")) (return-from run (ar-main)))
     (let ((r (options)))
       (declare (type (unsigned-byte 32) r))
       (when (/= r #xFFFFFFFF) (return-from run r)))
     (when (/= (tx full) 0) (return-from run (say-full)))
     (setf (mn to-given) (mn to))
-    (when (and (/= (mn stack-flag) 0) (= (pe-out-p (if (= (tg-x86 (mn tg)) 0) 1 0)) 0))
-      (say "xcc: " (:st (mn stack-flag)) " is not taken: an option of the linker: only a PE executable's stack is set yet " :doc)
-      (return-from run 2))
-    (when (/= (mn want-q) (mn want-help-target))
-      (say "xcc: -Q goes with --help=target, the CPU's answer to a configure " :doc)
-      (return-from run 2))
+    (when (/= (mn say) 0) (return-from run (say-answer)))
+    (when (= (mn verbose) 1)
+      (msg-lit "xcc (xspe): C to the C bitcode of src/isa/cbc, tools/xcc/README.md
+Target: ")
+      (msg-machine 0)
+      (say "")
+      (when (and (= (ag npath) 0) (= (ag narchive) 0) (= (ag nlib) 0) (= (ag nso) 0)) (return-from run 0)))
+    (env-dirs 0 1) (env-dirs 1 2) (env-dirs 3 3)
+    (when (= (mn lang-cxx) 1) (env-dirs 2 2))
+    (when (/= (mn sysroot) 0)
+      (list-add 7 (st-cat (mn sysroot) (st-lit "/usr/include")))
+      (list-add 3 (st-cat (mn sysroot) (st-lit "/usr/lib")))
+      (list-add 3 (st-cat (mn sysroot) (st-lit "/lib"))))
     (cond ((or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1) (= (mn want-help-target) 1) (= (mn dry-run) 1))
-           (when (or (> (ag narchive) 0) (> (ag nlib) 0) (> (ag nso) 0))
+           ;; GCC names the files that no link reads, and says nothing of -l
+           (when (and (or (> (ag narchive) 0) (> (ag nso) 0)) (= (mn want-help-target) 0))
              (msg-lit "xcc: ")
-             (cond ((= (mn want-help-target) 1) (msg-lit "--help=target")) ((= (mn dry-run) 1) (msg-lit "-###"))
+             (cond ((= (mn dry-run) 1) (msg-lit "-###"))
                    ((= (mn want-m) 1) (msg-lit "-M")) ((= (mn want-c) 1) (msg-lit "-c")) (t (msg-lit "-E")))
              (say ": no link, so libraries are not read")))
           ((and (or (> (ag npath) 0) (> (ag narchive) 0) (> (ag nlib) 0) (> (ag nso) 0)) (= (mn want-tree) 0) (= (mn want-code) 0)
@@ -2200,7 +2489,20 @@
            (cond ((= (mn want-tree) 1) (msg-lit "--tree")) ((/= (mn exe-file) 0) (msg-lit "--exe"))
                  ((= (mn want-code) 2) (msg-lit "--lisp")) (t (msg-lit "--bitcode")))
            (say " " :doc)
-           (return-from run 2)))
+           (return-from run 1)))
+    (when (= (mn link-mode) 1)
+      (let ((r (link-options)))
+        (declare (type (unsigned-byte 32) r))
+        (when (/= r #xFFFFFFFF) (return-from run r))))
+    (let ((r (opt-verdict)))
+      (declare (type (unsigned-byte 32) r))
+      (when (/= r #xFFFFFFFF) (return-from run r)))
+    (when (and (/= (mn stack-flag) 0) (= (pe-out-p (if (= (tg-x86 (mn tg)) 0) 1 0)) 0))
+      (say "xcc: " (:st (mn stack-flag)) " is not taken: an option of the linker: only a PE executable's stack is set yet " :doc)
+      (return-from run 1))
+    (when (and (/= (mn stack-flag) 0) (not (stack-flag-p (mn stack-flag))))
+      (say "xcc: " (:st (mn stack-flag)) " is not taken: an option of the linker: the stack's size is a number of bytes " :doc)
+      (return-from run 1))
     (windows-sdk)
     ;; A shared input selects host imports. Keep the built-in libraries for static links. With --own-libc the
     ;; program keeps xcc's library beside its shared inputs: they give only the names that neither defines.
@@ -2260,7 +2562,15 @@
         (say " " :doc)
         (return-from run 2))
       (setf (tx nmsg) 0)
+      (when (/= (tg-x86 (mn tg)) 0)
+        (when (and (= (tg-x86 (mn tg)) 64) (/= (logand (mn feat-off) #.(feat-mask "sse sse2")) 0))
+          (say "xcc: -mno-sse or -mno-sse2 is not taken: cbcaot's code for x86-64 uses the SSE registers " :doc)
+          (return-from run 1))
+        (setf (cpu feat) (logand (logior (cpu feat) (mn feat-on)) (logxor (mn feat-off) +u64-max+))))
       (cpu-defines (mn tg)))
+    (when (and (= (tg-x86 (mn tg)) 0) (/= (mn feat-on) 0))
+      (say "xcc: -msse, -mavx and their like are not taken: features of an x86 CPU, and the target is " (:tg (mn tg)) " " :doc)
+      (return-from run 1))
     ;; a C compiler's command line OS macros (C3): Linux (__linux__, __unix__, __ELF__), Apple (__APPLE__,
     ;; __MACH__, __unix__), and Windows (_WIN32, and _WIN64 on 64-bit targets); not __gnu_linux__ (no glibc)
     (when (and (or (= (mn link-mode) 1) (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1))
@@ -2313,6 +2623,16 @@
     (when (= (mn dry-run) 1) (print-steps) (return-from run 0))
     #xFFFFFFFF))
 
+(defun buf-rotate (n)
+  "the bytes of -include's buffer from N on, before its first N"
+  (declare (type (unsigned-byte 32) n))
+  (dotimes (j (- (bf nincl) n))
+    (let* ((i (+ n j)) (c (bf incl i)))
+      (declare (type (unsigned-byte 32) i c))
+      (loop while (> i j) do (setf (bf incl i) (bf incl (- i 1))) (setq i (- i 1)))
+      (setf (bf incl j) c)))
+  0)
+
 (defun main-modes ()
   "main.c's main: the checks of the outputs, and the text before each unit -> #xFFFFFFFF to go on, or the exit status"
   (block run
@@ -2331,8 +2651,10 @@
              (cond ((= (mn want-m) 1) (msg-lit "-M")) ((= (mn want-e) 1) (msg-lit "-E")) (t (msg-lit "-c")))
              (say " and " (:udec (ag npath)) " files: give each file its own run")
              (return-from run 2)))
-          ((or (/= (mn want-deps) 0) (/= (mn want-mp) 0) (/= (mn dep-file) 0) (> (bf ndt) 0))
-           (say "xcc: -MD, -MMD, -MF, -MT, -MQ and -MP go with -c, -E, -M or -MM")
+          ((and (= (mn link-mode) 0)
+                (or (/= (mn want-deps) 0) (/= (mn want-mp) 0) (/= (mn dep-file) 0) (> (bf ndt) 0))
+                (or (= (mn want-tree) 1) (/= (mn want-code) 0) (/= (mn image-file) 0)))
+           (say "xcc: -MD, -MMD, -MF, -MT, -MQ and -MP go with -c, -E, -M, -MM or the link")
            (return-from run (usage)))
           ((= (mn link-mode) 1)
            ;; Lower one native-memory image. Shared inputs use the host table for unresolved names.
@@ -2385,6 +2707,9 @@
                 (= (mn want-code) 0) (= (mn exe-file) 0))
            (say "xcc: -nostdlib, -nodefaultlibs and -nostartfiles go with the link, --exe or --bitcode")
            (return-from run (usage))))
+    (when (and (= (ag npath) 0) (= (mn link-mode) 0) (= (mn want-tree) 0) (= (mn want-code) 0) (= (mn image-file) 0))
+      (say "xcc: no input files")
+      (return-from run 1))
     (when (or (and (= (ag npath) 0) (= (mn link-mode) 0))
               (and (= (mn want-tree) 0) (= (mn want-code) 0) (= (mn want-c) 0) (= (mn want-e) 0) (= (mn want-m) 0))
               (and (= (mn want-tree) 1) (> (ag npath) 1)))
@@ -2404,6 +2729,10 @@
       (return-from run (usage)))
     ;; -fexceptions: the host's unwinder goes through the frames (irunwind.lisp, "native"), which only cbcaot's
     ;; ELF object for x86-64 says to it
+    ;; C that xcc links has nothing that throws and no unwinder, and an object of C is not code yet: no tables
+    (when (and (= (mn exceptions) 1) (= (mn lang-cxx) 0) (= (mn native-memory) 0) (= (mn tu-obj) 0)
+               (or (= (mn link-mode) 1) (/= (mn tg) +tg-x86-64+)))
+      (setf (mn exceptions) 0))
     (when (= (mn exceptions) 1)
       (unless (and (= (mn tg) +tg-x86-64+) (= (mn link-mode) 0)
                    (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)
@@ -2420,17 +2749,44 @@
     (when (and (/= (mn std-value) 0) (< (mn std-value) +std-cxx-first+))
       (bytes-lit all-byte "#undef __STDC_VERSION__
 ")
-      (when (< (mn std-value) +std-gnu89+)
+      (when (std-versioned-p (mn std-value))
         (bytes-lit all-byte "#define __STDC_VERSION__ ")
         (all-std (mn std-value))
-        (all-byte 10)))
+        (all-byte 10))
+      (when (std-strict-p (mn std-value))
+        (bytes-lit all-byte "#define __STRICT_ANSI__ 1
+")))
+    ;; [C23] 6.10.10.2: the date and the time of the translation, or SOURCE_DATE_EPOCH's ([GCC16-MANUAL],
+    ;; "Environment Variables"): 11 bytes, then 8
+    (when (< (host-xcc-date-byte 0) 0)
+      (say "xcc: SOURCE_DATE_EPOCH is no number of seconds since 1970")
+      (return-from run 1))
+    (bytes-lit all-byte "#define __DATE__ \"")
+    (dotimes (k 11) (all-byte (wrap 32 (host-xcc-date-byte k))))
+    (bytes-lit all-byte "\"
+#define __TIME__ \"")
+    (dotimes (k 8) (all-byte (wrap 32 (host-xcc-date-byte (+ k 11)))))
+    (bytes-lit all-byte "\"
+")
     (dotimes (k (cpu ndefs)) (all-byte (cpu defs k)))
     (dotimes (k (bf ndefs)) (all-byte (bf defs k)))
     ;; -iquote first ("..." only), then -I, then -isystem, as GCC searches them ([GCC16])
+    (when (= (mn syntax-only) 1) (setf (mn tu-obj) 0))
+    (when (/= (mn pack) 0)
+      ;; after -include's files were given: the packing is theirs too, so it goes before them
+      (let ((n (bf nincl)))
+        (declare (type (unsigned-byte 32) n))
+        (bytes-lit incl-byte "#pragma pack(")
+        (when (>= (mn pack) 10) (incl-byte 49))
+        (incl-byte (+ 48 (if (>= (mn pack) 10) 6 (mn pack))))
+        (bytes-lit incl-byte ")
+")
+        (buf-rotate n)))
     (setf (pp mmd) (if (= (mn want-deps) 2) 1 0))
     (dotimes (k (ag nqdir)) (incdir-add (ag qdir k) 2))
     (dotimes (k (ag nincdir)) (incdir-add (ag incdir k) 0))
     (dotimes (k (ag nsysdir)) (incdir-add (ag sysdir k) 1))
+    (dotimes (k (ag nafter)) (incdir-add (ag after k) 1))
     (when (/= (tx full) 0) (return-from run (say-full)))
     #xFFFFFFFF))
 
@@ -2440,12 +2796,38 @@
    program's. With --native they are the program's own when it has the library's start, and else calls of the
    host, whose C library the image is called into. -ffreestanding links the library as a hosted program's
    (GCC's way)"
+  (setq *plain-char* 0 *short-enums* 0)
   (when (and (= (mn no-libc) 0) (= (host-libc) 0))
     ;; the DEFCFUN unit first: what it uses of <string.h> is then seen
     (when (= (lcc-add-unit (mn native-memory)) 1) (return-from provide-libc 1))
     (when (/= (tx full) 0) (return-from provide-libc 0))
     (lc-add-unit (mn native-memory)))
   0)
+
+(defun unit-dialect (obj own)
+  "the dialect of the next unit: its object's head's (OBJ 1), the command line's for a file of the user's (OWN 1), and
+   C99 with the target's char for the library that the link adds"
+  (declare (type (unsigned-byte 32) obj own))
+  (let ((use (if (and (= obj 0) (= own 1)) 1 0)))
+    (declare (type (unsigned-byte 32) use))
+    (macrolet ((pick (head mine) `(cond ((/= obj 0) (oh ,head)) ((= use 1) ,mine) (t 0))))
+      (setq *gnu89* (pick gnu89 (if (and (>= (mn std-value) +std-gnu89+) (< (mn std-value) +std-cxx-first+)) 1 0))
+            *gnu89-inline* (if (= (pick ginl (mn ginl)) 1) 1 *gnu89*)
+            *implicit* (if (= (pick perm (mn permissive)) 1) 1 *gnu89*)
+            *plain-char* (pick csign (mn char-sign))
+            *short-enums* (pick shorte (mn short-enums)))))
+  0)
+
+(defun stdin-read ()
+  "the standard input into the text pool, a 0 after it -> its start, or #xFFFFFFFF"
+  (let ((start (tx ntext)) (c (host-xcc-stdin-byte)))
+    (declare (type (unsigned-byte 32) start) (type (signed-byte 32) c))
+    (loop while (>= c 0)
+          do (when (>= (+ (tx ntext) 1) +text-cap+) (xcc-full +full-text+) (return-from stdin-read #xFFFFFFFF))
+             (setf (tx text (tx ntext)) (wrap 32 c) (tx ntext) (+ (tx ntext) 1))
+             (setq c (host-xcc-stdin-byte)))
+    (setf (tx text (tx ntext)) 0 (tx ntext) (+ (tx ntext) 1))
+    start))
 
 (defun main-units ()
   "main.c's main: each unit -> the exit status"
@@ -2455,7 +2837,7 @@
       (dotimes (i (+ npath nmember))
         (let* ((is-mem (>= i npath))
                (pn (if is-mem (mb name (- i npath)) (ag path i)))
-               (start (if is-mem (mb start (- i npath)) (st-open-unit pn))))
+               (start (cond (is-mem (mb start (- i npath))) ((st-is pn "-") (stdin-read)) (t (st-open-unit pn)))))
           (declare (type (unsigned-byte 32) pn start))
           (when (/= (tx full) 0) (stream-close) (return-from run (say-full)))
           (when (= start #xFFFFFFFF) (say "xcc: cannot read " (:st pn)) (return-from run 1))
@@ -2494,6 +2876,7 @@
                     (stream-close)
                     (return-from run 1))
                   (stream-close)
+                  (when (= (mn syntax-only) 1) (return-from run 0))
                   (let* ((out (if (/= (mn to) 0) (mn to) (cc-with-ext (cc-base pn) ".o")))
                          (tmp (let ((b (st-begin)))
                                 (declare (type (unsigned-byte 32) b))
@@ -2560,6 +2943,7 @@
                 (say " it")
                 (return-from run 1)))
             (setf (pp object) obj (pp defs-len) 0 (pp imac-len) 0 (pp incl-len) 0)
+            (unit-dialect obj (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1))
             (when (and (= obj 0) (> (bf nall) 0))
               (let ((at (tx ntext)))
                 (declare (type (unsigned-byte 32) at))
@@ -2567,14 +2951,14 @@
                       (t (dotimes (k (bf nall)) (setf (tx text (+ at k)) (bf all k)))
                          (setf (tx text (+ at (bf nall))) 0 (tx ntext) (+ at (bf nall) 1)
                                (pp defs-start) at (pp defs-len) (bf nall))))))
-            (when (and (= obj 0) (> (bf nimac) 0))
+            (when (and (= obj 0) (> (bf nimac) 0) (not (and (= (mn link-mode) 1) (>= i (mn nuser)))))
               (let ((at (tx ntext)))
                 (declare (type (unsigned-byte 32) at))
                 (cond ((> (+ at (bf nimac) 1) +text-cap+) (xcc-full +full-text+))
                       (t (dotimes (k (bf nimac)) (setf (tx text (+ at k)) (bf imac k)))
                          (setf (tx text (+ at (bf nimac))) 0 (tx ntext) (+ at (bf nimac) 1)
                                (pp imac-start) at (pp imac-len) (bf nimac))))))
-            (when (and (= obj 0) (> (bf nincl) 0))
+            (when (and (= obj 0) (> (bf nincl) 0) (not (and (= (mn link-mode) 1) (>= i (mn nuser)))))
               (let ((at (tx ntext)))
                 (declare (type (unsigned-byte 32) at))
                 (cond ((> (+ at (bf nincl) 1) +text-cap+) (xcc-full +full-text+))
@@ -2603,10 +2987,7 @@
                    (let ((own (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1))
                          (beg (cf-preprocess-begin ns nl start tlen (mn tg))))
                      (declare (type (unsigned-byte 32) own beg))
-                     (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+) (< (mn std-value) +std-cxx-first+)) 1 0) (oh gnu89))
-                           *gnu89-inline* (if (= (if (= obj 0) (if (= own 1) (mn ginl) 0) (oh ginl)) 1) 1 *gnu89*)
-                           *implicit* (if (= (if (= obj 0) (if (= own 1) (mn permissive) 0) (oh perm)) 1) 1 *gnu89*)
-                           *reclaim-ast* (if (= (mn want-tree) 0) 1 0)
+                     (setq *reclaim-ast* (if (= (mn want-tree) 0) 1 0)
                            *fold-casts* (if (= (mn want-tree) 0) 1 0))
                      (cond
                        ((/= (tx full) 0)
@@ -2639,6 +3020,8 @@
                           (when (> (un wlen k) 0)
                             (write-warn k)
                             (when (= (un warn-err k) 1) (return-from run 1)))
+                          (when (and (= (mn link-mode) 1) (= obj 0) (= own 1) (/= (mn want-deps) 0))
+                            (when (= (write-deps pn pn) 0) (return-from run 1)))
                           (when (and (= (mn want-c) 1) (= (mn tu-obj) 1))
                             (let* ((out (if (/= (mn to) 0) (mn to) (cc-with-ext (cc-base pn) ".o")))
                                    (tmp (let ((b (st-begin)))
@@ -2672,12 +3055,6 @@
                      (return-from run 1))
                    ;; -E and -M/-MM: no parse; -c: the parse finds errors before the object is written
                    (when (and (= (mn want-e) 0) (= (mn want-m) 0))
-                     ;; the dialect is of the user's files: the library the link adds is C99's
-                     (let ((own (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1)))
-                       (declare (type (unsigned-byte 32) own))
-                       (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+) (< (mn std-value) +std-cxx-first+)) 1 0) (oh gnu89))
-                             *gnu89-inline* (if (= (if (= obj 0) (if (= own 1) (mn ginl) 0) (oh ginl)) 1) 1 *gnu89*)
-                             *implicit* (if (= (if (= obj 0) (if (= own 1) (mn permissive) 0) (oh perm)) 1) 1 *gnu89*)))
                      (let ((ok (cf-parse ntok (mn tg))) (k (un cur)))
                        (declare (type (unsigned-byte 32) ok k))
                        (setf (cw inhibit) saved-inh)
@@ -2714,12 +3091,19 @@
                               (declare (type (unsigned-byte 32) ok))
                               (st-file-remove tmp)
                               (when (= ok 0) (return-from run 1)))))
+                         ((= (mn syntax-only) 1))
                          ((or (= (mn want-e) 1) (= (mn want-c) 1))
                           (when (= (cc-unit ntok pn (cond ((= (mn want-e) 1) (mn to))
                                                            ((/= (mn to) 0) (mn to))
                                                            (t (cc-with-ext (cc-base pn) ".o"))))
                                    0)
                             (return-from run 1))
+                          (when (and (= (mn save-temps) 1) (= (mn want-c) 1) (= (mn want-e) 0))
+                            (let ((deps (mn want-deps)))
+                              (declare (type (unsigned-byte 32) deps))
+                              (setf (mn want-deps) 0)
+                              (when (= (cc-unit ntok pn (cc-with-ext (cc-base pn) ".i")) 0) (return-from run 1))
+                              (setf (mn want-deps) deps)))
                           (when (/= (tx full) 0) (return-from run (say-full))))))))))))))
       (when (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)) (return-from run 0))
       (when (= (mn link-mode) 1)
@@ -2765,7 +3149,7 @@
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (mn exceptions) 0)
   (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0 (mn own-libc) 0
-        (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0
+        (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0 (ag nafter) 0 (ag nld) 0 (ag nwp) 0
         (pp nincdirs) 0 (pp mmd) 0 (bf nimac) 0)
   ;; 96 MiB: +nest-most+ levels, and below the gap Linux leaves under the stack
   (stack-limits (host-stack-reserve #x6000000))
@@ -2774,6 +3158,8 @@
     (when (= r #xFFFFFFFF) (setq r (main-cpu)))
     (when (= r #xFFFFFFFF) (setq r (main-modes)))
     (when (= r #xFFFFFFFF) (setq r (main-units)))
+    ;; beside another message, an unknown -Wno-NAME may be what went wrong ([GCC16-MANUAL], "Warning Options")
+    (when (and (= (tx said) 1) (= (cw inhibit) 0)) (say-unknown-warnings))
     r))
 
 
