@@ -8,6 +8,7 @@
 #include "passes.h"
 #include "engine.h"
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -226,6 +227,50 @@ static spec **called_first(uint32_t *n)
 	return out;
 }
 
+/* the functions that the text T calls and nothing declares, each one once, into MISSING */
+static void find_unknown(const char *t, sbuf *missing)
+{
+	while (t && *t) {
+		size_t n = 0;
+		if (*t == '"' || *t == '\'') { /* the letters of a string are no call */
+			const char q = *t++;
+			while (*t && *t != q)
+				t += *t == '\\' && t[1] ? 2 : 1;
+			t += *t != 0;
+			continue;
+		}
+		if (*t != PFX[0] && *t != '_' && !isalnum((unsigned char)*t)) {
+			t++;
+			continue;
+		}
+		do
+			n++;
+		while (t[n] == '_' || isalnum((unsigned char)t[n]));
+		if (t[n] == '(' && !isdigit((unsigned char)*t)) {
+			piece.p = (char *)t;
+			if (run("CBC-KNOWS", n))
+				sb_printf(missing, " %s%.*s", *t == PFX[0] ? "(prefix)_" : "", (int)(n - (*t == PFX[0])), t + (*t == PFX[0]));
+		}
+		t += n;
+	}
+}
+
+/* every function that is missing is said before the first one is made: a kit's run is long, and one name at a time would
+ * take as many of them */
+static void refuse_unknown(const lowered *p)
+{
+	sbuf missing = {0, 0, 0};
+	const spec *s;
+	for (s = specs; s; s = s->next) {
+		find_unknown(s->par, &missing);
+		find_unknown(s->code, &missing);
+	}
+	find_unknown(p->wrappers.p, &missing);
+	if (missing.n)
+		ctil_error(ABSENT, "--emit-cbc: the lowering calls what no declaration of cbchost.c and no PRIM of cbcprim.lisp has:%s",
+			   missing.p);
+}
+
 /* the program P, whose entries are made, as an image into OUT */
 void cbc_program(FILE *out, lowered *p)
 {
@@ -256,6 +301,7 @@ void cbc_program(FILE *out, lowered *p)
 	feed_free(&b);
 	declare_hosts(&b);
 	feed_free(&b);
+	refuse_unknown(p);
 	order = called_first(&count);
 	for (i = 0; i < count; i++) {
 		s = order[i];
@@ -267,7 +313,8 @@ void cbc_program(FILE *out, lowered *p)
 	}
 	free(order);
 	feed_free(&p->wrappers);
-	feed_free(&p->protos);
+	free(p->protos.p); /* among the declarations */
+	p->protos.p = NULL;
 	made(run("CBC-END", 0));
 	free(words);
 	words = NULL;

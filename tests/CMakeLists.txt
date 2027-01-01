@@ -3554,6 +3554,8 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME core_guestram_machines COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/core/guestram.py --ctil $<TARGET_FILE:ctil>
             --cmake ${CMAKE_COMMAND} --golden ${xspe_tests}/golden/core_guestram_machines.out --out ${CMAKE_CURRENT_BINARY_DIR}/guestram)
     endif()
+    # the runtime's names that the lowering writes, against those that --emit-cbc knows
+    add_test(NAME ctil_cbc_names COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/cbcnames.py ${PROJECT_SOURCE_DIR})
     add_test(NAME tools_pencil_web COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_web.py)
     set_tests_properties(tools_pencil_web PROPERTIES SKIP_RETURN_CODE 77)
     add_test(NAME tools_pencil_audit COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/pencil/test_audit.py)

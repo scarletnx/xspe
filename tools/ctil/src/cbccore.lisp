@@ -43,6 +43,16 @@
   (loop until (or (= (rd tok) +tk-eof+) (cb-failed-p)) do (read-outer))
   (cb failed))
 
+(define-engine-entry cbccore cbc-knows "knows" (len)
+  "0 when the LEN bytes that CB-SRC has are a name that something declared, else 1, once for each name"
+  (declare (type u32 len))
+  (name-start)
+  (dotimes (i len) (let ((c (cb-src i))) (declare (type u32 c)) (if (= c 1) (name-add-prefix) (name-add c))))
+  (let ((n (name-end)))
+    (declare (type u32 n))
+    (cond ((/= (cb dk n) 0) 0)
+          (t (setf (cb dk n) +dk-ignored+) 1))))
+
 (define-engine-entry cbccore cbc-end "end" ()
   "the image's file, by CB-OUT-WORD: 0, or why not"
   (unless (cb-failed-p) (image-write))
