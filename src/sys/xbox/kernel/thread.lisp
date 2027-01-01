@@ -50,7 +50,7 @@
 (defconstant +trap-isr-done+ 514)        ; an interrupt's routine returned (obj.lisp)
 (defconstant +quantum+ (floor +cpu-hz+ 50))
 (defconstant +ms-ticks+ (floor +cpu-hz+ 1000))
-(defconstant +systime-base+ (* (+ 1041379200 11644473600) 10000000))
+(defconstant +systime-base+ (* (+ 1041379200 +filetime-unix-epoch-sec+) 10000000))
 (defconstant +base-priority+ 8)
 
 ;; dispatcher object types [NXDK] (KOBJECTS)

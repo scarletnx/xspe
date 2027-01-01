@@ -17,7 +17,7 @@
 (defconstant cell_rtc_error_invalid_pointer #x80010602)
 (defconstant cell_rtc_error_invalid_value #x80010603)
 
-(defconstant rtc-unix-epoch 62135596800000000)   ; the tick of 1970-01-01 00:00:00
+(defconstant rtc-unix-epoch +rtc-unix-epoch-usec+) ; the tick of 1970-01-01 00:00:00
 (defconstant rtc-usec-per-day 86400000000)
 
 (define-guest-struct cell-rtc-date-time
@@ -77,7 +77,7 @@
 
 (defhle "cellRtc" "cellRtcSetTime_t" ((time u32) (t-time u64))
   (cond ((= time 0) cell_rtc_error_invalid_pointer)
-        (t (rtc-set-tick time (wrap 64 (+ (* t-time 1000000) rtc-unix-epoch))) cell_ok)))
+        (t (rtc-set-tick time (unix-to-rtc-tick t-time 0)) cell_ok)))
 
 (defhle "cellRtc" "cellRtcGetTime_t" ((time u32) (t-time u32))
   (cond ((or (= time 0) (= t-time 0)) cell_rtc_error_invalid_pointer)
@@ -86,7 +86,7 @@
          cell_rtc_error_invalid_value)
         (t (let ((k (rtc-date-tick time)))
              (cond ((< k rtc-unix-epoch) (mem-write 64 t-time 0) cell_rtc_error_invalid_value)
-                   (t (mem-write 64 t-time (floor (- k rtc-unix-epoch) 1000000)) cell_ok))))))
+                   (t (mem-write 64 t-time (rtc-tick-to-unix-sec k)) cell_ok))))))
 
 (defhle "cellRtc" "cellRtcGetDayOfWeek" ((year s32) (month s32) (day s32))
   ;; 0 Sunday .. 6 Saturday; 0001-01-01 was a Monday

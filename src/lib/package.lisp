@@ -16,6 +16,12 @@
     #:civil-to-days #:days-to-civil #:civil-year #:civil-month #:civil-day
     #:host-local-offset #:local-time-offset #:local-offset-pack
     #:local-offset-seconds #:local-offset-dst-p #:local-seconds
+    #:+universal-unix-epoch+ #:+filetime-unix-epoch-sec+ #:+filetime-unix-epoch+
+    #:+rtc-unix-epoch-sec+ #:+rtc-unix-epoch-usec+ #:+unix-deterministic-epoch+
+    #:*hle-unix-epoch* #:universal-to-unix-time #:unix-to-universal-time #:host-unix-time
+    #:hle-unix-epoch-sec #:hle-unix-sec #:hle-unix-usec
+    #:unix-to-filetime #:filetime-to-unix-sec #:filetime-to-unix-nsec
+    #:unix-to-rtc-tick #:rtc-tick-to-unix-sec
     ;; EBCDIC code pages 037 and 1047 (ebcdic.lisp)
     #:ebcdic-latin1 #:latin1-ebcdic #:ebcdic1047-latin1 #:latin1-ebcdic1047
     ;; guest address arenas (arena.lisp)

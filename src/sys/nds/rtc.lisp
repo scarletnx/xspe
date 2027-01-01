@@ -43,9 +43,6 @@
 
 (in-package :sys.nds)
 
-;; the host's clock in microseconds (CLOCK 1: the time of day, since 1970-01-01 UTC)
-(defhost host-time-usec ((clock u32)) u64 0)
-
 (defun bcd (v) (declare (type u32 v)) (logior (ash (floor v 10) 4) (mod v 10)))
 (defun unbcd (v) (declare (type u32 v)) (+ (* 10 (ash v -4)) (logand v 15)))
 
@@ -56,8 +53,8 @@
 (defun clock-host-seconds ()
   "the seconds since 1970-01-01 00:00:00: the host's local time, or with --deterministic 2026-01-01 UTC and the guest's time"
   (if (= *board-deterministic* 1)
-      (+ 1767225600 (floor (+ *cycles* *board-slept*) +bus-hz+))
-      (let ((s (local-seconds (sext 64 (floor (host-time-usec 1) 1000000)))))
+      (+ +unix-deterministic-epoch+ (floor (+ *cycles* *board-slept*) +bus-hz+))
+      (let ((s (local-seconds (sext 64 (host-unix-time)))))
         (declare (type (signed-byte 64) s))
         (wrap 64 (if (< s 0) 0 s)))))
 
@@ -72,15 +69,17 @@
   "the clock's date and time into *CLOCK-BYTES*, as the RTC gives them: BCD, the afternoon's bit in the hour, the
    hour 0-23 with MODE24 1, else 0-11"
   (declare (type u8 mode24))
-  (let* ((secs (clock-seconds)) (days (floor secs 86400)) (tod (mod secs 86400))
-         (ymd (days-to-civil days +civil-epoch-1970+))
-         (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd))
-         (hour (floor tod 3600)) (pm (if (>= hour 12) #x40 0)))
-    (declare (type u64 secs days tod hour) (type (signed-byte 64) ymd y m d) (type u32 pm))
-    (setf (aref *clock-bytes* 0) (bcd (mod y 100)) (aref *clock-bytes* 1) (bcd m) (aref *clock-bytes* 2) (bcd d)
-          (aref *clock-bytes* 3) (mod (+ days 4 *clock-weekday*) 7)
-          (aref *clock-bytes* 4) (logior (bcd (if (or (= mode24 1) (< hour 12)) hour (- hour 12))) pm)
-          (aref *clock-bytes* 5) (bcd (floor (mod tod 3600) 60)) (aref *clock-bytes* 6) (bcd (mod tod 60))))
+  (let ((secs (clock-seconds)))
+    (declare (type u64 secs))
+    (multiple-value-bind (sec min hour d m y dow dst tz)
+        (decode-universal-time (unix-to-universal-time secs) 0)
+      (declare (ignore dst tz))
+      (let ((pm (if (>= hour 12) #x40 0)))
+        (declare (type u32 pm))
+        (setf (aref *clock-bytes* 0) (bcd (mod y 100)) (aref *clock-bytes* 1) (bcd m) (aref *clock-bytes* 2) (bcd d)
+              (aref *clock-bytes* 3) (mod (+ dow 1 *clock-weekday*) 7)
+              (aref *clock-bytes* 4) (logior (bcd (if (or (= mode24 1) (< hour 12)) hour (- hour 12))) pm)
+              (aref *clock-bytes* 5) (bcd min) (aref *clock-bytes* 6) (bcd sec)))))
   nil)
 
 ;;; ---- the RTC chip's serial port --------------------------------------------------------------------------
@@ -207,15 +206,18 @@
 (defun rtc-date-commit ()
   "the clock from *RTC-DATE*, seven BCD bytes in their ranges"
   (let ((year (unbcd (aref *rtc-date* 0))) (month (unbcd (aref *rtc-date* 1))) (day (unbcd (aref *rtc-date* 2)))
-        (hour (unbcd (logand (aref *rtc-date* 4) #x3F))) (days 0))
-    (declare (type u32 year month day hour days))
+        (hour (unbcd (logand (aref *rtc-date* 4) #x3F))))
+    (declare (type u32 year month day hour))
     (when (> day (month-days year month))
       (setq day 1 month (+ month 1)))            ; December has 31: never past it
     (when (and (not (logbitp 1 *rtc-status1*)) (logbitp 6 (aref *rtc-date* 4))) (setq hour (+ hour 12)))
-    (setq days (civil-to-days (+ 2000 year) month day +civil-epoch-1970+))
-    (setq *clock-weekday* (mod (- (+ (aref *rtc-date* 3) 7) (mod (+ days 4) 7)) 7))
-    (rtc-clock-set (+ (* 86400 (the u64 days)) (* 3600 hour) (* 60 (unbcd (aref *rtc-date* 5)))
-                      (unbcd (aref *rtc-date* 6)))))
+    (let* ((ut (encode-universal-time (unbcd (aref *rtc-date* 6)) (unbcd (aref *rtc-date* 5))
+                                      hour day month (+ 2000 year) 0))
+           (secs (universal-to-unix-time ut))
+           (days (floor secs 86400)))
+      (declare (type u64 ut secs days))
+      (setq *clock-weekday* (mod (- (+ (aref *rtc-date* 3) 7) (mod (+ days 4) 7)) 7))
+      (rtc-clock-set secs)))
   nil)
 
 (defun bcd-within (v least most)

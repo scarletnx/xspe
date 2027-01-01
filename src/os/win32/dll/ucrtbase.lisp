@@ -3705,22 +3705,11 @@
 
 ;;; ---- Time ([C11] 7.27, [MSDOCS-CRT]) --------------------------------------------------------------
 
-;; 100ns ticks between 1601-01-01 (Windows FILETIME epoch) and 1970-01-01 (Unix epoch)
-(defconstant +crt-win-unix-epoch+ 116444736000000000)
-
 (defun crt-unix-sec ()
-  (let ((ft (nt-system-time)))
-    (declare (type (unsigned-byte 64) ft))
-    (if (>= ft +crt-win-unix-epoch+)
-        (floor (- ft +crt-win-unix-epoch+) 10000000)
-        0)))
+  (filetime-to-unix-sec (nt-system-time)))
 
 (defun crt-unix-nsec ()
-  (let ((ft (nt-system-time)))
-    (declare (type (unsigned-byte 64) ft))
-    (if (>= ft +crt-win-unix-epoch+)
-        (* (mod (- ft +crt-win-unix-epoch+) 10000000) 100)
-        0)))
+  (filetime-to-unix-nsec (nt-system-time)))
 
 (defun crt-time-to-tm (sec dst)
   "decompose Unix timestamp SEC (UTC) into MSVC struct tm (36 bytes) at DST"

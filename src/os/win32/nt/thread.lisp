@@ -74,6 +74,14 @@
 (defparameter *thr-switch-pending* 0)
 (defparameter *thr-slice-end* 0)
 (defparameter *thr-stack-next* 0)
+(declaim (type u64 *w32-boot-filetime*))
+(defparameter *w32-boot-filetime* 0)
+
+(defun w32-boot-filetime ()
+  "FILETIME at run start, captured once from (HLE-UNIX-EPOCH-SEC) via CL GET-UNIVERSAL-TIME"
+  (when (= *w32-boot-filetime* 0)
+    (setq *w32-boot-filetime* (unix-to-filetime (hle-unix-epoch-sec) 0)))
+  *w32-boot-filetime*)
 
 (defun w32-usec ()
   "the host's monotonic clock in microseconds (core's host-dev-now-ns; the run package's clock loads after
@@ -86,7 +94,8 @@
           (aref *thr-timed-out-at* i) 0 (aref *thr-exit* i) 0))
   (setf (aref *thr-state* 0) +thr-run+ (aref *thr-stack-low* 0) (- +stack-end+ +main-stack-size+))
   (setq *thr-cur* 0 *thr-count* 1 *thr-current-id* #x14 *thr-timed-out* 0 *thr-switch-pending* 0
-        *thr-slice-end* +slice+ *thr-stack-next* (- +stack-end+ +main-stack-size+))
+        *thr-slice-end* +slice+ *thr-stack-next* (- +stack-end+ +main-stack-size+)
+        *w32-boot-filetime* 0)
   nil)
 
 (defun thread-id-of (i) (declare (type u32 i)) (+ #x14 (* 4 i)))

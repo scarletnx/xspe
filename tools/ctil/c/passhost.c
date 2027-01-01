@@ -162,7 +162,7 @@ int vf_effect_prim(const char *n)
 	    "REMHASH", "CLRHASH", "VECTOR", "MAKE-STRING-OUTPUT-STREAM", "GET-OUTPUT-STREAM-STRING", "WRITE-STRING",
 	    "WRITE-CHAR", "WRITE-BYTE", "PRINT", "PRIN1", "PRINC", "TERPRI", "FRESH-LINE", "FORMAT", "ERROR",
 	    "FINISH-OUTPUT", "FORCE-OUTPUT",
-	    "GET-INTERNAL-REAL-TIME", "FUNCALL", "APPLY", "EVAL", "CONS", "LIST", "LIST*", "APPEND", "COPY-LIST",
+	    "GET-INTERNAL-REAL-TIME", "GET-UNIVERSAL-TIME", "FUNCALL", "APPLY", "EVAL", "CONS", "LIST", "LIST*", "APPEND", "COPY-LIST",
 	    "MAKE-LIST", "RANDOM", "THROW", "SIGNAL", NULL};
 	if (!strncmp(n, "%SET", 4) || !strncmp(n, "%MAKE", 5) || !strncmp(n, "%PUT", 4) || !strncmp(n, "%WRITE", 6) ||
 	    strstr(n, "STRUCT-SET") || strstr(n, "HASH-PAIRS") || !strncmp(n, "%LIST-TO", 8))

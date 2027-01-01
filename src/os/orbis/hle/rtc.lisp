@@ -31,7 +31,7 @@
 (defconstant +rtc-error-invalid-second+ #x80B5000D)
 (defconstant +rtc-error-invalid-microsecond+ #x80B5000E)
 
-(defconstant +tick-unix-epoch+ #xDCBFFEFF2BC000)
+(defconstant +tick-unix-epoch+ +rtc-unix-epoch-usec+)
 (defconstant +ticks-per-day+ 86400000000)
 (defconstant +ticks-per-minute+ 60000000)
 (defconstant +rtc-max-tick+ (1- (* 3652059 86400000000)))   ; 9999-12-31 23:59:59.999999

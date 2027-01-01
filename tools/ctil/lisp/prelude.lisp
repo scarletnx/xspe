@@ -1725,9 +1725,63 @@
 
 ;;; ---- time ----------------------------------------------------------------------------------
 ;;; GET-INTERNAL-REAL-TIME (a primitive, tools/btil/src/builtin.c) counts microseconds of a
-;;; monotonic clock: for build-time reports (proof and synthesis times), never for results
+;;; monotonic clock: for build-time reports (proof and synthesis times), never for results.
+;;; GET-UNIVERSAL-TIME (tools/btil/src/builtin.c; lowered via host_universal_time) returns
+;;; CLHS 25.1.4.2 universal time (seconds since 1900-01-01 00:00:00 UTC).
+;;; DECODE-UNIVERSAL-TIME and ENCODE-UNIVERSAL-TIME default omitted/NIL TIME-ZONE to UTC (0)
+;;; with DAYLIGHT-P = NIL so runs do not depend on the host OS's local timezone rules.
 
 (defconstant internal-time-units-per-second 1000000)
+
+(%defun decode-universal-time (universal-time &optional (time-zone 0))
+  (let* ((tz (if time-zone time-zone 0))
+         ;; Bias by +1 day (86400s >= 24*3600s) so LOCAL stays non-negative and unsigned-safe
+         ;; even when UNIVERSAL-TIME < tz * 3600 (e.g. universal-time=0, tz=5 -> 1899-12-31 19:00).
+         (local (+ universal-time
+                   (if (>= tz 0)
+                       (- 86400 (* tz 3600))
+                       (+ 86400 (* (- 0 tz) 3600)))))
+         (days1 (floor local 86400))
+         (rem (mod local 86400))
+         (hour (floor rem 3600))
+         (rem2 (mod rem 3600))
+         (minute (floor rem2 60))
+         (second (mod rem2 60))
+         ;; 1900-01-01 (days1=1) was Monday (0); CLHS day-of-week: 0=Monday .. 6=Sunday
+         (dow (mod (+ days1 6) 7))
+         ;; Hinnant civil_from_days: 1900-01-01 (days1=1) is day 693901 from 0000-03-01
+         (z (+ days1 693900))
+         (era (floor z 146097))
+         (doe (- z (* era 146097)))
+         (yoe (floor (- (+ (- doe (floor doe 1460)) (floor doe 36524)) (floor doe 146096)) 365))
+         (doy (- doe (- (+ (* 365 yoe) (floor yoe 4)) (floor yoe 100))))
+         (mp (floor (+ (* 5 doy) 2) 153))
+         (date (+ (- doy (floor (+ (* 153 mp) 2) 5)) 1))
+         (month (if (< mp 10) (+ mp 3) (- mp 9)))
+         (year (+ yoe (* era 400) (if (<= month 2) 1 0))))
+    (values second minute hour date month year dow nil tz)))
+
+(%defun encode-universal-time (second minute hour date month year &optional (time-zone 0))
+  (let* ((tz (if time-zone time-zone 0))
+         (y (if (< year 100)
+                (multiple-value-bind (s0 m0 h0 d0 mo0 cur-y dow0 dst0 tz0)
+                    (decode-universal-time (get-universal-time) tz)
+                  (declare (ignore s0 m0 h0 d0 mo0 dow0 dst0 tz0))
+                  (let ((cand (+ (* (floor cur-y 100) 100) year)))
+                    (cond ((> cand (+ cur-y 50)) (- cand 100))
+                          ((< (+ cand 50) cur-y) (+ cand 100))
+                          (t cand))))
+                year))
+         (yy (if (<= month 2) (- y 1) y))
+         (era (floor yy 400))
+         (yoe (- yy (* era 400)))
+         (doy (+ (floor (+ (* 153 (if (> month 2) (- month 3) (+ month 9))) 2) 5) (- date 1)))
+         (doe (+ (- (+ (* yoe 365) (floor yoe 4)) (floor yoe 100)) doy))
+         (days (- (+ (* era 146097) doe) 693901))
+         (base (+ (* days 86400) (* hour 3600) (* minute 60) second)))
+    (if (>= tz 0)
+        (+ base (* tz 3600))
+        (- base (* (- 0 tz) 3600)))))
 ;;; ---- the standard's constants that the evaluator lacked --------------------------------------
 ;;; PI (a constant variable of the standard, in its numbers chapter): a description that binds it as a variable (LET, a LOOP's FOR)
 ;;; is refused here as ECL refuses it, and not first by the ECL oracle (tests/eval/err_bindpi.lisp). ctil has no

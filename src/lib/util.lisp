@@ -504,3 +504,90 @@
   "UTC-SEC shifted to the host's local time at UTC-SEC"
   (declare (type (signed-byte 64) utc-sec))
   (+ utc-sec (local-offset-seconds utc-sec)))
+
+;;; ---- unified universal-time & UNIX epoch handling ------------------------------------------
+
+(defconstant +universal-unix-epoch+ 2208988800
+  "seconds between 1900-01-01 00:00:00 UTC (CL universal time) and 1970-01-01 00:00:00 UTC (UNIX epoch)")
+(defconstant +filetime-unix-epoch-sec+ 11644473600
+  "seconds between 1601-01-01 00:00:00 UTC (Windows / Xbox FILETIME) and 1970-01-01 00:00:00 UTC")
+(defconstant +filetime-unix-epoch+ 116444736000000000
+  "100-ns ticks between 1601-01-01 00:00:00 UTC (Windows / Xbox FILETIME) and 1970-01-01 00:00:00 UTC")
+(defconstant +rtc-unix-epoch-sec+ 62135596800
+  "seconds between 0001-01-01 00:00:00 UTC (PS3/Vita/Orbis Gregorian RTC) and 1970-01-01 00:00:00 UTC")
+(defconstant +rtc-unix-epoch-usec+ 62135596800000000
+  "microseconds between 0001-01-01 00:00:00 UTC (PS3/Vita/Orbis Gregorian RTC) and 1970-01-01 00:00:00 UTC")
+(defconstant +unix-deterministic-epoch+ 1767225600
+  "default deterministic UNIX epoch (2026-01-01 00:00:00 UTC) when a run does not read the host clock")
+
+(declaim (type (unsigned-byte 64) *hle-unix-epoch* *hle-unix-boot-sec*))
+(defparameter *hle-unix-epoch* 0
+  "optional fixed UNIX epoch seconds for deterministic HLE runs; 0 latches (HOST-UNIX-TIME) once per run")
+(defparameter *hle-unix-boot-sec* 0
+  "host UNIX epoch seconds latched once per run when *HLE-UNIX-EPOCH* is 0")
+(define-run-variables *hle-unix-epoch* *hle-unix-boot-sec*)
+
+(defun universal-to-unix-time (ut)
+  "CL universal time UT (seconds since 1900-01-01 UTC) -> unsigned UNIX epoch seconds since 1970-01-01 UTC"
+  (declare (type (unsigned-byte 64) ut))
+  (if (>= ut +universal-unix-epoch+)
+      (- ut +universal-unix-epoch+)
+      0))
+
+(defun unix-to-universal-time (sec)
+  "unsigned UNIX epoch seconds SEC (since 1970-01-01 UTC) -> CL universal time (seconds since 1900-01-01 UTC)"
+  (declare (type (unsigned-byte 64) sec))
+  (wrap 64 (+ sec +universal-unix-epoch+)))
+
+(declaim (notinline host-unix-time)) ; tests may redefine to inject a fixed host wall clock
+
+(defun host-unix-time ()
+  "current host wall-clock time in UNIX epoch seconds (since 1970-01-01 UTC), via CL GET-UNIVERSAL-TIME"
+  (universal-to-unix-time (get-universal-time)))
+
+(defun hle-unix-epoch-sec ()
+  "base UNIX epoch seconds for HLE wall clocks: *HLE-UNIX-EPOCH* when non-zero, else (HOST-UNIX-TIME) latched once per run"
+  (cond ((/= *hle-unix-epoch* 0) *hle-unix-epoch*)
+        ((/= *hle-unix-boot-sec* 0) *hle-unix-boot-sec*)
+        (t (setq *hle-unix-boot-sec* (host-unix-time)))))
+
+(defun hle-unix-sec (elapsed-usec)
+  "unified HLE wall-clock UNIX seconds: base epoch + floor(ELAPSED-USEC, 1000000)"
+  (declare (type (unsigned-byte 64) elapsed-usec))
+  (wrap 64 (+ (hle-unix-epoch-sec) (floor elapsed-usec 1000000))))
+
+(defun hle-unix-usec (elapsed-usec)
+  "unified HLE wall-clock UNIX microseconds: base epoch * 1000000 + ELAPSED-USEC"
+  (declare (type (unsigned-byte 64) elapsed-usec))
+  (wrap 64 (+ (* (hle-unix-epoch-sec) 1000000) elapsed-usec)))
+
+(defun unix-to-filetime (sec nsec)
+  "UNIX epoch SEC + sub-second NSEC -> 100-ns FILETIME ticks since 1601-01-01 UTC"
+  (declare (type (unsigned-byte 64) sec nsec))
+  (wrap 64 (+ +filetime-unix-epoch+ (* sec 10000000) (floor nsec 100))))
+
+(defun filetime-to-unix-sec (ft)
+  "100-ns FILETIME ticks FT since 1601-01-01 UTC -> UNIX epoch seconds (0 if before 1970)"
+  (declare (type (unsigned-byte 64) ft))
+  (if (>= ft +filetime-unix-epoch+)
+      (floor (- ft +filetime-unix-epoch+) 10000000)
+      0))
+
+(defun filetime-to-unix-nsec (ft)
+  "100-ns FILETIME ticks FT since 1601-01-01 UTC -> sub-second nanoseconds (0..999999900)"
+  (declare (type (unsigned-byte 64) ft))
+  (if (>= ft +filetime-unix-epoch+)
+      (* (mod (- ft +filetime-unix-epoch+) 10000000) 100)
+      0))
+
+(defun unix-to-rtc-tick (sec usec)
+  "UNIX epoch SEC + sub-second USEC -> Gregorian RTC ticks (microseconds since 0001-01-01 UTC)"
+  (declare (type (unsigned-byte 64) sec usec))
+  (wrap 64 (+ +rtc-unix-epoch-usec+ (* sec 1000000) usec)))
+
+(defun rtc-tick-to-unix-sec (tick)
+  "Gregorian RTC ticks TICK (microseconds since 0001-01-01 UTC) -> UNIX epoch seconds (0 if before 1970)"
+  (declare (type (unsigned-byte 64) tick))
+  (if (>= tick +rtc-unix-epoch-usec+)
+      (floor (- tick +rtc-unix-epoch-usec+) 1000000)
+      0))

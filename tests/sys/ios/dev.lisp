@@ -48,15 +48,23 @@
   (chk "bsd-threadreg-rc" (aref (a64-x *cpu*) 0) 0)
   (chk "bsd-threadreg-flag" *bsdthread-registered* 1)
 
-  ;; gettimeofday (116)
+  ;; gettimeofday (116) — live host epoch via GET-UNIVERSAL-TIME, then deterministic override
   (setq *now* 24000000) ; 1.000000 s
+  (setq *hle-unix-epoch* 0)
   (setf (aref (a64-x *cpu*) 16) 116
         (aref (a64-x *cpu*) 0) #x100005000
         (aref (a64-x *cpu*) 1) 0)
   (darwin-syscall *cpu*)
   (chk "bsd-gtod-rc" (aref (a64-x *cpu*) 0) 0)
-  (chk "bsd-gtod-sec" (ios-r64 #x100005000) 1700000001)
+  (chk "bsd-gtod-live" (if (>= (ios-r64 #x100005000) +unix-deterministic-epoch+) 1 0) 1)
   (chk "bsd-gtod-usec" (ios-r32 #x100005008) 0)
+  (setq *hle-unix-epoch* 1700000000)
+  (setf (aref (a64-x *cpu*) 16) 116
+        (aref (a64-x *cpu*) 0) #x100005000
+        (aref (a64-x *cpu*) 1) 0)
+  (darwin-syscall *cpu*)
+  (chk "bsd-gtod-sec" (ios-r64 #x100005000) 1700000001)
+  (setq *hle-unix-epoch* 0)
 
   ;; mmap (197) + munmap (73)
   (setf (aref (a64-x *cpu*) 16) 197

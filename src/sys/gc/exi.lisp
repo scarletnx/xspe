@@ -106,15 +106,14 @@
   nil)
 
 ;; the date, as the other consoles here have it (src/sys/nds/rtc.lisp, src/sys/gba/gpio.lisp)
-(defhost host-time-usec ((clock u32)) u64 0)
 (declaim (type u8 *gc-deterministic*))
 (defparameter *gc-deterministic* 1)     ; 1: a fixed date and the machine's time (--deterministic, and the tests)
 
 (defun utc-now ()
   "the seconds since 1970-01-01 00:00:00 UTC: the host's, or with --deterministic 2026-01-01 and the machine's time"
   (if (= *gc-deterministic* 1)
-      (+ 1767225600 (floor *now* +cpu-hz+))
-      (floor (host-time-usec 1) 1000000)))
+      (+ +unix-deterministic-epoch+ (floor *now* +cpu-hz+))
+      (host-unix-time)))
 
 (defun rtc-now ()
   "the clock chip's count: the seconds since 2000-01-01 (host local time, or UTC with --deterministic)"

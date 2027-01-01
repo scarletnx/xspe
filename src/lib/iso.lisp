@@ -172,9 +172,7 @@
     (declare (type s64 y m d hh mm ss tz))
     (if (or (< m 1) (> m 12) (< d 1) (> d 31) (> hh 23) (> mm 59) (> ss 59))
         0
-        (let ((days (civil-to-days y m d +civil-epoch-1970+)))
-          (declare (type s64 days))
-          (+ (* days 86400) (* hh 3600) (* mm 60) ss (- (* tz 900)))))))
+        (- (sext 64 (encode-universal-time ss mm hh d m y 0)) +universal-unix-epoch+ (* tz 900)))))
 
 (defun iso-find-in-dir (lba size name len)
   "the directory record of the LEN-byte NAME in the directory at LBA ->

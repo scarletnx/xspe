@@ -1897,7 +1897,7 @@
         (os-wait-note-counter)
         (clock-ticks +a64-cntfrq+))))
 
-(defconstant +time-deterministic-epoch+ 1767225600) ; 2026-01-01 00:00:00 UTC
+(defconstant +time-deterministic-epoch+ +unix-deterministic-epoch+) ; 2026-01-01 00:00:00 UTC
 
 ;; the host's clock (src/sys/ps3/lv2/hosts.lisp has it; clock 1 is the epoch's microseconds)
 (defhost host-time-usec ((clock u32)) u64 0)

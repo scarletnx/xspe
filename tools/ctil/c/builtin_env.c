@@ -10,19 +10,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #endif
-
-
-DEF(p_get_universal_time)
-{
-	time_t t = time(NULL);
-	return mk_int(iv_from_u64((t > 0 ? (uint64_t)t : UINT64_C(0)) + UINT64_C(2208988800)));
-}
 
 static L mk_cstr(const char *s) { return mk_str(s, strlen(s)); }
 
@@ -132,7 +124,6 @@ DEF(p_namestring)
 
 void builtin_env_init(void)
 {
-	defprim("GET-UNIVERSAL-TIME", p_get_universal_time, 0, 0);
 	defprim("MACHINE-TYPE", p_machine_type, 0, 0);
 	defprim("MACHINE-VERSION", p_machine_version, 0, 0);
 	defprim("SOFTWARE-TYPE", p_software_type, 0, 0);

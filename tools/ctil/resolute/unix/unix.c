@@ -3876,7 +3876,7 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock)
 	uint64_t us;
 	if (clock != 0) {
 		clock_gettime(CLOCK_REALTIME, &ts);
-		return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+		return (ts.tv_sec > 0 ? (uint64_t)ts.tv_sec : UINT64_C(0)) * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 	}
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;

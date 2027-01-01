@@ -255,7 +255,7 @@
      0)
     ((= num +sys-gettimeofday+)
      (let* ((us (darwin-clock-usec))
-            (sec (+ 1700000000 (floor us 1000000)))
+            (sec (hle-unix-sec us))
             (usec (mod us 1000000)))
        (declare (type u64 us sec usec))
        (when (/= a0 0)

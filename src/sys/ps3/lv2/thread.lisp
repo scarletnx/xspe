@@ -117,7 +117,7 @@
 ;; (sys_time_get_current_time, cellRtc) reads the same every time: 2026-01-01
 ;; 00:00:00 UTC, in microseconds since the Unix epoch. On host threads a run
 ;; starts at the host's date.
-(defconstant lv2-deterministic-epoch (* 1767225600 1000000))
+(defconstant lv2-deterministic-epoch (* +unix-deterministic-epoch+ 1000000))
 
 ;;; ---- slots and ids -----------------------------------------------------------------------
 

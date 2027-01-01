@@ -31,7 +31,7 @@
 
 (defconstant +guest-etimedout+ 110)
 (defconstant +guest-clock-monotonic+ 1)
-(defconstant +condvar-epoch-usec+ 1767225600000000)
+(defconstant +condvar-epoch-usec+ (* +unix-deterministic-epoch+ 1000000))
 (defconstant cvm-max 1024)                         ; the mutexes held at once: a power of two
 (defconstant cvm-bits 10)
 

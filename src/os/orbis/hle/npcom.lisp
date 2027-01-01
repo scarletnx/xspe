@@ -1109,7 +1109,7 @@ bytes before it written, a bad low digit's high half too), too many BUFFER_TOO_S
   (cond ((or (= tick 0) (= out 0)) +npc-invalid-argument+)
         ((= (mem-read 64 tick :le) 0) +npc-invalid-argument+)
         ((< (mem-read 64 tick :le) +tick-unix-epoch+) (mem-write 64 out 0 :le) +rtc-error-invalid-year+)
-        (t (mem-write 64 out (floor (- (mem-read 64 tick :le) +tick-unix-epoch+) 1000000) :le) 0)))
+        (t (mem-write 64 out (rtc-tick-to-unix-sec (mem-read 64 tick :le)) :le) 0)))
 (defhle "libSceNpCommon" "sceNpRtcConvertToPosixTime" :ret :i32 :args ((tick :addr) (out :addr)) (npc-posix-time tick out))
 (defhle "libSceNpCommon" "sceNpRtcParseRFC3339" :ret :i32 :args ((utc :addr) (s :addr)) (hle-as "sceRtcParseRFC3339"))
 ;; (*text size *utc tz): SIZE at least 128, the last byte a NUL

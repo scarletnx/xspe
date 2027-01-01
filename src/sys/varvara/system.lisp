@@ -30,7 +30,6 @@
 
 (in-package :sys.varvara)
 
-(defhost host-time-usec ((clock u32)) u64 0)
 ;; host-console-error, the console text that follows an error's or the run's again, is core's
 ;; (src/core/setting.lisp)
 
@@ -131,8 +130,8 @@
 
 (defun clock-utc-seconds ()
   (if (= *deterministic* 1)
-      (+ 1767225600 (floor *frames* 60))
-      (floor (host-time-usec 1) 1000000)))
+      (+ +unix-deterministic-epoch+ (floor *frames* 60))
+      (host-unix-time)))
 
 (defun clock-seconds ()
   (let ((u (clock-utc-seconds)))

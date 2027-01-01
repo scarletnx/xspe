@@ -31,8 +31,6 @@
 
 (in-package :sys.gba)
 
-(defhost host-time-usec ((clock u32)) u64 0)
-
 (declaim (type u8 *gp-rtc* *gp-touched* *gp-readable* *gp-pins* *gp-dir* *gp-latch* *rtc-sck* *rtc-sio* *rtc-count*
                *rtc-bits* *rtc-command* *rtc-left* *rtc-active* *rtc-control*)
          (type (simple-array u8 (7)) *rtc-time*))
@@ -58,22 +56,21 @@
 
 (defun rtc-latch ()
   "the date and time now into *RTC-TIME*, BCD (host local time, or UTC with --deterministic)"
-  (let* ((secs (if (= *board-deterministic* 1)
-                   (+ 1767225600 (floor *cycles* +cpu-hz+))
-                   (let ((s (local-seconds (sext 64 (floor (host-time-usec 1) 1000000)))))
-                     (declare (type (signed-byte 64) s))
-                     (wrap 64 (if (< s 0) 0 s)))))
-         (days (floor secs 86400)) (tod (mod secs 86400))
-         (ymd (days-to-civil days +civil-epoch-1970+))
-         (y (civil-year ymd)) (m (civil-month ymd)) (d (civil-day ymd))
-         (hour (floor tod 3600)))
-    (declare (type u64 secs days tod hour) (type (signed-byte 64) ymd y m d))
-    (setf (aref *rtc-time* 0) (bcd8 (mod y 100)) (aref *rtc-time* 1) (bcd8 m) (aref *rtc-time* 2) (bcd8 d)
-          (aref *rtc-time* 3) (bcd8 (mod (+ days 4) 7))
-          ;; S-3511A hour byte bit 7 is the PM flag (set for hours >= 12) [MESEN]
-          (aref *rtc-time* 4) (logior (if (>= hour 12) #x80 0)
-                                      (bcd8 (if (logbitp 6 *rtc-control*) hour (mod hour 12))))
-          (aref *rtc-time* 5) (bcd8 (floor (mod tod 3600) 60)) (aref *rtc-time* 6) (bcd8 (mod tod 60))))
+  (let ((secs (if (= *board-deterministic* 1)
+                  (+ +unix-deterministic-epoch+ (floor *cycles* +cpu-hz+))
+                  (let ((s (local-seconds (sext 64 (host-unix-time)))))
+                    (declare (type (signed-byte 64) s))
+                    (wrap 64 (if (< s 0) 0 s))))))
+    (declare (type u64 secs))
+    (multiple-value-bind (sec min hour d m y dow dst tz)
+        (decode-universal-time (unix-to-universal-time secs) 0)
+      (declare (ignore dst tz))
+      (setf (aref *rtc-time* 0) (bcd8 (mod y 100)) (aref *rtc-time* 1) (bcd8 m) (aref *rtc-time* 2) (bcd8 d)
+            (aref *rtc-time* 3) (bcd8 (mod (+ dow 1) 7))
+            ;; S-3511A hour byte bit 7 is the PM flag (set for hours >= 12) [MESEN]
+            (aref *rtc-time* 4) (logior (if (>= hour 12) #x80 0)
+                                        (bcd8 (if (logbitp 6 *rtc-control*) hour (mod hour 12))))
+            (aref *rtc-time* 5) (bcd8 min) (aref *rtc-time* 6) (bcd8 sec))))
   nil)
 
 (defun gp-drive (pins)

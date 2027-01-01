@@ -24,8 +24,8 @@
 (defhost host-time-usec ((clock u32)) u64 0)
 
 (defconstant +slice+ 1000000)
-(defconstant +tod-1970+ (* 2208988800 1000000 4096) "the TOD clock at 1970-01-01 (its epoch is 1900)")
-(defconstant +date-2026+ 1767225600 "2026-01-01 00:00:00 UTC, in seconds since 1970")
+(defconstant +tod-1970+ (* +universal-unix-epoch+ 1000000 4096) "the TOD clock at 1970-01-01 (its epoch is 1900)")
+(defconstant +date-2026+ +unix-deterministic-epoch+ "2026-01-01 00:00:00 UTC, in seconds since 1970")
 
 (declaim (type u64 *opt-ipl* *opt-reply* *opt-insn-time* *slices* *tod0*))
 (defparameter *opt-ipl* #xFFFFFFFF)

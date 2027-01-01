@@ -2535,6 +2535,27 @@ DEF(p_get_internal_real_time)
 	return mk_int(iv_from_u64(ctil_now_us()));
 }
 
+/* CLHS 25.1.4.2: universal time in seconds since 1900-01-01 00:00:00 UTC */
+DEF(p_get_universal_time)
+{
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	FILETIME ft;
+	uint64_t ticks, unix_sec;
+	GetSystemTimeAsFileTime(&ft);
+	ticks = ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
+	unix_sec = ticks >= UINT64_C(116444736000000000)
+	               ? (ticks - UINT64_C(116444736000000000)) / UINT64_C(10000000)
+	               : UINT64_C(0);
+	return mk_int(iv_from_u64(unix_sec + UINT64_C(2208988800)));
+#else
+	struct timespec ts;
+	uint64_t unix_sec;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	unix_sec = ts.tv_sec > 0 ? (uint64_t)ts.tv_sec : UINT64_C(0);
+	return mk_int(iv_from_u64(unix_sec + UINT64_C(2208988800)));
+#endif
+}
+
 uint64_t ctil_now_us(void)
 {
 #if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
@@ -3276,6 +3297,7 @@ void builtins_init(void)
 	defprim("PRINT", p_print, 1, 2);
 	defprim("FINISH-OUTPUT", p_finish_output, 0, 1);
 	defprim("GET-INTERNAL-REAL-TIME", p_get_internal_real_time, 0, 0);
+	defprim("GET-UNIVERSAL-TIME", p_get_universal_time, 0, 0);
 	defprim("FORCE-OUTPUT", p_finish_output, 0, 1);
 	defprim("%OPEN", p_open, 3, 4);
 	defprim("CLOSE", p_close, 1, 1);

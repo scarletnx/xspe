@@ -105,7 +105,7 @@
 (defun nntime-wall-sec ()
   "host wall clock seconds in host mode, or deterministic epoch in deterministic runs"
   (if (sched-host-mode-p)
-      (floor (host-time-usec 1) 1000000)
+      (host-unix-time)
       (+ +time-deterministic-epoch+ (floor (clock-now) 1000000))))
 
 (defun nntime-system-now ()

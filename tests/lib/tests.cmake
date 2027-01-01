@@ -66,6 +66,11 @@ xspe_lower_run(lower_lib_cipher lib_cipher ${lib_cipher})
 set(lib_civil ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/civil.lisp)
 xspe_eval_test(lib_civil ${lib_civil} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
 xspe_lower_run(lower_lib_civil lib_civil ${lib_civil})
+# Unified CL GET-UNIVERSAL-TIME & HLE UNIX epoch helpers (src/lib/util.lisp): live wall clock,
+# deterministic *hle-unix-epoch* override, FILETIME and Gregorian RTC tick conversions; evaluated and lowered
+set(lib_unix_time ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/unix_time.lisp)
+xspe_eval_test(lib_unix_time ${lib_unix_time} ${CMAKE_CURRENT_LIST_DIR}/run.lisp)
+xspe_lower_run(lower_lib_unix_time lib_unix_time ${lib_unix_time})
 # Unified CRC definitions (src/core/crypto/crc-modes.lisp): width 8/16/32, reflected (:lsb) and non-reflected (:msb),
 # guest memory and arrays against standard "123456789" and edge-case vectors; evaluated and lowered (both print the same)
 set(lib_crc ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/crc.lisp)

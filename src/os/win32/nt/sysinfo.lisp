@@ -9,9 +9,9 @@
 ;;;;
 ;;;; The time:
 ;;;;   interrupt time  (nt-interrupt-time)  = 100 ns since the run began = 10 * (w32-usec)
-;;;;   system time     (nt-system-time)     = +si-epoch+ + the interrupt time, a FILETIME
-;;;;   The epoch is a fixed boot time *(unverified: a value chosen here)*. The host has no wall clock in
-;;;;   the kit yet (gap): w32-usec is the host monotonic clock (nt/thread.lisp).
+;;;;   system time     (nt-system-time)     = (w32-boot-filetime) + the interrupt time, a FILETIME
+;;;;   The boot epoch comes from CL GET-UNIVERSAL-TIME via lib:hle-unix-epoch-sec (or *hle-unix-epoch*
+;;;;   in deterministic runs); w32-usec is the host monotonic clock (nt/thread.lisp).
 ;;;;
 ;;;; KUSER_SHARED_DATA at +kuser-base+ ([WINESRC] dlls/ntdll/unix/virtual.c, init_shared_data, and
 ;;;; system.c, init_shared_data_cpuinfo; offsets from include/ddk/wdm.h). The fields the time calls
@@ -32,8 +32,6 @@
 
 ;;; ---- the time ------------------------------------------------------------------------------------
 
-(defconstant +si-epoch+ #x01DB5A3C4E8F0000
-  "the FILETIME at the start of the run *(unverified: a fixed boot time, not the host's clock)*")
 (defconstant +si-uuid-epoch+ #x01B21DD213814000
   "the FILETIME of 15 October 1582, the UUID epoch's offset *(unverified: from RFC 4122's table)*")
 (defconstant +si-cookie+ #x2A5F1C3D "KUSER_SHARED_DATA's Cookie, a fixed value *(gap: Windows chooses it at random)*")
@@ -50,7 +48,7 @@
 
 (defun nt-system-time ()
   "the system time, a FILETIME: the boot epoch and the interrupt time"
-  (wrap 64 (+ +si-epoch+ (nt-interrupt-time))))
+  (wrap 64 (+ (w32-boot-filetime) (nt-interrupt-time))))
 
 (defun kuser-ksys (at v)
   "a KSYSTEM_TIME at AT (LowPart, High1Time, High2Time) set to the 64-bit value V"
@@ -287,7 +285,7 @@
         (t (let ((tmp +si-tmp+))
              (declare (type u64 tmp))
              (guest-zero tmp #x30)
-             (mem-write 64 tmp +si-epoch+ :le)
+             (mem-write 64 tmp (w32-boot-filetime) :le)
              (mem-write 64 (+ tmp 8) (nt-system-time) :le)
              (guest-move info tmp size))
            (put-u32 retp size)
@@ -316,7 +314,7 @@
              ;; the one thread (SYSTEM_THREAD_INFORMATION, 50h bytes, at 100h)
              (put-u64 (+ info #x100) 0)
              (put-u64 (+ info #x108) 0)
-             (put-u64 (+ info #x110) +si-epoch+)
+             (put-u64 (+ info #x110) (w32-boot-filetime))
              (put-u32 (+ info #x118) (wrap 32 (floor (nt-interrupt-time) 10000)))
              (put-u64 (+ info #x120) 0)
              (put-u64 (+ info #x128) +pid+)
@@ -662,7 +660,7 @@
   (cond ((/= size #x20) (si-mismatch retp #x20))
         ((= info 0) +status-access-violation+)
         (t (guest-zero info #x20)
-           (put-u64 info +si-epoch+)
+           (put-u64 info (w32-boot-filetime))
            (put-u32 retp #x20)
            +status-success+)))
 
@@ -803,7 +801,7 @@
   (let ((bad (si-data-len retp info size #x20)))
     (cond ((/= bad 0) bad)
           (t (guest-zero info #x20)
-             (put-u64 info +si-epoch+)
+             (put-u64 info (w32-boot-filetime))
              (put-u32 retp #x20)
              +status-success+))))
 

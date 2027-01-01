@@ -32,7 +32,6 @@
 (defconstant +sy-status-invalid-parameter-1+ #xC00000EF)     ; [WINESRC] include/ntstatus.h
 (defconstant +sy-status-no-yield+ #x40000024)                ; [WINESRC] include/ntstatus.h
 (defconstant +sy-status-invalid-cid+ #xC000000B)             ; [WINESRC] include/ntstatus.h
-(defconstant +sy-boot-filetime+ #x01DB5A3C4E8F0000)         ; the FILETIME at the run's start (*(unverified)*: the fixed boot epoch of the brief)
 (defconstant +sy-basic-size+ #x38)          ; OBJECT_BASIC_INFORMATION, x64 ([WINESRC] include/winternl.h)
 (defconstant +sy-type-info-size+ #x68)      ; OBJECT_TYPE_INFORMATION's fixed part, x64 *(unverified: its size from the field list)*
 
@@ -268,7 +267,7 @@
         (declare (type u64 v us))
         (if (>= v #x8000000000000000)
             (setq us (floor (wrap 64 (- 0 v)) 10))
-            (let ((now (+ +sy-boot-filetime+ (* 10 (w32-usec)))))
+            (let ((now (+ (w32-boot-filetime) (* 10 (w32-usec)))))
               (declare (type u64 now))
               (setq us (if (> v now) (floor (- v now) 10) 0))))
         (if (< us 1) 1 us))))

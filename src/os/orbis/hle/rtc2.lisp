@@ -92,7 +92,7 @@
   (cond ((or (= dt 0) (= out 0)) +rtc-error-invalid-pointer+)
         ((/= (rtc-valid dt) 0) (rtc-valid dt))
         ((< (rtc-dt-tick dt) +tick-unix-epoch+) (mem-write 64 out 0 :le) +rtc-error-invalid-year+)
-        (t (mem-write 64 out (floor (- (rtc-dt-tick dt) +tick-unix-epoch+) 1000000) :le) 0)))
+        (t (mem-write 64 out (rtc-tick-to-unix-sec (rtc-dt-tick dt)) :le) 0)))
 (defhle "libSceRtc" "sceRtcGetTime_t" :ret :i32 :args ((dt :addr) (out :addr)) (rtc-get-time-t dt out))
 (defhle "libSceRtc" "sceRtcConvertDateTimeToTime_t" :ret :i32 :args ((dt :addr) (out :addr)) (rtc-get-time-t dt out))
 ;; (dt seconds): a negative time INVALID_VALUE; past 9999-12-31 23:59:59 INVALID_YEAR ([FPPS4])
@@ -101,7 +101,7 @@
   (cond ((logbitp 63 secs) +rtc-error-invalid-value+)
         ((= dt 0) +rtc-error-invalid-pointer+)
         ((> secs 253402300799) +rtc-error-invalid-year+)
-        (t (rtc-put-dt dt (wrap 64 (+ +tick-unix-epoch+ (* secs 1000000)))))))
+        (t (rtc-put-dt dt (unix-to-rtc-tick secs 0)))))
 (defhle "libSceRtc" "sceRtcSetTime_t" :ret :i32 :args ((dt :addr) (secs :i64)) (rtc-set-time-t dt secs))
 (defhle "libSceRtc" "sceRtcConvertTime_tToDateTime" :ret :i32 :args ((secs :i64) (dt :addr)) (rtc-set-time-t dt secs))
 ;; Win32 FILETIME: 100 ns since 1601-01-01

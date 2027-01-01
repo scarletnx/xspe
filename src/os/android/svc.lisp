@@ -290,7 +290,7 @@ SYMBOL...); DEFAULT for no symbol of HOOKS, and with NULL for VA 0 too."
 (defandroid-svc +sys-clock-gettime+ "linux::clock_gettime" :ret :u64 :args ((clk-id :u64) (tp :addr))
   (when (/= tp 0)
     (let* ((us (android-clock-usec))
-           (sec (+ 1700000000 (floor us 1000000)))
+           (sec (hle-unix-sec us))
            (nsec (* (mod us 1000000) 1000)))
       (declare (type u64 us sec nsec))
       (wmem-write 64 tp sec)

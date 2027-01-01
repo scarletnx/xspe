@@ -46,13 +46,21 @@
   (chk "svc-write-ret" (aref (a64-x *cpu*) 0) 3)
   (chk "stdout-len" *stdout-len* 3)
   (chk "stdout-ch0" (aref *stdout-buf* 0) 65)
-  ;; clock_gettime(CLOCK_MONOTONIC, 0x00100240)
+  ;; clock_gettime(CLOCK_MONOTONIC, 0x00100240) — live host epoch via GET-UNIVERSAL-TIME, then deterministic override
+  (setq *hle-unix-epoch* 0)
   (setf (aref (a64-x *cpu*) 8) 113
         (aref (a64-x *cpu*) 0) 1
         (aref (a64-x *cpu*) 1) #x00100240)
   (svc-dispatch *cpu*)
   (chk "svc-clock-ret" (aref (a64-x *cpu*) 0) 0)
+  (chk "svc-clock-live" (if (>= (android-read64 #x00100240) +unix-deterministic-epoch+) 1 0) 1)
+  (setq *hle-unix-epoch* 1700000000)
+  (setf (aref (a64-x *cpu*) 8) 113
+        (aref (a64-x *cpu*) 0) 1
+        (aref (a64-x *cpu*) 1) #x00100240)
+  (svc-dispatch *cpu*)
   (chk "svc-clock-sec" (android-read64 #x00100240) 1700000000)
+  (setq *hle-unix-epoch* 0)
   ;; uname(0x00100300) -> "Linux"
   (setf (aref (a64-x *cpu*) 8) 160
         (aref (a64-x *cpu*) 0) #x00100300)
