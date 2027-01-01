@@ -1412,7 +1412,7 @@
                    (rs (aref *present-win-size* k))
                    (s (wrap 32 (gfx-clamp-va-span a (min rs (the u64 bytes)) va-limit))))
               (declare (type u64 a rs) (type u32 s))
-              (when (and (> s 0) (= (gfx-win-wb-locate a s) #xFFFFFFFF))
+              (when (> s 0)
                 (setq pre-new-count (+ pre-new-count 1)
                       pre-wbytes (+ pre-wbytes (the u64 s))))))
           (when (or (> (+ (gfx-win-wb-count) pre-new-count) (+gfx-win-wb-cap+))
