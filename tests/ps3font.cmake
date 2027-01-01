@@ -2,7 +2,7 @@
 # cmake/guests.cmake's font stand-ins without the network: a cpmfile.json of file:// entries, the Latin face there and
 # the three others at urls that cannot be read. The configure goes on (file(DOWNLOAD ... EXPECTED_HASH) stopped it
 # at the first: "cannot compute hash on failed download"), each of the three a warning that names it and the fonts
-# the kit refuses for it, and <gen>/ps3font.lisp gives the kit the Latin face's path and an empty one for each other.
+# the kit refuses for it, and <gen>/standin.lisp gives the kit the Latin face's path and an empty one for each other.
 #   cmake -DSRC=<source tree> -DBIN=<scratch folder> -P tests/ps3font.cmake
 cmake_minimum_required(VERSION 3.28)
 # The configure is a cmake of its own (-DCONFIGURE=ON), whose exit status and messages the first checks.
@@ -51,11 +51,11 @@ if(NOT at EQUAL -1)
     message(SEND_ERROR "a warning for the Latin face, which is there:\n${output}")
 endif()
 
-file(READ ${BIN}/gen/ps3font.lisp lisp)
-foreach(line "(0 (fs-put-literal ea 0 \"${BIN}/cache/notosans/v1/latin.ttf\"))"
-             "(1 (fs-put-literal ea 0 \"\"))" "(2 (fs-put-literal ea 0 \"\"))" "(3 (fs-put-literal ea 0 \"\"))")
+file(READ ${BIN}/gen/standin.lisp lisp)
+foreach(line "(0 \"Latin\" \"${BIN}/cache/notosans/v1/latin.ttf\")"
+             "(1 \"Japanese\" \"\")" "(2 \"Simplified Chinese\" \"\")" "(3 \"Korean\" \"\")")
     string(FIND "${lisp}" "${line}" at)
     if(at EQUAL -1)
-        message(SEND_ERROR "no ${line} in gen/ps3font.lisp:\n${lisp}")
+        message(SEND_ERROR "no ${line} in gen/standin.lisp:\n${lisp}")
     endif()
 endforeach()

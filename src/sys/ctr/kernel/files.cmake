@@ -12,7 +12,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../ipc/ifaces.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../ipc/ipc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/srv.lisp
-    ${XSPE_CTR_FONT_LISP}
+    ${PROJECT_SOURCE_DIR}/src/core/standin.lisp
+    ${XSPE_STANDIN_LISP}
+    ${CMAKE_CURRENT_LIST_DIR}/../service/fontpath.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/font.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/apt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/fs.lisp

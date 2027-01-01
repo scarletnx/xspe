@@ -287,19 +287,9 @@ _cm_write_if_changed("${XSPE_GRVSPV_PLANS}"
 _cm_write_if_changed("${XSPE_GEN_DIR}/grvfound.lisp"
     "(in-package :core)\n(eval-when (:compile-toplevel :load-toplevel :execute) (defparameter *grv-found-rules* '()))\n")
 
-if(MACHINE STREQUAL "ps3")
-    set(XSPE_PS3_FONT_LISP "${XSPE_GEN_DIR}/ps3font.lisp")
-    _cm_write_if_changed("${XSPE_PS3_FONT_LISP}"
-        "(in-package :sys.ps3.lv2)\n(defun flash-font-path (which ea)\n  (declare (type (unsigned-byte 32) which ea) (ignorable which ea))\n  0)\n")
-elseif(MACHINE STREQUAL "ps1")
-    set(XSPE_PS1_FONT_LISP "${XSPE_GEN_DIR}/ps1font.lisp")
-    _cm_write_if_changed("${XSPE_PS1_FONT_LISP}"
-        "(in-package :sys.ps1.bios)\n(declaim (type u32 *kanji-font1-bytes* *kanji-font2-bytes*) (type (simple-array u32 (1)) *kanji-font1* *kanji-font2*))\n(defparameter *kanji-font1-bytes* 0)\n(defparameter *kanji-font2-bytes* 0)\n(defparameter *kanji-font1* (make-array 1 :element-type 'u32 :initial-element 0))\n(defparameter *kanji-font2* (make-array 1 :element-type 'u32 :initial-element 0))\n")
-elseif(MACHINE STREQUAL "ctr")
-    set(XSPE_CTR_FONT_LISP "${XSPE_GEN_DIR}/ctrfont.lisp")
-    _cm_write_if_changed("${XSPE_CTR_FONT_LISP}"
-        "(in-package :sys.ctr.hle)\n(defun shared-font-path (ea)\n  (declare (type u32 ea) (ignorable ea))\n  0)\n")
-endif()
+set(XSPE_STANDIN_LISP "${XSPE_GEN_DIR}/standin.lisp")
+_cm_write_if_changed("${XSPE_STANDIN_LISP}"
+    "(in-package :core.standin)\n(eval-when (:compile-toplevel :load-toplevel :execute) (defparameter *standins* '()) (defun standin-path (n) (declare (ignorable n)) \"\") (defun standin-name (n) (declare (ignorable n)) \"\"))\n(declaim (type (simple-array u32 (1)) *standin-bytes* *standin-off* *standin-data*))\n(defparameter *standin-bytes* (make-array 1 :element-type 'u32 :initial-element 0))\n(defparameter *standin-off* (make-array 1 :element-type 'u32 :initial-element 0))\n(defparameter *standin-data* (make-array 1 :element-type 'u32 :initial-element 0))\n(defun standin-bytes (n) (declare (type u32 n) (ignorable n)) 0)\n(defun standin-word (n i) (declare (type u32 n i) (ignorable n i)) 0)\n")
 
 include("${SRC}/src/files.cmake")
 if(MODES) # not a case: how many files the machine has, then each mode with its card (every_mode)

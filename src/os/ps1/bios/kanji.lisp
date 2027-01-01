@@ -11,8 +11,8 @@
 ;;;; (libgpu's Krom2Tim).
 ;;;;
 ;;;; The glyphs are OpenBIOS's [OPENBIOSFONT], the public domain Shinonome
-;;;; 14-dot font in that format, at the same two addresses; cmake/ps1.cmake
-;;;; fetches its two files and embeds their bytes in <build>/gen/ps1font.lisp. Their
+;;;; 14-dot font in that format, at the same two addresses; cmake/guests.cmake
+;;;; fetches its two files and embeds their bytes in <build>/gen/standin.lisp. Their
 ;;;; layout is OpenBIOS's table for them (charset/sjis.c, newBiosTable),
 ;;;; *KANJI-RUNS*: runs of codes, each from its first code on at a glyph
 ;;;; index. For every code charset 2 assigns it is the original BIOS's, and
@@ -72,10 +72,15 @@
           ((and (>= c #x889F) (<= c #x9872) (= *kanji-on3* 1)) (+ kanji-rom3 (* #x1E (krom2-offset c))))
           (t #xFFFFFFFF))))
 
+;; embedded byte counts from :core.standin (mutable so tests/sys/ps1/kanji.lisp can simulate absent/short fonts)
+(declaim (type u32 *kanji-font1-bytes* *kanji-font2-bytes*))
+(defparameter *kanji-font1-bytes* (core.standin:standin-bytes 0))
+(defparameter *kanji-font2-bytes* (core.standin:standin-bytes 1))
+
 (defun kanji-font-word (n i)
   "u32 word I of embedded Kanji font N (1 charset 2, 2 charset 3)"
   (declare (type u32 n i))
-  (if (= n 1) (aref *kanji-font1* i) (aref *kanji-font2* i)))
+  (core.standin:standin-word (- n 1) i))
 
 (defun kanji-font-install (n at size got)
   "copy GOT bytes from embedded Kanji font N (1 charset 2, 2 charset 3) into the ROM at AT -> 1, or 0 when the build

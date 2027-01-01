@@ -69,6 +69,26 @@
   (declare (type (unsigned-byte 32) ea len))
   (and (flash-mounted ea) (>= (host-fs-stat ea len) 0)))
 
+;; emit FLASH-FONT-PATH from :core.standin, enforcing CELL_FS_MAX_FS_PATH_LENGTH (1023 bytes) here
+(defmacro define-flash-font-path ()
+  (let ((clauses nil))
+    (dolist (entry core.standin:*standins*)
+      (let ((which (first entry))
+            (label (second entry))
+            (path (third entry)))
+        (when (> (length path) 1023)
+          (error "stand-in ~D (~A) path is ~D bytes, over the 1023 a path of the kit's takes: ~A"
+                 which label (length path) path))
+        (push `(,which (fs-put-literal ea 0 ,path)) clauses)))
+    `(defun flash-font-path (which ea)
+       "the host path of font stand-in WHICH (0 Latin, 1 Japanese, 2 Simplified Chinese, 3 Korean) written at EA
+        -> its length, 0 where cmake/guests.cmake could not have it"
+       (declare (type (unsigned-byte 32) which ea) (ignorable which ea))
+       (case which
+         ,@(nreverse clauses)
+         (t 0)))))
+(define-flash-font-path)
+
 (defun flash-font-size (which)
   "the size of font stand-in WHICH in bytes, negative when it is not there"
   (declare (type (unsigned-byte 32) which))

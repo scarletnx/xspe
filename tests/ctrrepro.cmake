@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # cmake_ctr_repro: cmake/guests.cmake in two differently named build trees makes byte-for-byte identical
-# gen/ctrfont.lisp and lowered C (no build-tree path in shared-font-path, #816).
+# gen/standin.lisp and lowered C (no build-tree path in shared-font-path, #816).
 #   cmake -DSRC=<source tree> -DBIN=<scratch folder> -DCTIL=<ctil> -DCC=<c compiler>
 #         -DGEN=<generator> "-DCORE=<XSPE_CORE>" -P tests/ctrrepro.cmake
 cmake_minimum_required(VERSION 3.28)
@@ -29,29 +29,30 @@ foreach(t alpha beta)
         message(FATAL_ERROR "configure ${t} failed (${rc}):\n${o}${e}")
     endif()
     execute_process(COMMAND ${CTIL} --emit ${BIN}/${t}.c ${LISP} ${BIN}/pkg.lisp
-        ${BIN}/${t}/gen/ctrfont.lisp ${BIN}/entry.lisp
+        ${SRC}/src/core/standin.lisp ${BIN}/${t}/gen/standin.lisp
+        ${SRC}/src/sys/ctr/service/fontpath.lisp ${BIN}/entry.lisp
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "ctil --emit ${t}.c failed (${rc}):\n${o}${e}")
     endif()
 endforeach()
 
-file(READ ${BIN}/alpha/gen/ctrfont.lisp lisp)
-string(FIND "${lisp}" "(put-literal ea \"ctr/shared_font.romfs\")" at)
+file(READ ${BIN}/alpha/gen/standin.lisp lisp)
+string(FIND "${lisp}" "(0 \"shared font\" \"ctr/shared_font.romfs\")" at)
 if(at EQUAL -1)
-    message(FATAL_ERROR "gen/ctrfont.lisp does not use ctr/shared_font.romfs:\n${lisp}")
+    message(FATAL_ERROR "gen/standin.lisp does not use ctr/shared_font.romfs:\n${lisp}")
 endif()
 foreach(name alpha beta)
     string(FIND "${lisp}" "${name}" at)
     if(NOT at EQUAL -1)
-        message(FATAL_ERROR "gen/ctrfont.lisp leaks build dir '${name}':\n${lisp}")
+        message(FATAL_ERROR "gen/standin.lisp leaks build dir '${name}':\n${lisp}")
     endif()
 endforeach()
 
 execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files
-    ${BIN}/alpha/gen/ctrfont.lisp ${BIN}/beta/gen/ctrfont.lisp RESULT_VARIABLE rc)
+    ${BIN}/alpha/gen/standin.lisp ${BIN}/beta/gen/standin.lisp RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "gen/ctrfont.lisp differs between alpha and beta build trees")
+    message(FATAL_ERROR "gen/standin.lisp differs between alpha and beta build trees")
 endif()
 
 execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${BIN}/alpha.c ${BIN}/beta.c RESULT_VARIABLE rc)

@@ -2,7 +2,7 @@
 # cmake/guests.cmake's shared font stand-in without the network: a cpmfile.json whose azahar-shared-font entry is a
 # file:// url that cannot be read. The configure goes on (file(DOWNLOAD ... EXPECTED_HASH) stopped it: "cannot
 # compute hash on failed download", #351), with a warning that names the entry and that APT will refuse the font, and
-# <gen>/ctrfont.lisp gives the kit an empty path, which APT refuses by name (src/sys/ctr/service/font.lisp).
+# <gen>/standin.lisp gives the kit an empty path, which APT refuses by name (src/sys/ctr/service/font.lisp).
 #   cmake -DSRC=<source tree> -DBIN=<scratch folder> -P tests/ctrfont.cmake
 cmake_minimum_required(VERSION 3.28)
 # The configure is a cmake of its own (-DCONFIGURE=ON), whose exit status and messages the first checks.
@@ -35,8 +35,8 @@ foreach(text "cpmfile.json's azahar-shared-font (file://${BIN}/missing/shared_fo
         message(SEND_ERROR "no \"${text}\" in:\n${output}")
     endif()
 endforeach()
-file(READ ${BIN}/gen/ctrfont.lisp lisp)
-string(FIND "${lisp}" "(put-literal ea \"\")" at)
+file(READ ${BIN}/gen/standin.lisp lisp)
+string(FIND "${lisp}" "(0 \"shared font\" \"\")" at)
 if(at EQUAL -1)
-    message(SEND_ERROR "gen/ctrfont.lisp gives a path, not an empty one:\n${lisp}")
+    message(SEND_ERROR "gen/standin.lisp gives a path, not an empty one:\n${lisp}")
 endif()

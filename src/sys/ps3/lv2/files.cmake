@@ -39,7 +39,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/gcmsys.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fsdir.lisp
-    ${XSPE_PS3_FONT_LISP}
+    ${PROJECT_SOURCE_DIR}/src/core/standin.lisp
+    ${XSPE_STANDIN_LISP}
     ${CMAKE_CURRENT_LIST_DIR}/flash.lisp
     ${CMAKE_CURRENT_LIST_DIR}/game.lisp
     ${CMAKE_CURRENT_LIST_DIR}/audio.lisp

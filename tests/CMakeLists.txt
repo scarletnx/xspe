@@ -2145,7 +2145,7 @@ add_test(NAME cmake_commit
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/commit
         -DCC=${CMAKE_C_COMPILER} -DCC_ID=${CMAKE_C_COMPILER_ID}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/commit.cmake)
-# cmake/guests.cmake in two differently named build trees makes identical gen/ctrfont.lisp and lowered C (#816); with
+# cmake/guests.cmake in two differently named build trees makes identical gen/standin.lisp and lowered C (#816); with
 # no run cache (-DRUN_CACHE=OFF), which would give the second tree the first one's C
 add_test(NAME cmake_ctr_repro
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrrepro
