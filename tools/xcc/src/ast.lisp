@@ -53,10 +53,13 @@
 (defstore cw *cw* (on) (err) (noerr) (werror) (inhibit))
 (defaccess cw *cw*)
 
-(defconstant +nodes-cap+ (cap "nodes" 4194304) "the nodes of every unit")
-(defconstant +lst-cap+ (cap "lists" 4194304) "the entries of the nodes' lists")
-(defconstant +rawinit-cap+ (cap "rawinit" (* 1024 1024)) "bytes of flat numeric static array initialisers")
-(defconstant +syms-cap+ (cap "syms" 1048576) "the symbols of every unit")
+(defconstant +nodes-cap+ (cap-grow "nodes" 4194304) "the nodes of every unit")
+(defconstant +lst-cap+ (cap-grow "lists" 4194304) "the entries of the nodes' lists")
+(defconstant +rawinit-cap+ (cap "rawinit" (let ((d (build-setting "xcc-data"))) (if d (parse-integer d) (* 1024 1024))))
+  "bytes of flat numeric static array initialisers: they are the image's data, so a build that gives xcc-data has as many")
+(declaim (type (unsigned-byte 8) *rawinit-full*))
+(defparameter *rawinit-full* 0 "1: one had no room there and went on as a list, which is what is full then")
+(defconstant +syms-cap+ (cap-grow "syms" 1048576) "the symbols of every unit")
 (defconstant +units-cap+ (cap "units" 4096) "the units of a run")
 (defconstant +warn-cap+ (cap "warn" (* 1024 1024)) "bytes of the units' warnings")
 

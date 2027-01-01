@@ -965,7 +965,7 @@
             (setq ok 0)
             (return-from scan))
           (when (> (+ (ca nraw) esz) +rawinit-cap+)
-            (setq ok 0)
+            (setq ok 0 *rawinit-full* 1)
             (return-from scan))
           (let ((neg 0) (tk 0) (uval 0))
             (declare (type (unsigned-byte 8) neg)

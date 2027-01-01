@@ -57,16 +57,11 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         --set xcc-data=33554432)
 else()
     set(xcc_set ${xcc_host_target_arg}
+        --set xcc-wide=1
         --set xcc-text=134217728
         --set xcc-sbuf=2097152
         --set xcc-syn=16777216
         --set xcc-tok-m=524288
-        --set xcc-tok-t=33554432
-        --set xcc-nodes=16777216
-        --set xcc-lists=8388608
-        --set xcc-syms=2097152
-        --set xcc-rawinit=20971520
-        --set xcc-words=25165824
         --set xcc-data=67108864
         --set xcc-cxx-nodes=4194304 --set xcc-cxx-tokens=4194304 --set xcc-cxx-names=262144
         --set xcc-cxx-pool=1048576 --set xcc-cxx-x=2097152 --set xcc-cxx-lp=8388608 --set xcc-cxx-str=1048576

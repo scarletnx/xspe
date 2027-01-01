@@ -39,7 +39,7 @@
 (defconstant +tk-a+ (cap "tok-a" 1048576) "raw tokens, arguments and bodies")
 (defconstant +tk-b+ (cap "tok-b" 524288) "what an expansion of a list gives")
 (defconstant +tk-m+ (cap "tok-m" 131072) "the macros' bodies")
-(defconstant +tk-t+ (cap "tok-t" 12582912) "the units' tokens")
+(defconstant +tk-t+ (cap-grow "tok-t" 12582912) "the units' tokens")
 (defconstant +a0+ 0)
 (defconstant +b0+ +tk-a+)
 (defconstant +m0+ (+ +tk-a+ +tk-b+))

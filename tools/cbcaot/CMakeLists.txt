@@ -701,9 +701,8 @@ if(XSPE_XCC_A64_CC)
     string(TOUPPER ${XSPE_PREFIX} xa_env)
     add_custom_command(OUTPUT ${cbcaot_gen}/xcc_a64.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> --set xcc-host-target-name=aarch64-aapcs --set xcc-host-linux=1
-            --set xcc-text=134217728 --set xcc-sbuf=2097152 --set xcc-syn=16777216 --set xcc-tok-m=524288
-            --set xcc-tok-t=33554432 --set xcc-nodes=16777216 --set xcc-lists=8388608 --set xcc-syms=2097152
-            --set xcc-rawinit=20971520 --set xcc-words=25165824 --set xcc-data=67108864
+            --set xcc-wide=1 --set xcc-text=134217728 --set xcc-sbuf=2097152 --set xcc-syn=16777216
+            --set xcc-tok-m=524288 --set xcc-data=67108864
             --emit ${cbcaot_gen}/xcc_a64.c ${xspe_ctil_cache_args} --prefix xcc ${XCC_LISP_SRCS}
         DEPENDS ${cbcaot_ctil} ${XCC_LISP_SRCS}
         COMMENT "ctil: xcc for AArch64 hosts to C"
@@ -764,9 +763,8 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
     add_custom_target(cbcaot_${slug}_runtime DEPENDS ${cbcaot_gen}/${exe_bin})
     add_custom_command(OUTPUT ${cbcaot_gen}/xcc_${slug}.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> --set xcc-host-target-name=${tgt_name} --set xcc-host-win32=1
-            --set xcc-text=134217728 --set xcc-sbuf=2097152 --set xcc-syn=16777216 --set xcc-tok-m=524288
-            --set xcc-tok-t=33554432 --set xcc-nodes=16777216 --set xcc-lists=8388608 --set xcc-syms=2097152
-            --set xcc-rawinit=20971520 --set xcc-words=25165824 --set xcc-data=67108864
+            --set xcc-wide=1 --set xcc-text=134217728 --set xcc-sbuf=2097152 --set xcc-syn=16777216
+            --set xcc-tok-m=524288 --set xcc-data=67108864
             --emit ${cbcaot_gen}/xcc_${slug}.c ${xspe_ctil_cache_args} --prefix xcc ${XCC_LISP_SRCS}
         DEPENDS ${cbcaot_ctil} ${XCC_LISP_SRCS}
         COMMENT "ctil: xcc for Windows (${slug}) to C"
