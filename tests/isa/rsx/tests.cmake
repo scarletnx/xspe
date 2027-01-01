@@ -3,6 +3,9 @@
 # abstract graphics state, and their Vulkan plans (ctil --eval, golden output).
 set(rsx_t ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(rsx_fifo ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/fifo.lisp)
+# every (mreg NAME ...) in RSX method files must resolve at eager macroexpansion time (#3542)
+add_test(NAME rsx_mreg_order
+    COMMAND ${Python3_EXECUTABLE} ${rsx_t}/mreg_order.py ${PROJECT_SOURCE_DIR}/src/isa/rsx)
 # the words that the front end has read by the time a processor sees what a command did
 xspe_eval_test(rsx_ahead ${XSPE_CORE} ${XSPE_RSX} ${rsx_t}/util.lisp ${rsx_t}/ahead.lisp)
 # the viewport's Z range: the host depth range the presenter reads (scale, offset, reflection)
