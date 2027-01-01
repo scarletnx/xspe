@@ -49,7 +49,7 @@ static inline void CTIL_N(scr_from_bytes)(uint32_t *to, const uint8_t *p, size_t
 }
 
 /* N pixels from pixel I on, out of guest memory at EA */
-static inline void CTIL_N(host_scr_put_guest)(uint32_t i, uint32_t ea, uint32_t n)
+CTIL_INLINE void CTIL_N(host_scr_put_guest)(uint32_t i, uint32_t ea, uint32_t n)
 {
 	const struct ctil_screen *s = &CTIL_N(scr);
 	uint32_t k = 0, m, bgrx = s->bgrx;

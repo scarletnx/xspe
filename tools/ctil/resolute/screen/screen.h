@@ -81,7 +81,7 @@ void CTIL_N(host_scr_begin)(uint32_t width, uint32_t height);
 /* a pixel past the memory taken: the screen's own memory grown to hold it (a presenter that began no picture) */
 void CTIL_N(scr_put_far)(uint32_t i, uint32_t rgba);
 /* pixel I of the next picture, R in the low byte, alpha in the top: a store, in place */
-static inline void CTIL_N(host_scr_put)(uint32_t i, uint32_t rgba)
+CTIL_INLINE void CTIL_N(host_scr_put)(uint32_t i, uint32_t rgba)
 {
 	struct ctil_screen *s = &CTIL_N(scr);
 #if CTIL_SCR_SPLIT

@@ -198,17 +198,17 @@ uint32_t CTIL_N(host_synth_pending)(void);
 #include "pcmput.h"
 extern struct pcm_put CTIL_N(pcm_put);
 void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames);
-static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
+CTIL_INLINE void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 {
 	pcm_put_store(&CTIL_N(pcm_put), i, l, r);
 }
 #elif !defined(CTIL_AUDIO_STORE)
-static inline void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
+CTIL_INLINE void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
 {
 	(void)at;
 	(void)frames;
 }
-static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
+CTIL_INLINE void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 {
 	(void)i;
 	(void)l;
@@ -338,70 +338,70 @@ uint32_t CTIL_N(host_code_run_chain_wide)(uint32_t entry, void *cpu, uint32_t le
 uint8_t CTIL_N(host_rec_lock)(void);
 void CTIL_N(host_rec_unlock)(void);
 #if UINTPTR_MAX > 0xFFFFFFFFu && !defined(CTIL_ONE_THREAD)
-static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i)
+CTIL_INLINE uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i)
 {
 	return __atomic_load_n(&tags[i], __ATOMIC_ACQUIRE);
 }
-static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v)
+CTIL_INLINE void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v)
 {
 	__atomic_store_n(&tags[i], v, __ATOMIC_RELEASE);
 }
-static inline void CTIL_N(host_rec_entry_lock)(uint32_t *mu)
+CTIL_INLINE void CTIL_N(host_rec_entry_lock)(uint32_t *mu)
 {
 	uint32_t exp = 0;
 	while (!__atomic_compare_exchange_n(&mu[0], &exp, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
 		exp = 0;
 }
-static inline void CTIL_N(host_rec_entry_unlock)(uint32_t *mu)
+CTIL_INLINE void CTIL_N(host_rec_entry_unlock)(uint32_t *mu)
 {
 	__atomic_store_n(&mu[0], 0u, __ATOMIC_RELEASE);
 }
-static inline uint32_t CTIL_N(host_rec_entry_flag_load)(const uint32_t *f)
+CTIL_INLINE uint32_t CTIL_N(host_rec_entry_flag_load)(const uint32_t *f)
 {
 	return __atomic_load_n(&f[0], __ATOMIC_ACQUIRE);
 }
-static inline void CTIL_N(host_rec_entry_flag_store)(uint32_t *f, uint32_t v)
+CTIL_INLINE void CTIL_N(host_rec_entry_flag_store)(uint32_t *f, uint32_t v)
 {
 	__atomic_store_n(&f[0], v, __ATOMIC_RELEASE);
 }
-static inline uint64_t CTIL_N(host_rec_entry_tab_load)(const uint64_t *a, uint32_t i)
+CTIL_INLINE uint64_t CTIL_N(host_rec_entry_tab_load)(const uint64_t *a, uint32_t i)
 {
 	return __atomic_load_n(&a[i], __ATOMIC_ACQUIRE);
 }
-static inline void CTIL_N(host_rec_entry_tab_store)(uint64_t *a, uint32_t i, uint64_t v)
+CTIL_INLINE void CTIL_N(host_rec_entry_tab_store)(uint64_t *a, uint32_t i, uint64_t v)
 {
 	__atomic_store_n(&a[i], v, __ATOMIC_RELEASE);
 }
-static inline uint64_t CTIL_N(host_rec_entry_hkey_load)(const uint64_t *a, uint32_t i)
+CTIL_INLINE uint64_t CTIL_N(host_rec_entry_hkey_load)(const uint64_t *a, uint32_t i)
 {
 	return __atomic_load_n(&a[i], __ATOMIC_ACQUIRE);
 }
-static inline void CTIL_N(host_rec_entry_hkey_store)(uint64_t *a, uint32_t i, uint64_t v)
+CTIL_INLINE void CTIL_N(host_rec_entry_hkey_store)(uint64_t *a, uint32_t i, uint64_t v)
 {
 	__atomic_store_n(&a[i], v, __ATOMIC_RELEASE);
 }
 #else
 /* a 32-bit host (IA-32) or a single-threaded build (CTIL_ONE_THREAD) runs its blocks on one host thread */
-static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i) { return tags[i]; }
-static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v) { tags[i] = v; }
-static inline void CTIL_N(host_rec_entry_lock)(uint32_t *mu) { (void)mu; }
-static inline void CTIL_N(host_rec_entry_unlock)(uint32_t *mu) { (void)mu; }
-static inline uint32_t CTIL_N(host_rec_entry_flag_load)(const uint32_t *f) { return f[0]; }
-static inline void CTIL_N(host_rec_entry_flag_store)(uint32_t *f, uint32_t v) { f[0] = v; }
-static inline uint64_t CTIL_N(host_rec_entry_tab_load)(const uint64_t *a, uint32_t i) { return a[i]; }
-static inline void CTIL_N(host_rec_entry_tab_store)(uint64_t *a, uint32_t i, uint64_t v) { a[i] = v; }
-static inline uint64_t CTIL_N(host_rec_entry_hkey_load)(const uint64_t *a, uint32_t i) { return a[i]; }
-static inline void CTIL_N(host_rec_entry_hkey_store)(uint64_t *a, uint32_t i, uint64_t v) { a[i] = v; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i) { return tags[i]; }
+CTIL_INLINE void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v) { tags[i] = v; }
+CTIL_INLINE void CTIL_N(host_rec_entry_lock)(uint32_t *mu) { (void)mu; }
+CTIL_INLINE void CTIL_N(host_rec_entry_unlock)(uint32_t *mu) { (void)mu; }
+CTIL_INLINE uint32_t CTIL_N(host_rec_entry_flag_load)(const uint32_t *f) { return f[0]; }
+CTIL_INLINE void CTIL_N(host_rec_entry_flag_store)(uint32_t *f, uint32_t v) { f[0] = v; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_entry_tab_load)(const uint64_t *a, uint32_t i) { return a[i]; }
+CTIL_INLINE void CTIL_N(host_rec_entry_tab_store)(uint64_t *a, uint32_t i, uint64_t v) { a[i] = v; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_entry_hkey_load)(const uint64_t *a, uint32_t i) { return a[i]; }
+CTIL_INLINE void CTIL_N(host_rec_entry_hkey_store)(uint64_t *a, uint32_t i, uint64_t v) { a[i] = v; }
 #endif
 #ifdef CTIL_ONE_THREAD
-static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 1; }
+CTIL_INLINE uint8_t CTIL_N(host_rec_one_thread)(void) { return 1; }
 #else
-static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 0; }
+CTIL_INLINE uint8_t CTIL_N(host_rec_one_thread)(void) { return 0; }
 #endif
 #if (defined(CTIL_TLS_SHARED) && CTIL_TLS_SHARED) || defined(CTIL_ONE_THREAD)
-static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 1; }
+CTIL_INLINE uint8_t CTIL_N(host_rec_shared_tls)(void) { return 1; }
 #else
-static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 0; }
+CTIL_INLINE uint8_t CTIL_N(host_rec_shared_tls)(void) { return 0; }
 #endif
 /* a host thread's own: none to tell apart in a build of one thread (CTIL_ONE_THREAD, the dos resolute, whose
  * loader sets up no thread-local storage) */
@@ -411,19 +411,19 @@ static inline uint8_t CTIL_N(host_rec_shared_tls)(void) { return 0; }
 #define CTIL_THREAD_OWN __thread
 #endif
 /* the host address of a recompiler's table that generated code reads (src/rec/guest.lisp, DEFINE-REC-LINES-AT: the code lines) */
-static inline uint64_t CTIL_N(host_rec_lines_at)(const uint8_t *lines) { return (uint64_t)(uintptr_t)lines; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_lines_at)(const uint8_t *lines) { return (uint64_t)(uintptr_t)lines; }
 /* and those of the code memory of a machine's second CPU (the PS2's: the IOP's RAM) */
-static inline uint64_t CTIL_N(host_rec_also_lines_at)(const uint8_t *lines) { return (uint64_t)(uintptr_t)lines; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_also_lines_at)(const uint8_t *lines) { return (uint64_t)(uintptr_t)lines; }
 /* the host addresses of block.lisp's table, which a linked exit's table probe reads (src/rec/hosts.lisp) */
-static inline uint64_t CTIL_N(host_rec_tags_at)(const uint64_t *tags) { return (uint64_t)(uintptr_t)tags; }
-static inline uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
-static inline uint64_t CTIL_N(host_rec_u32_at)(const uint32_t *p) { return (uint64_t)(uintptr_t)p; }
-static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
-static inline uint64_t CTIL_N(host_rec_ibtc_at)(const uint64_t *ibtc) { return (uint64_t)(uintptr_t)ibtc; }
-static inline uint64_t CTIL_N(host_rec_entry_tab_at)(const uint64_t *tab) { return (uint64_t)(uintptr_t)tab; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_tags_at)(const uint64_t *tags) { return (uint64_t)(uintptr_t)tags; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_u32_at)(const uint32_t *p) { return (uint64_t)(uintptr_t)p; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_ibtc_at)(const uint64_t *ibtc) { return (uint64_t)(uintptr_t)ibtc; }
+CTIL_INLINE uint64_t CTIL_N(host_rec_entry_tab_at)(const uint64_t *tab) { return (uint64_t)(uintptr_t)tab; }
 /* per-thread inline RAS/PIC state buffer (src/rec/emit.lisp): endian-safe u32/slot accessors */
-static inline uint64_t CTIL_N(host_rec_ras_at)(const uint64_t *buf) { return (uint64_t)(uintptr_t)buf; }
-static inline void CTIL_N(host_rec_ras_slot_set)(uint64_t *buf, uint32_t word_off, uint64_t entry, uint64_t pc, uint32_t len)
+CTIL_INLINE uint64_t CTIL_N(host_rec_ras_at)(const uint64_t *buf) { return (uint64_t)(uintptr_t)buf; }
+CTIL_INLINE void CTIL_N(host_rec_ras_slot_set)(uint64_t *buf, uint32_t word_off, uint64_t entry, uint64_t pc, uint32_t len)
 {
 	uint8_t *p = (uint8_t *)&buf[word_off];
 	uint32_t zero = 0;
@@ -432,25 +432,25 @@ static inline void CTIL_N(host_rec_ras_slot_set)(uint64_t *buf, uint32_t word_of
 	memcpy(p + 16, &len, sizeof(len));
 	memcpy(p + 20, &zero, sizeof(zero));
 }
-static inline void CTIL_N(host_rec_ras_u32_set)(uint64_t *buf, uint32_t byte_off, uint32_t v)
+CTIL_INLINE void CTIL_N(host_rec_ras_u32_set)(uint64_t *buf, uint32_t byte_off, uint32_t v)
 {
 	memcpy((uint8_t *)buf + byte_off, &v, sizeof(v));
 }
-static inline uint32_t CTIL_N(host_rec_ras_u32_get)(const uint64_t *buf, uint32_t byte_off)
+CTIL_INLINE uint32_t CTIL_N(host_rec_ras_u32_get)(const uint64_t *buf, uint32_t byte_off)
 {
 	uint32_t v = 0;
 	memcpy(&v, (const uint8_t *)buf + byte_off, sizeof(v));
 	return v;
 }
 /* the host addresses of a local code table, which a linked exit's fast-table probe reads (src/rec/lcode.lisp) */
-static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }
-static inline uint64_t CTIL_N(host_lcode_fast_u16_at)(const uint16_t *a) { return (uint64_t)(uintptr_t)a; }
-static inline uint64_t CTIL_N(host_lcode_fast_u64_at)(const uint64_t *a) { return (uint64_t)(uintptr_t)a; }
-static inline uint64_t CTIL_N(host_lcode_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
-static inline uint64_t CTIL_N(host_lcode_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+CTIL_INLINE uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }
+CTIL_INLINE uint64_t CTIL_N(host_lcode_fast_u16_at)(const uint16_t *a) { return (uint64_t)(uintptr_t)a; }
+CTIL_INLINE uint64_t CTIL_N(host_lcode_fast_u64_at)(const uint64_t *a) { return (uint64_t)(uintptr_t)a; }
+CTIL_INLINE uint64_t CTIL_N(host_lcode_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
+CTIL_INLINE uint64_t CTIL_N(host_lcode_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 /* the host addresses of the GameCube's write-gather pipe: its buffer, and a byte beside it (src/rec/ppc.lisp) */
-static inline uint64_t CTIL_N(host_wgp_buf_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
-static inline uint64_t CTIL_N(host_wgp_cell_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+CTIL_INLINE uint64_t CTIL_N(host_wgp_buf_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+CTIL_INLINE uint64_t CTIL_N(host_wgp_cell_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 #define REC_COUNTS 16 /* +rec-counts+ */
 struct CTIL_N(rec_counts) {
 	uint64_t n[REC_COUNTS];
@@ -469,11 +469,11 @@ static CTIL_THREAD_OWN struct CTIL_N(rec_counts) *CTIL_N(rec_counts_at);
 /* a local code table (src/rec/lcode.lisp): its tags as the block table's, and
  * this host thread's armed instance (stored + 1, so 0 is none: +lcode-none+)
  * and its mark to leave the block */
-static inline uint32_t CTIL_N(host_lcode_tag)(const uint32_t *tags, uint32_t i)
+CTIL_INLINE uint32_t CTIL_N(host_lcode_tag)(const uint32_t *tags, uint32_t i)
 {
 	return __atomic_load_n(&tags[i], __ATOMIC_ACQUIRE);
 }
-static inline void CTIL_N(host_lcode_tag_set)(uint32_t *tags, uint32_t i, uint32_t v)
+CTIL_INLINE void CTIL_N(host_lcode_tag_set)(uint32_t *tags, uint32_t i, uint32_t v)
 {
 	__atomic_store_n(&tags[i], v, __ATOMIC_RELEASE);
 }
@@ -488,17 +488,17 @@ static CTIL_THREAD_OWN struct CTIL_N(lcode_thread) CTIL_N(lcode_mine);
 #else
 extern CTIL_THREAD_OWN struct CTIL_N(lcode_thread) CTIL_N(lcode_mine);
 #endif
-static inline uint32_t CTIL_N(host_lcode_unit)(void) { return CTIL_N(lcode_mine).unit_1 - 1u; }
-static inline void CTIL_N(host_lcode_arm)(uint32_t inst)
+CTIL_INLINE uint32_t CTIL_N(host_lcode_unit)(void) { return CTIL_N(lcode_mine).unit_1 - 1u; }
+CTIL_INLINE void CTIL_N(host_lcode_arm)(uint32_t inst)
 {
 	CTIL_N(lcode_mine).unit_1 = inst + 1u;
 	CTIL_N(lcode_mine).leave = 0;
 }
-static inline uint8_t CTIL_N(host_lcode_leave)(void) { return CTIL_N(lcode_mine).leave; }
-static inline void CTIL_N(host_lcode_leave_set)(uint8_t v) { CTIL_N(lcode_mine).leave = v; }
+CTIL_INLINE uint8_t CTIL_N(host_lcode_leave)(void) { return CTIL_N(lcode_mine).leave; }
+CTIL_INLINE void CTIL_N(host_lcode_leave_set)(uint8_t v) { CTIL_N(lcode_mine).leave = v; }
 
 /* only this thread writes its counters: a plain add, stored whole for the summing reader */
-static inline void CTIL_N(host_rec_count_add)(uint32_t k, uint64_t n)
+CTIL_INLINE void CTIL_N(host_rec_count_add)(uint32_t k, uint64_t n)
 {
 #if defined(__xspe_cc__) || defined(CTIL_TLS_BY_CALL) || (defined(_WIN32) && defined(__GNUC__) && !defined(__clang__))
 	struct CTIL_N(rec_counts) *c = CTIL_N(rec_counts_at);
@@ -935,8 +935,8 @@ CTIL_INLINE void CTIL_N(host_mem_write8)(uint32_t ea, uint8_t v) { *CTIL_N(mem_a
  * of bytes in the description): one copy where the range does not run past the top, else a byte at a time
  * as the reference does */
 #define CTIL_MEM_RANGE_FITS(ea, n) ((n) == 0 || (ea) <= CTIL_MEM_TOP - ((n) - 1))
-static inline void CTIL_N(host_mem_get)(uint8_t *dst, uint32_t ea, uint32_t n);
-static inline void CTIL_N(host_mem_put)(const uint8_t *src, uint32_t ea, uint32_t n);
+CTIL_INLINE void CTIL_N(host_mem_get)(uint8_t *dst, uint32_t ea, uint32_t n);
+CTIL_INLINE void CTIL_N(host_mem_put)(const uint8_t *src, uint32_t ea, uint32_t n);
 
 /* Big-endian guest words: one host load or store and a byte swap, except
  * for an access that wraps past the top of the memory (a byte at a time,
@@ -959,7 +959,7 @@ static inline void CTIL_N(host_mem_put)(const uint8_t *src, uint32_t ea, uint32_
 void CTIL_N(host_mem_get_wrapped)(uint8_t *dst, uint32_t ea, uint32_t n);
 void CTIL_N(host_mem_put_wrapped)(const uint8_t *src, uint32_t ea, uint32_t n);
 
-static inline void CTIL_N(host_mem_get)(uint8_t *dst, uint32_t ea, uint32_t n)
+CTIL_INLINE void CTIL_N(host_mem_get)(uint8_t *dst, uint32_t ea, uint32_t n)
 {
 	if (CTIL_MEM_RANGE_FITS(ea, n)) {
 		CTIL_N(mem_copy_from)(dst, ea, n);
@@ -968,7 +968,7 @@ static inline void CTIL_N(host_mem_get)(uint8_t *dst, uint32_t ea, uint32_t n)
 	CTIL_N(host_mem_get_wrapped)(dst, ea, n);
 }
 
-static inline void CTIL_N(host_mem_put)(const uint8_t *src, uint32_t ea, uint32_t n)
+CTIL_INLINE void CTIL_N(host_mem_put)(const uint8_t *src, uint32_t ea, uint32_t n)
 {
 	if (CTIL_MEM_RANGE_FITS(ea, n)) {
 		CTIL_N(mem_copy_to)(ea, src, n);
@@ -1136,7 +1136,7 @@ static inline CTIL_N(u128) CTIL_N(host_mem_read128)(uint32_t ea)
 	return CTIL_N(mk128)(CTIL_N(host_mem_read64)(ea), CTIL_N(host_mem_read64)((uint32_t)(ea + 8)));
 }
 
-static inline void CTIL_N(host_mem_write128)(uint32_t ea, CTIL_N(u128) v)
+CTIL_INLINE void CTIL_N(host_mem_write128)(uint32_t ea, CTIL_N(u128) v)
 {
 	CTIL_N(host_mem_write64)(ea, v.hi);
 	CTIL_N(host_mem_write64)((uint32_t)(ea + 8), v.lo);
@@ -1161,7 +1161,7 @@ uint32_t CTIL_N(host_sched_threads)(void);
 extern uint32_t CTIL_N(sched_wait_bucket_cnt)[64] CTIL_KIT_GLOBAL;
 extern uint64_t CTIL_N(sched_epoch) CTIL_KIT_GLOBAL;
 
-static inline void CTIL_N(host_sched_wait_bucket_add)(uint32_t bucket, int32_t delta)
+CTIL_INLINE void CTIL_N(host_sched_wait_bucket_add)(uint32_t bucket, int32_t delta)
 {
 	uint32_t b = bucket & 63u;
 #ifdef CTIL_ONE_THREAD
@@ -1171,7 +1171,7 @@ static inline void CTIL_N(host_sched_wait_bucket_add)(uint32_t bucket, int32_t d
 #endif
 }
 
-static inline uint32_t CTIL_N(host_sched_wait_bucket_get)(uint32_t bucket)
+CTIL_INLINE uint32_t CTIL_N(host_sched_wait_bucket_get)(uint32_t bucket)
 {
 	uint32_t b = bucket & 63u;
 #ifdef CTIL_ONE_THREAD
@@ -1181,7 +1181,7 @@ static inline uint32_t CTIL_N(host_sched_wait_bucket_get)(uint32_t bucket)
 #endif
 }
 
-static inline void CTIL_N(host_sched_wait_bucket_reset)(void)
+CTIL_INLINE void CTIL_N(host_sched_wait_bucket_reset)(void)
 {
 	uint32_t i;
 	for (i = 0; i < 64u; i++) {
@@ -1193,7 +1193,7 @@ static inline void CTIL_N(host_sched_wait_bucket_reset)(void)
 	}
 }
 
-static inline void CTIL_N(host_sched_epoch_set)(uint64_t val)
+CTIL_INLINE void CTIL_N(host_sched_epoch_set)(uint64_t val)
 {
 #ifdef CTIL_ONE_THREAD
 	CTIL_N(sched_epoch) = val;
@@ -1202,7 +1202,7 @@ static inline void CTIL_N(host_sched_epoch_set)(uint64_t val)
 #endif
 }
 
-static inline uint64_t CTIL_N(host_sched_epoch_get)(void)
+CTIL_INLINE uint64_t CTIL_N(host_sched_epoch_get)(void)
 {
 #ifdef CTIL_ONE_THREAD
 	return CTIL_N(sched_epoch);
@@ -1345,9 +1345,9 @@ CTIL_INLINE uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 #define CTIL_WMEM_LE64(v) (v)
 #endif
 
-static inline uint8_t CTIL_N(host_wmem_read8)(uint64_t ea) { return *CTIL_N(wmem_at)(ea); }
-static inline void CTIL_N(host_wmem_write8)(uint64_t ea, uint8_t v) { *CTIL_N(wmem_at)(ea) = v; }
-static inline uint16_t CTIL_N(host_wmem_read16)(uint64_t ea)
+CTIL_INLINE uint8_t CTIL_N(host_wmem_read8)(uint64_t ea) { return *CTIL_N(wmem_at)(ea); }
+CTIL_INLINE void CTIL_N(host_wmem_write8)(uint64_t ea, uint8_t v) { *CTIL_N(wmem_at)(ea) = v; }
+CTIL_INLINE uint16_t CTIL_N(host_wmem_read16)(uint64_t ea)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 2);
 	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
@@ -1357,7 +1357,7 @@ static inline uint16_t CTIL_N(host_wmem_read16)(uint64_t ea)
 	}
 	return (uint16_t)((unsigned)CTIL_N(host_wmem_read8)(ea) | (unsigned)CTIL_N(host_wmem_read8)(ea + 1) << 8);
 }
-static inline uint32_t CTIL_N(host_wmem_read32)(uint64_t ea)
+CTIL_INLINE uint32_t CTIL_N(host_wmem_read32)(uint64_t ea)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 4);
 	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
@@ -1367,7 +1367,7 @@ static inline uint32_t CTIL_N(host_wmem_read32)(uint64_t ea)
 	}
 	return (uint32_t)CTIL_N(host_wmem_read16)(ea) | (uint32_t)CTIL_N(host_wmem_read16)(ea + 2) << 16;
 }
-static inline uint64_t CTIL_N(host_wmem_read64)(uint64_t ea)
+CTIL_INLINE uint64_t CTIL_N(host_wmem_read64)(uint64_t ea)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 8);
 	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
@@ -1377,7 +1377,7 @@ static inline uint64_t CTIL_N(host_wmem_read64)(uint64_t ea)
 	}
 	return (uint64_t)CTIL_N(host_wmem_read32)(ea) | (uint64_t)CTIL_N(host_wmem_read32)(ea + 4) << 32;
 }
-static inline void CTIL_N(host_wmem_write16)(uint64_t ea, uint16_t v)
+CTIL_INLINE void CTIL_N(host_wmem_write16)(uint64_t ea, uint16_t v)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 2);
 	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
@@ -1388,7 +1388,7 @@ static inline void CTIL_N(host_wmem_write16)(uint64_t ea, uint16_t v)
 	CTIL_N(host_wmem_write8)(ea, (uint8_t)v);
 	CTIL_N(host_wmem_write8)(ea + 1, (uint8_t)(v >> 8));
 }
-static inline void CTIL_N(host_wmem_write32)(uint64_t ea, uint32_t v)
+CTIL_INLINE void CTIL_N(host_wmem_write32)(uint64_t ea, uint32_t v)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 4);
 	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
@@ -1399,7 +1399,7 @@ static inline void CTIL_N(host_wmem_write32)(uint64_t ea, uint32_t v)
 	CTIL_N(host_wmem_write16)(ea, (uint16_t)v);
 	CTIL_N(host_wmem_write16)(ea + 2, (uint16_t)(v >> 16));
 }
-static inline void CTIL_N(host_wmem_write64)(uint64_t ea, uint64_t v)
+CTIL_INLINE void CTIL_N(host_wmem_write64)(uint64_t ea, uint64_t v)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 8);
 	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
@@ -1421,7 +1421,7 @@ static inline CTIL_N(u128) CTIL_N(host_wmem_read128)(uint64_t ea)
 	}
 	return CTIL_N(mk128)(CTIL_N(host_wmem_read64)(ea + 8), CTIL_N(host_wmem_read64)(ea));
 }
-static inline void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
+CTIL_INLINE void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
 {
 	uint8_t *p = CTIL_N(wmem_span)(ea, 16);
 	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
@@ -1499,7 +1499,7 @@ CTIL_INLINE void CTIL_N(host_span_write128)(uint64_t p, CTIL_N(u128) v)
 extern const unsigned char *const xspe_pl_font[6];
 extern const uint32_t xspe_pl_font_size[6];
 #endif
-static inline uint32_t CTIL_N(host_pl_font_size)(uint32_t type)
+CTIL_INLINE uint32_t CTIL_N(host_pl_font_size)(uint32_t type)
 {
 #ifdef CTIL_PL_FONTS
 	return type < 6 ? xspe_pl_font_size[type] : 0;
@@ -1508,7 +1508,7 @@ static inline uint32_t CTIL_N(host_pl_font_size)(uint32_t type)
 	return 0;
 #endif
 }
-static inline void CTIL_N(host_pl_font_copy)(uint32_t type, uint64_t to)
+CTIL_INLINE void CTIL_N(host_pl_font_copy)(uint32_t type, uint64_t to)
 {
 #ifdef CTIL_PL_FONTS
 	uint32_t at = 0, size = CTIL_N(host_pl_font_size)(type);
@@ -1556,7 +1556,7 @@ uint8_t CTIL_N(host_wmem_cas128)(uint64_t ea, uint64_t oldlo, uint64_t oldhi, ui
 
 /* the accesses before it and after it stay in order (src/core/order.lisp): bits 1 load-load, 2 load-store,
  * 4 store-store, 8 store-load. A fence of the compiler's, which knows what its host needs an instruction for */
-static inline void CTIL_N(host_barrier)(uint8_t order)
+CTIL_INLINE void CTIL_N(host_barrier)(uint8_t order)
 {
 	if (order & 8)
 		__atomic_thread_fence(__ATOMIC_SEQ_CST);
@@ -1585,7 +1585,7 @@ static inline void CTIL_N(host_barrier)(uint8_t order)
  * multiples of 4, and the compiler then calls a library's __atomic_compare_exchange for what is one CMPXCHG8B */
 typedef uint64_t CTIL_N(cas_u64) __attribute__((aligned(8)));
 
-static inline uint8_t CTIL_N(host_mem_cas32)(uint32_t ea, uint32_t old, uint32_t new_)
+CTIL_INLINE uint8_t CTIL_N(host_mem_cas32)(uint32_t ea, uint32_t old, uint32_t new_)
 {
 	uint8_t r;
 	if (CTIL_MEM_FITS(ea, 4) && !(ea & 3)) {
@@ -1599,7 +1599,7 @@ static inline uint8_t CTIL_N(host_mem_cas32)(uint32_t ea, uint32_t old, uint32_t
 	CTIL_N(host_cas_unlock)();
 	return r;
 }
-static inline uint8_t CTIL_N(host_mem_cas64)(uint32_t ea, uint64_t old, uint64_t new_)
+CTIL_INLINE uint8_t CTIL_N(host_mem_cas64)(uint32_t ea, uint64_t old, uint64_t new_)
 {
 	uint8_t r;
 	if (CTIL_MEM_FITS(ea, 8) && !(ea & 7)) {
@@ -1613,7 +1613,7 @@ static inline uint8_t CTIL_N(host_mem_cas64)(uint32_t ea, uint64_t old, uint64_t
 	CTIL_N(host_cas_unlock)();
 	return r;
 }
-static inline uint8_t CTIL_N(host_wmem_cas8)(uint64_t ea, uint8_t old, uint8_t new_)
+CTIL_INLINE uint8_t CTIL_N(host_wmem_cas8)(uint64_t ea, uint8_t old, uint8_t new_)
 {
 	return CTIL_CAS(CTIL_N(wmem_at)(ea), old, new_);
 }
@@ -1624,7 +1624,7 @@ static inline uint8_t CTIL_N(host_wmem_cas8)(uint64_t ea, uint8_t old, uint8_t n
 #define CTIL_WMEM_ATOMIC_ALIGNED(ea, n) (((ea) & ((uint64_t)(n) - 1u)) == 0)
 #endif
 
-static inline uint8_t CTIL_N(host_wmem_cas16)(uint64_t ea, uint16_t old, uint16_t new_)
+CTIL_INLINE uint8_t CTIL_N(host_wmem_cas16)(uint64_t ea, uint16_t old, uint16_t new_)
 {
 	uint8_t r;
 	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 2)) {
@@ -1641,7 +1641,7 @@ static inline uint8_t CTIL_N(host_wmem_cas16)(uint64_t ea, uint16_t old, uint16_
 	CTIL_N(host_cas_unlock)();
 	return r;
 }
-static inline uint8_t CTIL_N(host_wmem_cas32)(uint64_t ea, uint32_t old, uint32_t new_)
+CTIL_INLINE uint8_t CTIL_N(host_wmem_cas32)(uint64_t ea, uint32_t old, uint32_t new_)
 {
 	uint8_t r;
 	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 4)) {
@@ -1658,7 +1658,7 @@ static inline uint8_t CTIL_N(host_wmem_cas32)(uint64_t ea, uint32_t old, uint32_
 	CTIL_N(host_cas_unlock)();
 	return r;
 }
-static inline uint32_t CTIL_N(host_wmem_load32)(uint64_t ea)
+CTIL_INLINE uint32_t CTIL_N(host_wmem_load32)(uint64_t ea)
 {
 	uint32_t r;
 	if ((ea & 3u) == 0u) {
@@ -1679,7 +1679,7 @@ static inline uint32_t CTIL_N(host_wmem_load32)(uint64_t ea)
 	CTIL_N(host_cas_unlock)();
 	return r;
 }
-static inline uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_t new_)
+CTIL_INLINE uint8_t CTIL_N(host_wmem_cas64)(uint64_t ea, uint64_t old, uint64_t new_)
 {
 	uint8_t r;
 	if (CTIL_WMEM_ATOMIC_ALIGNED(ea, 8)) {
