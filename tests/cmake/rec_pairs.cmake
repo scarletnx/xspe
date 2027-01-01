@@ -457,6 +457,30 @@ if(NOT "${got_name}" STREQUAL "rsp" OR NOT "${got_from}" STREQUAL "0x04010000" O
     message(SEND_ERROR "xspe_machine_unit after :stream defunits: name='${got_name}' from='${got_from}' to='${got_to}' file='${got_file}'")
     math(EXPR fails "${fails} + 1")
 endif()
+# xspe_resolve_machine resolves single-board family names (e.g. lm32 -> lm32/boards, alpha -> alpha/clipper)
+# and lists available <family>/<board> targets on multi-board families (e.g. ppc)
+xspe_resolve_machine("${ROOT}/src/sys" lm32 PREFIX FAM_LM32 QUIET)
+if(NOT "${FAM_LM32_PATH}" STREQUAL "lm32/boards" OR NOT "${FAM_LM32_FAMILY}" STREQUAL "lm32"
+        OR NOT "${FAM_LM32_BOARD}" STREQUAL "boards" OR NOT "${FAM_LM32_ID}" STREQUAL "lm32_boards"
+        OR NOT FAM_LM32_ALIAS)
+    message(SEND_ERROR "xspe_resolve_machine(lm32): path='${FAM_LM32_PATH}' fam='${FAM_LM32_FAMILY}' board='${FAM_LM32_BOARD}' id='${FAM_LM32_ID}' alias='${FAM_LM32_ALIAS}'")
+    math(EXPR fails "${fails} + 1")
+endif()
+xspe_resolve_machine("${ROOT}/src/sys" alpha PREFIX FAM_ALPHA QUIET)
+if(NOT "${FAM_ALPHA_PATH}" STREQUAL "alpha/clipper" OR NOT "${FAM_ALPHA_FAMILY}" STREQUAL "alpha"
+        OR NOT "${FAM_ALPHA_BOARD}" STREQUAL "clipper" OR NOT "${FAM_ALPHA_ID}" STREQUAL "clipper"
+        OR NOT FAM_ALPHA_ALIAS)
+    message(SEND_ERROR "xspe_resolve_machine(alpha): path='${FAM_ALPHA_PATH}' fam='${FAM_ALPHA_FAMILY}' board='${FAM_ALPHA_BOARD}' id='${FAM_ALPHA_ID}' alias='${FAM_ALPHA_ALIAS}'")
+    math(EXPR fails "${fails} + 1")
+endif()
+file(WRITE "${proj}/resolve_multi.cmake"
+    "include(\"${ROOT}/cmake/machine.cmake\")\nxspe_resolve_machine(\"${ROOT}/src/sys\" ppc)\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -P "${proj}/resolve_multi.cmake"
+    RESULT_VARIABLE _multi_rc ERROR_VARIABLE _multi_err OUTPUT_QUIET)
+if(_multi_rc EQUAL 0 OR NOT _multi_err MATCHES "names a family with multiple boards.*ppc/embedded.*ppc/mac.*ppc/pseries")
+    message(SEND_ERROR "xspe_resolve_machine(ppc) expected multi-board error, got rc=${_multi_rc}: ${_multi_err}")
+    math(EXPR fails "${fails} + 1")
+endif()
 if(NOT fails EQUAL 0)
     message(FATAL_ERROR "${fails} builds are not recompiled or interpreted as this script says")
 endif()
