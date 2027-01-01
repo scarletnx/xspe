@@ -77,6 +77,7 @@
 #define LNR_fdatasync         75
 #define LNR_ftruncate         77
 #define LNR_getcwd            79
+#define LNR_chdir             80
 #define LNR_fchmod            91
 #define LNR_umask             95
 #define LNR_getuid            102
@@ -96,6 +97,7 @@
 #define LNR_newfstatat        262
 #define LNR_unlinkat          263
 #define LNR_renameat          264
+#define LNR_symlinkat         266
 #define LNR_readlinkat        267
 #define LNR_fchmodat          268
 #define LNR_faccessat         269
@@ -120,9 +122,11 @@
 #define LNR_flock             32
 #define LNR_mkdirat           34
 #define LNR_unlinkat          35
+#define LNR_symlinkat         36
 #define LNR_renameat          38
 #define LNR_ftruncate         46
 #define LNR_faccessat         48
+#define LNR_chdir             49
 #define LNR_fchmod            52
 #define LNR_fchmodat          53
 #define LNR_openat            56
@@ -503,7 +507,6 @@ __attribute__((used)) rt_u128 __umodti3(rt_u128 n, rt_u128 d)
 #define L_EINTR             4
 #define L_EIO               5
 #define L_ENXIO             6
-#define L_E2BIG             7
 #define L_EBADF             9
 #define L_EAGAIN            11
 #define L_ENOMEM            12
@@ -2450,21 +2453,8 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 	}
 	case 28: /* touch (fd) */
 		return lsys4(LNR_utimensat, (long)a0, 0, 0, 0);
-	case 29: { /* exec (path, argv) */
-		char *av[257];
-		uint64_t ea;
-		int i;
-		for (i = 0;; i++) {
-			memcpy(&ea, (const void *)(uintptr_t)(a1 + 8 * (uint64_t)i), 8);
-			if (ea == 0)
-				break;
-			if (i == 255)
-				return -L_E2BIG;
-			av[i] = (char *)(uintptr_t)ea;
-		}
-		av[i] = NULL;
-		return lsys3(LNR_execve, (long)a0, (long)av, (long)rt_envp);
-	}
+	case 29: /* exec (path, argv): argv, 64-bit addresses ended by 0, is the kernel's own form, and the limit is the kernel's */
+		return lsys3(LNR_execve, (long)a0, (long)a1, (long)rt_envp);
 	case 30: /* umask */
 		return lsys1(LNR_umask, (long)(a0 & 0777));
 	case 31: /* chmod */
@@ -2603,6 +2593,9 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		case 63: hnr = LNR_uname; break;
 		case 67: hnr = LNR_shmdt; break;
 		case 73: hnr = LNR_flock; break;
+		case 80: hnr = LNR_chdir; break;
+		case 88: /* symlink (to, path), which not every architecture has */
+			return lsys3(LNR_symlinkat, (long)a1, L_AT_FDCWD, (long)a2);
 		case 91: hnr = LNR_fchmod; break;
 		case 102: hnr = LNR_getuid; break;
 		case 109: hnr = LNR_setpgid; break;

@@ -21,6 +21,8 @@ Nothing here ran on a console. The tests run the NRO in a PC kit of the `nx` mac
 
 ## Build
 
+xcc writes no kit for the Switch yet (#6851, [the kit's compiler](../run.md#the-kits-compiler)):
+
 ```sh
 cmake -S . -B build-hz -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=horizon -DXSPE_KIT_CC=cc -DXSPE_MACHINE=subleq \
     -DXSPE_GPU=sw

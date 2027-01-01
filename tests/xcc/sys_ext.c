@@ -5,11 +5,14 @@
  *   B2: mmap, mprotect, mincore, munmap, memfd_create (file-backed mmap)
  *   B4: nanosleep, sigprocmask (SIG_BLOCK / SIG_UNBLOCK), sigaction (SA_SIGINFO)
  *   B5: ioctl (FIONREAD on pipe), syscall (SYS_gettid), sysconf (_SC_PAGESIZE), getuid,
- *       flock (two openers of one file), fchmod, gethostname
+ *       flock (two openers of one file), fchmod, gethostname, uname, fnmatch, glob, symlink, chdir
+ *   B6: exec of this program with more than 256 arguments, one longer than a page
  *   B8: what the raw X11 window asks for: shared memory of System V, a descriptor sent over a socket */
 #include <errno.h>
 #include <fcntl.h>
+#include <fnmatch.h>
 #include <ftw.h>
+#include <glob.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,6 +29,7 @@
 #include <sys/sysmacros.h>
 #include <sys/uio.h>
 #include <sys/un.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -41,6 +45,21 @@ static volatile sig_atomic_t got_usr1;
 static volatile sig_atomic_t got_usr2;
 static volatile sig_atomic_t got_si_signo;
 static int nftw_files, nftw_dirs;
+
+/* [POSIX] fnmatch: what each pattern says of a name */
+static const struct {
+	const char *pat, *name;
+	int flags, want;
+} patterns[] = {
+	{"*.c", "a.c", 0, 0}, {"*.c", "a.h", 0, FNM_NOMATCH}, {"*", "", 0, 0}, {"", "a", 0, FNM_NOMATCH},
+	{"a?c", "abc", 0, 0}, {"a?c", "ac", 0, FNM_NOMATCH}, {"*ab*ab", "abxabab", 0, 0}, {"*ab*ab", "abxaba", 0, FNM_NOMATCH},
+	{"[a-c]x", "bx", 0, 0}, {"[!a-c]x", "bx", 0, FNM_NOMATCH}, {"[]x]", "]", 0, 0}, {"[a-]", "-", 0, 0},
+	{"[[:digit:]_]*", "7z", 0, 0}, {"[[:digit:]_]*", "z7", 0, FNM_NOMATCH}, {"[ab", "[ab", 0, 0},
+	{"\\*", "*", 0, 0}, {"\\*", "x", 0, FNM_NOMATCH}, {"\\*", "\\x", FNM_NOESCAPE, 0},
+	{"*", "a/b", 0, 0}, {"*", "a/b", FNM_PATHNAME, FNM_NOMATCH}, {"*/b", "a/b", FNM_PATHNAME, 0},
+	{"a[/]b", "a/b", FNM_PATHNAME, FNM_NOMATCH}, {"*", ".a", FNM_PERIOD, FNM_NOMATCH}, {".*", ".a", FNM_PERIOD, 0},
+	{"*", ".a", 0, 0}, {"x/*", "x/.a", FNM_PATHNAME | FNM_PERIOD, FNM_NOMATCH},
+};
 
 static void
 on_usr1(int s)
@@ -76,6 +95,9 @@ fail(int code, const char *msg)
 	return code;
 }
 
+#define MANY 1000
+static char longarg[5000];
+
 int
 main(int argc, char **argv)
 {
@@ -90,8 +112,31 @@ main(int argc, char **argv)
 	struct sigaction sa;
 	sigset_t set, oldset;
 
+	if (argc == MANY) /* the one that the exec below starts */
+		return strlen(argv[1]) == sizeof longarg - 1 && !strcmp(argv[MANY - 1], "last") && argv[MANY] == NULL ? 42 : 1;
 	if (argc != 2)
 		return fail(1, "need work dir arg");
+	{
+		static char *many[MANY + 1];
+		int st = 0;
+		pid_t pid;
+
+		memset(longarg, 'x', sizeof longarg - 1);
+		for (int i = 0; i < MANY; i++)
+			many[i] = "a";
+		many[0] = argv[0];
+		many[1] = longarg;
+		many[MANY - 1] = "last";
+		pid = fork();
+		if (pid == 0) {
+			execv(argv[0], many);
+			_exit(errno == E2BIG ? 7 : 1);
+		}
+		if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+			return fail(89, "the program with many arguments");
+		if (WEXITSTATUS(st) != 42)
+			return fail(90, WEXITSTATUS(st) == 7 ? "exec refuses many arguments (E2BIG)" : "exec's many arguments");
+	}
 
 	/* ---- B1: filesystem & descriptor ops ---- */
 	snprintf(tmpl, sizeof tmpl, "%s/ext-XXXXXX", argv[1]);
@@ -392,6 +437,36 @@ main(int argc, char **argv)
 	}
 	if (gethostname(buf, sizeof buf) != 0 || buf[0] == 0)
 		return fail(73, "gethostname");
+	{
+		struct utsname uts;
+
+		if (uname(&uts) != 0 || strcmp(uts.nodename, buf) != 0 || uts.sysname[0] == 0 || uts.machine[0] == 0)
+			return fail(81, "uname");
+	}
+	for (size_t i = 0; i < sizeof patterns / sizeof patterns[0]; i++)
+		if (fnmatch(patterns[i].pat, patterns[i].name, patterns[i].flags) != patterns[i].want)
+			return fail(82, patterns[i].pat);
+	{
+		glob_t g;
+
+		if (chdir(argv[1]) != 0 || mkdir("g", 0700) != 0 || mkdir("g/b", 0700) != 0 || (fd = open("g/b/2.c", O_CREAT | O_WRONLY, 0600)) < 0 ||
+		    close(fd) != 0 || (fd = open("g/b/1.c", O_CREAT | O_WRONLY, 0600)) < 0 || close(fd) != 0)
+			return fail(83, "glob's files");
+		if (glob("g/?/*.c", 0, NULL, &g) != 0 || g.gl_pathc != 2 || strcmp(g.gl_pathv[0], "g/b/1.c") != 0 ||
+		    strcmp(g.gl_pathv[1], "g/b/2.c") != 0 || g.gl_pathv[2] != NULL)
+			return fail(84, "glob");
+		if (glob("g/*", GLOB_APPEND | GLOB_MARK, NULL, &g) != 0 || g.gl_pathc != 3 || strcmp(g.gl_pathv[2], "g/b/") != 0)
+			return fail(85, "glob, more of them");
+		globfree(&g);
+		if (symlink("b/1.c", "g/to") != 0 || readlink("g/to", buf, sizeof buf) != 5 || memcmp(buf, "b/1.c", 5) != 0 ||
+		    access("g/to", F_OK) != 0 || symlink("b", "g/to") != -1 || errno != EEXIST)
+			return fail(88, "symlink");
+		if (glob("g/*.h", 0, NULL, &g) != GLOB_NOMATCH || glob("g/b/1.c", 0, NULL, &g) != 0 || g.gl_pathc != 1)
+			return fail(86, "glob of no file, and of one");
+		globfree(&g);
+		if (nftw("g", rm_cb, 8, FTW_DEPTH | FTW_PHYS) != 0)
+			return fail(87, "glob's files, away");
+	}
 
 	puts("sys_ext ok");
 	return 0;

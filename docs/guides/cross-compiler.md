@@ -147,7 +147,8 @@ The `_dist` target also makes a compiler that runs on Windows.
 `xcc` has the build tree's paths in it, from `tools/xcc/xcc_paths.c`. Two ways to move it:
 
 * Name the parts at each call: `--cbcaot PATH`, `--cbcaot-a64 PATH` and `--libc-dir DIR`.
-* Link `xcc` again with no paths. It then takes what is beside it:
+* Link `xcc` again with no paths. It then takes what is beside it. The objects are the ones of the build's C compiler, and
+  xcc links its own objects alone, so that compiler links them (#6851):
 
 ```sh
 mkdir -p stage/libc

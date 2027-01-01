@@ -1,0 +1,11 @@
+# The commands of Markdown pages that build with the system's compiler (tools/ci/check-doc-cc.py): PATH COUNT a line.
+# A count may only fall. Change the page to xcc, or say beside the recipe why not (#6851), then run check-doc-cc.py --update.
+.claude/skills/xspe-ctil/SKILL.md 1
+docs/ctil.md 1
+src/isa/adreno/README.md 5
+src/isa/cdc60/README.md 1
+src/sys/saturn/README.md 1
+tests/isa/adreno/bringup/README.md 3
+tools/gui/README.md 2
+tools/gui/src/README.md 5
+tools/vkcost/README.md 1
