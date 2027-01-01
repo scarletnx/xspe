@@ -102,6 +102,8 @@ XSPE_CTIL_CACHE_MAX:STRING
 XSPE_CTIL_GPU_BACKENDS:STRING
 // a calibration (ctil --gpu-calibrate) the engines' GPU plans come from; empty: none
 XSPE_CTIL_GPU_CAL:FILEPATH
+// optional comma-separated PCI vendor:device hex allowlist for ctil GPUs (empty = all)
+XSPE_CTIL_GPU_DEVICES:STRING
 // the workers of ctil's plan searches in the build (ctil --workers)
 XSPE_CTIL_WORKERS:STRING
 // CDC Cyber 180 model: src/isa/cy180/model/<model>.lisp

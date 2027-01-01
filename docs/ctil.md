@@ -1118,20 +1118,24 @@ places that open one), so it has no slot and shadows none: with `vk` alone, a de
 runs through its Vulkan driver. A ctil probes at run time with no option given (a loop priced past the probe's floor,
 STOKE's chains with no pin), so on a machine whose GPU also draws a desktop and must take no command buffer of
 ctil's own, configure with `-DXSPE_CTIL_GPU_BACKENDS=vk` or `none`. Which PCI devices may be opened is
-`XSPE_CTIL_GPU_DEVICES` (empty by default for all GPUs, or a comma-separated list of 4-hex-digit `vendor:device`
-pairs such as `8086:9bc8,1002:73df`), with `ctil --gpu-devices LIST` for one run: unlisted GPUs are skipped before
-opening `/dev/dri/renderD*` or calling `vkCreateInstance` (using zero-DRM PCI pre-discovery and vendor-matched
-`VK_DRIVER_FILES`), and 0 matches logs both the requested and seen PCI IDs. The list is in no name of a kept search: a plan
+`XSPE_CTIL_GPU_DEVICES` (empty by default for all GPUs, or a comma-separated list of up to 32 4-hex-digit
+`vendor:device` pairs such as `8086:9bc8,1002:73df`), with `ctil --gpu-devices LIST` for one run: on Linux and FreeBSD
+unlisted GPUs are skipped before opening `/dev/dri/renderD*` or calling `vkCreateInstance` (using zero-DRM PCI
+pre-discovery and vendor-matched `VK_DRIVER_FILES` across `/etc/vulkan/icd.d`, `/usr/local/etc/vulkan/icd.d`,
+`$XDG_DATA_DIRS/vulkan/icd.d`, `/usr/local/share/vulkan/icd.d`, and `/usr/share/vulkan/icd.d`), while Windows, macOS,
+and Android filter enumerated Vulkan devices post-`vkCreateInstance` via `VkPhysicalDeviceProperties` (and Windows
+`d3dkmt_nv` checks vendor `0x10de` and adapter IDs); 0 matches logs both the requested and seen PCI IDs. The list is
+in no name of a kept search: a plan
 that is proved is the same whoever proposed it. A
 calibration names slots by their number: make it and plan from it with one list.
 
 What a device is asked for has limits, since it may draw a screen and may hang. A Vulkan wait ends after 5 s, as the raw
 AMD one does. Then ctil says so, does the work on the CPU, and asks no Vulkan device again in that run. It takes none
-down either: a device's end waits for its work. On POSIX hosts, a synchronous crash signal (`SIGSEGV`, `SIGBUS`,
-`SIGABRT`, `SIGILL`, `SIGFPE`) caught inside GPU discovery, probing, or dispatch likewise logs the signal, disables
-further GPU dispatch for that run, re-runs the batch on the CPU without aborting sibling workers, skips all Vulkan
-teardown on fork/exit, and exits via `_Exit` after flushing outputs so loader/ICD destructors never run against
-corrupt driver state (non-GPU crashes stay unguarded). A batch goes to a Vulkan device in parts of about 16 ms
+down either: a device's end waits for its work. On POSIX hosts with thread-local storage, a synchronous crash signal
+(`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`) caught inside GPU discovery, probing, or dispatch likewise logs the signal,
+disables further GPU dispatch for that run, re-runs the batch on the CPU without aborting sibling workers, skips all
+Vulkan teardown on fork/exit, and exits via `_Exit` after flushing outputs so loader/ICD destructors never run against
+corrupt driver state (non-GPU crashes and `SIGABRT` stay unguarded). A batch goes to a Vulkan device in parts of about 16 ms
 (`vkCmdDispatchBase`), the first by its price, each next by the time that the last one took. A loop with an iteration
 that takes more than 100 ms in a lane stays on the CPU: such a batch lasts as long in parts as at once. The raw back
 ends send a batch at once. Tests: `isel_gpuwait` (an endless kernel, on lavapipe only) and `isel_gpukern` (each kernel

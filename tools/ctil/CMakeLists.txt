@@ -12,14 +12,23 @@ if(NOT XSPE_CTIL_GPU_BACKENDS MATCHES "^(all|none|(vk|amdgpu|amdgpu_gfx9|d3dkmt_
     message(FATAL_ERROR "XSPE_CTIL_GPU_BACKENDS=${XSPE_CTIL_GPU_BACKENDS} is none of all, none, or a list with commas of "
         "vk,amdgpu,amdgpu_gfx9,d3dkmt_nv")
 endif()
-# XSPE_CTIL_GPU_DEVICES: optional PCI vendor:device hex allowlist (comma-separated, e.g. 8086:9bc8,1002:73df);
-# empty (default) allows all GPUs. Unlisted cards are never opened or enumerated.
+# XSPE_CTIL_GPU_DEVICES: optional PCI vendor:device hex allowlist (comma-separated, up to 32 entries,
+# e.g. 8086:9bc8,1002:73df); empty (default) allows all GPUs. Unlisted cards are never opened or enumerated.
 set(XSPE_CTIL_GPU_DEVICES "" CACHE STRING
     "optional comma-separated PCI vendor:device hex allowlist for ctil GPUs (empty = all)")
-if(NOT XSPE_CTIL_GPU_DEVICES STREQUAL "" AND
-   NOT XSPE_CTIL_GPU_DEVICES MATCHES "^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}(,[0-9a-fA-F]{4}:[0-9a-fA-F]{4})*$")
-    message(FATAL_ERROR "XSPE_CTIL_GPU_DEVICES=${XSPE_CTIL_GPU_DEVICES} is not empty or a comma-separated list of "
-        "4-hex-digit vendor:device PCI IDs (e.g. 8086:9bc8,1002:73df)")
+if(NOT XSPE_CTIL_GPU_DEVICES STREQUAL "")
+    if(NOT XSPE_CTIL_GPU_DEVICES MATCHES "^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}(,[0-9a-fA-F]{4}:[0-9a-fA-F]{4})*$")
+        message(FATAL_ERROR "XSPE_CTIL_GPU_DEVICES=${XSPE_CTIL_GPU_DEVICES} is not empty or a comma-separated list of "
+            "4-hex-digit vendor:device PCI IDs (e.g. 8086:9bc8,1002:73df)")
+    endif()
+    string(TOLOWER "${XSPE_CTIL_GPU_DEVICES}" _xspe_gpu_dev_lower)
+    string(REPLACE "," ";" _xspe_gpu_dev_list "${_xspe_gpu_dev_lower}")
+    list(REMOVE_DUPLICATES _xspe_gpu_dev_list)
+    list(LENGTH _xspe_gpu_dev_list _xspe_gpu_dev_n)
+    if(_xspe_gpu_dev_n GREATER 32)
+        message(FATAL_ERROR "XSPE_CTIL_GPU_DEVICES=${XSPE_CTIL_GPU_DEVICES} has ${_xspe_gpu_dev_n} entries; "
+            "at most 32 distinct vendor:device IDs are supported")
+    endif()
 endif()
 if(CMAKE_CROSSCOMPILING)
     # a cross build runs a ctil of the building machine (host.cmake) and makes none for the target
@@ -778,13 +787,7 @@ if(XSPE_ENABLE_TESTING)
     endif()
     add_test(NAME ctil_gpudevices_exclude COMMAND $<TARGET_FILE:ctil> --gpu-devices 0000:0000 --eval
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpudevices_exclude.lisp)
-    if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND NOT XSPE_CTIL_GPU_BACKENDS STREQUAL "none" AND
-       NOT XSPE_TOOLS_CC STREQUAL "xcc" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
-        set_tests_properties(ctil_gpudevices_exclude PROPERTIES PASS_REGULAR_EXPRESSION
-            "matched 0 host GPUs \\(seen PCI GPUs: .+\\); skipping GPU open")
-    else()
-        set_tests_properties(ctil_gpudevices_exclude PROPERTIES PASS_REGULAR_EXPRESSION "slots=0")
-    endif()
+    set_tests_properties(ctil_gpudevices_exclude PROPERTIES PASS_REGULAR_EXPRESSION "slots=0")
     add_test(NAME ctil_gpudevices_malformed COMMAND $<TARGET_FILE:ctil> --gpu-devices 8086:xyz)
     set_tests_properties(ctil_gpudevices_malformed PROPERTIES PASS_REGULAR_EXPRESSION
         "--gpu-devices 8086:xyz: '8086:xyz' is not empty or a comma-separated list of 4-hex-digit vendor:device IDs")

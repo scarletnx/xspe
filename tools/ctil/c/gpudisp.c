@@ -5,7 +5,7 @@
  * xcc, headless, or cross-compile builds) and reports all enumerated candidates with driver tier,
  * (vendor, device) shadowing metadata, queue/UMA/int64 properties, and bans.h compute flags as
  * plain data to core:gpuslot. Zero xspe-owned environment-variable reads (tools/ci/check-getenv.py;
- * checks only the Vulkan loader's VK_DRIVER_FILES / VK_ICD_FILENAMES). */
+ * checks only the platform's XDG_DATA_DIRS and Vulkan loader's VK_DRIVER_FILES / VK_ICD_FILENAMES). */
 #if defined(__APPLE__)
 #define _DARWIN_C_SOURCE /* flock */
 #endif
@@ -22,14 +22,32 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(_MSC_VER)
+#define CTIL_GPU_TLS __declspec(thread)
+#define CTIL_HAVE_GPU_TLS 1
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+#define CTIL_GPU_TLS _Thread_local
+#define CTIL_HAVE_GPU_TLS 1
+#elif defined(__GNUC__) || defined(__clang__)
+#define CTIL_GPU_TLS __thread
+#define CTIL_HAVE_GPU_TLS 1
+#else
+#define CTIL_GPU_TLS
+#endif
+
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && \
-    !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
+    !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_GPU_TLS)
 #include <setjmp.h>
 #include <signal.h>
 #define CTIL_HAVE_GPU_CRASH_GUARD 1
 #endif
 
-#if (defined(__linux__) || defined(__FreeBSD__)) && !defined(__xspe_cc__)
+#if defined(__unix__) && !defined(__APPLE__) && !defined(__ANDROID__) && !defined(__xspe_cc__) && \
+    !defined(__DJGPP__) && !defined(__MSDOS__) && defined(CTIL_HAVE_VULKAN_H) && !defined(CTIL_NO_GPU)
+#define CTIL_HAVE_VK_ICD_FILTER 1
+#endif
+
+#if (defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)) || defined(CTIL_HAVE_VK_ICD_FILTER)
 #include <dirent.h>
 #endif
 
@@ -53,13 +71,6 @@
  * iGPU compute rings simultaneously and trip amdgpu drm_sched ring/MODE2 resets. FreeBSD already
  * serializes full sessions via fbsd_gpu_lock_acquire. Held only around synchronous probes and
  * submit+wait (never across fork() or idle CPU work). */
-#if defined(_MSC_VER)
-#define CTIL_GPU_TLS __declspec(thread)
-#elif defined(__GNUC__) || defined(__clang__)
-#define CTIL_GPU_TLS __thread
-#else
-#define CTIL_GPU_TLS
-#endif
 
 #ifdef CTIL_HAVE_PROC_GPU_LOCK
 static CTIL_GPU_TLS int g_gpu_proc_lk_fd = -1;
@@ -104,11 +115,34 @@ static void gpu_proc_lock_release(int fd) { (void)fd; }
 #include <intrin.h>
 #endif
 
+#if defined(__GNUC__) || defined(__clang__)
+static inline int gpu_atomic_load_i(const volatile int *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static inline void gpu_atomic_store_i(volatile int *p, int v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+#elif defined(_MSC_VER)
+static inline int gpu_atomic_load_i(const volatile int *p)
+{
+	return (int)_InterlockedCompareExchange((volatile long *)p, 0, 0);
+}
+static inline void gpu_atomic_store_i(volatile int *p, int v)
+{
+	(void)_InterlockedExchange((volatile long *)p, (long)v);
+}
+#else
+static inline int gpu_atomic_load_i(const volatile int *p) { return *p; }
+static inline void gpu_atomic_store_i(volatile int *p, int v) { *p = v; }
+#endif
+
 void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n);
 
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(CTIL_NO_POOL)
 #include <pthread.h>
 static pthread_mutex_t g_gpu_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_gpu_cfg_mu = PTHREAD_MUTEX_INITIALIZER;
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+static pthread_mutex_t g_vk_env_mu = PTHREAD_MUTEX_INITIALIZER;
+static void vk_env_lock(void) { pthread_mutex_lock(&g_vk_env_mu); }
+static void vk_env_unlock(void) { pthread_mutex_unlock(&g_vk_env_mu); }
+#endif
 static CTIL_GPU_TLS int g_gpu_lock_depth = 0;
 static void gpu_lock(void)
 {
@@ -121,6 +155,8 @@ static void gpu_unlock(void)
 		g_gpu_lock_depth--;
 	pthread_mutex_unlock(&g_gpu_mu);
 }
+static void gpu_cfg_lock(void) { pthread_mutex_lock(&g_gpu_cfg_mu); }
+static void gpu_cfg_unlock(void) { pthread_mutex_unlock(&g_gpu_cfg_mu); }
 
 /* A fork copies an open device: the child would have the parent's file, context and mapped command buffer, and two
  * processes would write one command buffer, each under a lock of its own (WORKER-MAP's workers). So every device is
@@ -147,11 +183,20 @@ typedef struct {
 __declspec(dllimport) void __stdcall AcquireSRWLockExclusive(ctil_gpu_srwlock *);
 __declspec(dllimport) void __stdcall ReleaseSRWLockExclusive(ctil_gpu_srwlock *);
 static ctil_gpu_srwlock g_gpu_mu = {NULL};
+static ctil_gpu_srwlock g_gpu_cfg_mu = {NULL};
 static void gpu_lock(void) { AcquireSRWLockExclusive(&g_gpu_mu); }
 static void gpu_unlock(void) { ReleaseSRWLockExclusive(&g_gpu_mu); }
+static void gpu_cfg_lock(void) { AcquireSRWLockExclusive(&g_gpu_cfg_mu); }
+static void gpu_cfg_unlock(void) { ReleaseSRWLockExclusive(&g_gpu_cfg_mu); }
 #else
 static void gpu_lock(void) {}
 static void gpu_unlock(void) {}
+static void gpu_cfg_lock(void) {}
+static void gpu_cfg_unlock(void) {}
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+static void vk_env_lock(void) {}
+static void vk_env_unlock(void) {}
+#endif
 #endif
 #ifndef GPU_FORKS
 #define gpu_fork_guard_locked() 1
@@ -629,8 +674,8 @@ static volatile int g_gpu_be_on = -1; /* a bit for each GPU_BE_..., -1 until a l
 static volatile int g_vk_stuck = 0;
 
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
-#define GPU_CRASH_NSIGS 5
-static const int g_gpu_crash_sigs[GPU_CRASH_NSIGS] = {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE};
+#define GPU_CRASH_NSIGS 4
+static const int g_gpu_crash_sigs[GPU_CRASH_NSIGS] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE};
 
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(CTIL_NO_POOL)
 static pthread_mutex_t g_gpu_crash_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -640,7 +685,7 @@ static void gpu_crash_mu_unlock(void) { pthread_mutex_unlock(&g_gpu_crash_mu); }
 static void gpu_crash_mu_lock(void) {}
 static void gpu_crash_mu_unlock(void) {}
 #endif
-static unsigned g_gpu_crash_refcnt = 0;
+static volatile int g_gpu_crash_refcnt = 0;
 static struct sigaction g_gpu_crash_orig_sa[GPU_CRASH_NSIGS];
 
 struct gpu_crash_guard {
@@ -650,6 +695,7 @@ struct gpu_crash_guard {
 #ifdef CTIL_HAVE_PROC_GPU_LOCK
 	int saved_proc_lk;
 #endif
+	volatile sig_atomic_t armed;
 	volatile sig_atomic_t sig;
 	int installed;
 };
@@ -663,8 +709,6 @@ static const char *gpu_crash_sig_name(int sig)
 		return "SIGSEGV";
 	case SIGBUS:
 		return "SIGBUS";
-	case SIGABRT:
-		return "SIGABRT";
 	case SIGILL:
 		return "SIGILL";
 	case SIGFPE:
@@ -674,19 +718,65 @@ static const char *gpu_crash_sig_name(int sig)
 	}
 }
 
-static void gpu_crash_handler(int sig)
+static size_t gpu_buf_append_str(char *buf, size_t cap, size_t pos, const char *s)
+{
+	if (!s)
+		return pos;
+	while (*s && pos + 1 < cap)
+		buf[pos++] = *s++;
+	buf[pos] = '\0';
+	return pos;
+}
+
+static size_t gpu_buf_append_int(char *buf, size_t cap, size_t pos, int v)
+{
+	char tmp[24];
+	size_t n = 0;
+	unsigned uv;
+	if (v < 0) {
+		pos = gpu_buf_append_str(buf, cap, pos, "-");
+		uv = (unsigned)(-(v + 1)) + 1u;
+	} else {
+		uv = (unsigned)v;
+	}
+	do {
+		tmp[n++] = (char)('0' + (uv % 10u));
+		uv /= 10u;
+	} while (uv != 0u && n < sizeof tmp);
+	while (n > 0 && pos + 1 < cap)
+		buf[pos++] = tmp[--n];
+	buf[pos] = '\0';
+	return pos;
+}
+
+static void gpu_crash_handler(int sig, siginfo_t *info, void *uctx)
 {
 	struct gpu_crash_guard *g = g_gpu_crash_cur;
 	int i;
-	if (g) {
+	if (g && g->armed) {
+		g->armed = 0;
+		g_gpu_crash_cur = g->prev;
 		g->sig = sig;
 		siglongjmp(g->jmp, sig ? sig : 1);
 	}
-	/* Unrelated thread caught a signal while another thread holds a GPU guard:
-	 * restore the process's original sigaction handler (async-signal-safe) and re-raise. */
+	/* Unrelated thread (or pre-sigsetjmp window) caught a signal: forward to any saved custom
+	 * handler without stripping active guards on sibling threads. */
 	for (i = 0; i < GPU_CRASH_NSIGS; i++) {
 		if (g_gpu_crash_sigs[i] == sig) {
-			(void)sigaction(sig, &g_gpu_crash_orig_sa[i], NULL);
+			const struct sigaction *orig = &g_gpu_crash_orig_sa[i];
+			if ((orig->sa_flags & SA_SIGINFO) && orig->sa_sigaction) {
+				orig->sa_sigaction(sig, info, uctx);
+				return;
+			}
+			if (orig->sa_handler == SIG_IGN)
+				return;
+			if (orig->sa_handler != SIG_DFL && orig->sa_handler != NULL) {
+				orig->sa_handler(sig);
+				return;
+			}
+			if (gpu_atomic_load_i(&g_gpu_crash_refcnt) > 0)
+				_Exit(128 + (sig & 127));
+			(void)sigaction(sig, orig, NULL);
 			break;
 		}
 	}
@@ -696,7 +786,7 @@ static void gpu_crash_handler(int sig)
 static void gpu_crash_enter(struct gpu_crash_guard *g)
 {
 	struct sigaction sa;
-	int i;
+	int i, rc;
 	memset(g, 0, sizeof *g);
 	g->prev = g_gpu_crash_cur;
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(CTIL_NO_POOL)
@@ -706,15 +796,18 @@ static void gpu_crash_enter(struct gpu_crash_guard *g)
 	g->saved_proc_lk = g_gpu_proc_lk_fd;
 #endif
 	gpu_crash_mu_lock();
-	if (g_gpu_crash_refcnt == 0) {
+	rc = gpu_atomic_load_i(&g_gpu_crash_refcnt);
+	if (rc == 0) {
 		memset(&sa, 0, sizeof sa);
-		sa.sa_handler = gpu_crash_handler;
+		sa.sa_sigaction = gpu_crash_handler;
 		sigemptyset(&sa.sa_mask);
-		sa.sa_flags = SA_NODEFER;
-		for (i = 0; i < GPU_CRASH_NSIGS; i++)
-			(void)sigaction(g_gpu_crash_sigs[i], &sa, &g_gpu_crash_orig_sa[i]);
+		sa.sa_flags = SA_NODEFER | SA_SIGINFO;
+		for (i = 0; i < GPU_CRASH_NSIGS; i++) {
+			(void)sigaction(g_gpu_crash_sigs[i], NULL, &g_gpu_crash_orig_sa[i]);
+			(void)sigaction(g_gpu_crash_sigs[i], &sa, NULL);
+		}
 	}
-	g_gpu_crash_refcnt++;
+	gpu_atomic_store_i(&g_gpu_crash_refcnt, rc + 1);
 	gpu_crash_mu_unlock();
 	g_gpu_crash_cur = g;
 	g->installed = 1;
@@ -722,14 +815,21 @@ static void gpu_crash_enter(struct gpu_crash_guard *g)
 
 static void gpu_crash_leave(struct gpu_crash_guard *g)
 {
-	int i;
-	g_gpu_crash_cur = g->prev;
+	int i, rc;
+	g->armed = 0;
+	if (g_gpu_crash_cur == g)
+		g_gpu_crash_cur = g->prev;
 	if (g->installed) {
 		g->installed = 0;
 		gpu_crash_mu_lock();
-		if (g_gpu_crash_refcnt > 0 && --g_gpu_crash_refcnt == 0) {
-			for (i = 0; i < GPU_CRASH_NSIGS; i++)
-				(void)sigaction(g_gpu_crash_sigs[i], &g_gpu_crash_orig_sa[i], NULL);
+		rc = gpu_atomic_load_i(&g_gpu_crash_refcnt);
+		if (rc > 0) {
+			rc--;
+			gpu_atomic_store_i(&g_gpu_crash_refcnt, rc);
+			if (rc == 0) {
+				for (i = 0; i < GPU_CRASH_NSIGS; i++)
+					(void)sigaction(g_gpu_crash_sigs[i], &g_gpu_crash_orig_sa[i], NULL);
+			}
 		}
 		gpu_crash_mu_unlock();
 	}
@@ -738,7 +838,8 @@ static void gpu_crash_leave(struct gpu_crash_guard *g)
 static void gpu_crash_recover(struct gpu_crash_guard *g, const char *phase, int sig)
 {
 	char msg[256];
-	int n;
+	size_t pos = 0;
+	ssize_t wr;
 	gpu_crash_leave(g);
 #if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(CTIL_NO_POOL)
 	while (g_gpu_lock_depth > g->saved_lock_depth)
@@ -751,16 +852,18 @@ static void gpu_crash_recover(struct gpu_crash_guard *g, const char *phase, int 
 		gpu_proc_lock_release(fd_);
 	}
 #endif
-	g_vk_stuck = 1;
-	g_gpu_be_on = 0;
-	n = snprintf(msg, sizeof msg,
-	             "ctil: GPU dispatch caught signal %d (%s) in %s: falling back to CPU and disabling GPU for the rest of this run\n",
-	             sig, gpu_crash_sig_name(sig), phase ? phase : "gpu");
-	if (n > 0) {
-		size_t wlen = (size_t)n < sizeof msg ? (size_t)n : sizeof(msg) - 1;
-		ssize_t wr = write(STDERR_FILENO, msg, wlen);
-		(void)wr;
-	}
+	gpu_atomic_store_i(&g_vk_stuck, 1);
+	gpu_atomic_store_i(&g_gpu_be_on, 0);
+	msg[0] = '\0';
+	pos = gpu_buf_append_str(msg, sizeof msg, pos, "ctil: GPU dispatch caught signal ");
+	pos = gpu_buf_append_int(msg, sizeof msg, pos, sig);
+	pos = gpu_buf_append_str(msg, sizeof msg, pos, " (");
+	pos = gpu_buf_append_str(msg, sizeof msg, pos, gpu_crash_sig_name(sig));
+	pos = gpu_buf_append_str(msg, sizeof msg, pos, ") in ");
+	pos = gpu_buf_append_str(msg, sizeof msg, pos, phase ? phase : "gpu");
+	pos = gpu_buf_append_str(msg, sizeof msg, pos, ": falling back to CPU and disabling GPU for the rest of this run\n");
+	wr = write(STDERR_FILENO, msg, pos);
+	(void)wr;
 }
 #endif
 
@@ -803,7 +906,7 @@ int ctil_gpu_backends(const char *list, char *bad, size_t nbad)
 	int on = 0;
 	if (!gpu_backends_parse(list, &on, bad, nbad))
 		return 0;
-	g_gpu_be_on = on;
+	gpu_atomic_store_i(&g_gpu_be_on, on);
 	return 1;
 }
 
@@ -811,13 +914,22 @@ int ctil_gpu_backends(const char *list, char *bad, size_t nbad)
  * nv_kmt_load) asks first, so no caller reaches a device past the list */
 static inline int gpu_be_on(int k)
 {
-	char bad[64];
-	if (g_gpu_be_on < 0 && !ctil_gpu_backends(CTIL_GPU_BACKENDS, bad, sizeof bad)) {
-		fprintf(stderr, "ctil: CTIL_GPU_BACKENDS \"%s\" of the build: '%s' is none of %s: no GPU is opened\n",
-		        CTIL_GPU_BACKENDS, bad, CTIL_GPU_BACKENDS_KNOWN);
-		g_gpu_be_on = 0;
+	int cur = gpu_atomic_load_i(&g_gpu_be_on);
+	if (cur < 0) {
+		char bad[64];
+		gpu_cfg_lock();
+		cur = gpu_atomic_load_i(&g_gpu_be_on);
+		if (cur < 0) {
+			if (!gpu_backends_parse(CTIL_GPU_BACKENDS, &cur, bad, sizeof bad)) {
+				fprintf(stderr, "ctil: CTIL_GPU_BACKENDS \"%s\" of the build: '%s' is none of %s: no GPU is opened\n",
+				        CTIL_GPU_BACKENDS, bad, CTIL_GPU_BACKENDS_KNOWN);
+				cur = 0;
+			}
+			gpu_atomic_store_i(&g_gpu_be_on, cur);
+		}
+		gpu_cfg_unlock();
 	}
-	return g_gpu_be_on >> k & 1;
+	return (cur >> k) & 1;
 }
 
 /* ---- Optional PCI vendor:device allowlist (ctil --gpu-devices / XSPE_CTIL_GPU_DEVICES) ---- */
@@ -826,22 +938,44 @@ static inline int gpu_be_on(int k)
 #endif
 #define CTIL_GPU_DEV_MAX 32u
 
+#if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
+#if defined(__has_include)
+#if __has_include(<drm/drm.h>) && __has_include(<drm/amdgpu_drm.h>)
+#define CTIL_HAVE_AMDGPU_DRM 1
+#endif
+#endif
+#endif
+
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H) || defined(_WIN32))
+#define CTIL_HAVE_GPU_DEV_FILTER 1
+#endif
+
 struct gpu_pci_id {
 	uint32_t vendor;
 	uint32_t device;
 };
 
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
 static int g_gpu_dev_set = 0;
 static uint32_t g_gpu_dev_n = 0;
 static struct gpu_pci_id g_gpu_dev_allow[CTIL_GPU_DEV_MAX];
-static int g_gpu_dev_logged_miss = 0;
+#endif
 static uint64_t g_gpu_open_attempts = 0;
-#if defined(__linux__) && !defined(__xspe_cc__)
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
+static int g_gpu_dev_logged_miss = 0;
+#endif
+#if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
 static const char *g_gpu_sysfs_root = "/sys";
 #endif
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H) && \
-    !defined(CTIL_NO_GPU)
-static const char *g_gpu_icd_dirs[2] = {"/usr/local/share/vulkan/icd.d", "/usr/share/vulkan/icd.d"};
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+#define CTIL_GPU_ICD_DIRS_N 4u
+static const char *g_gpu_icd_dirs[CTIL_GPU_ICD_DIRS_N] = {
+	"/etc/vulkan/icd.d", "/usr/local/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d", "/usr/share/vulkan/icd.d"
+};
+static int g_gpu_icd_use_xdg = 1;
 #endif
 
 static int gpu_hex4(const char *s, uint32_t *out)
@@ -920,25 +1054,52 @@ int ctil_gpu_devices(const char *list, char *bad, size_t nbad)
 	uint32_t n = 0;
 	if (!gpu_devices_parse(list, tmp, &n, bad, nbad))
 		return 0;
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
+	gpu_cfg_lock();
 	if (n > 0)
 		memcpy(g_gpu_dev_allow, tmp, n * sizeof tmp[0]);
 	g_gpu_dev_n = n;
 	g_gpu_dev_set = 1;
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
 	g_gpu_dev_logged_miss = 0;
+#endif
+	gpu_cfg_unlock();
+#endif
 	return 1;
 }
 
-uint64_t ctil_gpu_open_attempts(void) { return g_gpu_open_attempts; }
+uint64_t ctil_gpu_open_attempts(void)
+{
+	uint64_t n;
+	gpu_cfg_lock();
+	n = g_gpu_open_attempts;
+	gpu_cfg_unlock();
+	return n;
+}
 
-void ctil_gpu_open_attempts_reset(void) { g_gpu_open_attempts = 0; }
+void ctil_gpu_open_attempts_reset(void)
+{
+	gpu_cfg_lock();
+	g_gpu_open_attempts = 0;
+	gpu_cfg_unlock();
+}
 
-int ctil_gpu_is_stuck(void) { return g_vk_stuck != 0; }
+int ctil_gpu_is_stuck(void) { return gpu_atomic_load_i(&g_vk_stuck) != 0; }
 
-static void gpu_dev_ensure(void)
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
+static void gpu_dev_ensure_locked(void)
 {
 	if (!g_gpu_dev_set) {
+		struct gpu_pci_id tmp[CTIL_GPU_DEV_MAX];
+		uint32_t n = 0;
 		char bad[64];
-		if (!ctil_gpu_devices(CTIL_GPU_DEVICES, bad, sizeof bad)) {
+		if (gpu_devices_parse(CTIL_GPU_DEVICES, tmp, &n, bad, sizeof bad)) {
+			if (n > 0)
+				memcpy(g_gpu_dev_allow, tmp, n * sizeof tmp[0]);
+			g_gpu_dev_n = n;
+			g_gpu_dev_set = 1;
+		} else {
 			fprintf(stderr, "ctil: CTIL_GPU_DEVICES \"%s\" of the build: '%s' is not %s: no GPU is opened\n",
 			        CTIL_GPU_DEVICES, bad, CTIL_GPU_DEVICES_FORMAT);
 			g_gpu_dev_set = 1;
@@ -949,26 +1110,46 @@ static void gpu_dev_ensure(void)
 	}
 }
 
-#if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__)
-#if defined(__has_include)
-#if __has_include(<drm/drm.h>) && __has_include(<drm/amdgpu_drm.h>)
-#define CTIL_HAVE_AMDGPU_DRM 1
-#endif
-#endif
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
+static void gpu_note_open_attempt(void)
+{
+	gpu_cfg_lock();
+	g_gpu_open_attempts++;
+	gpu_cfg_unlock();
+}
+
+static uint32_t gpu_dev_snapshot(struct gpu_pci_id *out)
+{
+	uint32_t n;
+	gpu_cfg_lock();
+	gpu_dev_ensure_locked();
+	n = g_gpu_dev_n;
+	if (out && n > 0)
+		memcpy(out, g_gpu_dev_allow, n * sizeof out[0]);
+	gpu_cfg_unlock();
+	return n;
+}
 #endif
 
-#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
-    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H) || defined(_WIN32))
 static int gpu_dev_allowed(uint32_t vendor, uint32_t device)
 {
 	uint32_t i;
-	gpu_dev_ensure();
-	if (g_gpu_dev_n == 0)
-		return 1;
-	for (i = 0; i < g_gpu_dev_n; i++)
-		if (g_gpu_dev_allow[i].vendor == vendor && g_gpu_dev_allow[i].device == device)
-			return 1;
-	return 0;
+	int ok = 0;
+	gpu_cfg_lock();
+	gpu_dev_ensure_locked();
+	if (g_gpu_dev_n == 0) {
+		ok = 1;
+	} else {
+		for (i = 0; i < g_gpu_dev_n; i++) {
+			if (g_gpu_dev_allow[i].vendor == vendor && g_gpu_dev_allow[i].device == device) {
+				ok = 1;
+				break;
+			}
+		}
+	}
+	gpu_cfg_unlock();
+	return ok;
 }
 #endif
 
@@ -976,13 +1157,21 @@ static int gpu_dev_allowed(uint32_t vendor, uint32_t device)
 static int gpu_dev_vendor_allowed(uint32_t vendor)
 {
 	uint32_t i;
-	gpu_dev_ensure();
-	if (g_gpu_dev_n == 0)
-		return 1;
-	for (i = 0; i < g_gpu_dev_n; i++)
-		if (g_gpu_dev_allow[i].vendor == vendor)
-			return 1;
-	return 0;
+	int ok = 0;
+	gpu_cfg_lock();
+	gpu_dev_ensure_locked();
+	if (g_gpu_dev_n == 0) {
+		ok = 1;
+	} else {
+		for (i = 0; i < g_gpu_dev_n; i++) {
+			if (g_gpu_dev_allow[i].vendor == vendor) {
+				ok = 1;
+				break;
+			}
+		}
+	}
+	gpu_cfg_unlock();
+	return ok;
 }
 #endif
 
@@ -990,13 +1179,23 @@ static int gpu_dev_vendor_allowed(uint32_t vendor)
     (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
 static void gpu_dev_log_no_match(const struct gpu_pci_id *seen, uint32_t n_seen)
 {
-	uint32_t i;
-	if (g_gpu_dev_logged_miss || g_gpu_dev_n == 0)
+	struct gpu_pci_id req[CTIL_GPU_DEV_MAX];
+	uint32_t n_req = 0, i;
+	int should_log = 0;
+	gpu_cfg_lock();
+	gpu_dev_ensure_locked();
+	if (!g_gpu_dev_logged_miss && g_gpu_dev_n > 0) {
+		g_gpu_dev_logged_miss = 1;
+		n_req = g_gpu_dev_n;
+		memcpy(req, g_gpu_dev_allow, n_req * sizeof req[0]);
+		should_log = 1;
+	}
+	gpu_cfg_unlock();
+	if (!should_log)
 		return;
-	g_gpu_dev_logged_miss = 1;
 	fprintf(stderr, "ctil: --gpu-devices ");
-	for (i = 0; i < g_gpu_dev_n; i++)
-		fprintf(stderr, "%s%04x:%04x", i ? "," : "", g_gpu_dev_allow[i].vendor, g_gpu_dev_allow[i].device);
+	for (i = 0; i < n_req; i++)
+		fprintf(stderr, "%s%04x:%04x", i ? "," : "", req[i].vendor, req[i].device);
 	fprintf(stderr, " matched 0 host GPUs (seen PCI GPUs: ");
 	if (n_seen == 0) {
 		fprintf(stderr, "none");
@@ -1078,7 +1277,7 @@ static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t 
 	if (!d)
 		return 0;
 	while ((de = readdir(d)) != NULL) {
-		char fpath[512];
+		char fpath[544];
 		uint32_t cls = 0, ven = 0, dev = 0, i;
 		int dup = 0;
 		if (de->d_name[0] == '.')
@@ -1111,12 +1310,35 @@ static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t 
 	return 1;
 }
 #elif defined(__FreeBSD__) && !defined(__xspe_cc__)
+static int g_fbsd_pci_cached = 0;
+static struct gpu_pci_id g_fbsd_pci_seen[CTIL_GPU_DEV_MAX];
+static uint32_t g_fbsd_pci_n = 0;
+
 static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t *n_out)
 {
-	FILE *f = popen("PATH=\"$PATH:/usr/sbin\" pciconf -l 2>/dev/null", "r");
+	FILE *f;
 	char line[512];
-	uint32_t n = 0;
+	uint32_t n = 0, copy_n;
 	int st;
+	gpu_cfg_lock();
+	if (g_fbsd_pci_cached) {
+		copy_n = g_fbsd_pci_n < max_out ? g_fbsd_pci_n : max_out;
+		if (copy_n > 0)
+			memcpy(out, g_fbsd_pci_seen, copy_n * sizeof out[0]);
+		*n_out = copy_n;
+		gpu_cfg_unlock();
+		return 1;
+	}
+	gpu_cfg_unlock();
+#if !defined(CTIL_NO_POOL)
+	/* popen() forks, which triggers pthread_atfork(gpu_before_fork) -> gpu_lock().
+	 * Never invoke popen() while g_gpu_mu is already held on this thread. */
+	if (g_gpu_lock_depth > 0) {
+		*n_out = 0;
+		return 0;
+	}
+#endif
+	f = popen("PATH=\"$PATH:/usr/sbin\" pciconf -l 2>/dev/null", "r");
 	if (!f)
 		return 0;
 	while (fgets(line, sizeof line, f)) {
@@ -1139,6 +1361,15 @@ static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t 
 	st = pclose(f);
 	if (st != 0 && n == 0)
 		return 0;
+	gpu_cfg_lock();
+	if (!g_fbsd_pci_cached) {
+		uint32_t cn = n < CTIL_GPU_DEV_MAX ? n : CTIL_GPU_DEV_MAX;
+		if (cn > 0)
+			memcpy(g_fbsd_pci_seen, out, cn * sizeof g_fbsd_pci_seen[0]);
+		g_fbsd_pci_n = cn;
+		g_fbsd_pci_cached = 1;
+	}
+	gpu_cfg_unlock();
 	*n_out = n;
 	return 1;
 }
@@ -1157,17 +1388,25 @@ static int gpu_pci_scan_gpus(struct gpu_pci_id *out, uint32_t max_out, uint32_t 
  * Returns 0 and logs requested vs seen PCI IDs when the allowlist matches 0 host GPUs. */
 static int gpu_dev_match_host_vendors(uint32_t *matched_vendors, uint32_t *n_vendors_out)
 {
+	struct gpu_pci_id allow[CTIL_GPU_DEV_MAX];
 	struct gpu_pci_id seen[CTIL_GPU_DEV_MAX];
-	uint32_t n_seen = 0, nv = 0, i, j;
-	gpu_dev_ensure();
+	uint32_t n_allow, n_seen = 0, nv = 0, i, j;
+	n_allow = gpu_dev_snapshot(allow);
 	if (n_vendors_out)
 		*n_vendors_out = 0;
-	if (g_gpu_dev_n == 0)
+	if (n_allow == 0)
 		return 1;
 	if (gpu_pci_scan_gpus(seen, CTIL_GPU_DEV_MAX, &n_seen)) {
 		uint32_t matched = 0;
 		for (i = 0; i < n_seen; i++) {
-			if (!gpu_dev_allowed(seen[i].vendor, seen[i].device))
+			int ok = 0;
+			for (j = 0; j < n_allow; j++) {
+				if (allow[j].vendor == seen[i].vendor && allow[j].device == seen[i].device) {
+					ok = 1;
+					break;
+				}
+			}
+			if (!ok)
 				continue;
 			matched++;
 			if (matched_vendors) {
@@ -1191,15 +1430,15 @@ static int gpu_dev_match_host_vendors(uint32_t *matched_vendors, uint32_t *n_ven
 	}
 	/* PCI scan unavailable on this platform: derive allowed vendors from the allowlist itself. */
 	if (matched_vendors) {
-		for (i = 0; i < g_gpu_dev_n; i++) {
+		for (i = 0; i < n_allow; i++) {
 			int dup = 0;
 			for (j = 0; j < nv; j++)
-				if (matched_vendors[j] == g_gpu_dev_allow[i].vendor) {
+				if (matched_vendors[j] == allow[i].vendor) {
 					dup = 1;
 					break;
 				}
 			if (!dup && nv < CTIL_GPU_DEV_MAX)
-				matched_vendors[nv++] = g_gpu_dev_allow[i].vendor;
+				matched_vendors[nv++] = allow[i].vendor;
 		}
 	}
 	if (n_vendors_out)
@@ -1422,7 +1661,7 @@ static void amd_bo_free(struct amd_slot_dev *ad, struct amd_bo *bo)
 static void amd_slot_dev_destroy(struct amd_slot_dev *ad)
 {
 	uint32_t i;
-	if (!ad || !ad->ready || g_vk_stuck)
+	if (!ad || !ad->ready || gpu_atomic_load_i(&g_vk_stuck))
 		return;
 	for (i = 0; i < ad->nkcache; i++)
 		free(ad->kcache[i].words);
@@ -1666,13 +1905,12 @@ static int amd_open_render_node(int node, struct drm_amdgpu_info_device *di_out,
 
 	if (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9))
 		return -1;
-	gpu_dev_ensure();
-	if (g_gpu_dev_n > 0) {
+	if (gpu_dev_snapshot(NULL) > 0) {
 		uint32_t ven = 0, dev = 0;
 		if (!gpu_render_node_pci_id(node, &ven, &dev) || ven != UINT32_C(0x1002) || !gpu_dev_allowed(ven, dev))
 			return -1;
 	}
-	g_gpu_open_attempts++;
+	gpu_note_open_attempt();
 	snprintf(path, sizeof path, "/dev/dri/renderD%d", node);
 	fd = open(path, O_RDWR | O_CLOEXEC);
 	if (fd < 0)
@@ -1894,12 +2132,23 @@ static uint32_t ctil_discover_amdgpu(struct ctil_gpu_slot *out, uint32_t base_in
 {
 	uint32_t count = 0;
 	int node;
-	if (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9))
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	struct gpu_crash_guard cg;
+#endif
+	if (gpu_atomic_load_i(&g_vk_stuck) || (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9)))
 		return 0;
 	if (!gpu_dev_match_host_vendors(NULL, NULL))
 		return 0;
 	if (!gpu_dev_vendor_allowed(UINT32_C(0x1002)))
 		return 0;
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	gpu_crash_enter(&cg);
+	if (sigsetjmp(cg.jmp, 1) != 0) {
+		gpu_crash_recover(&cg, "amdgpu_discover", (int)cg.sig);
+		return 0;
+	}
+	cg.armed = 1;
+#endif
 	for (node = 128; node < 136 && count < max_slots && base_index + count < CTIL_GPU_SLOTS_MAX; node++) {
 		struct drm_amdgpu_info_device di;
 		struct drm_amdgpu_info_hw_ip hip;
@@ -1939,6 +2188,9 @@ static uint32_t ctil_discover_amdgpu(struct ctil_gpu_slot *out, uint32_t base_in
 		g_amd_slot_node[sl->index] = node;
 		count++;
 	}
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	gpu_crash_leave(&cg);
+#endif
 	return count;
 }
 
@@ -1989,6 +2241,19 @@ static int amd_run_probe_once(struct amd_slot_dev *ad, uint64_t shader_va, uint6
 static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *out, uint32_t max_slots)
 {
 	uint32_t s, count = 0;
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	struct gpu_crash_guard cg;
+#endif
+	if (gpu_atomic_load_i(&g_vk_stuck))
+		return 0;
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	gpu_crash_enter(&cg);
+	if (sigsetjmp(cg.jmp, 1) != 0) {
+		gpu_crash_recover(&cg, "amdgpu_probe", (int)cg.sig);
+		return 0;
+	}
+	cg.armed = 1;
+#endif
 	for (s = 0; s < CTIL_GPU_SLOTS_MAX && count < max_slots; s++) {
 		struct amd_slot_dev *ad;
 		struct ctil_gpu_probe *pr;
@@ -2205,6 +2470,9 @@ static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *ou
 		pr->launch_runs = PROBE_LAUNCH_RUNS;
 		count++;
 	}
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	gpu_crash_leave(&cg);
+#endif
 	return count;
 }
 
@@ -4034,12 +4302,12 @@ struct vk_session {
  * open/submit/tear down GPU contexts simultaneously or get killed mid-batch.
  * Serialize GPU sessions across concurrent ctil planners and defer SIGINT/SIGTERM
  * until the active batch and Vulkan device teardown complete cleanly. */
-static int g_fbsd_gpu_lock_fd = -1;
-static int g_fbsd_gpu_lock_depth = 0;
+static CTIL_GPU_TLS int g_fbsd_gpu_lock_fd = -1;
+static CTIL_GPU_TLS int g_fbsd_gpu_lock_depth = 0;
 static volatile sig_atomic_t g_fbsd_gpu_sig = 0;
 static struct sigaction g_fbsd_old_int;
 static struct sigaction g_fbsd_old_term;
-static int g_fbsd_sig_installed = 0;
+static unsigned g_fbsd_sig_refcnt = 0;
 
 static void fbsd_gpu_sig_handler(int sig)
 {
@@ -4068,11 +4336,13 @@ static int fbsd_gpu_lock_acquire(void)
 	sa.sa_handler = fbsd_gpu_sig_handler;
 	sigemptyset(&sa.sa_mask);
 	sa.sa_flags = 0;
-	if (!g_fbsd_sig_installed) {
+	gpu_cfg_lock();
+	if (g_fbsd_sig_refcnt == 0) {
 		sigaction(SIGINT, &sa, &g_fbsd_old_int);
 		sigaction(SIGTERM, &sa, &g_fbsd_old_term);
-		g_fbsd_sig_installed = 1;
 	}
+	g_fbsd_sig_refcnt++;
+	gpu_cfg_unlock();
 	g_fbsd_gpu_lock_fd = fd;
 	g_fbsd_gpu_lock_depth = 1;
 	return 1;
@@ -4090,11 +4360,12 @@ static void fbsd_gpu_lock_release(void)
 		close(g_fbsd_gpu_lock_fd);
 		g_fbsd_gpu_lock_fd = -1;
 	}
-	if (g_fbsd_sig_installed) {
+	gpu_cfg_lock();
+	if (g_fbsd_sig_refcnt > 0 && --g_fbsd_sig_refcnt == 0) {
 		sigaction(SIGINT, &g_fbsd_old_int, NULL);
 		sigaction(SIGTERM, &g_fbsd_old_term, NULL);
-		g_fbsd_sig_installed = 0;
 	}
+	gpu_cfg_unlock();
 }
 
 static void fbsd_gpu_raise_if_signaled(void)
@@ -4112,7 +4383,7 @@ static VkResult vk_wait(PFN_vkWaitForFences wait, VkDevice dev, const VkFence *f
 {
 	VkResult r = wait(dev, 1, fence, VK_TRUE, g_gpu_wait_ns);
 	if (r == VK_TIMEOUT) {
-		g_vk_stuck = 1;
+		gpu_atomic_store_i(&g_vk_stuck, 1);
 		fprintf(stderr, "ctil: a GPU did not answer within %.1f s: its work is done on the CPU, and this run asks no "
 		        "Vulkan device again\n", (double)g_gpu_wait_ns / 1e9);
 	}
@@ -4124,7 +4395,7 @@ static void vk_session_close(struct vk_session *s)
 #ifdef __FreeBSD__
 	int locked = s->fbsd_locked;
 #endif
-	if (!g_vk_stuck) {
+	if (!gpu_atomic_load_i(&g_vk_stuck)) {
 		if (s->destroy && s->inst)
 			s->destroy(s->inst, NULL);
 		vk_dlclose(s->lib);
@@ -4136,7 +4407,7 @@ static void vk_session_close(struct vk_session *s)
 #endif
 }
 
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
+#ifdef CTIL_HAVE_VK_ICD_FILTER
 static int gpu_str_icontains(const char *hay, const char *needle)
 {
 	size_t nlen = strlen(needle), i;
@@ -4191,11 +4462,65 @@ static uint32_t vk_icd_vendor_guess(const char *name, const char *fullpath)
 	return 0u;
 }
 
-/* Restrict VK_DRIVER_FILES (only when neither VK_DRIVER_FILES nor VK_ICD_FILENAMES is already set)
+static void vk_scan_icd_dir(const char *dirpath, const uint32_t *allowed_vendors, uint32_t n_vendors,
+                            char seen_names[][128], uint32_t *n_seen_names, char *joined, size_t joined_cap,
+                            size_t *pos)
+{
+	DIR *d;
+	struct dirent *de;
+	if (!dirpath || !dirpath[0])
+		return;
+	d = opendir(dirpath);
+	if (!d)
+		return;
+	while ((de = readdir(d)) != NULL) {
+		size_t nlen = strlen(de->d_name);
+		char full[1024];
+		uint32_t ven, k;
+		int dup = 0, match = 0;
+		size_t flen;
+		if (nlen < 6 || strcmp(de->d_name + nlen - 5, ".json") != 0)
+			continue;
+		for (k = 0; k < *n_seen_names; k++) {
+			if (!strcmp(seen_names[k], de->d_name)) {
+				dup = 1;
+				break;
+			}
+		}
+		if (dup)
+			continue;
+		snprintf(full, sizeof full, "%s/%s", dirpath, de->d_name);
+		ven = vk_icd_vendor_guess(de->d_name, full);
+		if (ven == 0u)
+			continue;
+		for (k = 0; k < n_vendors; k++) {
+			if (allowed_vendors[k] == ven) {
+				match = 1;
+				break;
+			}
+		}
+		if (!match)
+			continue;
+		if (*n_seen_names < 32)
+			snprintf(seen_names[(*n_seen_names)++], 128, "%s", de->d_name);
+		flen = strlen(full);
+		if (*pos + (*pos ? 1 : 0) + flen + 1 < joined_cap) {
+			if (*pos)
+				joined[(*pos)++] = ':';
+			memcpy(joined + *pos, full, flen + 1);
+			*pos += flen;
+		}
+	}
+	closedir(d);
+}
+
+/* Restrict VK_DRIVER_FILES (only when neither VK_DRIVER_FILES nor VK_ICD_FILENAMES is non-empty)
  * to ICD manifests matching ALLOWED_VENDORS so the Vulkan loader never loads/opens unlisted vendor drivers.
- * Returns 1 when Vulkan may proceed (pre-existing env preserved, or matching ICDs pinned),
+ * Caller MUST hold g_vk_env_mu. Saves whether VK_DRIVER_FILES was empty ("") so vk_env_restore restores it.
+ * Returns 1 when Vulkan may proceed (pre-existing non-empty env preserved, or matching ICDs pinned),
  * or 0 (fail-closed) when 0 ICD manifests match the allowed vendors. */
-static int vk_restrict_icd_files(const uint32_t *allowed_vendors, uint32_t n_vendors, int *set_env_out)
+static int vk_restrict_icd_files(const uint32_t *allowed_vendors, uint32_t n_vendors, int *set_env_out,
+                                 int *had_empty_out)
 {
 	const char *cur_drv = getenv("VK_DRIVER_FILES");
 	const char *cur_icd = getenv("VK_ICD_FILENAMES");
@@ -4204,65 +4529,54 @@ static int vk_restrict_icd_files(const uint32_t *allowed_vendors, uint32_t n_ven
 	uint32_t n_seen_names = 0, d_idx;
 	size_t pos = 0;
 	*set_env_out = 0;
+	*had_empty_out = 0;
 	if ((cur_drv && cur_drv[0]) || (cur_icd && cur_icd[0]))
 		return 1;
 	if (n_vendors == 0)
 		return 0;
 	joined[0] = '\0';
-	for (d_idx = 0; d_idx < 2; d_idx++) {
-		DIR *d;
-		struct dirent *de;
-		if (!g_gpu_icd_dirs[d_idx] || !g_gpu_icd_dirs[d_idx][0])
-			continue;
-		d = opendir(g_gpu_icd_dirs[d_idx]);
-		if (!d)
-			continue;
-		while ((de = readdir(d)) != NULL) {
-			size_t nlen = strlen(de->d_name);
-			char full[512];
-			uint32_t ven, k;
-			int dup = 0, match = 0;
-			if (nlen < 6 || strcmp(de->d_name + nlen - 5, ".json") != 0)
-				continue;
-			for (k = 0; k < n_seen_names; k++) {
-				if (!strcmp(seen_names[k], de->d_name)) {
-					dup = 1;
-					break;
+	for (d_idx = 0; d_idx < CTIL_GPU_ICD_DIRS_N; d_idx++) {
+		vk_scan_icd_dir(g_gpu_icd_dirs[d_idx], allowed_vendors, n_vendors, seen_names, &n_seen_names, joined,
+		                sizeof joined, &pos);
+		if (d_idx == 1 && g_gpu_icd_use_xdg) {
+			const char *xdg = getenv("XDG_DATA_DIRS");
+			if (xdg && xdg[0]) {
+				const char *p = xdg;
+				while (*p) {
+					size_t len = strcspn(p, ":");
+					if (len > 0 && len < 700) {
+						char xdir[768];
+						memcpy(xdir, p, len);
+						snprintf(xdir + len, sizeof(xdir) - len, "/vulkan/icd.d");
+						vk_scan_icd_dir(xdir, allowed_vendors, n_vendors, seen_names, &n_seen_names,
+						                joined, sizeof joined, &pos);
+					}
+					p += len;
+					if (*p == ':')
+						p++;
 				}
-			}
-			if (dup)
-				continue;
-			snprintf(full, sizeof full, "%s/%s", g_gpu_icd_dirs[d_idx], de->d_name);
-			ven = vk_icd_vendor_guess(de->d_name, full);
-			if (ven == 0u)
-				continue;
-			for (k = 0; k < n_vendors; k++) {
-				if (allowed_vendors[k] == ven) {
-					match = 1;
-					break;
-				}
-			}
-			if (!match)
-				continue;
-			if (n_seen_names < 32)
-				snprintf(seen_names[n_seen_names++], sizeof seen_names[0], "%s", de->d_name);
-			if (pos + (pos ? 1 : 0) + strlen(full) + 1 < sizeof joined) {
-				if (pos)
-					joined[pos++] = ':';
-				memcpy(joined + pos, full, strlen(full) + 1);
-				pos += strlen(full);
 			}
 		}
-		closedir(d);
 	}
 	if (!joined[0]) {
 		fprintf(stderr, "ctil: --gpu-devices matched 0 Vulkan ICD manifests for allowed vendor(s); skipping Vulkan open\n");
 		return 0;
 	}
-	if (setenv("VK_DRIVER_FILES", joined, 0) != 0)
+	*had_empty_out = (cur_drv != NULL);
+	if (setenv("VK_DRIVER_FILES", joined, 1) != 0)
 		return 0;
 	*set_env_out = 1;
 	return 1;
+}
+
+static void vk_env_restore(int env_set, int had_empty)
+{
+	if (!env_set)
+		return;
+	if (had_empty)
+		(void)setenv("VK_DRIVER_FILES", "", 1);
+	else
+		(void)unsetenv("VK_DRIVER_FILES");
 }
 #endif
 
@@ -4273,28 +4587,36 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 	VkInstanceCreateInfo ici;
 	uint32_t allowed_vendors[CTIL_GPU_DEV_MAX];
 	uint32_t n_allowed_vendors = 0;
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
+	uint32_t dev_n = 0;
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+	volatile int vk_env_locked = 0;
 	volatile int vk_env_set = 0;
+	volatile int vk_env_had_empty = 0;
 #endif
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	struct gpu_crash_guard cg;
 #ifdef __FreeBSD__
 	int saved_fbsd_depth = g_fbsd_gpu_lock_depth;
 #endif
-	int cg_sig;
 #endif
 
 	memset(s, 0, sizeof *s);
-	if (!gpu_be_on(GPU_BE_VK) || g_vk_stuck)
+	if (!gpu_be_on(GPU_BE_VK) || gpu_atomic_load_i(&g_vk_stuck))
 		return 0;
 	if (!gpu_dev_match_host_vendors(allowed_vendors, &n_allowed_vendors))
 		return 0;
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
-	if (g_gpu_dev_n > 0) {
-		int env_set_tmp = 0;
-		if (!vk_restrict_icd_files(allowed_vendors, n_allowed_vendors, &env_set_tmp))
+	dev_n = gpu_dev_snapshot(NULL);
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+	if (dev_n > 0) {
+		int env_set_tmp = 0, env_empty_tmp = 0;
+		vk_env_lock();
+		vk_env_locked = 1;
+		if (!vk_restrict_icd_files(allowed_vendors, n_allowed_vendors, &env_set_tmp, &env_empty_tmp)) {
+			vk_env_unlock();
 			return 0;
+		}
 		vk_env_set = env_set_tmp;
+		vk_env_had_empty = env_empty_tmp;
 	}
 #else
 	(void)allowed_vendors;
@@ -4302,20 +4624,24 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 #endif
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	gpu_crash_enter(&cg);
-	cg_sig = sigsetjmp(cg.jmp, 1);
-	if (cg_sig != 0) {
-		gpu_crash_recover(&cg, "vk_session_open", cg_sig);
+	if (sigsetjmp(cg.jmp, 1) != 0) {
+		gpu_crash_recover(&cg, "vk_session_open", (int)cg.sig);
 #ifdef __FreeBSD__
 		while (g_fbsd_gpu_lock_depth > saved_fbsd_depth)
 			fbsd_gpu_lock_release();
 #endif
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
-		if (vk_env_set)
-			unsetenv("VK_DRIVER_FILES");
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+		/* Skip vk_env_restore after siglongjmp to avoid setenv/unsetenv heap/env locks
+		 * against crashed driver state; Vulkan is permanently disabled for this run anyway. */
+		if (vk_env_locked) {
+			vk_env_unlock();
+			vk_env_locked = 0;
+		}
 #endif
 		memset(s, 0, sizeof *s);
 		return 0;
 	}
+	cg.armed = 1;
 #endif
 #ifdef __FreeBSD__
 	s->fbsd_locked = fbsd_gpu_lock_acquire();
@@ -4337,7 +4663,7 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 	if (!p_create)
 		goto fail;
 
-	g_gpu_open_attempts++;
+	gpu_note_open_attempt();
 	memset(&app, 0, sizeof app);
 	app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 	app.pApplicationName = app_name;
@@ -4361,7 +4687,7 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 	if (!s->destroy || !s->enum_pds || !s->props || !s->feats || !s->queues || !s->mem)
 		goto fail;
 
-	if (g_gpu_dev_n > 0) {
+	if (dev_n > 0) {
 		VkPhysicalDevice all_pds[CTIL_GPU_SLOTS_MAX];
 		struct gpu_pci_id vk_seen[CTIL_GPU_SLOTS_MAX];
 		uint32_t raw_n = 0, kept = 0, n_vk_seen = 0, i;
@@ -4401,20 +4727,26 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	gpu_crash_leave(&cg);
 #endif
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
-	if (vk_env_set)
-		unsetenv("VK_DRIVER_FILES");
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+	if (vk_env_locked) {
+		vk_env_restore(vk_env_set, vk_env_had_empty);
+		vk_env_unlock();
+		vk_env_locked = 0;
+	}
 #endif
 	return 1;
 fail:
+	vk_session_close(s);
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	gpu_crash_leave(&cg);
 #endif
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__)
-	if (vk_env_set)
-		unsetenv("VK_DRIVER_FILES");
+#ifdef CTIL_HAVE_VK_ICD_FILTER
+	if (vk_env_locked) {
+		vk_env_restore(vk_env_set, vk_env_had_empty);
+		vk_env_unlock();
+		vk_env_locked = 0;
+	}
 #endif
-	vk_session_close(s);
 	return 0;
 }
 
@@ -4472,7 +4804,6 @@ static uint32_t ctil_discover_vk(struct ctil_gpu_slot *out, uint32_t max_slots)
 #ifdef __FreeBSD__
 	int saved_fbsd_depth = g_fbsd_gpu_lock_depth;
 #endif
-	int cg_sig;
 #endif
 
 	if (!vk_session_open(&vs, "xspe-ctil", max_slots))
@@ -4480,15 +4811,15 @@ static uint32_t ctil_discover_vk(struct ctil_gpu_slot *out, uint32_t max_slots)
 
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	gpu_crash_enter(&cg);
-	cg_sig = sigsetjmp(cg.jmp, 1);
-	if (cg_sig != 0) {
-		gpu_crash_recover(&cg, "vk_discover", cg_sig);
+	if (sigsetjmp(cg.jmp, 1) != 0) {
+		gpu_crash_recover(&cg, "vk_discover", (int)cg.sig);
 #ifdef __FreeBSD__
 		while (g_fbsd_gpu_lock_depth > saved_fbsd_depth)
 			fbsd_gpu_lock_release();
 #endif
 		return 0;
 	}
+	cg.armed = 1;
 #endif
 	memset(ids, 0, sizeof ids);
 	memset(out, 0, vs.ndevs * sizeof out[0]);
@@ -5446,7 +5777,7 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 	}
 
 cleanup:
-	if (g_vk_stuck)
+	if (gpu_atomic_load_i(&g_vk_stuck))
 		return;
 	if (d_idle && dev != VK_NULL_HANDLE)
 		d_idle(dev);
@@ -5492,7 +5823,6 @@ static uint32_t ctil_probe_vk(uint32_t slot_index, struct ctil_gpu_probe *out, u
 #ifdef __FreeBSD__
 	int saved_fbsd_depth = g_fbsd_gpu_lock_depth;
 #endif
-	int cg_sig;
 #endif
 
 	if (!vk_session_open(&vs, "xspe-ctil-probe", CTIL_GPU_SLOTS_MAX))
@@ -5500,15 +5830,15 @@ static uint32_t ctil_probe_vk(uint32_t slot_index, struct ctil_gpu_probe *out, u
 
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	gpu_crash_enter(&cg);
-	cg_sig = sigsetjmp(cg.jmp, 1);
-	if (cg_sig != 0) {
-		gpu_crash_recover(&cg, "vk_probe", cg_sig);
+	if (sigsetjmp(cg.jmp, 1) != 0) {
+		gpu_crash_recover(&cg, "vk_probe", (int)cg.sig);
 #ifdef __FreeBSD__
 		while (g_fbsd_gpu_lock_depth > saved_fbsd_depth)
 			fbsd_gpu_lock_release();
 #endif
 		return 0;
 	}
+	cg.armed = 1;
 #endif
 	proc_lk = gpu_proc_lock_acquire();
 	if (slot_index != UINT32_MAX) {
@@ -5533,11 +5863,10 @@ static uint32_t ctil_probe_vk(uint32_t slot_index, struct ctil_gpu_probe *out, u
 		}
 	}
 	gpu_proc_lock_release(proc_lk);
+	vk_session_close(&vs);
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	gpu_crash_leave(&cg);
 #endif
-
-	vk_session_close(&vs);
 	return count;
 }
 
@@ -5673,7 +6002,7 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 	uint32_t i;
 	if (!sd)
 		return;
-	if (g_vk_stuck || sd->dev == VK_NULL_HANDLE) {
+	if (gpu_atomic_load_i(&g_vk_stuck) || sd->dev == VK_NULL_HANDLE) {
 		memset(sd, 0, sizeof *sd);
 		return;
 	}
@@ -5732,7 +6061,7 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 static void vk_devs_close_locked(void)
 {
 	uint32_t i;
-	if (!g_vk.vs_open || g_vk_stuck) {
+	if (!g_vk.vs_open || gpu_atomic_load_i(&g_vk_stuck)) {
 		for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
 			memset(&g_vk.devs[i], 0, sizeof g_vk.devs[i]);
 			ro_arena_reset_locked(i, 0);
@@ -5818,7 +6147,7 @@ static struct vk_slot_dev *vk_get_slot_dev_locked(uint32_t slot_index)
 	PFN_vkCreateDevice p_cdev;
 	PFN_vkGetDeviceProcAddr p_gdpa;
 
-	if (slot_index >= CTIL_GPU_SLOTS_MAX || g_vk_stuck)
+	if (slot_index >= CTIL_GPU_SLOTS_MAX || gpu_atomic_load_i(&g_vk_stuck))
 		return NULL;
 	sd = &g_vk.devs[slot_index];
 	if (sd->ready)
@@ -6499,7 +6828,7 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 	ok = 1;
 
 out:
-	if (g_vk_stuck) {
+	if (gpu_atomic_load_i(&g_vk_stuck)) {
 		for (k = 0; k < g_vk.nprobes; k++) /* no price takes them again */
 			for (g0 = 0; g0 < g_vk.nslots; g0++)
 				if (g_vk.slots[g0].index == g_vk.probes[k].index &&
@@ -6560,8 +6889,13 @@ static int gpudisp_get_cached_slot(const struct ctil_gpu_kernel_desc *kd, uint32
 	const struct ctil_gpu_slot *best_sl = NULL;
 	uint64_t best_fs = UINT64_MAX;
 
-	if (g_vk_stuck)
+	if (gpu_atomic_load_i(&g_vk_stuck))
 		return 0;
+#ifdef __FreeBSD__
+	/* Warm cached PCI scan before acquiring g_gpu_mu so popen() never runs under g_gpu_mu
+	 * once pthread_atfork(gpu_before_fork) is installed. */
+	(void)gpu_dev_match_host_vendors(NULL, NULL);
+#endif
 	gpu_lock();
 	(void)gpudisp_ensure_probed_locked(1, NULL, NULL, NULL, NULL, cpu_out);
 
@@ -6610,13 +6944,44 @@ static int gpudisp_get_cached_slot(const struct ctil_gpu_kernel_desc *kd, uint32
 
 int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
 {
-	if (!desc || !desc->code || desc->code_bytes < 4u || (desc->code_bytes & 3u) != 0)
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	struct gpu_crash_guard cg;
+#ifdef __FreeBSD__
+	int saved_fbsd_depth = g_fbsd_gpu_lock_depth;
+#endif
+	int rc;
+#endif
+	if (!desc || !desc->code || desc->code_bytes < 4u || (desc->code_bytes & 3u) != 0 ||
+	    gpu_atomic_load_i(&g_vk_stuck))
 		return 0;
+#ifdef __FreeBSD__
+	(void)gpu_dev_match_host_vendors(NULL, NULL);
+#endif
+#ifdef CTIL_HAVE_GPU_CRASH_GUARD
+	gpu_crash_enter(&cg);
+	if (sigsetjmp(cg.jmp, 1) != 0) {
+		gpu_crash_recover(&cg, "vk_dispatch", (int)cg.sig);
+#ifdef __FreeBSD__
+		while (g_fbsd_gpu_lock_depth > saved_fbsd_depth)
+			fbsd_gpu_lock_release();
+#endif
+		return 0;
+	}
+	cg.armed = 1;
+	rc = gpudisp_exec_cached(desc->slot_index, (const uint32_t *)desc->code,
+	                         desc->code_bytes / (uint32_t)sizeof(uint32_t), 0,
+	                         desc->u0_words, desc->u0_word_count,
+	                         desc->buf_words, desc->buf_word_count, 0u, 0u, NULL, 0u,
+	                         desc->groups_x, desc->groups_y, desc->groups_z, 0u, UINT64_MAX);
+	gpu_crash_leave(&cg);
+	return rc;
+#else
 	return gpudisp_exec_cached(desc->slot_index, (const uint32_t *)desc->code,
 	                           desc->code_bytes / (uint32_t)sizeof(uint32_t), 0,
 	                           desc->u0_words, desc->u0_word_count,
 	                           desc->buf_words, desc->buf_word_count, 0u, 0u, NULL, 0u,
 	                           desc->groups_x, desc->groups_y, desc->groups_z, 0u, UINT64_MAX);
+#endif
 }
 
 #else
@@ -7867,11 +8232,9 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 #if defined(__FreeBSD__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
 			int saved_fbsd_depth = g_fbsd_gpu_lock_depth;
 #endif
-			int cg_sig;
 			gpu_crash_enter(&cg);
-			cg_sig = sigsetjmp(cg.jmp, 1);
-			if (cg_sig != 0) {
-				gpu_crash_recover(&cg, bname, cg_sig);
+			if (sigsetjmp(cg.jmp, 1) != 0) {
+				gpu_crash_recover(&cg, bname, (int)cg.sig);
 #if defined(__FreeBSD__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
 				while (g_fbsd_gpu_lock_depth > saved_fbsd_depth)
 					fbsd_gpu_lock_release();
@@ -7879,6 +8242,7 @@ void ctil_gpu_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n,
 				ok = 0;
 				crashed = 1;
 			} else {
+				cg.armed = 1;
 				if (ops->upload && !ops->upload(&handle, &req))
 					ok = 0;
 				if (ok && ops->launch && !ops->launch(handle, &req))

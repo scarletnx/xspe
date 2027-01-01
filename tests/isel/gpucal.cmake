@@ -57,7 +57,7 @@ endif()
 xspe_cc_build(${exe}
     FLAGS -std=gnu99 -ffp-contract=off -O2 -Wall -Wextra -Werror -Wno-unused-parameter
           -Wno-unused-variable -Wno-unused-label -Wno-unused-function -Wno-unused-but-set-variable
-          -DCTIL_HAVE_VULKAN_H=1 "-DCTIL_GPU_BACKENDS=\"${GPU_BACKENDS}\""
+          -DCTIL_HAVE_VULKAN_H=1 "-DCTIL_GPU_BACKENDS=\"${GPU_BACKENDS}\"" "-DCTIL_GPU_DEVICES=\"${GPU_DEVICES}\""
           -I${WORK} -I${VKINC} -I${CTILC} -I${RT} -I${PLATRES} -I${VKRES}
     SOURCES ${RUNNER} ${CTILC}/gpudisp.c
     LINK ${link_libs})

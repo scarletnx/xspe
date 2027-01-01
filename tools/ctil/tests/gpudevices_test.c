@@ -199,19 +199,31 @@ static void test_parser(void)
 	size_t i;
 
 	check("parse", "empty valid", (unsigned)ctil_gpu_devices("", bad, sizeof bad), 1);
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
 	check("parse", "empty sets n=0", (unsigned)g_gpu_dev_n, 0);
+#endif
 	check("parse", "single valid", (unsigned)ctil_gpu_devices("8086:9bc8", bad, sizeof bad), 1);
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
 	check("parse", "single n=1", (unsigned)g_gpu_dev_n, 1);
+#endif
 	check("parse", "multi uppercase valid", (unsigned)ctil_gpu_devices("8086:9BC8,1002:73df", bad, sizeof bad), 1);
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
 	check("parse", "multi n=2", (unsigned)g_gpu_dev_n, 2);
+#endif
 	check("parse", "dedup valid", (unsigned)ctil_gpu_devices("8086:9bc8,8086:9BC8", bad, sizeof bad), 1);
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
 	check("parse", "dedup n=1", (unsigned)g_gpu_dev_n, 1);
+#endif
 
 	for (i = 0; i < sizeof(bad_cases) / sizeof(bad_cases[0]); i++) {
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
 		uint32_t prev_n = g_gpu_dev_n;
+#endif
 		bad[0] = '\0';
 		check(bad_cases[i], "rejected", (unsigned)ctil_gpu_devices(bad_cases[i], bad, sizeof bad), 0);
+#ifdef CTIL_HAVE_GPU_DEV_FILTER
 		check(bad_cases[i], "previous list kept", (unsigned)g_gpu_dev_n, (unsigned)prev_n);
+#endif
 	}
 }
 
@@ -284,11 +296,16 @@ static void test_mock_sysfs_and_icd(void)
 	write_text(p, "{\"ICD\":{\"library_path\":\"/usr/lib/libvulkan_lvp.so\"}}\n");
 
 	snprintf(p, sizeof p, "%s/sys", root);
+#if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
 	g_gpu_sysfs_root = p;
-#if defined(__unix__) && !defined(__APPLE__) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H) && \
-    !defined(CTIL_NO_GPU)
+#endif
+#ifdef CTIL_HAVE_VK_ICD_FILTER
 	g_gpu_icd_dirs[0] = icd_dir;
 	g_gpu_icd_dirs[1] = "";
+	g_gpu_icd_dirs[2] = "";
+	g_gpu_icd_dirs[3] = "";
+	g_gpu_icd_use_xdg = 0;
 #endif
 	unsetenv("VK_DRIVER_FILES");
 	unsetenv("VK_ICD_FILENAMES");
@@ -303,10 +320,13 @@ static void test_mock_sysfs_and_icd(void)
 	check("zero-match", "drm_opens == 0", drm_opens, 0);
 	check("zero-match", "vk_libs == 0", vk_libs, 0);
 	check("zero-match", "open_attempts == 0", (unsigned)ctil_gpu_open_attempts(), 0);
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
 	check("zero-match", "diag names requested 0000:0000", strstr(errbuf, "0000:0000") != NULL, 1);
 	check("zero-match", "diag names seen 8086:9bc8", strstr(errbuf, "8086:9bc8") != NULL, 1);
 	check("zero-match", "diag names seen 1002:73df", strstr(errbuf, "1002:73df") != NULL, 1);
 	check("zero-match", "diag ignores non-GPU 8086:0685", strstr(errbuf, "8086:0685") == NULL, 1);
+#endif
 
 	/* Case 2: 8086:9bc8 only -> amdgpu opens 0 render nodes (neither renderD128 nor renderD129);
 	 * VK_DRIVER_FILES has intel only */
@@ -318,7 +338,7 @@ static void test_mock_sysfs_and_icd(void)
 	check("intel-only", "amdgpu drm_opens == 0", drm_opens, 0);
 	check("intel-only", "amdgpu drm_ioctls == 0", drm_ioctls, 0);
 	check("intel-only", "open_attempts == 0", (unsigned)ctil_gpu_open_attempts(), 0);
-#ifdef CTIL_HAVE_VULKAN_H
+#ifdef CTIL_HAVE_VK_ICD_FILTER
 	check("intel-only", "vk_libs > 0", vk_libs > 0, 1);
 	check("intel-only", "VK_DRIVER_FILES contains intel_icd", strstr(captured_vk_driver_files, "intel_icd") != NULL, 1);
 	check("intel-only", "VK_DRIVER_FILES excludes radeon_icd", strstr(captured_vk_driver_files, "radeon_icd") == NULL, 1);
@@ -326,13 +346,51 @@ static void test_mock_sysfs_and_icd(void)
 	check("intel-only", "VK_DRIVER_FILES excludes lvp_icd", strstr(captured_vk_driver_files, "lvp_icd") == NULL, 1);
 	check("intel-only", "VK_DRIVER_FILES restored unset", getenv("VK_DRIVER_FILES") == NULL, 1);
 
-	/* Case 2b: caller's pre-existing VK_DRIVER_FILES is respected and not clobbered */
+	/* Case 2b: caller's pre-existing non-empty VK_DRIVER_FILES is respected and not clobbered */
 	setenv("VK_DRIVER_FILES", "/custom/explicit.json", 1);
 	captured_vk_driver_files[0] = '\0';
 	capture_discover_stderr(errbuf, sizeof errbuf, &n);
 	check("preset-icd", "VK_DRIVER_FILES preserved", !strcmp(captured_vk_driver_files, "/custom/explicit.json"), 1);
 	check("preset-icd", "VK_DRIVER_FILES still set", getenv("VK_DRIVER_FILES") != NULL, 1);
 	unsetenv("VK_DRIVER_FILES");
+
+	/* Case 2c: empty VK_DRIVER_FILES="" is treated as unset (overwritten with restricted ICDs) and restored to "" */
+	setenv("VK_DRIVER_FILES", "", 1);
+	captured_vk_driver_files[0] = '\0';
+	capture_discover_stderr(errbuf, sizeof errbuf, &n);
+	check("empty-env-icd", "VK_DRIVER_FILES overwritten with intel_icd",
+	      strstr(captured_vk_driver_files, "intel_icd") != NULL, 1);
+	check("empty-env-icd", "VK_DRIVER_FILES restored to empty string",
+	      getenv("VK_DRIVER_FILES") != NULL && getenv("VK_DRIVER_FILES")[0] == '\0', 1);
+	unsetenv("VK_DRIVER_FILES");
+
+	/* Case 2d: XDG_DATA_DIRS/vulkan/icd.d is discovered when standard dirs have no match */
+	{
+		char xdg_base[512], xdg_icd[560], xdg_file[640];
+		const char *orig_xdg = getenv("XDG_DATA_DIRS");
+		char saved_xdg[1024];
+		int had_xdg = orig_xdg != NULL;
+		if (had_xdg)
+			snprintf(saved_xdg, sizeof saved_xdg, "%s", orig_xdg);
+		snprintf(xdg_base, sizeof xdg_base, "%s/xdg_share", root);
+		snprintf(xdg_icd, sizeof xdg_icd, "%s/vulkan/icd.d", xdg_base);
+		mkdir_p(xdg_icd);
+		snprintf(xdg_file, sizeof xdg_file, "%s/intel_xdg.json", xdg_icd);
+		write_text(xdg_file, "{\"ICD\":{\"library_path\":\"/nix/store/libvulkan_intel.so\"}}\n");
+		g_gpu_icd_dirs[0] = "";
+		g_gpu_icd_use_xdg = 1;
+		setenv("XDG_DATA_DIRS", xdg_base, 1);
+		captured_vk_driver_files[0] = '\0';
+		capture_discover_stderr(errbuf, sizeof errbuf, &n);
+		check("xdg-icd", "VK_DRIVER_FILES contains intel_xdg.json",
+		      strstr(captured_vk_driver_files, "intel_xdg.json") != NULL, 1);
+		if (had_xdg)
+			setenv("XDG_DATA_DIRS", saved_xdg, 1);
+		else
+			unsetenv("XDG_DATA_DIRS");
+		g_gpu_icd_dirs[0] = icd_dir;
+		g_gpu_icd_use_xdg = 0;
+	}
 #endif
 
 	/* Case 3: 1002:73DF (uppercase) -> renderD128 opened, VK_DRIVER_FILES has radeon only */
@@ -346,7 +404,7 @@ static void test_mock_sysfs_and_icd(void)
 	check("amd-only", "renderD128 opened exactly once", drm_opens, 1);
 	check("amd-only", "open_attempts == 1", (unsigned)ctil_gpu_open_attempts(), 1);
 #endif
-#ifdef CTIL_HAVE_VULKAN_H
+#ifdef CTIL_HAVE_VK_ICD_FILTER
 	check("amd-only", "VK_DRIVER_FILES contains radeon_icd", strstr(captured_vk_driver_files, "radeon_icd") != NULL, 1);
 	check("amd-only", "VK_DRIVER_FILES excludes intel_icd", strstr(captured_vk_driver_files, "intel_icd") == NULL, 1);
 	check("amd-only", "VK_DRIVER_FILES excludes nvidia_icd.amd64 (amd64 != AMD)",
@@ -359,6 +417,9 @@ static void test_mock_sysfs_and_icd(void)
 		mkdir_p(empty_icd);
 		g_gpu_icd_dirs[0] = empty_icd;
 		g_gpu_icd_dirs[1] = "";
+		g_gpu_icd_dirs[2] = "";
+		g_gpu_icd_dirs[3] = "";
+		g_gpu_icd_use_xdg = 0;
 		vk_libs = 0;
 		ctil_gpu_open_attempts_reset();
 		check("icd-fail-closed", "set 8086:9bc8", (unsigned)ctil_gpu_devices("8086:9bc8", bad, sizeof bad), 1);
@@ -368,7 +429,6 @@ static void test_mock_sysfs_and_icd(void)
 		check("icd-fail-closed", "logged 0 Vulkan ICD manifests",
 		      strstr(errbuf, "matched 0 Vulkan ICD manifests") != NULL, 1);
 		g_gpu_icd_dirs[0] = icd_dir;
-		g_gpu_icd_dirs[1] = "";
 	}
 #endif
 
@@ -382,12 +442,15 @@ static void test_mock_sysfs_and_icd(void)
 	check("empty", "amdgpu slot discovered", n, 1);
 	check("empty", "probed all render nodes", drm_opens, 8);
 #endif
-#ifdef CTIL_HAVE_VULKAN_H
+#ifdef CTIL_HAVE_VK_ICD_FILTER
 	check("empty", "VK_DRIVER_FILES untouched", captured_vk_driver_files[0] == '\0', 1);
 #endif
 
 	/* Restore real /sys and verify real host zero-DRM pre-check with 0000:0000 */
+#if defined(__linux__) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
 	g_gpu_sysfs_root = "/sys";
+#endif
 	drm_opens = drm_ioctls = vk_libs = 0;
 	ctil_gpu_open_attempts_reset();
 	check("real-host", "set 0000:0000", (unsigned)ctil_gpu_devices("0000:0000", bad, sizeof bad), 1);
@@ -396,10 +459,17 @@ static void test_mock_sysfs_and_icd(void)
 	check("real-host", "drm_opens == 0", drm_opens, 0);
 	check("real-host", "vk_libs == 0", vk_libs, 0);
 	check("real-host", "open_attempts == 0", (unsigned)ctil_gpu_open_attempts(), 0);
-	check("real-host", "diag names requested 0000:0000", strstr(errbuf, "0000:0000") != NULL, 1);
-	check("real-host", "diag prints seen PCI GPUs", strstr(errbuf, "seen PCI GPUs:") != NULL, 1);
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
+	if (access("/sys/bus/pci/devices", R_OK) == 0) {
+		check("real-host", "diag names requested 0000:0000", strstr(errbuf, "0000:0000") != NULL, 1);
+		check("real-host", "diag prints seen PCI GPUs", strstr(errbuf, "seen PCI GPUs:") != NULL, 1);
+	}
+#endif
 
 	/* FreeBSD pciconf -l line parser: subvendor=/subdevice= must never match vendor=/device= */
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && \
+    (defined(CTIL_HAVE_AMDGPU_DRM) || defined(CTIL_HAVE_VULKAN_H))
 	{
 		uint32_t ven = 0, dev = 0;
 		check("pciconf", "subvendor before vendor",
@@ -421,6 +491,7 @@ static void test_mock_sysfs_and_icd(void)
 		                                       &ven, &dev),
 		      0);
 	}
+#endif
 
 	/* Cleanup temp files */
 	{
@@ -444,7 +515,10 @@ static int crash_mock_launch(void *handle, const struct ctil_gpu_launch_req *req
 	(void)handle;
 	(void)req;
 	crash_mock_launches++;
+	/* Hold gpu_lock() across the crash to verify gpu_crash_recover() unwinds g_gpu_mu cleanly. */
+	gpu_lock();
 	raise(SIGSEGV);
+	gpu_unlock();
 	return 0;
 }
 
@@ -565,7 +639,13 @@ static void test_gpu_crash_fallback(void)
 	}
 
 	check("crash-fb", "mock launched once", crash_mock_launches, 1);
-	check("crash-fb", "g_vk_stuck set", (unsigned)g_vk_stuck, 1);
+	check("crash-fb", "g_vk_stuck set", (unsigned)ctil_gpu_is_stuck(), 1);
+#if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(CTIL_NO_POOL)
+	check("crash-fb", "gpu_lock depth unwound to 0", (unsigned)g_gpu_lock_depth, 0);
+#endif
+	/* Verify g_gpu_mu was actually unlocked by acquiring and releasing it without deadlock */
+	gpu_lock();
+	gpu_unlock();
 	check("crash-fb", "stderr names SIGSEGV", strstr(errbuf, "SIGSEGV") != NULL, 1);
 	check("crash-fb", "stderr names falling back to CPU", strstr(errbuf, "falling back to CPU") != NULL, 1);
 	for (i = 0; i < 64u; i++) {
