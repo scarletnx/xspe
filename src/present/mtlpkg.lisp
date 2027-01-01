@@ -46,12 +46,19 @@
     #:pr-pipeline #:pr-depth-stencil #:pr-sampled #:pr-retired-released #:pr-images-released
     #:pr-target-address #:pr-target-count #:pr-target-format #:pr-target-width #:pr-target-height
     #:pr-target-image #:pr-target-use #:pr-target-stamp #:pr-target-lost-reads
-    #:pr-pipe-key #:pr-pipe-handle #:pr-pipe-count #:pr-pipe-retired #:pr-pipe-retired-count
+    #:pr-pipe-count #:pr-pipe-retired-count
     #:pr-pipe-hits #:pr-pipe-misses #:pr-pipe-created #:pr-pipe-evicted #:pr-pipe-create-ns
     #:pr-pipe-frame-hits #:pr-pipe-frame-misses #:pr-pipe-frame-created #:pr-pipe-frame-evicted #:pr-pipe-frame-create-ns
     #:pr-pipe-last-hits #:pr-pipe-last-misses #:pr-pipe-last-created #:pr-pipe-last-evicted #:pr-pipe-last-create-ns
     #:present-pipe-note-hit #:present-pipe-note-miss #:present-pipe-note-created #:present-pipe-note-evicted
     #:present-pipe-frame-roll #:present-pipe-say
+    #:present-pipe-cap #:present-pipe-live #:present-pipe-budget #:present-pipe-set-budget #:present-pipe-entry-bytes
+    #:present-pipe-key-at #:present-pipe-handle-at #:present-pipe-alive-p #:present-pipe-last-frame-at
+    #:pr-pipe-kept-slot #:present-pipe-kept-record #:present-pipe-kept-touch
+    #:present-pipe-retired-at #:present-pipe-retired-prev-at #:present-pipe-retired-2-at
+    #:present-mod-retired-at #:present-mod-retired-prev-at
+    #:present-pipe-retire-push #:present-mod-retire-push
+    #:+gfxc-none+ #:host-ram-bytes
     #:present-prog-note-create-ns #:present-prog-create-ns-roll #:present-prog-create-ns-reset
     #:pr-frames #:pr-uploads #:pr-draws #:pr-clears #:pr-skipped #:pr-skip-why
     #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped

@@ -156,12 +156,43 @@
   nil)
 
 (defun present-pipe-ht-reset (p)
-  "Clear PR-PIPE-HT and MRU hint on P."
+  "Reset pipeline cache DOA table and MRU/kept slot hints on P."
   (declare (type present p))
-  (setf (pr-pipe-last p) (present-pipelines))
-  (let ((ht (pr-pipe-ht p)))
-    (dotimes (b (present-pipe-ht-cap))
-      (setf (aref ht b) (present-pipelines))))
+  (setf (pr-pipe-last p) +gfxc-none+
+        (pr-pipe-kept-slot p) +gfxc-none+
+        (pr-pipe-count p) 0
+        (pr-pipe-next p) 0)
+  (unless (= (pr-pipe-tab p) 0)
+    (host-gfxcache-reset (pr-pipe-tab p)))
+  nil)
+
+(defun present-retire-tabs-reset (p)
+  "Reset all deferred retirement DOA queues on P."
+  (declare (type present p))
+  (unless (= (pr-pipe-retire-tab p) 0) (host-gfxcache-reset (pr-pipe-retire-tab p)))
+  (unless (= (pr-pipe-retire-prev-tab p) 0) (host-gfxcache-reset (pr-pipe-retire-prev-tab p)))
+  (unless (= (pr-pipe-retire-2-tab p) 0) (host-gfxcache-reset (pr-pipe-retire-2-tab p)))
+  (unless (= (pr-mod-retire-tab p) 0) (host-gfxcache-reset (pr-mod-retire-tab p)))
+  (unless (= (pr-mod-retire-prev-tab p) 0) (host-gfxcache-reset (pr-mod-retire-prev-tab p)))
+  (setf (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0 (pr-pipe-retired-2-count p) 0
+        (pr-mod-retired-count p) 0 (pr-mod-retired-prev-count p) 0)
+  nil)
+
+(defun present-close-tables (p)
+  "Close and release heap storage for all growable pipeline and retire-queue DOA tables on P."
+  (declare (type present p))
+  (unless (= (pr-pipe-tab p) 0) (host-gfxcache-close (pr-pipe-tab p)))
+  (unless (= (pr-pipe-retire-tab p) 0) (host-gfxcache-close (pr-pipe-retire-tab p)))
+  (unless (= (pr-pipe-retire-prev-tab p) 0) (host-gfxcache-close (pr-pipe-retire-prev-tab p)))
+  (unless (= (pr-pipe-retire-2-tab p) 0) (host-gfxcache-close (pr-pipe-retire-2-tab p)))
+  (unless (= (pr-mod-retire-tab p) 0) (host-gfxcache-close (pr-mod-retire-tab p)))
+  (unless (= (pr-mod-retire-prev-tab p) 0) (host-gfxcache-close (pr-mod-retire-prev-tab p)))
+  (setf (pr-pipe-tab p) 0 (pr-pipe-retire-tab p) 0 (pr-pipe-retire-prev-tab p) 0
+        (pr-pipe-retire-2-tab p) 0 (pr-mod-retire-tab p) 0 (pr-mod-retire-prev-tab p) 0
+        (pr-pipe-last p) +gfxc-none+ (pr-pipe-kept-slot p) +gfxc-none+
+        (pr-pipe-count p) 0 (pr-pipe-next p) 0
+        (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0 (pr-pipe-retired-2-count p) 0
+        (pr-mod-retired-count p) 0 (pr-mod-retired-prev-count p) 0)
   nil)
 
 (defun present-targets-reset (p)
@@ -193,11 +224,10 @@
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0
         (pr-pic-image p) 0 (pr-pic-width p) 0
         (pr-pic-height p) 0 (pr-aspect-w p) 0 (pr-aspect-h p) 0
-        (pr-place p) 0 (pr-in-flight p) 1 (pr-slot p) 0 (pr-upload-limit p) 0
-        (pr-pipe-retired-count p) 0 (pr-pipe-retired-prev-count p) 0
-        (pr-mod-retired-count p) 0 (pr-mod-retired-prev-count p) 0)
+        (pr-place p) 0 (pr-in-flight p) 1 (pr-slot p) 0 (pr-upload-limit p) 0)
   (present-targets-reset p)
   (present-pipe-ht-reset p)
+  (present-retire-tabs-reset p)
   (texrefusal-reset (pr-refusal p))
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0))
   (dotimes (i 8) (setf (aref (pr-pass-color p) i) 0 (aref (pr-want-color p) i) 0))
@@ -765,31 +795,187 @@
   (setf (pr-upload p) (logand (+ (pr-upload p) 15) (lognot 15)))
   (pr-upload p))
 
-(defun present-pipe-hash-bucket (key)
-  "0..2047 open-addressed hash bucket for pipeline KEY"
-  (declare (type u64 key))
-  (let ((h key))
-    (declare (type u64 h))
-    (setq h (logxor h (ash h -33)))
-    (setq h (wrap 64 (* h #xFF51AFD7ED558CCD)))
-    (logand (ash h -32) (present-pipe-ht-mask))))
+;; Unified growable DOA pipeline cache column layout (u64_stride = 7, u32_stride = 0, n_ht = 1).
+;; Estimated host driver PSO footprint per entry = 16 KiB; upper ceiling derived from host RAM / 32.
+(defconstant +pipe-col-key+ 0)
+(defconstant +pipe-col-handle+ 1)
+(defconstant +pipe-col-vs+ 2)
+(defconstant +pipe-col-fs+ 3)
+(defconstant +pipe-col-tcs+ 4)
+(defconstant +pipe-col-tes+ 5)
+(defconstant +pipe-col-gs+ 6)
+(defconstant +pipe-u64-stride+ 7)
+(defconstant +pipe-est-obj-bytes+ 16384)
+(defconstant +pipe-ram-div+ 32)
+(defconstant +pipe-init-cap+ 256)
+(defconstant +retire-init-cap+ 64)
 
-(defun present-pipe-ht-insert (p slot key)
-  "Insert SLOT for KEY into PR-PIPE-HT."
-  (declare (type present p) (type u32 slot) (type u64 key))
-  (present-ht-insert-slot (pr-pipe-ht p) (present-pipe-hash-bucket key)
-                          slot (present-pipe-ht-cap) (present-pipe-ht-mask) (present-pipelines))
+(defun present-pipe-ensure (p)
+  "Lazily open the growable DOA pipeline cache table on P -> table ID."
+  (declare (type present p))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (when (= tab 0)
+      (setq tab (host-gfxcache-open +pipe-u64-stride+ 0 1 +pipe-init-cap+ +pipe-est-obj-bytes+ +pipe-ram-div+))
+      (setf (pr-pipe-tab p) tab))
+    tab))
+
+(defun present-retire-q-ensure (tab-val)
+  "Ensure a growable DOA handle-retirement queue table is open -> table ID."
+  (declare (type u32 tab-val))
+  (if (= tab-val 0)
+      (host-gfxcache-open 1 0 0 +retire-init-cap+ 0 128)
+      tab-val))
+
+(defun present-pipe-retire-ensure (p)
+  (declare (type present p))
+  (let ((tab (present-retire-q-ensure (pr-pipe-retire-tab p))))
+    (declare (type u32 tab))
+    (setf (pr-pipe-retire-tab p) tab)
+    tab))
+
+(defun present-pipe-retire-prev-ensure (p)
+  (declare (type present p))
+  (let ((tab (present-retire-q-ensure (pr-pipe-retire-prev-tab p))))
+    (declare (type u32 tab))
+    (setf (pr-pipe-retire-prev-tab p) tab)
+    tab))
+
+(defun present-pipe-retire-2-ensure (p)
+  (declare (type present p))
+  (let ((tab (present-retire-q-ensure (pr-pipe-retire-2-tab p))))
+    (declare (type u32 tab))
+    (setf (pr-pipe-retire-2-tab p) tab)
+    tab))
+
+(defun present-mod-retire-ensure (p)
+  (declare (type present p))
+  (let ((tab (present-retire-q-ensure (pr-mod-retire-tab p))))
+    (declare (type u32 tab))
+    (setf (pr-mod-retire-tab p) tab)
+    tab))
+
+(defun present-mod-retire-prev-ensure (p)
+  (declare (type present p))
+  (let ((tab (present-retire-q-ensure (pr-mod-retire-prev-tab p))))
+    (declare (type u32 tab))
+    (setf (pr-mod-retire-prev-tab p) tab)
+    tab))
+
+(defun present-pipe-cap (p)
+  "Current allocated capacity of P's pipeline cache table."
+  (declare (type present p))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-cap tab))))
+
+(defun present-pipe-live (p)
+  "Current count of live cached pipelines on P."
+  (declare (type present p))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-live tab))))
+
+(defun present-pipe-budget (p)
+  "Active memory ceiling in bytes for P's pipeline cache (derived from probed host RAM)."
+  (declare (type present p))
+  (host-gfxcache-budget (present-pipe-ensure p)))
+
+(defun present-pipe-set-budget (p max-bytes)
+  "Set memory ceiling MAX-BYTES on P's pipeline cache (0 restores host-RAM-derived default)."
+  (declare (type present p) (type u64 max-bytes))
+  (host-gfxcache-set-budget (present-pipe-ensure p) max-bytes)
   nil)
 
-(defun present-pipe-ht-remove (p slot key)
-  "Remove SLOT from PR-PIPE-HT using backward-shift deletion so no tombstones accumulate."
-  (declare (type present p) (type u32 slot) (type u64 key))
-  (when (= (pr-pipe-last p) slot)
-    (setf (pr-pipe-last p) (present-pipelines)))
-  (present-ht-remove-slot (pr-pipe-ht p) (present-pipe-hash-bucket key)
-                          slot (present-pipe-ht-cap) (present-pipe-ht-mask) (present-pipelines)
-                          (e (present-pipe-hash-bucket (aref (pr-pipe-key p) e))))
-  nil)
+(defun present-pipe-entry-bytes (p)
+  "Accounted memory bytes per entry in P's pipeline cache."
+  (declare (type present p))
+  (host-gfxcache-entry-bytes (present-pipe-ensure p)))
+
+(defun present-pipe-key-at (p slot)
+  "Pipeline key stored at SLOT on P (0 if invalid)."
+  (declare (type present p) (type u32 slot))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-get64 tab slot +pipe-col-key+))))
+
+(defun present-pipe-handle-at (p slot)
+  "Pipeline handle stored at SLOT on P (0 if invalid/freed)."
+  (declare (type present p) (type u32 slot))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-get64 tab slot +pipe-col-handle+))))
+
+(defun present-pipe-alive-p (p slot)
+  "1 when pipeline SLOT on P is occupied, else 0."
+  (declare (type present p) (type u32 slot))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-alive tab slot))))
+
+(defun present-pipe-last-frame-at (p slot)
+  "Frame counter when pipeline SLOT on P was last used."
+  (declare (type present p) (type u32 slot))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-last-frame tab slot))))
+
+(defun present-pipe-retired-at (p i)
+  "Retired pipeline handle at index I of current frame's retire queue on P."
+  (declare (type present p) (type u32 i))
+  (let ((tab (pr-pipe-retire-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-get64 tab i 0))))
+
+(defun present-pipe-retired-prev-at (p i)
+  "Retired pipeline handle at index I of previous frame's retire queue on P."
+  (declare (type present p) (type u32 i))
+  (let ((tab (pr-pipe-retire-prev-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-get64 tab i 0))))
+
+(defun present-pipe-retired-2-at (p i)
+  "Retired pipeline handle at index I of two-frames-ago retire queue on P."
+  (declare (type present p) (type u32 i))
+  (let ((tab (pr-pipe-retire-2-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-get64 tab i 0))))
+
+(defun present-mod-retired-at (p i)
+  "Retired shader module handle at index I of current frame's retire queue on P."
+  (declare (type present p) (type u32 i))
+  (let ((tab (pr-mod-retire-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-get64 tab i 0))))
+
+(defun present-mod-retired-prev-at (p i)
+  "Retired shader module handle at index I of previous frame's retire queue on P."
+  (declare (type present p) (type u32 i))
+  (let ((tab (pr-mod-retire-prev-tab p)))
+    (declare (type u32 tab))
+    (if (= tab 0) 0 (host-gfxcache-get64 tab i 0))))
+
+(defun present-pipe-retire-push (p handle)
+  "Append pipeline HANDLE to P's growable retire queue -> 1 on success, 0 on zero handle or OOM."
+  (declare (type present p) (type u64 handle))
+  (when (= handle 0) (return-from present-pipe-retire-push 0))
+  (let* ((tab (present-pipe-retire-ensure p))
+         (cnt (host-gfxcache-qpush tab handle)))
+    (declare (type u32 tab cnt))
+    (when (= cnt 0) (return-from present-pipe-retire-push 0))
+    (setf (pr-pipe-retired-count p) cnt)
+    1))
+
+(defun present-mod-retire-push (p handle)
+  "Append shader module HANDLE to P's growable retire queue -> 1 on success, 0 on zero handle or OOM."
+  (declare (type present p) (type u64 handle))
+  (when (= handle 0) (return-from present-mod-retire-push 0))
+  (let* ((tab (present-mod-retire-ensure p))
+         (cnt (host-gfxcache-qpush tab handle)))
+    (declare (type u32 tab cnt))
+    (when (= cnt 0) (return-from present-mod-retire-push 0))
+    (setf (pr-mod-retired-count p) cnt)
+    1))
 
 (defun present-pipe-note-hit (p)
   "Count a pipeline cache hit in cumulative and current-frame counters on P."
@@ -822,7 +1008,7 @@
   nil)
 
 (defun present-pipe-frame-roll (p)
-  "Snapshot current-frame pipeline counters into last-frame and reset per-frame accumulators."
+  "Snapshot current-frame pipeline counters into last-frame, reset per-frame accumulators, and advance LRU frame clock."
   (declare (type present p))
   (setf (pr-pipe-last-hits p) (pr-pipe-frame-hits p)
         (pr-pipe-last-misses p) (pr-pipe-frame-misses p)
@@ -834,13 +1020,15 @@
         (pr-pipe-frame-created p) 0
         (pr-pipe-frame-evicted p) 0
         (pr-pipe-frame-create-ns p) 0)
+  (unless (= (pr-pipe-tab p) 0)
+    (host-gfxcache-advance-frame (pr-pipe-tab p)))
   nil)
 
 (defun present-pipe-say (p)
   "Write cumulative and last-frame pipeline cache counters on P."
   (declare (type present p))
-  (host-write-string "present: pipelines ") (host-write-udec (pr-pipe-count p))
-  (host-write-string " of ") (host-write-udec (present-pipelines))
+  (host-write-string "present: pipelines ") (host-write-udec (present-pipe-live p))
+  (host-write-string " of ") (host-write-udec (present-pipe-cap p))
   (host-write-string ", hits ") (host-write-udec (pr-pipe-hits p))
   (host-write-string ", misses ") (host-write-udec (pr-pipe-misses p))
   (host-write-string ", created ") (host-write-udec (pr-pipe-created p))
@@ -869,17 +1057,28 @@
 (defun present-pipeline-find-raw (p key)
   "Find cached pipeline handle matching KEY without updating hit/miss counters -> handle or 0"
   (declare (type present p) (type u64 key))
-  (let ((hint (pr-pipe-last p)))
-    (declare (type u32 hint))
-    (when (and (< hint (pr-pipe-count p))
-               (/= (aref (pr-pipe-handle p) hint) 0)
-               (= (aref (pr-pipe-key p) hint) key))
-      (return-from present-pipeline-find-raw (aref (pr-pipe-handle p) hint))))
-  (do-present-ht-probe (i (pr-pipe-ht p) (present-pipe-hash-bucket key)
-                        (present-pipe-ht-cap) (present-pipe-ht-mask) (present-pipelines))
-    (when (and (/= (aref (pr-pipe-handle p) i) 0) (= (aref (pr-pipe-key p) i) key))
-      (setf (pr-pipe-last p) i)
-      (return-from present-pipeline-find-raw (aref (pr-pipe-handle p) i))))
+  (let ((tab (pr-pipe-tab p)))
+    (declare (type u32 tab))
+    (when (= tab 0)
+      (return-from present-pipeline-find-raw 0))
+    (let ((hint (pr-pipe-last p)))
+      (declare (type u32 hint))
+      (when (and (< hint (pr-pipe-count p))
+                 (= (host-gfxcache-alive tab hint) 1)
+                 (= (host-gfxcache-get64 tab hint +pipe-col-key+) key))
+        (let ((h (host-gfxcache-get64 tab hint +pipe-col-handle+)))
+          (declare (type u64 h))
+          (unless (= h 0)
+            (host-gfxcache-touch tab hint)
+            (return-from present-pipeline-find-raw h)))))
+    (let ((slot (host-gfxcache-find1 tab 0 key +pipe-col-key+ key)))
+      (declare (type u32 slot))
+      (unless (= slot +gfxc-none+)
+        (let ((h (host-gfxcache-get64 tab slot +pipe-col-handle+)))
+          (declare (type u64 h))
+          (unless (= h 0)
+            (setf (pr-pipe-last p) slot)
+            (return-from present-pipeline-find-raw h))))))
   0)
 
 (defun present-pipeline-find (p key)
@@ -892,38 +1091,165 @@
         (present-pipe-note-hit p))
     h))
 
-(defun present-pipeline-room-p (p)
-  "T when the cache can take one more pipeline in this frame"
+(defun present-pipe-kept-record (p)
+  "Remember the MRU pipeline slot as the continuation fast-path slot on P."
   (declare (type present p))
-  (or (< (pr-pipe-count p) (present-pipelines)) (< (pr-pipe-retired-count p) (present-pipelines))))
+  (setf (pr-pipe-kept-slot p) (pr-pipe-last p))
+  nil)
+
+(defun present-pipe-kept-touch (p handle)
+  "Confirm the kept continuation pipeline HANDLE is still live and touch its last-frame -> 1 if live, 0 if evicted."
+  (declare (type present p) (type u64 handle))
+  (let ((tab (pr-pipe-tab p)) (slot (pr-pipe-kept-slot p)))
+    (declare (type u32 tab slot))
+    (when (and (/= tab 0)
+               (/= slot +gfxc-none+)
+               (< slot (pr-pipe-count p))
+               (= (host-gfxcache-alive tab slot) 1)
+               (= (host-gfxcache-get64 tab slot +pipe-col-handle+) handle))
+      (host-gfxcache-touch tab slot)
+      (setf (pr-pipe-last p) slot)
+      (return-from present-pipe-kept-touch 1)))
+  0)
+
+(defun present-pipeline-room-p (p)
+  "T when the cache can take one more pipeline in this frame (growable DOA table has no fixed cap)."
+  (declare (type present p) (ignore p))
+  t)
 
 (defun present-pipeline-store (p key handle &optional (vs 0) (fs 0) (tcs 0) (tes 0) (gs 0))
-  "keep HANDLE under KEY: in a free slot, else in the next by round robin, whose pipeline is retired (destroyed when
-   the next frame begins, the GPU done with this one)"
+  "Keep HANDLE under KEY in P's growable DOA pipeline cache, growing up to the host-RAM ceiling
+   and evicting oldest-frame entries via frame-age LRU (never current-frame entries) into the retire queue."
   (declare (type present p) (type u64 key handle vs fs tcs tes gs))
-  (gfx-ring-alloc-slot slot (pr-pipe-count p) (pr-pipe-next p) (present-pipelines)
-      (unless (= (aref (pr-pipe-handle p) slot) 0)
-        (present-pipe-ht-remove p slot (aref (pr-pipe-key p) slot))
-        (present-pipe-note-evicted p)
-        (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) (aref (pr-pipe-handle p) slot)
-              (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
-    (setf (aref (pr-pipe-key p) slot) key (aref (pr-pipe-handle p) slot) handle
-          (aref (pr-pipe-vs p) slot) vs (aref (pr-pipe-fs p) slot) fs
-          (aref (pr-pipe-tcs p) slot) tcs (aref (pr-pipe-tes p) slot) tes
-          (aref (pr-pipe-gs p) slot) gs)
+  (let* ((tab (present-pipe-ensure p))
+         (alloc (host-gfxcache-alloc tab +gfxc-none+))
+         (slot (ldb (byte 32 0) alloc))
+         (evicting (ldb (byte 1 32) alloc)))
+    (declare (type u32 tab slot evicting) (type u64 alloc))
+    (when (= slot +gfxc-none+)
+      (return-from present-pipeline-store nil))
+    (when (= evicting 1)
+      (when (= (pr-pipe-last p) slot)
+        (setf (pr-pipe-last p) +gfxc-none+))
+      (when (= (pr-pipe-kept-slot p) slot)
+        (setf (pr-pipe-kept-slot p) +gfxc-none+))
+      (let ((old-h (host-gfxcache-get64 tab slot +pipe-col-handle+)))
+        (declare (type u64 old-h))
+        (unless (= old-h 0)
+          (when (= (pr-pipeline p) old-h)
+            (setf (pr-pipeline p) 0))
+          (present-pipe-note-evicted p)
+          (present-pipe-retire-push p old-h))))
+    (host-gfxcache-set64 tab slot +pipe-col-key+ key)
+    (host-gfxcache-set64 tab slot +pipe-col-handle+ handle)
+    (host-gfxcache-set64 tab slot +pipe-col-vs+ vs)
+    (host-gfxcache-set64 tab slot +pipe-col-fs+ fs)
+    (host-gfxcache-set64 tab slot +pipe-col-tcs+ tcs)
+    (host-gfxcache-set64 tab slot +pipe-col-tes+ tes)
+    (host-gfxcache-set64 tab slot +pipe-col-gs+ gs)
+    (setf (pr-pipe-count p) (host-gfxcache-count tab))
     (unless (= handle 0)
-      (present-pipe-ht-insert p slot key)
+      (host-gfxcache-ht-insert tab 0 slot key)
       (setf (pr-pipe-last p) slot)))
   nil)
+
+(defmacro present-drain-one-retire-queue (in-flight-p cur-tab-place prev-tab-place cur-cnt-place prev-cnt-place free-fn)
+  "Drain a growable DOA retirement queue, using O(1) buffer swap across in-flight frames when IN-FLIGHT-P is true."
+  (let ((i (gensym "I")) (h (gensym "H")) (ct (gensym "CT")) (pt (gensym "PT")) (cc (gensym "CC")) (pc (gensym "PC")))
+    `(if ,in-flight-p
+         (let ((,pt ,prev-tab-place) (,pc ,prev-cnt-place))
+           (declare (type u32 ,pt ,pc))
+           (when (and (/= ,pt 0) (> ,pc 0))
+             (dotimes (,i ,pc)
+               (let ((,h (host-gfxcache-get64 ,pt ,i 0)))
+                 (declare (type u64 ,h))
+                 (unless (= ,h 0) (,free-fn ,h))))
+             (host-gfxcache-reset ,pt))
+           (let ((,ct ,cur-tab-place) (,cc ,cur-cnt-place))
+             (declare (type u32 ,ct ,cc))
+             (if (and (/= ,ct 0) (> ,cc 0))
+                 (progn
+                   (when (= ,pt 0)
+                     (setq ,pt (present-retire-q-ensure 0))
+                     (setf ,prev-tab-place ,pt))
+                   (if (/= ,pt 0)
+                       (progn
+                         (host-gfxcache-qswap ,pt ,ct)
+                         (setf ,prev-cnt-place ,cc ,cur-cnt-place 0))
+                       ;; OOM allocating secondary retire table: keep handles safely deferred in cur-tab
+                       ;; instead of freeing them while still in flight on the GPU.
+                       (setf ,prev-cnt-place 0)))
+                 (setf ,prev-cnt-place 0 ,cur-cnt-place 0))))
+         (let ((,ct ,cur-tab-place) (,cc ,cur-cnt-place))
+           (declare (type u32 ,ct ,cc))
+           (when (and (/= ,ct 0) (> ,cc 0))
+             (dotimes (,i ,cc)
+               (let ((,h (host-gfxcache-get64 ,ct ,i 0)))
+                 (declare (type u64 ,h))
+                 (unless (= ,h 0) (,free-fn ,h))))
+             (host-gfxcache-reset ,ct))
+           (setf ,cur-cnt-place 0)))))
 
 (defmacro present-drain-retire-queues (p in-flight-p pipe-free-fn mod-free-fn)
   "Drain both retired pipeline and shader module queues on P via PIPE-FREE-FN and MOD-FREE-FN."
   (let ((pv (gensym "P")) (inf (gensym "INF")))
     `(let ((,pv ,p) (,inf ,in-flight-p))
-       (gfx-drain-retire-queue ,inf (pr-pipe-retired ,pv) (pr-pipe-retired-prev ,pv)
-                               (pr-pipe-retired-count ,pv) (pr-pipe-retired-prev-count ,pv) ,pipe-free-fn)
-       (gfx-drain-retire-queue ,inf (pr-mod-retired ,pv) (pr-mod-retired-prev ,pv)
-                               (pr-mod-retired-count ,pv) (pr-mod-retired-prev-count ,pv) ,mod-free-fn)
+       (present-drain-one-retire-queue ,inf (pr-pipe-retire-tab ,pv) (pr-pipe-retire-prev-tab ,pv)
+                                       (pr-pipe-retired-count ,pv) (pr-pipe-retired-prev-count ,pv) ,pipe-free-fn)
+       (present-drain-one-retire-queue ,inf (pr-mod-retire-tab ,pv) (pr-mod-retire-prev-tab ,pv)
+                                       (pr-mod-retired-count ,pv) (pr-mod-retired-prev-count ,pv) ,mod-free-fn)
+       nil)))
+
+(defmacro present-drain-retire-queues-3 (p in-flight pipe-free-fn)
+  "Drain retired pipeline queues across 1, 2, or 3 frames in flight via O(1) queue swaps."
+  (let ((pv (gensym "P")) (inf (gensym "INF")) (i (gensym "I")) (h (gensym "H"))
+        (t0 (gensym "T0")) (t1 (gensym "T1")) (t2 (gensym "T2"))
+        (c0 (gensym "C0")) (c1 (gensym "C1")) (c2 (gensym "C2")))
+    `(let ((,pv ,p) (,inf ,in-flight))
+       (declare (type present ,pv) (type u32 ,inf))
+       (cond
+         ((>= ,inf 3)
+          (let ((,t2 (pr-pipe-retire-2-tab ,pv)) (,c2 (pr-pipe-retired-2-count ,pv)))
+            (declare (type u32 ,t2 ,c2))
+            (when (and (/= ,t2 0) (> ,c2 0))
+              (dotimes (,i ,c2)
+                (let ((,h (host-gfxcache-get64 ,t2 ,i 0)))
+                  (declare (type u64 ,h))
+                  (unless (= ,h 0) (,pipe-free-fn ,pv ,h))))
+              (host-gfxcache-reset ,t2)))
+          (let ((,t1 (pr-pipe-retire-prev-tab ,pv)) (,t2 (pr-pipe-retire-2-tab ,pv))
+                (,c1 (pr-pipe-retired-prev-count ,pv)))
+            (declare (type u32 ,t1 ,t2 ,c1))
+            (if (and (/= ,t1 0) (> ,c1 0))
+                (progn
+                  (when (= ,t2 0) (setq ,t2 (present-pipe-retire-2-ensure ,pv)))
+                  (if (/= ,t2 0)
+                      (progn
+                        (host-gfxcache-qswap ,t2 ,t1)
+                        (setf (pr-pipe-retired-2-count ,pv) ,c1
+                              (pr-pipe-retired-prev-count ,pv) 0))
+                      ;; OOM: keep handles safely deferred in t1 rather than freeing while still in flight.
+                      (setf (pr-pipe-retired-2-count ,pv) 0)))
+                (setf (pr-pipe-retired-2-count ,pv) 0)))
+          (let ((,t0 (pr-pipe-retire-tab ,pv)) (,t1 (pr-pipe-retire-prev-tab ,pv))
+                (,c0 (pr-pipe-retired-count ,pv)))
+            (declare (type u32 ,t0 ,t1 ,c0))
+            (if (and (/= ,t0 0) (> ,c0 0))
+                (progn
+                  (when (= ,t1 0) (setq ,t1 (present-pipe-retire-prev-ensure ,pv)))
+                  (when (and (/= ,t1 0) (= (pr-pipe-retired-prev-count ,pv) 0))
+                    (host-gfxcache-qswap ,t1 ,t0)
+                    (setf (pr-pipe-retired-prev-count ,pv) ,c0
+                          (pr-pipe-retired-count ,pv) 0)))
+                (setf (pr-pipe-retired-count ,pv) 0))))
+         ((= ,inf 2)
+          (macrolet ((free-p (hx) `(,',pipe-free-fn ,',pv ,hx)))
+            (present-drain-one-retire-queue t (pr-pipe-retire-tab ,pv) (pr-pipe-retire-prev-tab ,pv)
+                                            (pr-pipe-retired-count ,pv) (pr-pipe-retired-prev-count ,pv) free-p)))
+         (t
+          (macrolet ((free-p (hx) `(,',pipe-free-fn ,',pv ,hx)))
+            (present-drain-one-retire-queue nil (pr-pipe-retire-tab ,pv) (pr-pipe-retire-prev-tab ,pv)
+                                            (pr-pipe-retired-count ,pv) (pr-pipe-retired-prev-count ,pv) free-p))))
        nil)))
 
 (defmacro present-drain-retired-with (p flush-p flush-fn wait-fn destroy-fn in-flight-p)
@@ -939,43 +1265,38 @@
        nil)))
 
 (defmacro present-retire-shader-with (p mod drain-fn &optional on-hit)
-  "Retire shader module MOD on P, invalidating cached pipelines referencing it and draining via DRAIN-FN when full."
-  (let ((pv (gensym "P")) (mv (gensym "MOD")) (s (gensym "S")) (h (gensym "H")) (rc (gensym "RC")) (mc (gensym "MC")))
+  "Retire shader module MOD on P, invalidating cached pipelines referencing it into growable retire queues."
+  (let ((pv (gensym "P")) (mv (gensym "MOD")) (tab (gensym "TAB")) (s (gensym "S")) (h (gensym "H")))
     `(let ((,pv ,p) (,mv ,mod))
        (declare (type present ,pv) (type u64 ,mv))
        (unless (= ,mv 0)
          ,@(when on-hit (list on-hit))
-         (dotimes (,s (pr-pipe-count ,pv))
-           (let ((,h (aref (pr-pipe-handle ,pv) ,s)))
-             (declare (type u64 ,h))
-             (when (and (/= ,h 0)
-                        (or (= (aref (pr-pipe-vs ,pv) ,s) ,mv)
-                            (= (aref (pr-pipe-fs ,pv) ,s) ,mv)
-                            (= (aref (pr-pipe-tcs ,pv) ,s) ,mv)
-                            (= (aref (pr-pipe-tes ,pv) ,s) ,mv)
-                            (= (aref (pr-pipe-gs ,pv) ,s) ,mv)))
-               (when (>= (pr-pipe-retired-count ,pv) (present-pipelines))
-                 (,drain-fn ,pv))
-               (let ((,rc (pr-pipe-retired-count ,pv)))
-                 (declare (type u32 ,rc))
-                 (setf (aref (pr-pipe-retired ,pv) ,rc) ,h
-                       (pr-pipe-retired-count ,pv) (+ ,rc 1)))
-               (when (= (pr-pipeline ,pv) ,h)
-                 (setf (pr-pipeline ,pv) 0))
-               (present-pipe-ht-remove ,pv ,s (aref (pr-pipe-key ,pv) ,s))
-               (setf (aref (pr-pipe-key ,pv) ,s) 0
-                     (aref (pr-pipe-handle ,pv) ,s) 0
-                     (aref (pr-pipe-vs ,pv) ,s) 0
-                     (aref (pr-pipe-fs ,pv) ,s) 0
-                     (aref (pr-pipe-tcs ,pv) ,s) 0
-                     (aref (pr-pipe-tes ,pv) ,s) 0
-                     (aref (pr-pipe-gs ,pv) ,s) 0))))
-         (when (>= (pr-mod-retired-count ,pv) 512)
-           (,drain-fn ,pv))
-         (let ((,mc (pr-mod-retired-count ,pv)))
-           (declare (type u32 ,mc))
-           (setf (aref (pr-mod-retired ,pv) ,mc) ,mv
-                 (pr-mod-retired-count ,pv) (+ ,mc 1))))
+         (let ((,tab (pr-pipe-tab ,pv)))
+           (declare (type u32 ,tab))
+           (unless (= ,tab 0)
+             (dotimes (,s (pr-pipe-count ,pv))
+               (when (= (host-gfxcache-alive ,tab ,s) 1)
+                 (let ((,h (host-gfxcache-get64 ,tab ,s +pipe-col-handle+)))
+                   (declare (type u64 ,h))
+                   (when (and (/= ,h 0)
+                              (or (= (host-gfxcache-get64 ,tab ,s +pipe-col-vs+) ,mv)
+                                  (= (host-gfxcache-get64 ,tab ,s +pipe-col-fs+) ,mv)
+                                  (= (host-gfxcache-get64 ,tab ,s +pipe-col-tcs+) ,mv)
+                                  (= (host-gfxcache-get64 ,tab ,s +pipe-col-tes+) ,mv)
+                                  (= (host-gfxcache-get64 ,tab ,s +pipe-col-gs+) ,mv)))
+                     (when (= (present-pipe-retire-push ,pv ,h) 0)
+                       (,drain-fn ,pv)
+                       (present-pipe-retire-push ,pv ,h))
+                     (when (= (pr-pipeline ,pv) ,h)
+                       (setf (pr-pipeline ,pv) 0))
+                     (when (= (pr-pipe-last ,pv) ,s)
+                       (setf (pr-pipe-last ,pv) +gfxc-none+))
+                     (when (= (pr-pipe-kept-slot ,pv) ,s)
+                       (setf (pr-pipe-kept-slot ,pv) +gfxc-none+))
+                     (host-gfxcache-free ,tab ,s)))))))
+         (when (= (present-mod-retire-push ,pv ,mv) 0)
+           (,drain-fn ,pv)
+           (present-mod-retire-push ,pv ,mv)))
        nil)))
 
 (defun present-skip (p why)

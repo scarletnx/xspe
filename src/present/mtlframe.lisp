@@ -218,13 +218,9 @@
 
 (defun present-retire-object (p handle)
   "retire a Metal object HANDLE from a cache: PRESENT-DESTROY-RETIRED releases it after the frames
-   in flight -> 1 when queued, 0 when the retirement ring is full"
+   in flight -> 1 when queued, 0 on zero handle or allocation failure"
   (declare (type present p) (type (unsigned-byte 64) handle))
-  (when (or (= handle 0) (>= (pr-pipe-retired-count p) (present-pipelines)))
-    (return-from present-retire-object 0))
-  (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) handle
-        (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1))
-  1)
+  (present-pipe-retire-push p handle))
 
 (defun present-retire-image (p image)
   "retire a Metal texture image IMAGE from a cache: PRESENT-DESTROY-RETIRED frees it once the
@@ -243,27 +239,7 @@
     (host-mtlp-image-free (aref (pr-img-retired p) i))
     (setf (pr-images-released p) (+ (pr-images-released p) 1)))
   (setf (pr-img-retired-count p) 0)
-  (cond ((>= (pr-in-flight p) 3)
-         (dotimes (i (pr-pipe-retired-2-count p))
-           (present-release-retired p (aref (pr-pipe-retired-2 p) i)))
-         (dotimes (i (pr-pipe-retired-prev-count p))
-           (setf (aref (pr-pipe-retired-2 p) i) (aref (pr-pipe-retired-prev p) i)))
-         (setf (pr-pipe-retired-2-count p) (pr-pipe-retired-prev-count p))
-         (dotimes (i (pr-pipe-retired-count p))
-           (setf (aref (pr-pipe-retired-prev p) i) (aref (pr-pipe-retired p) i)))
-         (setf (pr-pipe-retired-prev-count p) (pr-pipe-retired-count p)
-               (pr-pipe-retired-count p) 0))
-        ((= (pr-in-flight p) 2)
-         (dotimes (i (pr-pipe-retired-prev-count p))
-           (present-release-retired p (aref (pr-pipe-retired-prev p) i)))
-         (dotimes (i (pr-pipe-retired-count p))
-           (setf (aref (pr-pipe-retired-prev p) i) (aref (pr-pipe-retired p) i)))
-         (setf (pr-pipe-retired-prev-count p) (pr-pipe-retired-count p)
-               (pr-pipe-retired-count p) 0))
-        (t
-         (dotimes (i (pr-pipe-retired-count p))
-           (present-release-retired p (aref (pr-pipe-retired p) i)))
-         (setf (pr-pipe-retired-count p) 0)))
+  (present-drain-retire-queues-3 p (pr-in-flight p) present-release-retired)
   nil)
 
 (defun present-close ()
@@ -282,8 +258,12 @@
       ;; UNVERIFIED on Apple Silicon HW: aligned teardown wait-site ID 4 with Vulkan/DX12.
       (maybe-prof-wait +pconc-wait-site-teardown+ (host-mtlp-wait))
       (dotimes (i (pr-pipe-count p))
-        (host-mtlp-release (aref (pr-pipe-handle p) i)))
+        (let ((h (present-pipe-handle-at p i)))
+          (declare (type u64 h))
+          (unless (= h 0) (host-mtlp-release h))))
+      (present-pipe-ht-reset p)
       (dotimes (k 3) (declare (ignore k)) (present-destroy-retired p))
+      (present-close-tables p)
       (dotimes (i (pr-ds-count p))
         (host-mtlp-release (aref (pr-ds-handle p) i)))
       (dotimes (i (pr-target-count p))
@@ -1200,9 +1180,6 @@
     (dotimes (i (pr-ds-count p))
       (when (= (aref (pr-ds-key p) i) key)
         (return-from present-depth-stencil (aref (pr-ds-handle p) i))))
-    (when (and (>= (pr-ds-count p) (present-ds-states))
-               (>= (pr-pipe-retired-count p) (present-pipelines)))
-      (return-from present-depth-stencil 0))
     (let ((handle (mtl-emit-depth-stencil *present-arena* (pr-device p) gfx)))
       (mtla-reset *present-arena*)
       (unless (= handle 0)
@@ -1213,8 +1190,7 @@
                           (declare (type u32 s) (type u64 old))
                           (setf (pr-ds-next p) (mod (+ s 1) (present-ds-states)))
                           (unless (= old 0)
-                            (setf (aref (pr-pipe-retired p) (pr-pipe-retired-count p)) old
-                                  (pr-pipe-retired-count p) (+ (pr-pipe-retired-count p) 1)))
+                            (present-pipe-retire-push p old))
                           s))))
           (setf (aref (pr-ds-key p) slot) key
                 (aref (pr-ds-handle p) slot) handle)))

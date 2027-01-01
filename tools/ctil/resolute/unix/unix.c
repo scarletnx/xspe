@@ -113,6 +113,7 @@ static void unix_wmem_rearm_shutdown(void)
 #include "darwinw.h"   /* Darwin Mach waits & XNU __ulock_wait/__ulock_wake syncpoints */
 #include "setting.h" /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
+#include "gfx_cache.h" /* host_gfxcache_* unified growable DOA graphics cache & retire queues */
 #include "chainrec.h"  /* the offsets of the record that recompiled blocks are given */
 #include "../dirent_cache.h"
 #include "../statedir.h"

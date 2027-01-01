@@ -50,13 +50,9 @@
     (core:wmem-write 32 (+ pa-ind 12) 2)
     (core:wmem-write 32 pa-cnt 1)
     ;; Seed a valid cached VS entry in *PROGS* with CB0 mask = 0 and a matching fast-hit slot.
-    (let ((pg present:*progs*)
-          (vstage (gfx-code shade-stage vertex)))
-      (setf (aref (present::pgc-address pg) 0) va-vs
-            (aref (present::pgc-prefix pg) 0) 0
-            (aref (present::pgc-key pg) 0) vstage
-            (aref (present::pgc-handle pg) 0) 1
-            (aref (present::pgc-mask pg) 0) 0))
+    (let ((vstage (gfx-code shade-stage vertex)))
+      (present:progs-reset)
+      (present:progs-store va-vs 0 vstage 0 1 va-vs 64 1 0 0))
     (let ((orig-fast (symbol-function 'present:progs-fast-hit-p))
           (orig-vk-draw (symbol-function 'mx-vk-draw))
           (orig-uma (symbol-function 'mx-uma-finish))
@@ -108,7 +104,7 @@
              (setf (reg-3d ch set-stream-output) 0)
              ;; 4b. Single-draw indirect whose VS reads CB0 (mask=1) succeeds on GPU by patching CB0+#x640/#x644
              ;;     in gfx-win-wb without CPU readback; multi-draw with CB0 or missing CB0 still refuses.
-             (setf (aref (present::pgc-mask present:*progs*) 0) 1)
+             (present:progs-set-mask 0 1)
              (setf (aref *mx-cb-addr* (* ch 90)) 0
                    (aref *mx-cb-size* (* ch 90)) 0)
              (t-check "cb0-reading indirect without bound cb0 refused"
@@ -158,7 +154,7 @@
                    (t-check "cb-burst (42,99) bumped cb-mem-gen" (> *mx-cb-mem-gen* gen1) t)
                    (t-check "cb-burst (42,99) wmem #x640=42" (core:wmem-read 32 (+ pa-cb0 #x640)) 42)
                    (t-check "cb-burst (42,99) wmem #x644=99" (core:wmem-read 32 (+ pa-cb0 #x644)) 99))))
-             (setf (aref (present::pgc-mask present:*progs*) 0) 0)
+             (present:progs-set-mask 0 0)
              ;; 5. Vulkan present-draw refuses indirect draws after a 36-vertex direct draw when an active
              ;;    vertex buffer exceeds 1 MiB (not SO-resident) or has an instance divisor /= 1.
              (let ((g (core:make-gfx))

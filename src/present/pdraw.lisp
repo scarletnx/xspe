@@ -826,7 +826,9 @@
                                 (gfx-ref gfx program (gfx-code shade-stage fragment) identity)
                                 (gfx-ref gfx program (gfx-code shade-stage tess-control) identity)
                                 (gfx-ref gfx program (gfx-code shade-stage tess-eval) identity)
-                                (gfx-ref gfx program (gfx-code shade-stage geometry) identity)))
+                                (gfx-ref gfx program (gfx-code shade-stage geometry) identity))
+        (when (= (pr-pipe-kept-slot p) +gfxc-none+)
+          (setf (pr-kept-valid p) 0 (pr-kept-pipeline p) 0)))
       handle)))
 
 (declaim (type u8 *present-draw-mutated-vfmt*)
@@ -1428,7 +1430,8 @@
       (declare (type u64 key pipeline))
       (if (and (= tcs 0) (= tes 0) (= gs 0)
                (= (pr-kept-valid p) 1) (= (pr-kept-key p) key) (= (pr-kept-pass-serial p) (pr-pass-serial p))
-               (= (pr-kept-vs p) vs) (= (pr-kept-fs p) fs) (/= (pr-kept-pipeline p) 0))
+               (= (pr-kept-vs p) vs) (= (pr-kept-fs p) fs) (/= (pr-kept-pipeline p) 0)
+               (= (present-pipe-kept-touch p (pr-kept-pipeline p)) 1))
           (progn
             (setq pipeline (pr-kept-pipeline p))
             (present-pipe-note-hit p)
@@ -1447,7 +1450,8 @@
               (when (= pipeline 0) (return-from present-draw (present-draw-skip p 4))))
             (when (and (= tcs 0) (= tes 0) (= gs 0))
               (setf (pr-kept-valid p) 1 (pr-kept-key p) key (pr-kept-pipeline p) pipeline
-                    (pr-kept-vs p) vs (pr-kept-fs p) fs (pr-kept-pass-serial p) (pr-pass-serial p)))))
+                    (pr-kept-vs p) vs (pr-kept-fs p) fs (pr-kept-pass-serial p) (pr-pass-serial p))
+              (present-pipe-kept-record p))))
       (unless (= pipeline (pr-pipeline p))
         (vk-emit-bind-pipeline a (pr-cb p) pipeline)
         (setf (pr-pipeline p) pipeline)))

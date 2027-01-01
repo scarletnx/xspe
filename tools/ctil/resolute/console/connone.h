@@ -136,4 +136,6 @@ int32_t CTIL_N(host_state_save)(void)
 int32_t CTIL_N(host_state_load)(void) { return 1; }
 #endif
 
+#include "gfx_cache.h" /* host_gfxcache_* freestanding stubs (logs via CON_REFUSE) */
+
 #endif

@@ -129,7 +129,7 @@
             (let* ((ds2 (present-depth-stencil p g))
                    (no-imm (not (find "release" (butlast *present-mtl-trace*) :key #'car :test #'equal)))
                    (retired-ok (and (= (pr-pipe-retired-count p) 1)
-                                    (= (aref (pr-pipe-retired p) 0) ds1))))
+                                    (= (present-pipe-retired-at p 0) ds1))))
               ;; the evicted state may be in any of the frames in flight: it is released at the rotation that
               ;; retires the oldest of them, not before
               (let ((in-flight (pr-in-flight p)) (released 0))

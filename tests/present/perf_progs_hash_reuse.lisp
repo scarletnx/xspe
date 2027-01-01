@@ -113,7 +113,7 @@
   (pphr-check "progs-handle-first-p on slot 0 == 1" (progs-handle-first-p 0) 1)
   (pphr-check "progs-handle-first-p on aliased slot 256 == 0" (progs-handle-first-p 256) 0)
   (let ((unique-destroyed 0))
-    (dotimes (i (+progs-entries+))
+    (dotimes (i (progs-count))
       (when (= (progs-handle-first-p i) 1)
         (incf unique-destroyed)))
     (pphr-check "teardown destroys 256 unique handles once" unique-destroyed 256))

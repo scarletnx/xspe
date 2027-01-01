@@ -95,6 +95,38 @@ int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *ds
 int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);
 int32_t CTIL_N(host_blobcache_kit_get)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap);
 int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);
+/* unified growable DOA graphics cache & retire-queue table (tools/ctil/resolute/common/gfx_cache.h, src/core/gfx/gfxcache.lisp) */
+uint64_t CTIL_N(host_ram_bytes)(void);
+uint32_t CTIL_N(host_gfxcache_open)(uint32_t u64_stride, uint32_t u32_stride, uint32_t n_ht,
+	uint32_t init_cap, uint64_t est_obj_bytes, uint32_t ram_div);
+void CTIL_N(host_gfxcache_close)(uint32_t tab);
+void CTIL_N(host_gfxcache_reset)(uint32_t tab);
+void CTIL_N(host_gfxcache_set_budget)(uint32_t tab, uint64_t budget_bytes);
+uint64_t CTIL_N(host_gfxcache_budget)(uint32_t tab);
+uint64_t CTIL_N(host_gfxcache_entry_bytes)(uint32_t tab);
+uint64_t CTIL_N(host_gfxcache_advance_frame)(uint32_t tab);
+uint64_t CTIL_N(host_gfxcache_frame)(uint32_t tab);
+uint32_t CTIL_N(host_gfxcache_count)(uint32_t tab);
+uint32_t CTIL_N(host_gfxcache_live)(uint32_t tab);
+uint32_t CTIL_N(host_gfxcache_cap)(uint32_t tab);
+uint32_t CTIL_N(host_gfxcache_alive)(uint32_t tab, uint32_t slot);
+uint64_t CTIL_N(host_gfxcache_last_frame)(uint32_t tab, uint32_t slot);
+void CTIL_N(host_gfxcache_touch)(uint32_t tab, uint32_t slot);
+uint64_t CTIL_N(host_gfxcache_alloc)(uint32_t tab, uint32_t skip_slot);
+void CTIL_N(host_gfxcache_free)(uint32_t tab, uint32_t slot);
+uint64_t CTIL_N(host_gfxcache_get64)(uint32_t tab, uint32_t slot, uint32_t col);
+void CTIL_N(host_gfxcache_set64)(uint32_t tab, uint32_t slot, uint32_t col, uint64_t val);
+uint32_t CTIL_N(host_gfxcache_get32)(uint32_t tab, uint32_t slot, uint32_t col);
+void CTIL_N(host_gfxcache_set32)(uint32_t tab, uint32_t slot, uint32_t col, uint32_t val);
+void CTIL_N(host_gfxcache_ht_insert)(uint32_t tab, uint32_t h, uint32_t slot, uint64_t hash);
+void CTIL_N(host_gfxcache_ht_remove)(uint32_t tab, uint32_t h, uint32_t slot);
+uint32_t CTIL_N(host_gfxcache_find1)(uint32_t tab, uint32_t h, uint64_t hash, uint32_t c0, uint64_t v0);
+uint32_t CTIL_N(host_gfxcache_find2)(uint32_t tab, uint32_t h, uint64_t hash,
+	uint32_t c0, uint64_t v0, uint32_t c1, uint64_t v1);
+uint32_t CTIL_N(host_gfxcache_find3)(uint32_t tab, uint32_t h, uint64_t hash,
+	uint32_t c0, uint64_t v0, uint32_t c1, uint64_t v1, uint32_t c2, uint64_t v2);
+uint32_t CTIL_N(host_gfxcache_qpush)(uint32_t tab, uint64_t val);
+void CTIL_N(host_gfxcache_qswap)(uint32_t tab_a, uint32_t tab_b);
 int32_t CTIL_N(host_disc_key)(uint32_t ea);
 int32_t CTIL_N(host_npdrm_license)(uint32_t cid, uint32_t ea);
 /* the Switch's keys files (src/os/horizon/loader/keys.lisp) */

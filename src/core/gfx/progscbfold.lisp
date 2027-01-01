@@ -29,7 +29,7 @@
   (address (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
   (prefix (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
   (key (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
-  (base-slot (make-array 64 :element-type 'u32 :initial-element 512) :type (simple-array u32 (64)))
+  (base-slot (make-array 64 :element-type 'u32 :initial-element #.+gfxc-none+) :type (simple-array u32 (64)))
   (base-gen (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
   (nloads (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
   (made (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
@@ -42,7 +42,7 @@
   (load-bank (make-array 4096 :element-type 'u16 :initial-element 0) :type (simple-array u16 (4096)))
   (load-word (make-array 4096 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4096)))
   ;; Per-variant metadata: index = prog * 3 + vi (192 variants)
-  (var-slot (make-array 192 :element-type 'u32 :initial-element 512) :type (simple-array u32 (192)))
+  (var-slot (make-array 192 :element-type 'u32 :initial-element #.+gfxc-none+) :type (simple-array u32 (192)))
   (var-hash (make-array 192 :element-type 'u64 :initial-element 0) :type (simple-array u64 (192)))
   (var-n (make-array 192 :element-type 'u32 :initial-element 0) :type (simple-array u32 (192)))
   (var-fc (make-array 192 :element-type 'u32 :initial-element 0) :type (simple-array u32 (192)))
@@ -63,7 +63,7 @@
   (sc-cost (make-grv-cbfold-cost) :type grv-cbfold-cost)
   ;; Selection output registers populated by PROGS-CBFOLD-SELECT
   (sel-entry 0 :type u32)
-  (sel-slot 512 :type u32)
+  (sel-slot #.+gfxc-none+ :type u32)
   (sel-key 0 :type u64)
   (next-evict 0 :type u32)
   ;; Diagnostics & performance counters
@@ -201,12 +201,12 @@
 (defun progs-cbfold-slot-valid-p (vslot address prefix stage vkey)
   "1 when *PROGS* slot VSLOT still holds the live compiled module for (ADDRESS, PREFIX, STAGE, VKEY)."
   (declare (type u32 vslot) (type u64 address prefix vkey) (type u8 stage))
-  (if (and (< vslot (+progs-entries+))
+  (if (and (< vslot (progs-count))
            (/= (progs-handle vslot) 0)
-           (= (aref (pgc-address *progs*) vslot) address)
-           (= (aref (pgc-prefix *progs*) vslot) prefix)
-           (= (aref (pgc-key *progs*) vslot) (logxor vkey stage))
-           (= (aref (pgc-entry-gen *progs*) vslot) (pgc-code-gen *progs*)))
+           (= (progs-address vslot) address)
+           (= (progs-prefix vslot) prefix)
+           (= (progs-key vslot) (logxor vkey stage))
+           (= (progs-entry-gen vslot) (pgc-code-gen *progs*)))
       1
       0))
 

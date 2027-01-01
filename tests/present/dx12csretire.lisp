@@ -89,7 +89,7 @@
     (assert (= (aref (pr-cs-pso-key p) 0) 0))
     (assert (= (aref (pr-cs-pso-val p) 0) 0))
     (assert (= (pr-pipe-retired-count p) 1))
-    (assert (= (aref (pr-pipe-retired p) 0) pso0))
+    (assert (= (present-pipe-retired-at p 0) pso0))
     (assert (gethash pso0 *cs-test-live*))
     (assert (= *cs-test-freed* 0))
     ;; Advance 2 frames (host-dx12p-in-flight = 2): exact pso0 is released on second frame begin
@@ -97,7 +97,7 @@
     (cs-sync-releases)
     (assert (= (pr-pipe-retired-count p) 0))
     (assert (= (pr-pipe-retired-prev-count p) 1))
-    (assert (= (aref (pr-pipe-retired-prev p) 0) pso0))
+    (assert (= (present-pipe-retired-prev-at p 0) pso0))
     (assert (= *cs-test-freed* 0))
     (present-frame-end p img)
     (present-frame p)
@@ -160,7 +160,7 @@
           (declare (type u64 sh))
           (present-register-shader sh 64 nil)
           (setq last-pso (cs-record-pso (present-dx12-cs-pipeline p sh)))
-          (assert (= (aref (pr-pipe-retired p) i) (aref victims i)))))
+          (assert (= (present-pipe-retired-at p i) (aref victims i)))))
       (cs-sync-releases)
       (assert (= (pr-cs-pso-count p) 256))
       (assert (= (pr-cs-pso-next p) 44))
@@ -176,7 +176,7 @@
         (assert (/= re-pso (aref victims 0)))
         (assert (= (pr-cs-pso-next p) 45))
         (assert (= (pr-pipe-retired-count p) 45))
-        (assert (= (aref (pr-pipe-retired p) 44) (aref victims 44))))
+        (assert (= (present-pipe-retired-at p 44) (aref victims 44))))
       ;; Advance 2 frames -> all 45 exact victims released, 256 live, 0 double-freed
       (present-frame p)
       (present-frame-end p img2)
@@ -188,7 +188,7 @@
       (assert (= *cs-test-dbl* 0))
       (dotimes (i 45)
         (assert (not (gethash (aref victims i) *cs-test-live*))))
-      ;; Open an active command list and fill pr-pipe-retired to 1024 without flushing yet
+      ;; Open an active command list and retire 1024 PSOs without flushing
       (present-frame p)
       (assert (/= (pr-cmd p) 0))
       (dotimes (i 1024)
@@ -197,21 +197,25 @@
           (cs-record-pso (present-dx12-cs-pipeline p sh))))
       (assert (= (pr-pipe-retired-count p) 1024))
       (assert (/= (pr-cmd p) 0))
-      ;; Dispatch a missing shader: eviction triggers present-drain-retired (flushing pr-cmd to 0),
-      ;; then present-compute-dispatch must reopen pr-cmd and succeed (returning 1).
+      ;; Dispatch a missing shader past 1024 retired PSOs: growable retire queue expands to 1025
+      ;; WITHOUT forcing a mid-frame flush/wait, and dispatch succeeds on the open command list.
       (let* ((sh-drain (+ base (* (mod 1025 300) 16)))
              (dispatches-before (cs-trace-count "host_dx12_cmd_dispatch"))
              (rc (present-compute-dispatch p sh-drain 1 1 1 0 cb-addrs cb-sizes 0 0 0)))
         (declare (type u64 sh-drain) (type u32 dispatches-before rc))
         (assert (= rc 1))
         (assert (/= (pr-cmd p) 0))
-        ;; present-frame reopened pr-cmd and shifted the 1 newly evicted PSO to pr-pipe-retired-prev
-        (assert (= (pr-pipe-retired-count p) 0))
-        (assert (= (pr-pipe-retired-prev-count p) 1))
+        (assert (= (pr-pipe-retired-count p) 1025))
+        (assert (= (pr-pipe-retired-prev-count p) 0))
         (assert (= (cs-trace-count "host_dx12_cmd_dispatch") (+ dispatches-before 1)))
         (cs-record-pso (present-dx12-cs-pipeline p sh-drain)))
+      ;; Advance 2 frames -> all 1025 deferred retired PSOs release cleanly with zero double-frees
+      (present-frame-end p img2)
+      (present-frame p)
+      (present-frame-end p img2)
+      (present-frame p)
       (cs-sync-releases)
-      (assert (= *cs-test-freed* (+ 45 1024)))
+      (assert (= *cs-test-freed* (+ 45 1025)))
       (assert (= *cs-test-dbl* 0))
       ;; Close while pr-cmd is still open: must flush & wait before releasing remaining 256 PSOs + 1 retired + cs-root-sig
       (present-target-free img2)

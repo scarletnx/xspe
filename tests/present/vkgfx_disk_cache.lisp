@@ -112,7 +112,9 @@
   (let ((p *present*) (ps *rsx-shaders*))
     (host-vkp-wait)
     (dotimes (i (present::pr-pipe-count p))
-      (isa.vk:host-vk-destroy-pipeline (pr-device p) (aref (present::pr-pipe-handle p) i) 0))
+      (let ((h (present::present-pipe-handle-at p i)))
+        (unless (= h 0)
+          (isa.vk:host-vk-destroy-pipeline (pr-device p) h 0))))
     (setf (present::pr-pipe-count p) 0 (present::pr-pipe-next p) 0
           (pr-pipeline p) 0 (pr-kept-valid p) 0)
     (present::present-pipe-ht-reset p)

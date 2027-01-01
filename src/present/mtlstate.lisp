@@ -32,10 +32,6 @@
   (cfs-fn (make-array (present-clear-fs-slots) :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (17)))
   (enc 0 :type u64)
-  ;; third-frame retirement ring for triple-buffered Metal 4 frames in flight
-  (pipe-retired-2 (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (1024)))
-  (pipe-retired-2-count 0 :type u32)
   (retired-released 0 :type u32)
   ;; retired texture images: freed once the frames in flight are done, counted in images-released
   (img-retired (make-array (present-retired-images) :element-type 'u32 :initial-element 0)

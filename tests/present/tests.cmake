@@ -28,6 +28,11 @@ add_test(NAME present_async_pso
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/async_pso.cmake)
 set_property(TEST present_async_pso APPEND PROPERTY LABELS perf)
+# unified growable DOA graphics cache & retire-queue table (common/gfx_cache.h)
+add_test(NAME present_gfx_cache
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/gfx_cache.cmake)
+set_property(TEST present_gfx_cache APPEND PROPERTY LABELS perf)
 # host-neutral persistent GPU buffer pool, LRU budget, and 4 KiB dirty-run coalescer (common/pbuf_pool.h)
 add_test(NAME present_pbuf_pool
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
@@ -182,6 +187,8 @@ xspe_eval_test(present_vk_null_texview ${XSPE_CORE} ${present_t}/pdrawfmt.lisp $
 xspe_eval_test(present_vk_null_unit ${XSPE_CORE} ${present_t}/pdrawfmt.lisp ${XSPE_SPIRV} ${XSPE_VK_PINNED} ${XSPE_PRESENT} ${present_t}/vknull.lisp)
 xspe_eval_test(present_vk_depth_layout ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_depth_layout.lisp)
 xspe_eval_test(present_vk_d24s8_alias ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_d24s8_alias.lisp)
+# unified growable DOA pipeline, program, and retired-handle caches (gfxcache.lisp, common.lisp, progs.lisp)
+xspe_eval_test(present_growable_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/growable_caches.lisp)
 # O(1) presenter pipeline HT, target MRU, and paircache view/texture HT lookup, eviction, and retirement parity
 xspe_eval_test(present_o1_caches ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/o1_caches.lisp)
 # deterministic perf-regression benchmarks (fast standalone CTest targets under label 'perf', zero GPU required)

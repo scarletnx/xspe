@@ -225,6 +225,8 @@
     #:*rtcache-evict-slots* #:*rtcache-evict-imgs* #:*rtcache-evict-addrs*
     #:do-rtcache-overlapping #:rtcache-find-for-cpu #:with-rtcache-slot
     #:+progs-entries+ #:+progs-units+ #:*progs* #:*progs-evicted* #:*progs-verbose*
+    #:progs-count #:progs-live #:progs-cap #:progs-budget #:progs-set-budget #:progs-entry-bytes
+    #:progs-address #:progs-prefix #:progs-key #:progs-hash #:progs-serial #:progs-set-mask #:progs-entry-gen #:progs-last-frame
     #:progs-reset #:progs-invalidate-code #:progs-fast-hit-p #:progs-find #:progs-check #:progs-store
     #:progs-find-by-hash #:progs-prestore #:progs-adopt-hash #:progs-handle-first-p
     #:progs-gen #:progs-handle #:progs-mask
@@ -240,6 +242,13 @@
     #:pr-pipe-last-hits #:pr-pipe-last-misses #:pr-pipe-last-created #:pr-pipe-last-evicted #:pr-pipe-last-create-ns
     #:present-pipe-note-hit #:present-pipe-note-miss #:present-pipe-note-created #:present-pipe-note-evicted
     #:present-pipe-frame-roll #:present-pipe-say
+    #:present-pipe-cap #:present-pipe-live #:present-pipe-budget #:present-pipe-set-budget #:present-pipe-entry-bytes
+    #:present-pipe-key-at #:present-pipe-handle-at #:present-pipe-alive-p #:present-pipe-last-frame-at
+    #:pr-pipe-kept-slot #:present-pipe-kept-record #:present-pipe-kept-touch
+    #:present-pipe-retired-at #:present-pipe-retired-prev-at #:present-pipe-retired-2-at
+    #:present-mod-retired-at #:present-mod-retired-prev-at
+    #:present-pipe-retire-push #:present-mod-retire-push
+    #:+gfxc-none+ #:host-ram-bytes
     #:present-prog-note-create-ns #:present-prog-create-ns-roll #:present-prog-create-ns-reset
     #:+progs-disk-cap+ #:+progs-disk-payload-cap+ #:+progs-disk-hdr-bytes+ #:+progs-disk-hdr-version+
     #:*progs-disk-buf* #:*progs-disk-payload* #:*progs-disk-meta*

@@ -113,7 +113,7 @@
     (present-pass-views g)
     (assert (/= (present-pipeline g) 0))
     (assert (= (pr-pipe-count p) 1))
-    (assert (/= (aref (pr-pipe-handle p) 0) 0))
+    (assert (/= (present-pipe-handle-at p 0) 0))
     (present-draw-call g 3 1 0 0 0 0 0 0)
     (present-frame-end p img)
     ;; Fill the remaining slots and wrap past the opening's shaders, vs0 and ps0 to evict them
@@ -127,7 +127,7 @@
       (assert (= (pr-shader-next p) (+ opened 2)))
       (assert (= (present-shader-size p vs0) 0))
       (assert (= (present-shader-size p ps0) 0))
-      (assert (= (aref (pr-pipe-handle p) 0) 0))
+      (assert (= (present-pipe-handle-at p 0) 0))
       (assert (= (pr-pipe-retired-count p) 1))
       (assert (= (pr-mod-retired-count p) (+ opened 2)))
       (assert (= (- *present-dx12-shader-freed* freed0) 0))
@@ -143,14 +143,15 @@
       (assert (not (gethash vs0 *present-dx12-shader-live*)))
       (assert (not (gethash ps0 *present-dx12-shader-live*)))
       (present-frame-end p img)
-      ;; Overflow mod-retire (> 1024 evictions without present-frame) triggers present-drain-retired
+      ;; Growable mod-retire queue absorbs > 1024 evictions without forcing a mid-frame stall;
+      ;; present-close drains all 1025 cleanly.
       (dotimes (i 1025)
         (let ((h (host-dx12p-shader-make buf vs-len)))
           (declare (type u64 h))
           (assert (/= h 0))
           (present-register-shader h vs-len)))
-      (assert (= (- *present-dx12-shader-freed* freed0) (+ opened 1026)))
-      (assert (= (pr-mod-retired-count p) 1))
+      (assert (= (- *present-dx12-shader-freed* freed0) (+ opened 2)))
+      (assert (= (pr-mod-retired-count p) 1025))
       (present-target-free img)
       (present-close)
       (assert (= (pr-shader-count p) 0))

@@ -48,10 +48,12 @@
     (rtcache-reset)
     (setq *pcc-view-emits* 0 *pcc-view-destroys* 0)
 
-    ;; 1. Pipeline HT under 1024 fill + 256 round-robin evictions + 4096 lookups:
+    ;; 1. Pipeline HT under 1024 fill + 256 frame-age LRU evictions + 4096 lookups:
     ;;    100% live-entry hit rate, 0 stale evicted hits.
+    (present-pipe-set-budget p (* (present-pipelines) (present-pipe-entry-bytes p)))
     (dotimes (i (present-pipelines))
       (present-pipeline-store p (+ 1000 i) (+ #x10000 i) (+ #xAA00 (mod i 32)) (+ #xBB00 (mod i 16))))
+    (present-pipe-frame-roll p)
     (dotimes (j 256)
       (present-pipeline-store p (+ 50000 j) (+ #x90000 j) #xCC01 #xDD01))
     (let ((live-hits 0) (evicted-misses 0))

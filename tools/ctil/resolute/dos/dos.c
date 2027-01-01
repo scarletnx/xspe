@@ -96,6 +96,8 @@ void CTIL_N(host_console_error)(uint8_t on) { (void)on; }
 		text_refuse("DOS", what, &said_);                                                                              \
 	} while (0)
 
+#include "gfx_cache.h" /* host_gfxcache_* freestanding stubs (logs via REFUSE) */
+
 /* ---- exit and the fatal-error path ---- */
 
 static int exit_status;

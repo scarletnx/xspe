@@ -47,6 +47,8 @@
 (defun o1-test-pipelines ()
   (let ((p (make-present)))
     (present-reset-common p)
+    ;; Cap budget to 1024 entries to exercise bounded eviction and backward-shift HT integrity.
+    (present-pipe-set-budget p (* (present-pipelines) (present-pipe-entry-bytes p)))
     ;; Fill all 1024 pipeline slots
     (dotimes (i (present-pipelines))
       (let ((k (+ 1000 i))
@@ -66,7 +68,8 @@
     (o1-check "pipe mru repeat" (present-pipeline-find p 1042) (+ #x10000 42))
     (o1-check "pipe miss returns 0" (present-pipeline-find p 999999) 0)
 
-    ;; Round-robin evict slots 0..11
+    ;; Advance frame so frame-1 entries are eligible for frame-age LRU eviction (slots 0..11)
+    (present-pipe-frame-roll p)
     (dotimes (j 12)
       (present-pipeline-store p (+ 50000 j) (+ #x90000 j) #xAA02 #xBB02))
     (o1-check "pipe retired count after 12 evicts" (pr-pipe-retired-count p) 12)
@@ -84,7 +87,7 @@
     (o1-check "pipe prime mru slot 16" (present-pipeline-find p 1016) (+ #x10000 16))
     (o1-check "pipe mru is 16" (pr-pipe-last p) 16)
     (present-retire-shader p #xAA01)
-    (o1-check "pipe mru cleared on retire" (pr-pipe-last p) (present-pipelines))
+    (o1-check "pipe mru cleared on retire" (pr-pipe-last p) +gfxc-none+)
     (let ((retired-gone t) (surviving-ok t))
       (loop for i from 12 below (present-pipelines) do
         (let ((got (present-pipeline-find p (+ 1000 i))))
@@ -108,7 +111,7 @@
     ;; Reset clears HT and MRU
     (present-reset-common p)
     (o1-check "pipe reset count" (pr-pipe-count p) 0)
-    (o1-check "pipe reset mru" (pr-pipe-last p) (present-pipelines))
+    (o1-check "pipe reset mru" (pr-pipe-last p) +gfxc-none+)
     (o1-check "pipe reset lookup miss" (present-pipeline-find p 50000) 0)))
 
 (defun o1-test-targets ()

@@ -104,7 +104,7 @@
       (dotimes (k 5) (texcache-wrote #x20000 16))
       (check "progs check refreshes serial on full hash match" (progs-check p #xABCD) 1)
       (check "progs range valid after refresh"
-             (texcache-range-valid (progs-start p) (progs-bytes p) (aref (pgc-serial *progs*) p))
+             (texcache-range-valid (progs-start p) (progs-bytes p) (progs-serial p))
              1)
       (check "progs check invalidated by hash mismatch" (progs-check p #xBEEF) 0)
       (check "progs counts"
@@ -173,13 +173,14 @@
     (setf (pr-kept-valid p) 1 (pr-kept-vs p) #xBEEF (pr-kept-fs p) #xCAFE (pr-kept-pipeline p) #xA001)
     (present-retire-shader p #xCAFE)
     (check "retire shader clears kept & matching pipeline"
-           (list (pr-kept-valid p) (aref (pr-pipe-handle p) 0) (aref (pr-pipe-handle p) 1)
-                 (pr-pipe-retired-count p) (aref (pr-pipe-retired p) 0)
-                 (pr-mod-retired-count p) (aref (pr-mod-retired p) 0))
+           (list (pr-kept-valid p) (present-pipe-handle-at p 0) (present-pipe-handle-at p 1)
+                 (pr-pipe-retired-count p) (present-pipe-retired-at p 0)
+                 (pr-mod-retired-count p) (present-mod-retired-at p 0))
            '(0 0 #xA002 1 #xA001 1 #xCAFE)))
 
-  ;; 7. O(1) hash index + backward-shift eviction for progs (512 entries) and texcache (+texcache-entries+)
+  ;; 7. O(1) hash index + backward-shift eviction for progs (under 512-entry budget) and texcache (+texcache-entries+)
   (progs-reset)
+  (progs-set-budget (* 512 (progs-entry-bytes)))
   (let ((ok-fill 1) (ok-evict 1) (ok-keep 1) (ok-new 1))
     (dotimes (k 512)
       (progs-store (+ #x100000 (* k #x100)) (logand k 7) (logand k 3) (ash k -3)
@@ -187,6 +188,7 @@
     (dotimes (k 512)
       (unless (= (progs-find (+ #x100000 (* k #x100)) (logand k 7) (logand k 3) (ash k -3)) k)
         (setq ok-fill 0)))
+    (progs-frame-roll)
     (dotimes (k 64)
       (let ((nk (+ 512 k)))
         (progs-store (+ #x100000 (* nk #x100)) (logand nk 7) (logand nk 3) (ash nk -3)

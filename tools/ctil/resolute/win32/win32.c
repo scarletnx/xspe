@@ -40,6 +40,7 @@
 #include "nt_raw.h"    /* raw ntdll.dll sync/wait (XSPE_SYNC_HOST=nt_raw, #3645) */
 #include "setting.h"   /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
+#include "gfx_cache.h" /* host_gfxcache_* unified growable DOA graphics cache & retire queues */
 #include "utf8argv.h"
 #include "../dirent_cache.h"
 #include "../common/wmem_watch.h"
