@@ -72,6 +72,9 @@ int main(void)
 	IS(v, 1 | MENUSCR_FRESH);
 	IS(m.mid, 2);
 	IS(kit + menu + m.mid, 3);
+	menuscr_store_ns(&m.pad[0].ns, UINT64_C(0x123456789ABCDEF0));
+	IS(menuscr_load_ns(&m.pad[0].ns), UINT64_C(0x123456789ABCDEF0));
+	IS(m.pad[0].ns, UINT64_C(0x123456789ABCDEF0));
 	printf("menuscr_layout: %s\n", fails ? "FAILED" : "PASS");
 	return fails != 0;
 }

@@ -295,7 +295,7 @@ void gs_pad(GScreen *g, int slot, int connected, uint32_t buttons, const int16_t
 	struct menuscr_pad *p = &g->m->pad[slot];
 	for (int i = 0; i < MENUSCR_AXES; i++)
 		__atomic_store_n(&p->axis[i], connected ? axis[i] : 0, __ATOMIC_RELAXED);
-	__atomic_store_n(&p->ns, now_ns(), __ATOMIC_RELAXED);
+	menuscr_store_ns(&p->ns, now_ns());
 	menuscr_store(&p->buttons, connected ? buttons : 0);
 	menuscr_store(&p->connected, connected != 0);
 }

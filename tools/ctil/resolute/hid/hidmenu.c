@@ -127,6 +127,6 @@ uint64_t CTIL_N(hidb_now)(void) { return CTIL_N(win_now_ns)(); }
 uint64_t CTIL_N(hidb_stamp)(uint32_t slot)
 {
 	const struct menuscr_pad *p = menu_pad(slot);
-	uint64_t a = p ? __atomic_load_n(&p->ns, __ATOMIC_RELAXED) : 0, b = slot == 0 ? kb_stamp : 0;
+	uint64_t a = p ? menuscr_load_ns(&p->ns) : 0, b = slot == 0 ? kb_stamp : 0;
 	return a > b ? a : b;
 }

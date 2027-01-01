@@ -151,6 +151,42 @@ struct menuscr_msg {
 static inline uint32_t menuscr_load(const uint32_t *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
 static inline void menuscr_store(uint32_t *p, uint32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 
+/* 64-bit timestamp load/store: lock-free __atomic_*_n where the host has native 64-bit atomics;
+   split into two 32-bit relaxed accesses on 32-bit targets without libatomic (armel, sh4, m68k, ppc, mipsel). */
+static inline uint64_t menuscr_load_ns(const menuscr_ns *p)
+{
+#if defined(__GCC_ATOMIC_LLONG_LOCK_FREE) && __GCC_ATOMIC_LLONG_LOCK_FREE == 2
+	return __atomic_load_n(p, __ATOMIC_RELAXED);
+#else
+	typedef uint32_t menuscr_u32_alias __attribute__((may_alias));
+	const menuscr_u32_alias *w = (const menuscr_u32_alias *)(const void *)p;
+	uint32_t a = __atomic_load_n(&w[0], __ATOMIC_RELAXED);
+	uint32_t b = __atomic_load_n(&w[1], __ATOMIC_RELAXED);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	return ((uint64_t)a << 32) | (uint64_t)b;
+#else
+	return ((uint64_t)b << 32) | (uint64_t)a;
+#endif
+#endif
+}
+
+static inline void menuscr_store_ns(menuscr_ns *p, uint64_t v)
+{
+#if defined(__GCC_ATOMIC_LLONG_LOCK_FREE) && __GCC_ATOMIC_LLONG_LOCK_FREE == 2
+	__atomic_store_n(p, v, __ATOMIC_RELAXED);
+#else
+	typedef uint32_t menuscr_u32_alias __attribute__((may_alias));
+	menuscr_u32_alias *w = (menuscr_u32_alias *)(void *)p;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	__atomic_store_n(&w[0], (uint32_t)(v >> 32), __ATOMIC_RELAXED);
+	__atomic_store_n(&w[1], (uint32_t)v, __ATOMIC_RELAXED);
+#else
+	__atomic_store_n(&w[0], (uint32_t)v, __ATOMIC_RELAXED);
+	__atomic_store_n(&w[1], (uint32_t)(v >> 32), __ATOMIC_RELAXED);
+#endif
+#endif
+}
+
 /* the bytes of the whole memory with slots of SLOT_BYTES (AREA: the head's, up to whole pages of 64 KiB, which every
    machine's pages divide) */
 static inline uint32_t menuscr_area(void) { return (uint32_t)((sizeof(struct menuscr) + 0xFFFFu) & ~(uint64_t)0xFFFFu); }
