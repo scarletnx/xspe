@@ -30,7 +30,7 @@ endif()
 # 2. Full libc standalone static ELF (argc/argv/envp/auxv, TLS, malloc, file I/O, stat, clock, rdtsc, divwrap, socketpair)
 set(full_exe "${OUT}/full")
 set(probe_file "${OUT}/probe.txt")
-execute_process(COMMAND "${XCC}" --standalone -march=x86-64 --cbcaot "${CBCAOT}" --libc-dir "${LIBC}"
+execute_process(COMMAND "${XCC}" --syslib --standalone -march=x86-64 --cbcaot "${CBCAOT}" --libc-dir "${LIBC}"
     -o "${full_exe}" "${SRC}" RESULT_VARIABLE st OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(NOT st EQUAL 0)
     message(FATAL_ERROR "xcc --standalone full libc failed (${st}):\n${out}\n${err}")

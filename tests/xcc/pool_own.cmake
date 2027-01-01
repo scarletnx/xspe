@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 foreach(src ctil/pool_nest ctil/pool_outside ctil/pool_fork core/gpu_timeline)
     get_filename_component(name ${src} NAME)
-    execute_process(COMMAND ${XCC} -O2 -I${RT}/common -o ${OUT}/${name} ${TESTS}/${src}.c
+    execute_process(COMMAND ${XCC} --syslib -O2 -I${RT}/common -o ${OUT}/${name} ${TESTS}/${src}.c
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc -o ${name} failed (${rc}):\n${out}${err}")

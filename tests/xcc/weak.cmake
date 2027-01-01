@@ -4,7 +4,7 @@
 # cmake -DXCC=... -DSRC=... -DOUT=... -P weak.cmake
 cmake_minimum_required(VERSION 3.28)
 execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-    ${XCC} -o ${OUT} ${SRC}/weak.c ${SRC}/weak_override.c
+    ${XCC} --syslib -o ${OUT} ${SRC}/weak.c ${SRC}/weak_override.c
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -o ${OUT} weak.c weak_override.c failed (${rc}):\n${out}${err}")

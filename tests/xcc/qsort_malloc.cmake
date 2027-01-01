@@ -10,7 +10,7 @@ file(MAKE_DIRECTORY "${OUT}")
 # 1. Build & run with default cbcaot_exe runtime (includes real pthread_create multi-threaded malloc stress)
 set(bin "${OUT}/qsort_malloc")
 execute_process(
-    COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent "${XCC}" -o "${bin}" "${SRC}" -lpthread
+    COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent "${XCC}" --syslib -o "${bin}" "${SRC}" -lpthread
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -o qsort_malloc failed (${rc}):\n${o}${e}")
@@ -23,7 +23,7 @@ endif()
 # 2. Build & run zero-runtime --standalone binary (exercises native syscall 9/11 MMAP_EX/MUNMAP_EX in qsort)
 set(sa "${OUT}/qsort_malloc_sa")
 execute_process(
-    COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent "${XCC}" --standalone -DQM_NO_THREADS -o "${sa}" "${SRC}"
+    COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent "${XCC}" --syslib --standalone -DQM_NO_THREADS -o "${sa}" "${SRC}"
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc --standalone qsort_malloc failed (${rc}):\n${o}${e}")

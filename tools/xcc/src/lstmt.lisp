@@ -668,7 +668,7 @@
             (setf (lw fstart-word (lw nfstart)) (lw nw) (lw fstart-name (lw nfstart)) (sy name s)
                   (lw nfstart) (+ (lw nfstart) 1))))
       (ir-prologue frame)
-      ;; the program's entry and a thread's (libc/start.c, libc/pthread.c)
+      ;; the program's entry and a thread's (libc/start.c, src/os/unix/libc/pthread.c)
       (when (or (name-is (sy name s) "__xcc_start") (name-is (sy name s) "xcc_thread_tramp")) (ir-outermost))
       ;; Save the callee-saved registers this function has objects in (deterministic Pass 1 == Pass 2)
       ;; a frame with a landing pad takes an unwind from frames that did not give their callee-saved registers

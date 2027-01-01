@@ -6971,6 +6971,9 @@ documents, read for facts.
   GPL-3.0-or-later): register use, argument passing, alignment, predefined
   names, and the operation of the FPU and DSP patterns
   (`src/isa/csky/abi.lisp`, `cabi.cmake`, `fpu3.lisp`, `dsp.lisp`).
+- **[MAN-STDIO-EXT]** Linux man-pages 6.20, stdio_ext(3), 2026-02-08
+  (https://man7.org/linux/man-pages/man3/stdio_ext.3.html): `__fpending`, the
+  bytes in a stream's output buffer (src/os/linux/stdio.lisp).
 - **[CSKY-GLIBC]** GNU C Library 2.40, `sysdeps/csky/fpu_control.h` and
   `sysdeps/csky/bits/fenv.h` (LGPL-2.1-or-later): the fields of FCR and FESR
   (`src/isa/csky/fpu.lisp`).
@@ -10262,7 +10265,7 @@ code is never translated or copied. Cite the file and the commit.
   with '=') for src/os/orbis/hle/libci.lisp, from memory of the text *(unverified)*. The `c17` utility
   (utilities/c17.html, read on 2026-12-13): `-l` takes `c`, `l`, `m`, `pthread`, `rt`, `xnet` and `y`, each a
   set of the interfaces of POSIX; tools/xcc/src/main.lisp takes `c`, `m`, `pthread`, `rt` and `xnet` as its library.
-  tools/xcc/libc/proc.c and pthread.c, the sys calls 14 to 31 of src/isa/cbc/sys.lisp and their answer in
+  src/os/unix/libc/proc.c and pthread.c, the sys calls 14 to 31 of src/isa/cbc/sys.lisp and their answer in
   tools/ctil/resolute/unix/unix.c take the meaning of each function of the name. Read on 2026-12-14:
   pthread_create (functions/pthread_create.html: on failure it returns the error number; EAGAIN, "the system
   lacked the necessary resources to create another thread"), pthread_cond_wait (functions/pthread_cond_wait.html:

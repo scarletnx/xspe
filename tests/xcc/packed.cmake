@@ -51,7 +51,7 @@ endif()
 # 4. Real ALSA resolute header compilation when <alsa/asoundlib.h> is present on disk
 if(EXISTS /usr/include/alsa/asoundlib.h)
     set(rt ${SRC}/tools/ctil/resolute)
-    execute_process(COMMAND ${XCC} -c -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\""
+    execute_process(COMMAND ${XCC} --syslib -c -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\""
         -I${rt}/common -I${rt}/unix -isystem /usr/include ${rt}/unix/alsa.c -o ${OUT}/alsa.o
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)

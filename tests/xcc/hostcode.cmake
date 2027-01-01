@@ -9,7 +9,7 @@ set(to)
 if(XCC_TARGET)
     set(to -t ${XCC_TARGET} --cbcaot-a64 ${CBCAOT_A64})
 endif()
-execute_process(COMMAND ${XCC} ${to} -O2 -static ${SRC} -o ${OUT}/hostcode
+execute_process(COMMAND ${XCC} ${to} --syslib -O2 -static ${SRC} -o ${OUT}/hostcode
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 600)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc ${SRC} failed (${rc}):\n${o}${e}")

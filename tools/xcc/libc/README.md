@@ -15,14 +15,18 @@ standard and IEEE 754 allow, not bit for bit another library's.
 | File | What it gives |
 | --- | --- |
 | `malloc.c` | `malloc`, `free`, `calloc`, `realloc`: size classes in slabs of 64 KiB, no header on a small block |
-| `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `__assert_fail`, `getpid`, `getenv`, `clock_gettime`, `clock`, `timespec_get`, `time`, and `open`, `read`, `write`, `close`, `lseek`, `unlink` over the sys call's files |
+| `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `__assert_fail`, `getenv`, `clock`, `timespec_get`, `time` |
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |
 | `strtod.c` | `strtod`, `strtof`, `atof`, correctly rounded ([CLINGER90]) |
-| `proc.c` | POSIX's calls of a process over the sys calls 14 to 32: `fork` (with `pthread_atfork`'s handlers), `execv`, `execvp`, `waitpid`, `system`, `umask`, `chmod`, `fchmod`, `shmget`, `shmat`, `shmdt`, `shmctl`, `gethostname`, `getcwd`, pipes, `dup2`, `kill`, `poll`, `alarm`, `signal` and `sigaction` (a handler is a function of the image), the signal sets, `prctl`'s `PR_SET_PDEATHSIG`, `sysconf`'s processors, `sysctl` and `sysctlbyname`, `stat`, a directory's names, `realpath`, `futimens`, `_exit`, `getrlimit`, `setrlimit` ([POSIX]) |
-| `pthread.c` | `<pthread.h>`: threads by the sys call for one, mutexes, conditions and `pthread_once` on futexes, keys of each thread |
+
+These files hold the C standard's library and take no other name from a
+program. What a system has beside it is the system's, in
+[src/os/unix/libc](../../../src/os/unix/README.md) and the like
+(tools/xcc/README.md, "The C library and the system"); `signal`, `raise` and
+`system`, which are C's and need a Unix, are in `system.c` there.
 
 A program takes the library by naming its files with its own:
-`xcc --bitcode prog.c tools/xcc/libc/*.c`. The declarations are xcc's
+`xcc --bitcode prog.c tools/xcc/libc/*.c src/os/*/libc/*.c`. The declarations are xcc's
 built-in headers (`tools/xcc/src/ppdata.lisp`).
 
 `<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`,

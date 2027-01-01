@@ -11,7 +11,7 @@ set(rt ${SRC}/tools/ctil/resolute)
 set(bad)
 
 foreach(tgt x86_64-sysv aarch64-aapcs)
-    execute_process(COMMAND ${XCC} -t ${tgt} -c ${SRC}/tests/xcc/posix_resolute.c -o ${OUT}/pr_${tgt}.o
+    execute_process(COMMAND ${XCC} -t ${tgt} --syslib -c ${SRC}/tests/xcc/posix_resolute.c -o ${OUT}/pr_${tgt}.o
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)
         string(APPEND bad "posix_resolute.c (${tgt}) failed (${rc}):\n${o}${e}\n")
@@ -29,7 +29,7 @@ foreach(spec
     list(GET parts 1 flags)
     list(GET parts 2 srcfile)
     separate_arguments(flags)
-    execute_process(COMMAND ${XCC} ${flags} -c -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\""
+    execute_process(COMMAND ${XCC} ${flags} --syslib -c -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\""
         -I${rt}/common -I${rt}/unix ${srcfile} -o ${OUT}/${name}.o
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)

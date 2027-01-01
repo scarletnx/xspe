@@ -103,7 +103,7 @@ foreach(src
     get_filename_component(base ${src} NAME)
     set(obj ${OUT}/${base}.o)
     execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-        ${XCC} -c -O2 -DNDEBUG -std=c99 -pthread ${defs} ${incs} ${src} -o ${obj}
+        ${XCC} --syslib -c -O2 -DNDEBUG -std=c99 -pthread ${defs} ${incs} ${src} -o ${obj}
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc -c ${base} failed (${rc}):\n${o}${e}")

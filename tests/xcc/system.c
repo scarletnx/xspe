@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* End-to-end xcc -o test for POSIX system(const char *cmd) in tools/xcc/libc/proc.c:
+/* End-to-end xcc -o test for POSIX system(const char *cmd) in src/os/unix/libc/system.c:
  *   1. system(NULL) reports shell availability (non-zero) without clobbering errno.
  *   2. system("true") and system("exit N") return wait-encoded exit status (WIFEXITED / WEXITSTATUS).
  *   3. Shell redirection / side effects write the expected file in the temp work directory.

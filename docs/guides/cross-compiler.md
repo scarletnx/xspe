@@ -95,6 +95,9 @@ printf '#include <stdio.h>\nint main(void) { printf("hello\\n"); return 0; }\n' 
 build/tools/xcc/xcc -o hello hello.c && ./hello       # run
 ```
 
+A program has the C standard's headers and functions alone. One that uses `<unistd.h>` or `gettimeofday` takes those of
+its target's system with `--syslib` (tools/xcc/README.md, "The C library and the system").
+
 This `xcc` knows where the rest is in the build tree, so it works from every folder while the build tree stays.
 
 ## Add the AArch64 runtime
@@ -168,6 +171,7 @@ status 3 (seen on FreeBSD). No archive was made for this page.
 |---|---|
 | `the runtime ... does not open` | [Add the AArch64 runtime](#add-the-aarch64-runtime) |
 | `cbcaot_mop: no executables for ...`, `no machine of tools/cbcaot/machs.lisp is for ...` | the target has no executable yet ([executables.md](executables.md)): `--bitcode` or an object |
+| `it is not of the C standard, and --syslib gives ...` | the program uses more than C's own library: `--syslib` |
 | `an object that xcc -c did not write` | xcc links its own C objects alone: give it the source |
 | `not lowered: a big-endian target for a C++ or Rust file` | C alone goes there, to bitcode |
 | `not lowered: a function of C linkage that no file of the link defines` | give the C file that has it |

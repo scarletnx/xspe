@@ -137,10 +137,7 @@
             "#define FP_LLOGB0 (-__LONG_MAX__ - 1L)" "#define FP_LLOGBNAN (-__LONG_MAX__ - 1L)"
             "#define FP_INT_UPWARD 0" "#define FP_INT_DOWNWARD 1" "#define FP_INT_TOWARDZERO 2"
             "#define FP_INT_TONEARESTFROMZERO 3" "#define FP_INT_TONEAREST 4"
-            "#define MATH_ERRNO 1" "#define MATH_ERREXCEPT 2" "#define math_errhandling MATH_ERRNO"
-            "#define M_E 2.7182818284590452354" "#define M_LN2 0.69314718055994530942"
-            "#define M_LN10 2.30258509299404568402" "#define M_PI 3.14159265358979323846"
-            "#define M_PI_2 1.57079632679489661923" "#define M_SQRT2 1.41421356237309504880")
+            "#define MATH_ERRNO 1" "#define MATH_ERREXCEPT 2" "#define math_errhandling MATH_ERRNO")
            (ph-protos "7.12")
            (ph-protos "F.10")
            (ph-lines

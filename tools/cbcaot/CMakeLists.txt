@@ -473,7 +473,7 @@ add_custom_target(cbcaot_bench
 # cbcaot_lib_xcc (not built by default, R2): libcbcaot_lib_xcc.a built entirely by xcc -c and xcc --ar
 # with zero system C compiler or system headers (tools/xcc/README.md, R2).
 if(NOT WIN32 AND TARGET xcc)
-    set(cbcaot_lib_xcc_flags -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1 -DCTIL_NO_MAIN
+    set(cbcaot_lib_xcc_flags --syslib -DCTIL_PREFIX=aot "-DCTIL_ENV_PREFIX=\"AOT_\"" -DCTIL_WMEM_NATIVE=1 -DCTIL_NO_MAIN
         -I${xspe_rt}/common -I${xspe_rt}/unix -I${XSPE_GEN_DIR} -I${CMAKE_CURRENT_SOURCE_DIR})
     set(cbcaot_lib_xcc_objs)
     foreach(spec

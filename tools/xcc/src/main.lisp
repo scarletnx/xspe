@@ -37,7 +37,7 @@
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64)) (min-base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
-  (cbcaot) (cbcaot-a64) (cbcaot-mop) (libc-given) (nuser) (self-dir) (host-os) (os-given) (os-version) (target-given)
+  (cbcaot) (cbcaot-a64) (cbcaot-mop) (libc-given) (nuser) (self-dir) (host-os) (os-given) (os-version) (syslib) (target-given)
   (want-c) (tu-obj) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared) (stack-flag)
   (own-libc)
@@ -619,7 +619,7 @@
   (tg) (march) (mtune) (native) (debug) (gnu89) (ginl) (perm)
   ;; the plain char's sign (0 the target's, 1 signed, 2 unsigned), and the features that -mno-NAME took away,
   ;; -fshort-enums, and the system that xcc does not link for (its index, 0: none)
-  (csign) (shorte) (os) (feat-off nil (unsigned-byte 64)))
+  (csign) (shorte) (os) (syslib) (feat-off nil (unsigned-byte 64)))
 (defaccess oh *oh*)
 
 (defun obj-byte (start off)
@@ -650,6 +650,7 @@
           ((is "signed-char") (setf (oh csign) 1) 1)
           ((is "unsigned-char") (setf (oh csign) 2) 1)
           ((is "short-enums") (setf (oh shorte) 1) 1)
+          ((is "syslib") (setf (oh syslib) 1) 1)
           ((starts "os=")
            (macrolet ((each ()
                         `(cond ,@(loop for o in *oses* for k from 0
@@ -673,7 +674,7 @@
    0 for C; #xFFFFFFFF for the head of an object that xcc cannot read (main.c's cc_object)"
   (declare (type (unsigned-byte 32) start))
   (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0 (oh gnu89) 0 (oh ginl) 0 (oh perm) 0
-        (oh csign) 0 (oh shorte) 0 (oh os) 0 (oh feat-off) 0)
+        (oh csign) 0 (oh shorte) 0 (oh os) 0 (oh syslib) 0 (oh feat-off) 0)
   (macrolet ((starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (obj-byte start ,k) ,(char-code c))))))
     (cond ((not (starts "#pragma xcc object ")) 0)
           ((not (starts "#pragma xcc object 1 ")) #xFFFFFFFF)
@@ -753,6 +754,7 @@
     (if (= (mn permissive) 1) (out-lit " permissive") nil)
     (case (mn char-sign) (1 (out-lit " signed-char")) (2 (out-lit " unsigned-char")))
     (when (= (mn short-enums) 1) (out-lit " short-enums"))
+    (when (= (mn syslib) 1) (out-lit " syslib"))
     (when (/= (os-why (cc-os)) 0) (out-lit " os=") (out-os-machine (cc-os)))
     (when (/= (mn feat-off) 0)
       (macrolet ((each ()
@@ -1533,6 +1535,7 @@
             (return-from objs 2))
           (when (and (/= start #xFFFFFFFF) (= (cc-object start) 1))
             (when (= (oh debug) 1) (setf (mn debug-info) 1))
+            (when (= (oh syslib) 1) (setf (mn syslib) 1))
             (when (/= (oh feat-off) 0) (feat-off (oh feat-off)))
             (cond ((and (/= (oh march) 0) (= om 0)) (setq om (oh march) omp pn))
                   ((and (/= (oh march) 0) (not (st-eq om (oh march))) (= (mn march-given) 0))
@@ -1692,6 +1695,62 @@
       (let ((dir (sdk-dir (st-join-slash (mn self-dir) "sdk/lib"))))
         (declare (type (unsigned-byte 32) dir))
         (when (/= dir 0) (list-add 3 dir))))))
+
+(defun cc-mode-p ()
+  "is this a run of a C compiler's command line: -c, -E, -M or the link"
+  (or (= (mn link-mode) 1) (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)))
+
+(defun layers-of (os)
+  "the layers of src/os that a program for the system OS sees"
+  (declare (type (unsigned-byte 32) os))
+  (macrolet ((each () `(cond ,@(loop for o in *oses* for k from 0
+                                     collect `((= os ,k) ,(os.cc:cc-layer-mask o)))
+                             (t 0))))
+    (each)))
+
+(defun path-cxx-p (pn)
+  "is the file PN read as C++"
+  (declare (type (unsigned-byte 32) pn))
+  (or (= (mn lang-cxx) 1) (ext-is pn ".cpp") (ext-is pn ".cc") (ext-is pn ".cxx") (ext-is pn ".C") (ext-is pn ".ii")))
+
+(defun cxx-input-p ()
+  "is a file of this run C++, whose library is the host's and takes the systems' functions"
+  (dotimes (k (ag npath)) (when (path-cxx-p (ag path k)) (return-from cxx-input-p t)))
+  nil)
+
+(defun os-layer-set ()
+  "what the units see beside C's own library (README.md, \"The C library and the system\"): the layers of the target's
+   system with --syslib or an object made with it; with the host's C library, which has its functions; and for the
+   runs that are no C compiler's command line, whose files are the library's too"
+  (setq *os-layer*
+        (cond ((not (cc-mode-p)) #xFFFFFFFF)
+              ((or (= (mn syslib) 1) (= (mn native-memory) 1) (= (host-libc) 1) (cxx-input-p))
+               (layers-of (cc-os)))
+              (t 0)))
+  0)
+
+(defun add-os-files (dir)
+  "the C files of the systems' layers that the link takes: those that C's library needs itself, and with --syslib the
+   others. A file is in DIR, where a dist has them all, or in src/os of the tree that DIR, tools/xcc/libc, is in"
+  (declare (type (unsigned-byte 32) dir))
+  (let ((layers (layers-of (cc-os))))
+    (declare (type (unsigned-byte 32) layers))
+    (macrolet ((each ()
+                 `(progn
+                    ,@(loop for o in (os.cc:cc-all-oses)
+                            append (loop for (field always) in '((:libc-c t) (:libc nil))
+                                         append (loop for f in (os.cc:cc-os-own-field o field)
+                                                      collect `(when (and (/= (logand layers ,(os.cc:cc-layer-bit o)) 0)
+                                                                          ,@(unless always '((/= *os-layer* 0))))
+                                                                 (let ((p (st-join-slash dir ,f)))
+                                                                   (declare (type (unsigned-byte 32) p))
+                                                                   (unless (st-exists-p p)
+                                                                     (setq p (st-join-slash dir
+                                                                               ,(format nil "../../../src/os/~(~A~)/libc/~A"
+                                                                                        o f))))
+                                                                   (list-add 0 p)))))))))
+      (each)))
+  0)
 
 (defun cc-libc-dir ()
   "the directory of xcc's C library (main.c's cc_libc_dir) -> a string handle, or 0"
@@ -2768,6 +2827,7 @@ Target: ")
 (defun main-modes ()
   "main.c's main: the checks of the outputs, and the text before each unit -> #xFFFFFFFF to go on, or the exit status"
   (block run
+    (os-layer-set)
     (setf (mn nuser) (ag npath))
     (cond ((or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1))
            (when (or (= (mn want-tree) 1) (/= (mn want-code) 0) (/= (mn image-file) 0))
@@ -2832,9 +2892,10 @@ Target: ")
                (macrolet ((add-libc ()
                             `(progn
                                ,@(loop for f in '("sys.c" "malloc.c"
-                                                  "strtod.c" "proc.c" "pthread.c")
+                                                  "strtod.c")
                                        collect `(list-add 0 (st-join-slash dir ,f))))))
-                 (add-libc)))
+                 (add-libc))
+               (add-os-files dir))
              (let* ((lo (if (/= (mn to) 0) (mn to) (st-lit "a.out")))
                     (img (st-concat-lit lo ".img")))
                (declare (type (unsigned-byte 32) lo img))
@@ -2926,6 +2987,24 @@ Target: ")
     (when (/= (tx full) 0) (return-from run (say-full)))
     #xFFFFFFFF))
 
+(defun syslib-check (nlib)
+  "in a program of the C standard alone: 1 after a message for a name of the systems' that its files use and none
+   defines, else 0. The units from NUSER to NLIB are the library's"
+  (declare (type (unsigned-byte 32) nlib))
+  (when (or (/= *os-layer* 0) (= (mn no-libc) 1)) (return-from syslib-check 0))
+  (let ((bad 0))
+    (declare (type (unsigned-byte 32) bad))
+    (dotimes (i (tx nnames)) (setf (lk mark i) 0))
+    (dotimes (k (un n)) (when (or (< k (mn nuser)) (>= k nlib)) (unit-names-mark k)))
+    (dotimes (i (tx nnames))
+      (when (and (= (lk mark i) 2) (os-word-p i))
+        (msg-lit "xcc: no file defines ")
+        (dotimes (j (name-len i)) (msg-byte (name-byte i j)))
+        (say ", which is not of the C standard: --syslib gives the functions of the "
+             "target's system (tools/xcc/README.md, \"The C library and the system\")")
+        (setq bad 1)))
+    bad))
+
 (defun provide-libc ()
   "xcc's own library's functions that the program uses, made from their declarations (libc.lisp): not with
    -nodefaultlibs or -nostdlib, nor in a link with the system's shared libraries, whose C library is the
@@ -2989,7 +3068,7 @@ Target: ")
                  (stream-close)
                  (return-from run 1))
                (stream-close)))
-            ((or (= (mn lang-cxx) 1) (ext-is pn ".cpp") (ext-is pn ".cc") (ext-is pn ".cxx") (ext-is pn ".C") (ext-is pn ".ii"))
+            ((path-cxx-p pn)
              (let ((len (if (= start +stream-start+) (tx ssize) (text-len start))))
                (declare (type (unsigned-byte 32) len))
                (cond
@@ -3250,6 +3329,7 @@ Target: ")
       (when (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)) (return-from run 0))
       (when (= (mn link-mode) 1)
         (when (> nmember 0) (link-select-members npath nmember))
+        (when (= (syslib-check npath) 1) (return-from run 1))
         (when (= (provide-libc) 1) (return-from run 1))
         (when (/= (tx full) 0) (return-from run (say-full)))
         (setf (lw eh-native) 0)
@@ -3288,7 +3368,7 @@ Target: ")
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
         (mn host-os) (cond ((= +host-linux+ 1) (os-index "linux")) ((= +host-apple+ 1) (os-index "darwin"))
                            ((= +host-win32+ 1) (os-index "windows")) (t 0))
-        (mn os-version) 0
+        (mn os-version) 0 (mn syslib) 0
         (mn os-given) 0 (mn target-given) 0 (mn lang-cxx) 0 (mn tu-obj) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (mn exceptions) 0)

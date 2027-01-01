@@ -13,7 +13,7 @@
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 
-file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c")
+file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c" "${SRC}/src/os/*/libc/*.c")
 list(SORT libc_srcs)
 
 set(verify_extra)

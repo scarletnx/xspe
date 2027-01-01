@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The functions that need only the objects they are given (form.lisp says the words used). The ones that need
-;;;; storage or a text of the system are in strsys.lisp; POSIX's are in posix.lisp.
+;;;; storage or a text of the system are in strsys.lisp; POSIX's are in src/os/unix/string.lisp.
 
 (in-package :libc)
 

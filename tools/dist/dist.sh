@@ -599,7 +599,7 @@ if [ "$target" = linux-x86_64 ] && [ "$host" = linux-x86_64 ]; then
 	}
 	cp "$cbw/tools/cbcaot/cbcaot" "$cbw/tools/cbcaot/cbcaot_exe" "$stage/"
 	mkdir -p "$stage/libc"
-	cp "$tree"/tools/xcc/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
+	cp "$tree"/tools/xcc/libc/*.c "$tree"/src/os/*/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
 elif [ "$target" = linux-arm64 ]; then
 	cbw=$work/cbcaot-a64
 	gen=''
@@ -621,7 +621,7 @@ elif [ "$target" = linux-arm64 ]; then
 		cp "$cbw/tools/cbcaot/cbcaot_exe" "$stage/cbcaot_exe_a64"
 		cp "$cbw/tools/cbcaot/libcbcaot_lib_a64.so" "$stage/libcbcaot_lib_a64.so"
 		mkdir -p "$stage/libc"
-		cp "$tree"/tools/xcc/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
+		cp "$tree"/tools/xcc/libc/*.c "$tree"/src/os/*/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
 	else
 		[ -n "$hostcc" ] || die "linux-arm64: cbcaot_a64 needs a host C compiler for ctil (set CC_FOR_BUILD)"
 		rm -rf "$cbw/CMakeCache.txt" "$cbw/CMakeFiles"
@@ -669,7 +669,7 @@ elif [ "$target" = macos-x86_64 ] || [ "$target" = macos-arm64 ]; then
 	cp "$cbw/tools/cbcaot/cbcaot_exe" "$stage/$cb_exe_out"
 	cp "$cbw/tools/cbcaot/libcbcaot_lib.dylib" "$stage/libcbcaot_lib.dylib"
 	mkdir -p "$stage/libc"
-	cp "$tree"/tools/xcc/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
+	cp "$tree"/tools/xcc/libc/*.c "$tree"/src/os/*/libc/*.c "$tree/tools/xcc/libc/README.md" "$stage/libc/"
 elif [ "$target" = windows-x86_64 ] || [ "$target" = windows-arm64 ]; then
 	if [ "$target" = windows-x86_64 ]; then
 		wslug=win64 wvar=XSPE_XCC_WIN64_CC wbin=cbcaot.exe wexe=cbcaot_exe_win64.exe wcpu="-DXSPE_CPU_MODEL=x86-64-v3"
@@ -1373,9 +1373,10 @@ xcc
 xcc compiles C to the C bitcode of xspe (src/isa/cbc), not to machine code
 for this computer. Its programs run on the kit of the machine "cbc":
 
-    ./$xcc_name --exe hello.cbc hello.c src/tools/xcc/libc/*.c
+    ./$xcc_name --exe hello.cbc hello.c src/tools/xcc/libc/*.c src/src/os/*/libc/*.c
 
-The C library of xcc is in src/tools/xcc/libc. xcc with no arguments, and
+The C library of xcc is in src/tools/xcc/libc, and what the systems add in
+src/src/os/*/libc. xcc with no arguments, and
 src/tools/xcc/README.md, tell more.
 
 $xcc_note

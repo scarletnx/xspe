@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # cmake/xcc.cmake and cmake/Compiler/XCC-C.cmake (tools/xcc/README.md, "CMake"): CMake configures tests/xcc/cmkxcc
-# with xcc as its C compiler and Ninja builds it: the object is xcc's (its head line), C99 is -std=gnu99, the
+# with xcc as its C compiler and Ninja builds it: the object is xcc's (its head line, with --syslib), C99 is -std=gnu99, the
 # definition and the include directory reach it, and the dependency file names the header, so that a newer header
 # builds the object again.
 # cmake -DXCC=... -DSRC=<the source tree> -DOUT=<a directory> -DNINJA=<ninja> -P cmkxcc.cmake
@@ -29,7 +29,7 @@ if(NOT obj)
     message(FATAL_ERROR "no object of ccline.c in ${OUT}:\n${o}")
 endif()
 file(READ ${obj} text)
-string(FIND "${text}" "#pragma xcc object 1 x86_64-sysv march=x86-64\n" head)
+string(FIND "${text}" "#pragma xcc object 1 x86_64-sysv march=x86-64 syslib\n" head)
 string(FIND "${text}" "ccline_a = 5 ;" def)
 if(NOT head EQUAL 0 OR def EQUAL -1)
     string(APPEND bad "the object ${obj} is not xcc's with CCLINE_A=5:\n${text}\n")

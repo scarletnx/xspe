@@ -23,7 +23,7 @@ set(common_flags
 function(r2_xcc_compile tgt out_obj src)
     execute_process(
         COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-            "${XCC}" -t "${tgt}" ${common_flags} ${ARGN} -c "${src}" -o "${out_obj}"
+            "${XCC}" -t "${tgt}" --syslib ${common_flags} ${ARGN} -c "${src}" -o "${out_obj}"
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc -t ${tgt} -c ${src} failed (${rc}):\n${o}${e}")
@@ -334,7 +334,7 @@ int main(void)
 set(harness_o "${OUT}/harness.o")
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-        "${XCC}" -t "${host_tgt}" -c "${harness_c}" -o "${harness_o}"
+        "${XCC}" -t "${host_tgt}" --syslib -c "${harness_c}" -o "${harness_o}"
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -c harness.c failed (${rc}):\n${o}${e}")

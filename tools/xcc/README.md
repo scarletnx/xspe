@@ -40,7 +40,7 @@ lines.
 | `rust/`, `src/rsfront.lisp` | The Rust front end: parser, checker, borrow checker and the lowering of a part to the IR; the link takes one `.rs` file ([rust/README.md](rust/README.md#programs)) |
 | `cxx/`, `src/cxfront.lisp` | The C++23 and GNU front end: parser, checker and the lowering of a part to the IR; the link takes one `.cpp`/`.cc`/`.cxx` file ([cxx/README.md](cxx/README.md#programs)) |
 | `src/front.lisp` | Shared link and IR bookkeeping for the non-C front ends (`rsfront.lisp`, `cxfront.lisp`) |
-| `libc/` | xcc's C library (`start.c`, `sys.c`, `malloc.c`, `strtod.c`, `proc.c`, `pthread.c`); `<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`, `<ctype.h>`, `<math.h>`, `<fenv.h>`, `<stdbit.h>` and much of `<stdlib.h>` and `<time.h>` are built into xcc from `src/lib/libc` |
+| `libc/` | xcc's C library (`start.c`, `sys.c`, `malloc.c`, `strtod.c`; what a system adds is in `src/os/<os>`, "The C library and the system"); `<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`, `<ctype.h>`, `<math.h>`, `<fenv.h>`, `<stdbit.h>` and much of `<stdlib.h>` and `<time.h>` are built into xcc from `src/lib/libc` |
 
 The preprocessor and the parser come from ucas's cfront ([UCAS-CFRONT] in
 `docs/refs.md`), without the parts that rewrite C into C.
@@ -398,6 +398,41 @@ A static function that nothing reaches, from the functions with linkage,
 the constructors and the initialisers through the names their tokens hold,
 is not lowered: a name only it uses need not be defined (the inline
 functions of a header that a unit never calls).
+
+## The C library and the system
+
+xcc has one C library, and it is the C standard's ([C23]): `src/lib/libc`,
+`libc/` and the headers of `src/ppdata.lisp`. What a system has beside it, its
+headers, what it adds to C's headers, its functions and its macros, is that
+system's in `src/os/<os>` ([src/os/README.md](../../src/os/README.md), "A
+system to a C compiler"). A system takes those of the one it derives from:
+Linux, FreeBSD and macOS have `src/os/unix`'s, and Orbis FreeBSD's.
+
+`--syslib` gives a program of the cc command line (`-c`, `-E`, `-M`, the
+link) those of its target's system; with no system named, those of the
+bitcode's own calls, which have Linux's form and which every host answers.
+It is off by default, and `--no-syslib` turns it off again:
+
+- A system's header is not there. `#include <unistd.h>` is an error that names
+  the option, and `__has_include(<unistd.h>)` is 0. `<signal.h>`, `<errno.h>`,
+  `<time.h>` and C's others have C's names alone.
+- A system's function or macro is undeclared, and a program that declares
+  `gettimeofday` itself, as a configure script's probe does, does not link;
+  both errors name the option.
+- The names are the program's: it may have an `open` or a `select` of its own.
+
+An object that `-c` made with `--syslib` says so, and its link has the
+option. A run with `--native`, a link with the system's shared C library and a
+C++ file have the systems' names without it, since the host's C library gives
+them; so do `--exe`, `--bitcode` and `--tree`, which take the library's files
+by name. CMake's flags for xcc (`cmake/Compiler/XCC-C.cmake`) have it, as a
+project there asks for a system's compiler, and so has the kit.
+
+With it there is no `__GLIBC__`: that macro promises GNU's library.
+`signal`, `raise` and `system` are C's own, and the Unix they need is in
+`src/os/unix/libc/system.c`, which every program has. The C files of a system
+are looked for beside `libc/`'s own first, where a dist has them, and then in
+`src/os` of the tree that `tools/xcc/libc` is in.
 
 ## Ahead of time
 
@@ -942,7 +977,7 @@ and `mem*` functions, `<ctype.h>`, `strtol` and its family, `qsort`,
 `strtod`, `getenv`, `getpid`, `exit`, `atexit`, `abort`, `clock_gettime`,
 `time`, `open`, `read`, `write`, `close`, `lseek`, `unlink`, `rename`,
 `remove`, and the `<math.h>` functions ctil calls. `proc.c` and `pthread.c`
-give the calls of a process through the `sys` numbers 14 to 32
+of `src/os/unix/libc` give the calls of a process through the `sys` numbers 14 to 32
 (`src/isa/cbc/sys.lisp`): `fork`, `execv`, `execvp`, `wait`, `waitpid`,
 `pipe`, `dup`, `dup2`, `umask`, `chmod`, `fchmod`, `shmget`, `shmat`, `shmdt`, `shmctl`, `gethostname`, `getcwd`,
 `kill`, `raise`, `getppid`, `poll`, `alarm`, `signal`, `sigaction` and its

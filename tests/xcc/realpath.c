@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* realpath of tools/xcc/libc/proc.c, against the system's: this program, built by xcc and by the system's compiler,
+/* realpath of src/os/unix/libc/proc.c, against the system's: this program, built by xcc and by the system's compiler,
  * prints the same lines in the tree that realpath.cmake makes. Each name is given both ways, into a buffer and with
  * NULL. The directory it runs in is printed as "@". A name past PATH_MAX is not here: POSIX's answer is ENAMETOOLONG,
  * and glibc follows it. */

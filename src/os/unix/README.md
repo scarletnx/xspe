@@ -10,6 +10,12 @@ the meaning, once. The same declarations answer a guest's calls and make the cal
 | `model.lisp` | the declaration forms, all read at transpile time |
 | `calls.lisp` | each shared call, its arguments and result, once ([POSIX]) |
 | `serve.lisp` | the semantics served, as macros of a system, and `define-unix-dispatch` |
+| `cc.lisp`, `chead.lisp` | what a Unix is to xcc ([src/os/README.md](../README.md), "A system to a C compiler"): its macros, and the headers that the Unix systems share |
+| `string.lisp`, `stdio.lisp` | `strnlen`, `strtok_r`, `memmem`, `strcasecmp`, `strncasecmp`, `strcasestr`, `ffs`; `fdopen`, `fileno`, `fseeko`, `ftello`, in the forms of `src/lib/libc` |
+| `libc/system.c` | `signal`, `raise` and `system`, which are C's own and need a Unix, and the fork and handlers they share with the others: every program of xcc has it |
+| `libc/io.c` | `open`, `read`, `write`, `close`, `lseek`, `unlink`, `getpid`, `clock_gettime`, `gettimeofday`, `utime`, `setenv`, `unsetenv` |
+| `libc/proc.c` | the calls of a process over the sys calls 14 and up: `fork`, `execv`, `execvp`, `waitpid`, pipes, `dup2`, `kill`, `poll`, `select`, `alarm`, `sigaction` (a handler is a function of the image) and the signal sets, `mmap` and its kin, `stat`, a directory's names, `realpath`, `futimens`, `_exit`, resource limits, sockets ([POSIX]); and Linux's `prctl`, `syscall` and `getauxval`, which share its state |
+| `libc/pthread.c` | `<pthread.h>`: threads by the sys call for one, mutexes, conditions and `pthread_once` on futexes, keys of each thread |
 
 ## Adding a system
 

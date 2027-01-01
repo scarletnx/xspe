@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Issue #4467: verify <sys/sysctl.h> declares sysctlbyname and sysctl, tools/xcc/libc/proc.c defines them,
+# Issue #4467: verify <sys/sysctl.h> declares sysctlbyname and sysctl, src/os/unix/libc/proc.c defines them,
 # cmake/hostcpu.c compiles and links for macOS arm64 (aarch64-darwin) with zero system headers, and
 # aarch64-darwin native/linked images separate code and data on a 16 KiB page boundary.
 # cmake -DXCC=... -DSRC=<repo> -DOUT=<dir> [-DRUN_HOST=ON] -P sysctl.cmake
@@ -14,7 +14,7 @@ set(libc_dir "${SRC}/tools/xcc/libc")
 set(hostcpu_o "${OUT}/hostcpu_a64_darwin.o")
 execute_process(
     COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-        "${XCC}" -t aarch64-darwin -c "${hostcpu_c}" -o "${hostcpu_o}"
+        "${XCC}" -t aarch64-darwin --syslib -c "${hostcpu_c}" -o "${hostcpu_o}"
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -t aarch64-darwin -c cmake/hostcpu.c failed (${rc}):\n${o}${e}")
@@ -26,7 +26,8 @@ execute_process(
     COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
         "${XCC}" -t aarch64-darwin --exe "${hostcpu_img}" "${hostcpu_c}"
         "${libc_dir}/start.c" "${libc_dir}/sys.c" "${libc_dir}/malloc.c"
-        "${libc_dir}/strtod.c" "${libc_dir}/proc.c" "${libc_dir}/pthread.c"
+        "${libc_dir}/strtod.c" "${SRC}/src/os/unix/libc/proc.c" "${SRC}/src/os/unix/libc/pthread.c"
+        "${SRC}/src/os/unix/libc/io.c" "${SRC}/src/os/unix/libc/system.c"
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -t aarch64-darwin --exe cmake/hostcpu.c failed (${rc}):\n${o}${e}")
@@ -143,7 +144,7 @@ int main(void)
     set(probe_bin "${OUT}/sysctl_probe")
     execute_process(
         COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-            "${XCC}" -o "${probe_bin}" "${probe_c}"
+            "${XCC}" --syslib -o "${probe_bin}" "${probe_c}"
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc -o sysctl_probe failed (${rc}):\n${o}${e}")
@@ -156,7 +157,7 @@ int main(void)
     set(hostcpu_bin "${OUT}/hostcpu_apple")
     execute_process(
         COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-            "${XCC}" -U__x86_64__ -U__i386__ -U__linux__ -U__FreeBSD__ -U_WIN32
+            "${XCC}" --syslib -U__x86_64__ -U__i386__ -U__linux__ -U__FreeBSD__ -U_WIN32
             -D__aarch64__=1 -D__APPLE__=1 -O1 -o "${hostcpu_bin}" "${hostcpu_c}"
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)

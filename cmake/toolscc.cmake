@@ -42,7 +42,7 @@ endif()
 
 function(xspe_tools_cc_program name xcc)
     cmake_parse_arguments(PARSE_ARGV 2 tcc "" "" "SRCS;DEFS;INCS")
-    file(GLOB libc ${PROJECT_SOURCE_DIR}/tools/xcc/libc/*.c)
+    file(GLOB libc ${PROJECT_SOURCE_DIR}/tools/xcc/libc/*.c ${PROJECT_SOURCE_DIR}/src/os/*/libc/*.c)
     list(SORT libc)
     set(defs ${tcc_DEFS})
     string(TOUPPER "${CMAKE_BUILD_TYPE}" type)

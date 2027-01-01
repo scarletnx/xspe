@@ -2203,6 +2203,10 @@ static int run_target_graph(Cmk *m, const BuildOpts *o, const char *cc, int runk
 		*p = (char)(*p >= 'a' && *p <= 'z' ? *p - 32 : *p);
 	Strs fl = {0};
 	words(cmk_get(m, key), &fl);
+	/* a kit takes the system's headers and functions, not the C standard's alone (cmake/Compiler/XCC-C.cmake) */
+	const char *cid = cmk_get(m, "CMAKE_C_COMPILER_ID");
+	if (cid && !strcmp(cid, "XCC"))
+		strs_push(&fl, "--syslib");
 	g.cflags_type = list_join(&fl, ";");
 	strs_free(&fl);
 	const char *std = cmk_get(m, "CMAKE_C_STANDARD"), *ext = cmk_get(m, "CMAKE_C_EXTENSIONS");

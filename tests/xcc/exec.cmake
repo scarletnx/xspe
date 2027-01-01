@@ -84,7 +84,7 @@ if(FARBSS)
 endif()
 # the calls of a process (B3 to B9, tests/xcc/process.c): in a directory of its own, which it lists
 if(POSIX)
-    execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} ${t} -o ${OUT}-posix ${POSIX}
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} ${t} --syslib -o ${OUT}-posix ${POSIX}
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc ${t} -o of ${POSIX} ended with ${rc}:\n${o}${e}")

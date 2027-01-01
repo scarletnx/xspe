@@ -133,11 +133,11 @@ check_run(werr_bad NZ -Werror=no-such-warning -c ${t}/warn.c)
 expect_sub(werr_bad "${err}" "xcc: -Werror=no-such-warning is not taken: warnings")
 
 # 9. xcc's C library compiles cleanly with -Wall -Wextra -Wno-unused-parameter -Werror
-file(GLOB xcc_libc ${SRC}/tools/xcc/libc/*.c)
+file(GLOB xcc_libc ${SRC}/tools/xcc/libc/*.c ${SRC}/src/os/*/libc/*.c)
 list(SORT xcc_libc)
 foreach(f ${xcc_libc})
     get_filename_component(b ${f} NAME_WE)
-    execute_process(COMMAND ${XCC} -Wall -Wextra -Wno-unused-parameter -Werror -c ${f} -o ${OUT}/libc_${b}.o
+    execute_process(COMMAND ${XCC} --syslib -Wall -Wextra -Wno-unused-parameter -Werror -c ${f} -o ${OUT}/libc_${b}.o
         ERROR_VARIABLE se RESULT_VARIABLE src)
     if(NOT src EQUAL 0 OR se)
         string(APPEND bad "libc ${b}.c gave ${src}:\n${se}\n")

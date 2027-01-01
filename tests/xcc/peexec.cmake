@@ -14,7 +14,7 @@ file(REMOVE_RECURSE "${OUT}")
 file(MAKE_DIRECTORY "${OUT}")
 set(bad)
 
-file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c")
+file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c" "${SRC}/src/os/*/libc/*.c")
 list(SORT libc_srcs)
 
 # Compile x86_64-win64 image

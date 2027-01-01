@@ -625,7 +625,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/vorbis/tests.cmake)
 # name no character's width; evaluated and lowered
 set(lib_libc6 ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/lib/libc/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/libc/form.lisp ${CMAKE_CURRENT_LIST_DIR}/libc6bnd.lisp
-    ${PROJECT_SOURCE_DIR}/src/lib/libc/string.lisp ${PROJECT_SOURCE_DIR}/src/lib/libc/posix.lisp
+    ${PROJECT_SOURCE_DIR}/src/lib/libc/string.lisp ${PROJECT_SOURCE_DIR}/src/os/unix/string.lisp
     ${CMAKE_CURRENT_LIST_DIR}/libc6.lisp)
 xspe_eval_test(lib_libc6 ${lib_libc6})
 xspe_lower_run(lower_lib_libc6 lib_libc6 ${lib_libc6})

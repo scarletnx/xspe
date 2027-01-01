@@ -133,8 +133,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # golden file: check(k) in the C bitcode's interpreter (run.lisp), and
     # the same files built by the C compiler of the build with driver.c, on
     # an x86-64 build machine (whose ABI is the target's)
-    # a file named libc/F is xcc's C library's tools/xcc/libc/F, lowered with
-    # the program; the native build takes the host's C library instead.
+    # a file named libc/F is xcc's C library's tools/xcc/libc/F, or the Unix
+    # systems' src/os/unix/libc/F, lowered with the program; the native build takes the host's C library instead.
     # XCC_ONLY: no native build (the program calls the bitcode's own sys)
     # NO_KIT: no run on the kit of XSPE_MACHINE=cbc (the program stands in for a part of the library)
     # NATIVE_ONLY: only the native build and the ahead-of-time one (the program calls the host by name, which only
@@ -155,8 +155,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 set(cc_lowered OFF)
             elseif(f MATCHES "^-std=|^-fpermissive$")
                 list(APPEND cc_flags ${f})
-            elseif(f MATCHES "^libc/")
+            elseif(f MATCHES "^libc/" AND EXISTS ${PROJECT_SOURCE_DIR}/tools/xcc/${f})
                 list(APPEND cc_lib ${PROJECT_SOURCE_DIR}/tools/xcc/${f})
+            elseif(f MATCHES "^libc/")
+                list(APPEND cc_lib ${PROJECT_SOURCE_DIR}/src/os/unix/${f})
             else()
                 list(APPEND cc_srcs ${cc_t}/${f})
             endif()
@@ -353,7 +355,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # a freed large block's memory goes back to the host (unmap.c reads Linux's /proc), and
         # sparse_load.c checks Linux's mincore on untouched zero pages in initialized data plus fork
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            xcc_aot_only(sparse_load sparse_load.c ${PROJECT_SOURCE_DIR}/tools/xcc/libc/proc.c)
+            xcc_aot_only(sparse_load sparse_load.c ${PROJECT_SOURCE_DIR}/src/os/unix/libc/proc.c
+                ${PROJECT_SOURCE_DIR}/src/os/unix/libc/system.c ${PROJECT_SOURCE_DIR}/src/os/unix/libc/io.c)
             xcc_aot_only(unmap unmap.c)
         endif()
         # middle-sized blocks taken and freed by the million within the addresses map has
@@ -409,10 +412,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(link link_a.c link_b.c)
     # malloc.c and what it needs: qsort merges through allocated storage
     xcc_program(libc libc.c libc/sys.c libc/malloc.c)
-    xcc_program(libc_ext libc_ext.c libc/proc.c libc/pthread.c libc/sys.c libc/malloc.c)
+    xcc_program(libc_ext libc_ext.c libc/proc.c libc/pthread.c libc/system.c libc/io.c libc/sys.c libc/malloc.c)
     # NO_KIT: its own __xcc_pages stands for libc/sys.c's, which the kit's program holds
     xcc_program(malloc malloc.c libc/malloc.c NO_KIT)
-    xcc_program(sys sys.c libc/sys.c libc/malloc.c XCC_ONLY)
+    xcc_program(sys sys.c libc/io.c libc/proc.c libc/system.c libc/sys.c libc/malloc.c XCC_ONLY)
     xcc_program(printf printf.c libc/sys.c libc/malloc.c)
     xcc_program(strtod strtod.c libc/strtod.c)
     xcc_program(wchar wchar.c -std=gnu2x libc/strtod.c libc/sys.c libc/malloc.c)
@@ -421,9 +424,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # the rest of the headers declared in src/lib/libc; sys.c for abort and the clocks, malloc.c for qsort
     xcc_program(cstd cstd.c -std=gnu2x libc/sys.c libc/malloc.c)
     xcc_program(scanf scanf.c libc/strtod.c libc/sys.c libc/malloc.c)
-    xcc_program(errno errno.c libc/sys.c libc/malloc.c NATIVE_ONLY)
-    xcc_program(fork fork.c libc/sys.c libc/malloc.c NATIVE_ONLY)
-    xcc_program(unistd unistd.c libc/sys.c libc/malloc.c)
+    xcc_program(errno errno.c libc/io.c libc/proc.c libc/system.c libc/sys.c libc/malloc.c NATIVE_ONLY)
+    xcc_program(fork fork.c libc/io.c libc/proc.c libc/system.c libc/sys.c libc/malloc.c NATIVE_ONLY)
+    xcc_program(unistd unistd.c libc/io.c libc/proc.c libc/system.c libc/sys.c libc/malloc.c)
     xcc_program(jmp jmp.c)
     # 1 MiB and 8000 bytes nothing initialises: the image file stays under 64 KiB
     xcc_program(bss bss.c)
@@ -456,6 +459,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_osmacro
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DHOST=${CMAKE_SYSTEM_NAME}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_osmacro -P ${cc_t}/osmacro.cmake)
+    # C's library alone, and the system's headers and functions with --syslib; the programs run where xcc links for the host
+    add_test(NAME xcc_syslib
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_syslib
+            -DRUN=$<AND:$<BOOL:${UNIX}>,$<TARGET_EXISTS:cbcaot>> -P ${cc_t}/syslib.cmake)
     # deep nesting is taken or refused by a stated limit, never a crash
     add_test(NAME xcc_deep
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep
@@ -915,7 +922,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
                 exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe ir_inline_sqrt
                 itimer_stat_dir ldsink local_color mainret noreturn opt opts qsort_malloc randprog range realpath rlimit_cpuid
-                runtime_above_image stream_lex switch switchgen sys_ext sysctl system tail thread tls_align weak)
+                runtime_above_image stream_lex switch switchgen sys_ext syslib sysctl system tail thread tls_align weak)
             if(TEST xcc_${name})
                 set_property(TEST xcc_${name} APPEND PROPERTY LABELS build:cbcaot)
             endif()
@@ -1219,8 +1226,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         list(APPEND cc_ctil_srcs ${PROJECT_SOURCE_DIR}/tools/ctil/c/engines0.c ${PROJECT_SOURCE_DIR}/tools/btil/src/paths.c)
         set(cc_ctil_lib)
         # proc.c and scanf.c: ctil's prof.c (--profile) sets its timer with sigaction and reads its samples with sscanf
-        foreach(f start.c sys.c malloc.c strtod.c proc.c)
+        foreach(f start.c sys.c malloc.c strtod.c)
             list(APPEND cc_ctil_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
+        endforeach()
+        foreach(f io.c proc.c system.c)
+            list(APPEND cc_ctil_lib ${PROJECT_SOURCE_DIR}/src/os/unix/libc/${f})
         endforeach()
         set(cc_ctil_exe ${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil.exe)
         set(cc_lisp_dir ${PROJECT_SOURCE_DIR}/tools/ctil/lisp)
@@ -1267,7 +1277,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 list(APPEND cc_ctil_aot_srcs ${f})
             endif()
         endforeach()
-        file(GLOB cc_ctil_aot_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/*.c)
+        file(GLOB cc_ctil_aot_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/*.c ${PROJECT_SOURCE_DIR}/src/os/*/libc/*.c)
         # On Linux (static-PIE) and Windows (PE32+ base relocation table), cbcaot slides its runtime above the image
         # whatever its size, so xcc_ctil_aot keeps the full default CTIL_MAX_CONS (tools/btil/src/config.h). Other
         # hosts still link cbcaot_exe at fixed 0x70000000, where default CTIL_MAX_CONS=(3u<<24) reaches ~0x72EBA000,

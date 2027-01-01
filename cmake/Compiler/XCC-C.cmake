@@ -25,7 +25,9 @@ foreach(std 99 11 17 23)
 endforeach()
 set(CMAKE_C_COMPILE_OPTIONS_WARNINGS_AS_ERRORS "-Werror")
 # The configurations: xcc writes no debug information yet (C4), so no -g; the levels change nothing xcc makes
-string(APPEND CMAKE_C_FLAGS_INIT " ")
+# the headers and the functions of the target's system beside the C standard's, as a project that looks for them expects
+# of a system's compiler (tools/xcc/README.md, "The C library and the system"); without it, take the flag out
+string(APPEND CMAKE_C_FLAGS_INIT " --syslib")
 string(APPEND CMAKE_C_FLAGS_DEBUG_INIT " -O0")
 string(APPEND CMAKE_C_FLAGS_MINSIZEREL_INIT " -Os -DNDEBUG")
 string(APPEND CMAKE_C_FLAGS_RELEASE_INIT " -O3 -DNDEBUG")

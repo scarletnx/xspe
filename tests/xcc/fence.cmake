@@ -8,7 +8,7 @@ file(REMOVE_RECURSE "${OUT}")
 file(MAKE_DIRECTORY "${OUT}")
 foreach(o -O0 -O2 -O2-DCHANGE)
     string(REPLACE "-D" ";-D" flags "${o}")
-    execute_process(COMMAND "${XCC}" ${flags} -o "${OUT}/fence${o}" "${SRC}"
+    execute_process(COMMAND "${XCC}" --syslib ${flags} -o "${OUT}/fence${o}" "${SRC}"
         OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc ${o} fence.c failed (${rc}):\n${out}${err}")

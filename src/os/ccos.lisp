@@ -14,13 +14,21 @@
 ;;;;   :elf t    only for a target whose objects are ELF
 ;;;;   :wchar n  the bytes of wchar_t, where the system does not take the ABI's; it is unsigned then
 ;;;;   :link TEXT  why xcc links no program for it (it compiles)
+;;;;   :libc     the C files of libc/ beside cc.lisp that go into a program with the system's functions
+;;;;   :libc-c   those of them that C's own functions need: every program has them
+;;;;   :layers   the systems whose headers a program sees: without it, the system and those it derives from
+;;;;
+;;;; (defcc-header OS "name.h" text) in src/os/<os>/chead.lisp: a header of the system, or what it adds to C's header
+;;;; of that name. TEXT is evaluated when xcc is built. xcc's library is the C standard's; a program sees these and the
+;;;; :libc files with --syslib (tools/xcc/README.md, "The C library and the system").
 ;;;;
 ;;;; A macro is defined because the command line names the system (or, on Linux, macOS and Windows, because xcc runs
 ;;;; there and nothing else was named), never because the host has a system that src/os knows.
 
 (defpackage :os.cc
   (:use :cl)
-  (:export #:defcc-os #:cc-os-names #:cc-os-field #:cc-os-macros #:+cc-version-mark+))
+  (:export #:defcc-os #:cc-os-names #:cc-os-field #:cc-os-own-field #:cc-os-macros #:+cc-version-mark+
+           #:defcc-header #:cc-headers #:cc-header-words #:cc-layer-bit #:cc-layer-mask #:cc-os-chain #:cc-all-oses))
 
 (in-package :os.cc)
 
@@ -35,6 +43,9 @@
   (defun cc-os-names ()
     "the systems that the command line can name"
     (loop for (name nil . plist) in *cc-oses* when (getf plist :names) collect name))
+
+  (defun cc-os-own-field (name field)
+    (getf (cddr (cc-os-entry name)) field))
 
   (defun cc-os-field (name field)
     "the property FIELD of the system NAME, or of the nearest it derives from"
@@ -56,13 +67,76 @@
                                  (mapcar (lambda (v) (if (eq v :version) (string (code-char +cc-version-mark+)) v))
                                          (if (listp value) value (list value)))))))
 
+  ;;; ---- the headers and the files of a system ----------------------------------------------------------------
+
+  (defvar *cc-headers* '() "(os name text), in the order of the declarations")
+
+  (defun cc-headers () *cc-headers*)
+
+  (defun cc-all-oses () (mapcar #'first *cc-oses*))
+
+  (defun cc-os-chain (name)
+    "the systems whose layer a program for NAME sees, the first ancestor first"
+    (or (getf (cddr (cc-os-entry name)) :layers)
+        (let ((out '()))
+          (loop for n = name then (second (cc-os-entry n)) while n do (push n out))
+          out)))
+
+  (defun cc-layer-bit (name)
+    (ash 1 (position name *cc-oses* :key #'first)))
+
+  (defun cc-layer-mask (name)
+    (reduce #'logior (mapcar #'cc-layer-bit (cc-os-chain name)) :initial-value 0))
+
+  (defun cc-word-char-p (c) (or (alphanumericp c) (char= c #\_)))
+
+  (defun cc-text-words (text)
+    "the functions that the C text TEXT declares outside braces and parentheses, and its macros ->
+     ((:function . name) ...)"
+    (let ((out '()) (depth 0) (at 0) (n (length text)) (bol t))
+      (flet ((word-end (i) (or (position-if-not #'cc-word-char-p text :start i) n)))
+        (loop while (< at n)
+              do (let ((c (char text at)))
+                   (cond
+                     ((and bol (char= c #\#))
+                      (let ((eol (or (position #\Newline text :start at) n)))
+                        (when (and (< (+ at 8) n) (string= (subseq text at (+ at 8)) "#define "))
+                          (push (cons :macro (subseq text (+ at 8) (word-end (+ at 8)))) out))
+                        (setq at eol)))
+                     ((cc-word-char-p c)
+                      (let ((e (word-end at)))
+                        (when (and (= depth 0) (< e n) (char= (char text e) #\())
+                          (push (cons :function (subseq text at e)) out))
+                        (setq at e bol nil)))
+                     (t (case c ((#\( #\{) (incf depth)) ((#\) #\}) (decf depth)))
+                        (setq bol (char= c #\Newline))
+                        (incf at))))))
+      (nreverse out)))
+
+  (defun cc-header-words (c-texts)
+    "the words of every system's headers that none of C-TEXTS, C's own headers, has: the ones of a user's names"
+    (let ((seen (make-hash-table :test #'equal)) (out '()))
+      (dolist (x c-texts) (dolist (w (cc-text-words x)) (setf (gethash (cdr w) seen) t)))
+      (loop for (nil nil text) in *cc-headers*
+            do (dolist (w (cc-text-words text))
+                 (unless (or (gethash (cdr w) seen) (char= (char (cdr w) 0) #\_) (string= (cdr w) "if"))
+                   (setf (gethash (cdr w) seen) t)
+                   (push w out))))
+      (nreverse out)))
+
   (defun cc-os-add (name parent plist)
     (when parent (cc-os-entry parent))
     (setq *cc-oses* (append (remove name *cc-oses* :key #'first) (list (list* name parent plist))))))
+
+(defmacro defcc-header (os name text)
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (cc-os-entry ',os)
+     (setq *cc-headers* (append *cc-headers* (list (list ',os ,name ,text))))))
 
 (defmacro defcc-os (name (&optional parent) &rest plist)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (cc-os-add ',name ',parent ',plist)))
 
-;; no system: the C standard's macros alone
-(defcc-os none () :names ("none") :triples ("none" "elf") :machine "elf")
+;; no system: the C standard's macros alone. What --syslib adds is the bitcode's own system, whose calls have the form
+;; and the numbers of Linux (src/isa/cbc/sys.lisp) and which every host answers; the other Unix systems' names beside it
+(defcc-os none () :layers (unix linux freebsd) :names ("none") :triples ("none" "elf") :machine "elf")

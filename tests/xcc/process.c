@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* process.c: the POSIX calls of xcc's library (tools/xcc/libc/proc.c, pthread.c, B3 to B9) in an executable of
- * xcc -o: strdup and fseeko, the pthread types of one thread, sigaction and a handler that runs, the thread's signal mask, fork, pipes,
- * dup2, poll, waitpid's status, kill, stat, a directory's names, futimens, sysconf, getcwd, sigsetjmp. Argument 1
+/* process.c: the POSIX calls of xcc --syslib (src/os/unix/libc/proc.c, pthread.c, B3 to B9) in an executable of
+ * xcc -o: strdup and fseeko, the pthread types of one thread, sigaction and a handler that runs, the
+ * thread's signal mask, fork, pipes, dup2, poll, waitpid's status, kill, stat, a directory's names, futimens, sysconf, getcwd, sigsetjmp. Argument 1
  * is an empty directory of its own, and exec.cmake runs it there. Each line is what the test (exec.cmake) wants;
  * the status is 0. */
 #include <dirent.h>

@@ -41,7 +41,13 @@ Each OS layer lives in a single folder `src/os/<os>/` and follows these rules (c
 `defcc-os` (`ccos.lisp`) names the system, its words in `--os=` and `--target=`, its macros, its version and the bytes
 of its `wchar_t`. A system derives from another: `freebsd` from `unix`, and `orbis` from `freebsd` with a version
 and macros of its own. xcc has no list of systems beside these; a new one is a `cc.lisp` and its line in
-`tools/xcc/srcs.cmake`. The macros of FreeBSD and of the PlayStations are those of [CLANG23-OSMACROS].
+`tools/xcc/srcs.cmake`.
+
+What the system has beside the C standard's library is here too, for `xcc --syslib`: its headers and what it adds to
+C's in `chead.lisp` (`defcc-header`), its functions in `stdio.lisp` and `string.lisp` of `unix` (the forms of
+[src/lib/libc](../lib/libc/README.md)) and in the C files of `libc/` that `cc.lisp` names (`:libc`). An override of a
+system is a file of its own there. The C files call the bitcode's `sys` ([src/isa/cbc/sys.lisp](../isa/cbc/sys.lisp)),
+which each host answers. The macros of FreeBSD and of the PlayStations are those of [CLANG23-OSMACROS].
 
 ## Composing from a machine
 

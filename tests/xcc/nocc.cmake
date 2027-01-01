@@ -22,7 +22,7 @@ foreach(pair "${NODIRS}|xcc" "${CBCAOT}|cbcaot" "${RUNTIME}|cbcaot_exe")
     file(COPY ${from} DESTINATION ${OUT})
     file(RENAME ${OUT}/${name} ${dist}/${to})
 endforeach()
-file(GLOB libc ${SRC}/tools/xcc/libc/*.c)
+file(GLOB libc ${SRC}/tools/xcc/libc/*.c ${SRC}/src/os/*/libc/*.c)
 file(COPY ${libc} DESTINATION ${dist}/libc)
 set(bad)
 

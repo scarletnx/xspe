@@ -1,4 +1,4 @@
-;;;; posix.lisp - what POSIX ([POSIX]) adds to ISO C's <string.h> and <strings.h>: a layer over string.lisp.
+;;;; string.lisp - what POSIX ([POSIX]) adds to ISO C's <string.h> and <strings.h>: a layer over src/lib/libc/string.lisp.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; memmem is POSIX.1-2024's; strcasestr is GNU's and BSD's, with the same meaning.

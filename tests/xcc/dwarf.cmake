@@ -122,7 +122,7 @@ endif()
 
 # 4. AArch64 shared library (--shared) DWARF v4 verification
 if(CBCAOT_A64 AND REPO_SRC)
-    file(GLOB libc_srcs "${REPO_SRC}/tools/xcc/libc/*.c")
+    file(GLOB libc_srcs "${REPO_SRC}/tools/xcc/libc/*.c" "${REPO_SRC}/src/os/*/libc/*.c")
     list(SORT libc_srcs)
     set(img_a64 "${OUT}/dwarf_a64.img")
     set(so_a64 "${OUT}/libdwarf_a64.so")

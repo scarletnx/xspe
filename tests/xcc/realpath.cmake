@@ -2,7 +2,7 @@
 # Build realpath.c with xcc -o and with the system's compiler, run both in one tree of links, compare what they print.
 # cmake -DXCC=... -DCC=... -DSRC=... -DOUT=... -P realpath.cmake
 cmake_minimum_required(VERSION 3.28)
-execute_process(COMMAND ${XCC} -o ${OUT} ${SRC}
+execute_process(COMMAND ${XCC} --syslib -o ${OUT} ${SRC}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -o ${OUT} ${SRC} failed (${rc}):\n${out}${err}")

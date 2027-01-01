@@ -9,7 +9,7 @@ file(MAKE_DIRECTORY ${OUT})
 
 # 1. Inspect -O2 bitcode: fn_etc2, fn_popcnt, fn_prime, fn_bits64, fn_twoval, fn_signed, fn_scaled
 #    must be lowered to pure register bit-hacks with ZERO ld8/ld16/ld32/ld64 loads!
-file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c")
+file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c" "${SRC}/src/os/*/libc/*.c")
 execute_process(COMMAND ${XCC} -O2 --bitcode -o ${OUT}/consttab.cbc.txt
     ${SRC}/tests/xcc/consttab_lut.c ${libc_srcs}
     OUTPUT_VARIABLE bc_out ERROR_VARIABLE bc_err RESULT_VARIABLE rc TIMEOUT 60)

@@ -13,15 +13,15 @@ speed: report a gap with numbers, do not change the definition.
 | `strsys.lisp` | `strerror`, `strdup`, `strndup`: they need a text or storage of the system |
 | `ctype.lisp` | `<ctype.h>` in the "C" locale |
 | `stdlib.lisp` | `<stdlib.h>` and `<inttypes.h>` that need no system: integer conversions, `rand`, `bsearch`, `qsort` |
+| `../../os/unix/string.lisp`, `stdio.lisp` | what POSIX and GNU add to the two headers, beside the system that has it |
 | `locale.lisp` | `<locale.h>`: the "C" locale |
 | `time.lisp` | `<time.h>`'s calendar (local time is UTC) and `strftime` |
 | `cform.lisp` | `defcfun`, `defcvar`, `defcdecl`: declarations that need structures, variable arguments, streams or the system, in a typed s-expression form of C's abstract machine |
-| `stdio.lisp` | `<stdio.h>`'s streams and files, and POSIX's `fdopen`, `fileno`, `fseeko`, `ftello` |
+| `stdio.lisp` | `<stdio.h>`'s streams and files |
 | `printf.lisp`, `scanf.lisp` | the formatted output and input, narrow and wide, each one engine |
 | `wchar.lisp` | `<wchar.h>`'s strings, numbers and wide streams |
 | `uchar.lisp` | `<uchar.h>` and the multibyte conversions of `<wchar.h>` in the "C" locale |
 | `wctype.lisp` | `<wctype.h>` in the "C" locale |
-| `posix.lisp` | the layer of POSIX and GNU: `strnlen`, `strtok_r`, `memmem`, `strcasecmp`, `strncasecmp`, `strcasestr`, `ffs` |
 | `glibc.lisp` | the choices of xcc's library |
 | `mathform.lisp` | the words that compute: core's IEEE 754 primitives on bit patterns, 64-bit integers, constants worked out from their definitions |
 | `mathkit.lisp` | pairs of doubles, errors, the macros of `math.lisp` |
@@ -45,7 +45,7 @@ use, are one unit in memory for the preprocessor and the parser. No file is
 read. These have no HLE binding.
 
 Not declared here yet: `strtod`, `strtof`, `atof` (`tools/xcc/libc/strtod.c`), memory management
-(`malloc.c`), what needs the system (`sys.c`, `proc.c`), `div`, `ldiv`, `lldiv`, `imaxdiv`, `aligned_alloc`,
+(`malloc.c`), what needs the system (`sys.c`, `src/os/unix/libc/system.c`), `div`, `ldiv`, `lldiv`, `imaxdiv`, `aligned_alloc`,
 `free_aligned_sized`, `quick_exit`, `at_quick_exit` and `<threads.h>`.
 
 `qsort` is a stable merge sort through allocated storage, and a heap sort where none is to be had. Its

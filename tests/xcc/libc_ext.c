@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 #ifdef __xspe_cc__
-/* declared in tools/xcc/libc/pthread.c until ppdata.lisp carries them */
+/* declared in src/os/unix/libc/pthread.c until ppdata.lisp carries them */
 int pthread_key_create(pthread_key_t *key, void (*dtor)(void *));
 int pthread_key_delete(pthread_key_t key);
 void *pthread_getspecific(pthread_key_t key);

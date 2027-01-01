@@ -1150,6 +1150,9 @@
          ((= s 0)
           (when (gnu-word-p t0)
             (perr "'" (:tx t0) "' is a word of GNU C that xcc does not have (tools/xcc/README.md, \"GNU C\")"))
+          (when (and (= *os-layer* 0) (os-word-p (tks t0)))
+            (perr "'" (:tx t0) "' is not declared: it is not of the C standard, and --syslib gives what the headers of the "
+                  "target's system declare (tools/xcc/README.md, \"The C library and the system\")"))
           (when (is "(")
             (perr "'" (:tx t0) "' is not declared (C99 has no implicit declarations; #include its header)"))
           (perr "'" (:tx t0) "' is not declared")

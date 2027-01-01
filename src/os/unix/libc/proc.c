@@ -85,50 +85,11 @@ setrlimit(int r, const struct rlimit *l)
 	return (int)proc_ret(__xcc_sys(XCC_SYS_RLIMIT, r, (long long)(uintptr_t)w, 0, 0, 0, 0));
 }
 
-/* ---- fork, with pthread_atfork's handlers (pthread.c) ---- */
+/* ---- fork: system.c's, with the handlers of pthread_atfork ---- */
 
-#define ATFORK_MAX 16
-static struct {
-	void (*prepare[ATFORK_MAX])(void), (*parent[ATFORK_MAX])(void), (*child[ATFORK_MAX])(void);
-	int n;
-} g_atfork;
+long long __xcc_fork(void);
 
-/* the handlers of pthread_atfork: prepare in the reverse order, parent and
- * child in the order given ([POSIX] pthread_atfork) -> 0, or ENOMEM past
- * ATFORK_MAX */
-int
-__xcc_atfork(void (*prepare)(void), void (*parent)(void), void (*child)(void))
-{
-	if (g_atfork.n == ATFORK_MAX)
-		return ENOMEM;
-	g_atfork.prepare[g_atfork.n] = prepare;
-	g_atfork.parent[g_atfork.n] = parent;
-	g_atfork.child[g_atfork.n] = child;
-	g_atfork.n++;
-	return 0;
-}
-
-/* the streams are flushed first, so that the child does not write again
- * what the parent's buffers held */
-pid_t
-fork(void)
-{
-	long long r;
-	int i;
-
-	for (i = g_atfork.n - 1; i >= 0; i--)
-		if (g_atfork.prepare[i])
-			g_atfork.prepare[i]();
-	fflush(NULL);
-	r = proc_ret(__xcc_sys(XCC_SYS_FORK, 0, 0, 0, 0, 0, 0));
-	for (i = 0; i < g_atfork.n; i++) {
-		void (*f)(void) = r == 0 ? g_atfork.child[i] : g_atfork.parent[i];
-
-		if (f)
-			f();
-	}
-	return (pid_t)r;
-}
+pid_t fork(void) { return (pid_t)proc_ret(__xcc_fork()); }
 
 /* the options: WNOHANG only; another is EINVAL */
 pid_t
@@ -152,7 +113,6 @@ pipe(int fd[2])
 int dup(int fd) { return (int)proc_ret(__xcc_sys(XCC_SYS_DUP, fd, 0, 0, 0, 0, 0)); }
 int dup2(int a, int b) { return (int)proc_ret(__xcc_sys(XCC_SYS_DUP2, a, b, 0, 0, 0, 0)); }
 int kill(pid_t p, int s) { return (int)proc_ret(__xcc_sys(XCC_SYS_KILL, p, s, 0, 0, 0, 0)); }
-int raise(int s) { return kill(getpid(), s); }
 pid_t getppid(void) { return (pid_t)__xcc_sys(XCC_SYS_GETPPID, 0, 0, 0, 0, 0, 0); }
 unsigned alarm(unsigned s) { return (unsigned)__xcc_sys(XCC_SYS_ALARM, s, 0, 0, 0, 0, 0); }
 
@@ -248,78 +208,6 @@ execvp(const char *f, char *const a[])
 	return -1;
 }
 
-/* run CMD with /bin/sh -c ([POSIX] system): NULL checks whether a shell is
- * available; otherwise ignore SIGINT/SIGQUIT and block SIGCHLD in the parent
- * while waiting on the child (retrying waitpid on EINTR), restoring them before
- * returning, and exit the child with 127 if exec fails */
-int
-system(const char *cmd)
-{
-	struct sigaction ign, old_int, old_quit;
-	sigset_t chld, old_mask;
-	int have_int = 0, have_quit = 0, have_mask = 0;
-	int status = -1, saved_errno = 0;
-	pid_t pid;
-
-	if (cmd == NULL) {
-		int e = errno;
-		int ok = access("/bin/sh", X_OK) == 0 ? 1 : 0;
-
-		errno = e;
-		return ok;
-	}
-	memset(&ign, 0, sizeof ign);
-	ign.sa_handler = SIG_IGN;
-	sigemptyset(&ign.sa_mask);
-	if (sigaction(SIGINT, &ign, &old_int) == 0)
-		have_int = 1;
-	if (sigaction(SIGQUIT, &ign, &old_quit) == 0)
-		have_quit = 1;
-	sigemptyset(&chld);
-	sigaddset(&chld, SIGCHLD);
-	if (sigprocmask(SIG_BLOCK, &chld, &old_mask) == 0)
-		have_mask = 1;
-
-	pid = fork();
-	if (pid == 0) {
-		char *argv[4];
-
-		if (have_int)
-			sigaction(SIGINT, &old_int, NULL);
-		if (have_quit)
-			sigaction(SIGQUIT, &old_quit, NULL);
-		if (have_mask)
-			sigprocmask(SIG_SETMASK, &old_mask, NULL);
-		argv[0] = (char *)"sh";
-		argv[1] = (char *)"-c";
-		argv[2] = (char *)cmd;
-		argv[3] = NULL;
-		execv("/bin/sh", argv);
-		_exit(127);
-	}
-	if (pid < 0) {
-		saved_errno = errno;
-	} else {
-		while (waitpid(pid, &status, 0) < 0) {
-			if (errno != EINTR) {
-				status = -1;
-				saved_errno = errno;
-				break;
-			}
-		}
-	}
-
-	if (have_int)
-		sigaction(SIGINT, &old_int, NULL);
-	if (have_quit)
-		sigaction(SIGQUIT, &old_quit, NULL);
-	if (have_mask)
-		sigprocmask(SIG_SETMASK, &old_mask, NULL);
-	if (status == -1)
-		errno = saved_errno;
-	return status;
-}
-
 /* ---- files and directories ---- */
 
 mode_t umask(mode_t m) { return (mode_t)__xcc_sys(XCC_SYS_UMASK, m, 0, 0, 0, 0, 0); }
@@ -390,6 +278,43 @@ int
 lstat(const char *restrict p, struct stat *restrict b)
 {
 	return (int)proc_ret(__xcc_sys(XCC_SYS_LSTAT, (long long)(uintptr_t)p, (long long)(uintptr_t)b, 0, 0, 0, 0));
+}
+
+/* the sys calls give no file away: an owner that the file has already, or -1 for
+ * any, is a success, and another is ENOSYS */
+static int
+own_ret(int r, const struct stat *b, uid_t u, gid_t g)
+{
+	if (r != 0)
+		return -1;
+	if ((u == (uid_t)-1 || u == b->st_uid) && (g == (gid_t)-1 || g == b->st_gid))
+		return 0;
+	errno = ENOSYS;
+	return -1;
+}
+
+int
+chown(const char *p, uid_t u, gid_t g)
+{
+	struct stat b;
+
+	return own_ret(stat(p, &b), &b, u, g);
+}
+
+int
+lchown(const char *p, uid_t u, gid_t g)
+{
+	struct stat b;
+
+	return own_ret(lstat(p, &b), &b, u, g);
+}
+
+int
+fchown(int fd, uid_t u, gid_t g)
+{
+	struct stat b;
+
+	return own_ret(fstat(fd, &b), &b, u, g);
 }
 
 int
@@ -534,19 +459,20 @@ pathconf(const char *p, int n)
 int fsync(int fd) { return (int)proc_ret(__xcc_sys(XCC_SYS_FSYNC, fd, 0, 0, 0, 0, 0)); }
 int fdatasync(int fd) { return (int)proc_ret(__xcc_sys(XCC_SYS_FSYNC, fd, 1, 0, 0, 0, 0)); }
 
-/* mkdtemp: replace trailing "XXXXXX" with a unique directory created via mkdir(0700) */
-char *
-mkdtemp(char *t)
+/* the trailing "XXXXXX" of T replaced until a new directory (FD null) or a new file
+ * (its descriptor to *FD) has the name -> 0, or -1 */
+static int
+temp_name(char *t, int *fd)
 {
 	static const char alnum[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 	static uint64_t seq;
 	size_t n = strlen(t);
-	int tries, i;
+	int tries, i, r;
 	uint64_t seed;
 
 	if (n < 6 || memcmp(t + n - 6, "XXXXXX", 6) != 0) {
 		errno = EINVAL;
-		return NULL;
+		return -1;
 	}
 	seed = ((uint64_t)getpid() << 20) ^ (++seq * 6364136223846793005ULL) ^ (uintptr_t)t;
 	for (tries = 0; tries < 256; tries++) {
@@ -556,13 +482,42 @@ mkdtemp(char *t)
 			t[n - 6 + (size_t)i] = alnum[v % 62];
 			v /= 62;
 		}
-		if (mkdir(t, 0700) == 0)
-			return t;
+		r = fd == NULL ? mkdir(t, 0700) : (*fd = open(t, O_RDWR | O_CREAT | O_EXCL, 0600));
+		if (r >= 0)
+			return 0;
 		if (errno != EEXIST)
-			return NULL;
+			return -1;
 	}
 	errno = EEXIST;
-	return NULL;
+	return -1;
+}
+
+char *
+mkdtemp(char *t)
+{
+	return temp_name(t, NULL) == 0 ? t : NULL;
+}
+
+int
+mkstemp(char *t)
+{
+	int fd;
+
+	return temp_name(t, &fd) == 0 ? fd : -1;
+}
+
+int
+truncate(const char *p, off_t l)
+{
+	int fd = open(p, O_WRONLY), r, e;
+
+	if (fd < 0)
+		return -1;
+	r = ftruncate(fd, l);
+	e = errno;
+	close(fd);
+	errno = e;
+	return r;
 }
 
 /* nftw / ftw: recursive tree walk over opendir/readdir + stat/lstat ([POSIX] nftw) */
@@ -718,6 +673,23 @@ nanosleep(const struct timespec *r, struct timespec *rem)
 	    0, 0, 0, 0));
 }
 
+/* the seconds of S not slept, where a signal's handler ended it */
+unsigned
+sleep(unsigned s)
+{
+	struct timespec t = {(time_t)s, 0}, rem = {0, 0};
+
+	return nanosleep(&t, &rem) == 0 ? 0 : (unsigned)rem.tv_sec + (rem.tv_nsec > 0);
+}
+
+int
+usleep(unsigned u)
+{
+	struct timespec t = {(time_t)(u / 1000000), (long)(u % 1000000) * 1000};
+
+	return nanosleep(&t, NULL);
+}
+
 /* a sleep that only a signal's handler ends (the host restarts one that a stop broke off) */
 int
 pause(void)
@@ -780,6 +752,26 @@ ioctl(int fd, unsigned long req, ...)
 		va_end(ap);
 	}
 	return (int)proc_ret(__xcc_sys(XCC_SYS_IOCTL, fd, (long long)req, (long long)arg, 0, 0, 0));
+}
+
+/* a terminal is what answers the request for a terminal's settings. An ioctl's number is the host's, and one program
+ * of the bitcode runs on each, so each system's is asked: Linux's TCGETS, and TIOCGETA with FreeBSD's struct termios
+ * (44 bytes; Linux's number on PowerPC too) and with macOS's (72 bytes) */
+int
+isatty(int fd)
+{
+	static const unsigned long ask[] = {0x5401, 0x402c7413, 0x40487413};
+	long long t[16];
+	size_t i;
+
+	for (i = 0; i < sizeof ask / sizeof ask[0]; i++) {
+		if (ioctl(fd, ask[i], t) == 0)
+			return 1;
+		if (errno == EBADF)
+			return 0;
+	}
+	errno = ENOTTY;
+	return 0;
 }
 
 long
@@ -954,33 +946,10 @@ closedir(DIR *d)
 
 /* ---- signals ---- */
 
-/* The handlers this program set: the sys call gives back the one before,
- * and sigaction asks without a change too. The sys call takes a handler's
- * address (a function of the image), 0 for SIG_DFL and 1 for SIG_IGN. A
- * handler runs on a state of its own, one at a time (tools/cbcaot/runtime.c):
- * there is no signal mask, so sa_mask is not kept, and SA_SIGINFO (a
- * handler of three arguments) is refused with ENOSYS */
-static sighandler_t g_sig[32];
-static int g_sig_flags[32];
-static sigset_t g_sig_mask[32];
-
-sighandler_t
-signal(int s, sighandler_t h)
-{
-	long long r;
-
-	if (s <= 0 || s >= 32) {
-		errno = EINVAL;
-		return SIG_ERR;
-	}
-	r = proc_ret(__xcc_sys(XCC_SYS_SIGNAL, s, (long long)(uintptr_t)h, 0, 0, 0, 0));
-	if (r < 0)
-		return SIG_ERR;
-	g_sig[s] = h;
-	g_sig_flags[s] = SA_RESTART;
-	memset(&g_sig_mask[s], 0, sizeof g_sig_mask[s]);
-	return (sighandler_t)(uintptr_t)r;
-}
+/* what signal and sigaction set (system.c) */
+extern sighandler_t __xcc_sig[32];
+extern int __xcc_sig_flags[32];
+extern sigset_t __xcc_sig_mask[32];
 
 int
 sigaction(int s, const struct sigaction *restrict a, struct sigaction *restrict o)
@@ -993,9 +962,9 @@ sigaction(int s, const struct sigaction *restrict a, struct sigaction *restrict 
 		errno = EINVAL;
 		return -1;
 	}
-	was = g_sig[s];
-	was_flags = g_sig_flags[s];
-	was_mask = g_sig_mask[s];
+	was = __xcc_sig[s];
+	was_flags = __xcc_sig_flags[s];
+	was_mask = __xcc_sig_mask[s];
 	if (a != NULL) {
 		uintptr_t fn = (a->sa_flags & SA_SIGINFO) ? (uintptr_t)a->sa_sigaction : (uintptr_t)a->sa_handler;
 		long long r = proc_ret(__xcc_sys(XCC_SYS_SIGACTION_EX, s, (long long)fn, a->sa_flags,
@@ -1003,9 +972,9 @@ sigaction(int s, const struct sigaction *restrict a, struct sigaction *restrict 
 
 		if (r < 0)
 			return -1;
-		g_sig[s] = (sighandler_t)fn;
-		g_sig_flags[s] = a->sa_flags;
-		g_sig_mask[s] = a->sa_mask;
+		__xcc_sig[s] = (sighandler_t)fn;
+		__xcc_sig_flags[s] = a->sa_flags;
+		__xcc_sig_mask[s] = a->sa_mask;
 	}
 	if (o != NULL) {
 		memset(o, 0, sizeof *o);

@@ -2,7 +2,7 @@
 # The C++ library's declarations (README.md) in load order, after XSPE_CORE: libc's words and choices first, then the
 # form, its checker and the headers. Not in XSPE_LIB: no machine loads them.
 # one line for each group of headers (README.md, "Drafting in parallel"), so that each group adds to its own
-set(libc ../libc/package ../libc/form ../libc/glibc ../libc/string ../libc/strsys ../libc/posix)
+set(libc ../libc/package ../libc/form ../libc/glibc ../libc/string ../libc/strsys ../../os/unix/string)
 set(form package choices form clauses check)
 set(g1 typetrt concepts except new initlist cstddef cstdint climits cfloat limits version stdfloat compare corout
        typeinfo srcloc ratio)

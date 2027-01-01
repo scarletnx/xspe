@@ -12,7 +12,7 @@ endforeach()
 foreach(i ${INCS})
     list(APPEND args "-I${i}")
 endforeach()
-execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} -o ${OUT} ${args} ${SRCS}
+execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} --syslib -o ${OUT} ${args} ${SRCS}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -o of ctil's C ended with ${rc}:\n${out}${err}")

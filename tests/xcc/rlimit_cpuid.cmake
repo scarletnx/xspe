@@ -2,7 +2,7 @@
 # Build rlimit_cpuid.c with xcc -O2 -static and verify getrlimit/setrlimit and cpuid (#6392).
 # cmake -DXCC=... -DSRC=... -DOUT=... -P rlimit_cpuid.cmake
 cmake_minimum_required(VERSION 3.28)
-execute_process(COMMAND ${XCC} -O2 -static -o ${OUT} ${SRC}
+execute_process(COMMAND ${XCC} --syslib -O2 -static -o ${OUT} ${SRC}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -O2 -static -o ${OUT} ${SRC} failed (${rc}):\n${out}${err}")

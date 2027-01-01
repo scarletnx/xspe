@@ -10,7 +10,7 @@ file(REMOVE_RECURSE "${OUT}")
 file(MAKE_DIRECTORY "${OUT}")
 set(bad)
 
-file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c")
+file(GLOB libc_srcs "${SRC}/tools/xcc/libc/*.c" "${SRC}/src/os/*/libc/*.c")
 list(SORT libc_srcs)
 
 # 1. PE32+ DYNAMICBASE sliding + clearing DYNAMIC_BASE & HIGH_ENTROPY_VA

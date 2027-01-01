@@ -100,6 +100,10 @@
              (setq k (+ k 1)))
     found))
 
+(defun pp-layers ()
+  "the systems whose headers this unit sees: a file of the library and a C++ one see every one"
+  (if (or (= (pp force-builtin) 1) (= (pp cxx) 1)) #xFFFFFFFF *os-layer*))
+
 (defun pp-probe-header (at ns nl sys-p next-p)
   "1 when header NAME (NL bytes at NS of scratch) can be included at AT, else 0"
   (declare (type (unsigned-byte 32) at ns nl sys-p next-p))
@@ -112,11 +116,11 @@
     (cond
       ((= sys-p 1)
        (cond ((and (= next-p 0) (or (= (pp win-p) 0) (= (pp force-builtin) 1)) (= (pp nostdinc) 0)
-                   (/= (prelude-find-scr ns nl) #xFFFFFFFF))
+                   (/= (prelude-find-scr ns nl (pp-layers)) #xFFFFFFFF))
               (setq found 1))
              ((and (> nl 0) (= (tx scr ns) 47)) (setq found (pp-file-exists-p ns nl)))
              ((= (pp-probe-dirs mark ns nl 0 start-dir) 1) (setq found 1))
-             ((and (< cur-dir 1000000) (= (pp nostdinc) 0) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))))
+             ((and (< cur-dir 1000000) (= (pp nostdinc) 0) (/= (prelude-find-scr ns nl (pp-layers)) #xFFFFFFFF)) (setq found 1))))
       (t
        (when (= next-p 0)
          (let ((p (scr-dir-path at ns nl)))
@@ -521,10 +525,6 @@
              (setq k (+ k 1)))
     start))
 
-(defun include-system (at ns nl next-p)
-  "#include <NAME> (NEXT-P 0) or #include_next <NAME> (NEXT-P 1) at token AT, NAME the scratch's NL bytes at NS"
-  (declare (type (unsigned-byte 32) at ns nl next-p))
-  (let* ((k (if (= (pp nostdinc) 1) #xFFFFFFFF (prelude-find-scr ns nl)))
 (defun include-before-builtin-p (at p ns nl)
   "does a -I directory have NAME (NL bytes at NS of scratch), which is a built-in header's too: the directories of -I
    are searched before the system's ([GCC16-CPP], \"Search Path\"), so a project's own <locale.h> is read, whose
@@ -534,6 +534,10 @@
       nil
       (prog1 (= (pp-probe-dirs p ns nl 2 0) 1) (setf (tx nscr) p))))
 
+(defun include-system (at ns nl next-p)
+  "#include <NAME> (NEXT-P 0) or #include_next <NAME> (NEXT-P 1) at token AT, NAME the scratch's NL bytes at NS"
+  (declare (type (unsigned-byte 32) at ns nl next-p))
+  (let* ((k (if (= (pp nostdinc) 1) #xFFFFFFFF (prelude-find-scr ns nl (pp-layers))))
          (cur-dir (if (= next-p 1) (pp f-incdir (tk file at)) -1))
          (start-dir (if (= next-p 1) (+ cur-dir 1) 0)))
     (declare (type (unsigned-byte 32) k) (type (signed-byte 32) cur-dir start-dir))
@@ -570,7 +574,11 @@
                 (when (or (= (pp known-hdr k) 0) (= k #.(position "assert.h" *preludes* :key #'first :test #'string=)))
                   (setf (pp known-hdr k) 1)
                   (include-builtin-text ns nl k 1)))
-               (t (unless (/= (tx full) 0) (pp-error at "#include <" (:scr ns nl) ">: cannot read it")))))))))
+               ((/= (tx full) 0))
+               ((and (= (pp-layers) 0) (= (pp nostdinc) 0) (/= (prelude-find-scr ns nl #xFFFFFFFF) #xFFFFFFFF))
+                (pp-error at "#include <" (:scr ns nl) ">: cannot read it: it is not of the C standard, and --syslib gives the "
+                          "headers of the target's system (tools/xcc/README.md, \"The C library and the system\")"))
+               (t (pp-error at "#include <" (:scr ns nl) ">: cannot read it"))))))))
 
 (defun include-user (at at2 ns nl next-p)
   "#include \"NAME\" (NEXT-P 0) or #include_next \"NAME\" (NEXT-P 1) at token AT2"

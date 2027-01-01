@@ -261,6 +261,8 @@ tools/xcc/README.md, "The options of GCC and Clang", says what the classes mean.
 | `--native` | done | the host's memory and its C library |
 | `--standalone` | done | cbcaot --standalone |
 | `--aot-shared` | done | cbcaot --shared |
+| `--syslib` | done | the headers and functions of the target's system (src/os) beside the C standard's |
+| `--no-syslib` | done | the C standard's library alone, which is the default |
 | `--own-libc` | done | xcc's library beside the shared ones |
 | `--tu-obj` | done | with -c, a native object |
 | `--cbcaot ARG` | done | the path of cbcaot |

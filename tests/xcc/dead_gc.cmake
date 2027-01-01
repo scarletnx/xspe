@@ -12,7 +12,7 @@ file(MAKE_DIRECTORY ${OUT})
 file(WRITE ${OUT}/weak_strong.c "int gc_weak_overridden(int x) { return x + 99; }\n")
 
 # 1. Build and run full executable
-execute_process(COMMAND ${XCC} -I ${INC} ${SRC} ${OUT}/weak_strong.c -o ${OUT}/dead_gc
+execute_process(COMMAND ${XCC} --syslib -I ${INC} ${SRC} ${OUT}/weak_strong.c -o ${OUT}/dead_gc
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc dead_gc.c link failed (${rc}):\n${o}${e}")
@@ -25,7 +25,7 @@ if(NOT rc EQUAL 0 OR NOT o MATCHES "dead_gc ok")
 endif()
 
 # 2. Inspect lowered CBC image via stub cbcaot: dead symbols & uncalled libc functions must be pruned
-execute_process(COMMAND ${XCC} --cbcaot ${STUB} -I ${INC} ${SRC} ${OUT}/weak_strong.c -o ${OUT}/dead_gc.cbc
+execute_process(COMMAND ${XCC} --syslib --cbcaot ${STUB} -I ${INC} ${SRC} ${OUT}/weak_strong.c -o ${OUT}/dead_gc.cbc
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc stub dead_gc.c failed (${rc}):\n${o}${e}")

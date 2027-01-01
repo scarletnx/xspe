@@ -3,7 +3,7 @@
 # and B11 (sys 26/27 stat nanoseconds + readdir d_ino/d_type) checks.
 # cmake -DXCC=... -DSRC=... -DOUT=... -P itimer_stat_dir.cmake
 cmake_minimum_required(VERSION 3.28)
-execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} -o ${OUT} ${SRC}
+execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent ${XCC} --syslib -o ${OUT} ${SRC}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -o ${OUT} ${SRC} failed (${rc}):\n${out}${err}")
