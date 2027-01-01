@@ -354,13 +354,72 @@ static void shared_link(Graph *g, Target *t, Strs *a)
 	free(id), free(name);
 }
 
-/* the generator expressions the build uses: $<TARGET_FILE:t>, $<TARGET_OBJECTS:t> (as a list), $<CONFIG> */
+static int genex(Graph *g, Node *n, const char *s, Strs *out);
+
+/* what T's C files are compiled with, T's own and then those of the imported targets that it links: the include directories
+   (INCS), or the definitions */
+static int target_words(Graph *g, Node *n, Target *t, int incs, Strs *out)
+{
+	const Strs *own = incs ? &t->incs : &t->defs;
+	for (size_t i = 0; i < own->n; i++)
+		if (!incs)
+			strs_push(out, own->v[i]);
+		else if (genex(g, n, own->v[i], out))
+			return -1;
+	for (size_t i = 0; i < t->libs.n; i++) {
+		Target *lt = cmk_target(g->m, t->libs.v[i]);
+		if (!lt || lt->kind != TGT_IMPORTED)
+			continue;
+		const Strs *of = incs ? &lt->incs : &lt->defs;
+		for (size_t k = 0; k < of->n; k++)
+			strs_push(out, of->v[k]);
+	}
+	return 0;
+}
+
+#define JOIN_PROP "$<JOIN:$<TARGET_PROPERTY:"
+
+/* S with $<JOIN:$<TARGET_PROPERTY:t,COMPILE_DEFINITIONS or INCLUDE_DIRECTORIES>,between> at AT, and no other expression. With
+   a ; between them CMake makes several arguments of it, which is not done here */
+static int genex_join(Graph *g, Node *n, const char *s, const char *at, Strs *out)
+{
+	char *own = xstrdup(s), *name = own + (at - s) + strlen(JOIN_PROP), *prop = strchr(name, ','), *between = NULL, *rest = NULL;
+	own[at - s] = 0;
+	if (prop && (between = strstr(prop, ">,")) && (rest = strchr(between + 2, '>')))
+		*prop++ = 0, *between = 0, between += 2, *rest++ = 0;
+	const int incs = rest && !strcmp(prop, "INCLUDE_DIRECTORIES");
+	if (!rest || (!incs && strcmp(prop, "COMPILE_DEFINITIONS")) || strstr(own, "$<") || strpbrk(between, "$;") || strstr(rest, "$<")) {
+		printf("error: the generator expression in \"%s\" is not read here\n", s);
+		free(own);
+		return -1;
+	}
+	Target *t = cmk_target(g->m, name);
+	Strs w = {0};
+	int rc = 0;
+	if (!t) {
+		printf("error: %s%s,%s>: no such target\n", JOIN_PROP, name, prop);
+		rc = -1;
+	} else if (!(rc = target_words(g, n, t, incs, &w))) {
+		char *list = list_join(&w, between), *whole = cat(own, list, rest);
+		strs_push(out, whole);
+		free(list), free(whole);
+	}
+	strs_free(&w);
+	free(own);
+	return rc;
+}
+
+/* the generator expressions the build uses: $<TARGET_FILE:t>, $<TARGET_OBJECTS:t> (as a list), $<CONFIG>, and a target's
+   definitions or include directories in one word (genex_join) */
 static int genex(Graph *g, Node *n, const char *s, Strs *out)
 {
 	if (!strstr(s, "$<")) {
 		strs_push(out, s);
 		return 0;
 	}
+	const char *join = strstr(s, JOIN_PROP);
+	if (join)
+		return genex_join(g, n, s, join, out);
 	if (!strncmp(s, "$<TARGET_OBJECTS:", 17)) {
 		char *name = xstrdup(s + 17);
 		char *e = strchr(name, '>');
@@ -571,7 +630,7 @@ static Node *target_node(Graph *g, Target *t)
 			dep_add(pre, rule_node(g, r), 0);
 	}
 	/* the libraries' objects and options */
-	Strs libs = {0}, imp_defs = {0}, imp_incs = {0}, imp_copts = {0};
+	Strs libs = {0}, imp_copts = {0};
 	for (size_t i = 0; i < t->libs.n; i++) {
 		const char *l = t->libs.v[i];
 		Target *lt = cmk_target(g->m, l);
@@ -583,10 +642,6 @@ static Node *target_node(Graph *g, Target *t)
 			for (size_t k = 0; k < lt->libs.n; k++)
 				strs_push(&libs, lt->libs.v[k]);
 		} else if (lt && lt->kind == TGT_IMPORTED) {
-			for (size_t k = 0; k < lt->defs.n; k++)
-				strs_push(&imp_defs, lt->defs.v[k]);
-			for (size_t k = 0; k < lt->incs.n; k++)
-				strs_push(&imp_incs, lt->incs.v[k]);
 			for (size_t k = 0; k < lt->copts.n; k++)
 				strs_push(&imp_copts, lt->copts.v[k]);
 			for (size_t k = 0; k < lt->libs.n; k++)
@@ -644,34 +699,16 @@ static Node *target_node(Graph *g, Target *t)
 			strs_push(&a, d);
 			free(d);
 		}
-		for (size_t k = 0; k < t->defs.n; k++) {
-			char *d = cat("-D", t->defs.v[k], NULL);
-			strs_push(&a, d);
-			free(d);
-		}
-		for (size_t k = 0; k < imp_defs.n; k++) {
-			char *d = cat("-D", imp_defs.v[k], NULL);
-			strs_push(&a, d);
-			free(d);
-		}
-		for (size_t k = 0; k < t->incs.n; k++) {
-			Strs inc = {0};
-			if (genex(g, c, t->incs.v[k], &inc)) {
+		for (int incs = 0; incs < 2; incs++) {
+			Strs w = {0};
+			if (target_words(g, c, t, incs, &w))
 				c->state = S_FAILED;
-				strs_free(&inc);
-				break;
-			}
-			for (size_t j = 0; j < inc.n; j++) {
-				char *d = cat("-I", inc.v[j], NULL);
+			for (size_t k = 0; k < w.n; k++) {
+				char *d = cat(incs ? "-I" : "-D", w.v[k], NULL);
 				strs_push(&a, d);
 				free(d);
 			}
-			strs_free(&inc);
-		}
-		for (size_t k = 0; k < imp_incs.n; k++) {
-			char *d = cat("-I", imp_incs.v[k], NULL);
-			strs_push(&a, d);
-			free(d);
+			strs_free(&w);
 		}
 		list_split(g->cflags_type, &a);
 		if (g->std)
@@ -694,8 +731,6 @@ static Node *target_node(Graph *g, Target *t)
 		dep_add(n, c, 0);
 		strs_push(&n->objs, c->out);
 	}
-	strs_free(&imp_defs);
-	strs_free(&imp_incs);
 	strs_free(&imp_copts);
 	strs_free(&srcs);
 #if defined(_WIN32) || defined(__DJGPP__)

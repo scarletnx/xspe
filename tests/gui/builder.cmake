@@ -66,6 +66,17 @@ if(TREE)
     if(NOT rc EQUAL 0 OR NOT text STREQUAL "TRYCOMPILE:made\n")
         message(FATAL_ERROR "${CMAKE_MATCH_1}: ${rc}\n${text}")
     endif()
+    # a target's definitions and include directories in a rule's command are CMake's
+    execute_process(COMMAND ${CMAKE_COMMAND} --build ${OUT}/want --target kit
+        RESULT_VARIABLE rc OUTPUT_VARIABLE text ERROR_VARIABLE text)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${TREE}: CMake's program: ${rc}\n${text}")
+    endif()
+    file(READ ${OUT}/want/given.txt want_given)
+    file(READ ${OUT}/got/given.txt got_given)
+    if(NOT got_given STREQUAL want_given OR NOT want_given MATCHES "WHAT=0[|]TEXT=\"made\"\n.*[|]BUILD/include]")
+        message(FATAL_ERROR "${TREE}, a target's words in a rule:\n--- CMake\n${want_given}--- the builder\n${got_given}")
+    endif()
     # an expression that is none, and an option without its value, stop the builder: nothing is read as if they were not there
     foreach(words "REGEX [[(]]" "REGEX" "LIMIT_COUNT" "LIMIT_COUNT few" "LIMIT_COUNT -1")
         file(WRITE ${OUT}/refused.cmake "file(STRINGS ${OUT}/text lines ${words})\nmessage(\"\${lines}\")\n")

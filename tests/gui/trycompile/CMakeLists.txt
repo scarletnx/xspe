@@ -74,3 +74,10 @@ file(WRITE ${CMAKE_BINARY_DIR}/answers.txt "${said}${hostos}")
 add_executable(kit try.c)
 target_compile_definitions(kit PRIVATE WHAT=0 TEXT="made")
 target_link_libraries(kit PRIVATE "-lm -lc")
+# and one of its files made from what its C files are compiled with, as the kit by the tree's xcc is (cmake/kit.cmake)
+target_include_directories(kit PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_BINARY_DIR}/include)
+add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/given.c
+    COMMAND ${CMAKE_COMMAND} "-DDEFS=$<JOIN:$<TARGET_PROPERTY:kit,COMPILE_DEFINITIONS>,|>"
+        "-DINCS=[$<JOIN:$<TARGET_PROPERTY:kit,INCLUDE_DIRECTORIES>,|>]" -DBUILD=${CMAKE_BINARY_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/given.cmake
+    VERBATIM)
+target_sources(kit PRIVATE ${CMAKE_BINARY_DIR}/given.c)
