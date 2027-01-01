@@ -42,7 +42,6 @@
 
 ;; Constant/FP propagation frame-slot cap (8-byte aligned slots in 0..4095 bytes)
 (defconstant +inl-fslot-cap+ 512)
-(defconstant +inl-rs-cap+ 64 "maximum active +of-save+ entries tracked per basic block")
 
 (defstore inl *inl*
   ;; phase: 0 = capture/discover, 1 = inline/spec active; frozen = 1 after Pass 1 finishes
@@ -95,14 +94,7 @@
   (dcnt +opt-regs+ (unsigned-byte 16))
   (fsk +inl-fslot-cap+ (unsigned-byte 8))
   (fsv +inl-fslot-cap+ (signed-byte 64))
-  (fstk +inl-fslot-cap+)
-  ;; scratch for redundant-save elimination
-  (rs-n)
-  (rs-reg +inl-rs-cap+ (unsigned-byte 16))
-  (rs-off +inl-rs-cap+ (signed-byte 64))
-  (rs-w +inl-rs-cap+ (unsigned-byte 8))
-  (rs-keep +inl-rs-cap+ (unsigned-byte 8))
-  (rs-k +inl-rs-cap+))
+  (fstk +inl-fslot-cap+))
 (defaccess inl *inl*)
 
 ;;; ---- lifecycle hooks ------------------------------------------------------------------------------------
@@ -1343,92 +1335,3 @@
           (isy-add (opt-inl-clone-name ci) +nooff+ 1 1 (ir-code-address slab))))))
   0)
 
-;;; ---- redundant +of-save+ save/restore elimination (after inlining + dead-hcall pruning) -----------------
-
-(defun opt-pass-redundant-saves (n)
-  "Eliminate matched straight-line +of-save+ store/load pairs with no intervening call, branch,
-   target, or write to the saved register. Returns 1 if any pair was removed."
-  (declare (type (unsigned-byte 32) n))
-  (when (/= (lw big (lw fi)) 0) (return-from opt-pass-redundant-saves 0))
-  (let ((fs (opt fn-start)) (changed 0))
-    (declare (type (unsigned-byte 32) fs changed))
-    (setf (inl rs-n) 0)
-    (dotimes (k n)
-      (when (= (opt is-tgt k) 1) (setf (inl rs-n) 0))
-      (when (= (logand (opt wflag k) +of-dead+) 0)
-        (let* ((v (lw w (+ fs k)))
-               (op (ldb (byte 8 56) v))
-               (w  (ldb (byte 4 52) v))
-               (d  (ldb (byte 16 32) v))
-               (a  (ldb (byte 16 16) v))
-               (b  (ldb (byte 16 0) v))
-               (fl (opt wflag k)))
-          (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) op w d a b fl))
-          (cond
-            ;; +of-save+ store: record active entry
-            ((and (= op +o-st+) (/= (logand fl +of-save+) 0) (= a +r-sp+) (/= b +r-sp+))
-             (let ((off (opt-s16 d)) (kp (if (/= (logand fl +of-keep+) 0) 1 0)) (idx (inl rs-n)))
-               (declare (type (signed-byte 64) off) (type (unsigned-byte 32) kp idx))
-               ;; Replace existing entry for same register or same slot
-               (dotimes (i (inl rs-n))
-                 (when (or (= (inl rs-reg i) b)
-                           (and (= (inl rs-off i) off) (= (inl rs-keep i) kp)))
-                   (setq idx i) (return)))
-               (when (< idx 64)
-                 (setf (inl rs-reg idx) b (inl rs-off idx) off (inl rs-w idx) w
-                       (inl rs-keep idx) kp (inl rs-k idx) k)
-                 (when (= idx (inl rs-n)) (setf (inl rs-n) (+ idx 1))))))
-            ;; +of-save+ load: check for matching active store
-            ((and (= op +o-ld+) (/= (logand fl +of-save+) 0) (= a +r-sp+))
-             (let ((off (opt-s16 b)) (kp (if (/= (logand fl +of-keep+) 0) 1 0)) (hit -1))
-               (declare (type (signed-byte 64) off) (type (unsigned-byte 32) kp) (type (signed-byte 32) hit))
-               (dotimes (i (inl rs-n))
-                 (when (and (= (inl rs-reg i) d) (= (inl rs-off i) off)
-                            (= (inl rs-w i) w) (= (inl rs-keep i) kp))
-                   (setq hit i) (return)))
-               (if (>= hit 0)
-                   (let ((sk (inl rs-k hit)) (last (- (inl rs-n) 1)))
-                     (declare (type (unsigned-byte 32) sk last))
-                     (setf (opt wflag sk) (logior (opt wflag sk) +of-dead+)
-                           (opt wflag k) (logior fl +of-dead+)
-                           changed 1)
-                     (when (/= hit last)
-                       (setf (inl rs-reg hit) (inl rs-reg last) (inl rs-off hit) (inl rs-off last)
-                             (inl rs-w hit) (inl rs-w last) (inl rs-keep hit) (inl rs-keep last)
-                             (inl rs-k hit) (inl rs-k last)))
-                     (setf (inl rs-n) last))
-                   ;; Invalidate any entry for d
-                   (let ((dst 0))
-                     (declare (type (unsigned-byte 32) dst))
-                     (dotimes (i (inl rs-n))
-                       (when (/= (inl rs-reg i) d)
-                         (when (/= dst i)
-                           (setf (inl rs-reg dst) (inl rs-reg i) (inl rs-off dst) (inl rs-off i)
-                                 (inl rs-w dst) (inl rs-w i) (inl rs-keep dst) (inl rs-keep i)
-                                 (inl rs-k dst) (inl rs-k i)))
-                         (setq dst (+ dst 1))))
-                     (setf (inl rs-n) dst)))))
-            ;; Control flow / calls / tail / sync clear active save table
-            ((or (and (>= op +o-br+) (<= op +o-halt+)) (= op +o-tail+)
-                 (= op +o-cas+) (and (>= op +o-amoadd+) (<= op +o-fence+))
-                 (= op +o-stl+) (= op +o-lda+))
-             (setf (inl rs-n) 0))
-            ;; Non-r255 store could theoretically alias unknown memory (conservative clear)
-            ((and (= op +o-st+) (/= a +r-sp+))
-             (setf (inl rs-n) 0))
-            ;; Any register write kills matching active save entry (and r255 write clears all)
-            (t
-             (when (opt-insn-writes-p op d d)
-               (if (= d +r-sp+)
-                   (setf (inl rs-n) 0)
-                   (let ((dst 0))
-                     (declare (type (unsigned-byte 32) dst))
-                     (dotimes (i (inl rs-n))
-                       (when (/= (inl rs-reg i) d)
-                         (when (/= dst i)
-                           (setf (inl rs-reg dst) (inl rs-reg i) (inl rs-off dst) (inl rs-off i)
-                                 (inl rs-w dst) (inl rs-w i) (inl rs-keep dst) (inl rs-keep i)
-                                 (inl rs-k dst) (inl rs-k i)))
-                         (setq dst (+ dst 1))))
-                     (setf (inl rs-n) dst)))))))))
-    changed))

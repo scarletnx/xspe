@@ -22,16 +22,6 @@
 
 (defconstant +u64-max+ #xFFFFFFFFFFFFFFFF)
 
-(defun s64 (v)
-  "the bits V as a signed 64-bit integer"
-  (declare (type (unsigned-byte 64) v))
-  (if (>= v #x8000000000000000) (- v #x10000000000000000) v))
-
-(defun u64 (v)
-  "the 64-bit pattern of the integer V"
-  (declare (type (signed-byte 65) v))
-  (ldb (byte 64 0) v))
-
 (defun cvs (v) "a signed value" (declare (type (unsigned-byte 64) v)) (setf (cx u) 0) v)
 (defun cvu (v) "an unsigned value" (declare (type (unsigned-byte 64) v)) (setf (cx u) 1) v)
 

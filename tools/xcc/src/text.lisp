@@ -20,22 +20,6 @@
 
 ;;; ---- capacities -----------------------------------------------------------------------------------
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun cap (name default)
-    "the capacity NAME: the build's --set xcc-NAME=N, else DEFAULT"
-    (let ((s (build-setting (format nil "xcc-~A" name))))
-      (if s (parse-integer s) default)))
-  (defconstant +image-bytes+ (ash 1 31) "an image's code and data lie below this (docs: small code model)")
-  (defun cap-grow (name default &optional (per 16))
-    "the capacity NAME of a list that grows with the program: the build's --set, else, where xcc-wide says that the host has
-     64-bit addresses, more than an image of +IMAGE-BYTES+ can come from: the room is addresses alone, and memory comes as it
-     is used (DEFINE-VALLOC). On a narrower host DEFAULT. Never a list that is cleared whole, or that a hash is sized by. PER:
-     an entry for so many of the image's bytes, more where its rows would pass an array's 2^31"
-    (if (build-setting "xcc-wide") (cap name (floor +image-bytes+ per)) (cap name default)))
-  (defun pow2-above (n)
-    "the least power of two at least 2N (a hash table's size)"
-    (let ((p 1)) (loop while (< p (* 2 n)) do (setq p (* p 2))) p)))
-
 (defconstant +text-cap+ (cap "text" (* 4 1024 1024)) "bytes of every file read, a 0 after each")
 (defconstant +sbuf-cap+ (cap "sbuf" 65536) "bytes of the sliding read buffer for a streamed input file")
 (defconstant +stream-start+ #xFFFFFFFE "sentinel text start for a top-level file streamed through sbuf")
@@ -56,13 +40,6 @@
 (defconstant +io-max+ #x100000)
 
 ;;; ---- the stores ----------------------------------------------------------------------------------
-
-(defmacro defaccess (name var)
-  "(NAME slot) the counter SLOT of the store in VAR, (NAME slot i) element I of its array SLOT, as
-   ctil's RDS and HPS"
-  `(defmacro ,name (slot &optional (index nil index-p))
-     (let ((reader (intern (format nil "~A-~A" ',name slot) :xcc)))
-       (if index-p `(aref (,reader ,',var) ,index) `(,reader ,',var)))))
 
 (defaccess tx *tx*)
 
