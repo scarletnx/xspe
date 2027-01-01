@@ -46,8 +46,10 @@
 
 (defconstant strip 64 "the wave's points, along it and across it")
 (defconstant widest 4096 "the columns of the widest picture")
-(defconstant room-dots (min 8294400 (floor stage-size 8))
-  "largest picture derived from staging memory (half of stage-size at 4 bytes per dot, capped at 4K 3840x2160)")
+(defconstant room-dots (if (< stage-size #x2000000)
+                           (min 921600 (floor stage-size 16))
+                           (min 8294400 (floor stage-size 8)))
+  "largest picture derived from staging memory (capped at 720p on <32 MiB hosts, 4K on >=32 MiB hosts)")
 (defconstant room-cols widest
   "the widest picture in columns")
 

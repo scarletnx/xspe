@@ -243,7 +243,11 @@
                    (wave (the s32 (screen-alive ui))))
               (declare (type u64 now state) (type u32 wsize) (type s32 refresh wstate vsync slow wave))
               (when (or (/= state seen) (/= wsize last-size) (= *moving* 1))
-                (setq again 2 seen state last-size wsize))
+                ;; Defer disk/ISO art probes on frames triggered by fresh user input so cursor moves stay instant;
+                ;; display fallback emblems immediately and load pending covers/banners on quiet frames.
+                (setq *art-defer* (if (/= state seen) 1 0)
+                      again (if (or (/= state seen) (/= wsize last-size)) 1 (max again 1))
+                      seen state last-size wsize))
               ;; Shared pacing rule (ui/pace.lisp): at most once per display refresh, wave at display rate in front
               ;; (or half when slow), 30 Hz when not in front, none when minimised.
               (let* ((active (the s32 (if (> again 0) 1 0)))
@@ -282,7 +286,7 @@
   (when (/= 0 (present:present-open 1280 720 2)) (return-from show-once (menu-refused "no picture opens")))
   (jump move-light 1d0)
   (jump move-in 1d0)
-  (setq *art-frame-budget* art-slots)
+  (setq *art-defer* 0 *art-frame-budget* art-slots)
   (let ((r (show-frame ui 5d0)))
     (declare (type u32 r))
     (present:present-close)

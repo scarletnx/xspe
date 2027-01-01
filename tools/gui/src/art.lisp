@@ -8,10 +8,10 @@
 
 (defconstant art-small-host (if (< stage-size #x2000000) 1 0)
   "1 when staging memory is below 32 MiB")
-(defconstant art-slots (if (= art-small-host 1) 4 16)
-  "number of decoded RGBA thumbnails kept in the static LRU slab")
-(defconstant art-side (if (= art-small-host 1) 128 256)
-  "maximum thumbnail width and height in pixels (256 desktop/phone for 4K/8K, 128 LV2/DOS)")
+(defconstant art-slots (if (= art-small-host 1) 16 24)
+  "number of decoded RGBA thumbnails kept in the static LRU slab (covers a full HOME page)")
+(defconstant art-side (if (= art-small-host 1) 96 256)
+  "maximum thumbnail width and height in pixels (256 desktop/phone for 4K/8K, 96 LV2/DOS)")
 (defconstant art-slot-bytes (* art-side art-side 4))
 (defconstant art-ban-max-w (if (= art-small-host 1) 256 768))
 (defconstant art-ban-max-h (if (= art-small-host 1) 144 432))
@@ -21,20 +21,22 @@
   "largest image file decoded in bytes (4 MiB desktop/phone, 512 KiB LV2/DOS)")
 (defconstant art-idat-max (if (= art-small-host 1) 262144 4194304)
   "largest PNG IDAT payload decoded in bytes")
-(defconstant art-raw-max (if (= art-small-host 1) 1048576 10485760)
-  "largest inflated PNG scanline buffer in bytes (fits 1920x1080 RGBA)")
 (defconstant art-rgba-max (if (= art-small-host 1) 262144 10485760)
   "largest full-resolution decoded RGBA scratch buffer")
+(defconstant art-raw-max (if (= art-small-host 1) (+ art-rgba-max art-dim-max) 10485760)
+  "largest inflated PNG scanline buffer in bytes (fits rgba-max + 1 filter byte per row)")
 
 (declaim (type u32 *art-tried-init* *art-ready* *art-pool* *art-ban-pool* *art-file* *art-idat* *art-raw* *art-rgba*
-               *art-path* *art-iso-buf* *art-cache-dir* *art-cache-len* *art-disc-ids*
-               *art-tick* *art-budget* *art-frame-budget* *art-loaded-now* *art-scan-gen* *art-gen*
+               *art-path* *art-iso-buf* *art-cache-dir* *art-cache-len* *art-cache-buf-len* *art-disc-ids*
+               *art-tick* *art-frame-id* *art-budget* *art-frame-budget* *art-defer* *art-pending*
+               *art-loaded-now* *art-scan-gen* *art-gen*
                *art-dec-w* *art-dec-h* *art-out-w* *art-out-h*
-               *art-ban-game* *art-ban-state* *art-ban-w* *art-ban-h* *art-ban-gen*)
-         (type (simple-array u8 (4001)) *art-state*)
+               *art-ban-game* *art-ban-state* *art-ban-w* *art-ban-h* *art-ban-gen* *art-probe-count*)
+         (type (simple-array u8 (512)) *art-cache-buf*)
+         (type (simple-array u8 (4001)) *art-state* *art-sniffed* *art-ban-known*)
          (type (simple-array u16 (4001)) *art-sys*)
-         (type (simple-array u32 (16)) *art-slot-game* *art-slot-w* *art-slot-h* *art-slot-age*)
-         (type (simple-array u8 (16)) *art-slot-logo*))
+         (type (simple-array u32 (24)) *art-slot-game* *art-slot-w* *art-slot-h* *art-slot-age* *art-slot-frame*)
+         (type (simple-array u8 (24)) *art-slot-logo*))
 
 (defparameter *art-tried-init* 0)
 (defparameter *art-ready* 0)
@@ -48,10 +50,15 @@
 (defparameter *art-iso-buf* 0)
 (defparameter *art-cache-dir* 0)
 (defparameter *art-cache-len* 0)
+(defparameter *art-cache-buf* (make-array 512 :element-type 'u8 :initial-element 0))
+(defparameter *art-cache-buf-len* 0)
 (defparameter *art-disc-ids* 0)         ; 4001 x 16 bytes: optional disc ID (GC/Wii 6B)
 (defparameter *art-tick* 0)
+(defparameter *art-frame-id* 0)
 (defparameter *art-budget* 1)
 (defparameter *art-frame-budget* 1)
+(defparameter *art-defer* 0)            ; 1 on interactive input frames: draw fallback icons with zero disk I/O
+(defparameter *art-pending* 0)          ; 1 when a visible tile/banner was deferred and wants an idle-frame probe
 (defparameter *art-loaded-now* 0)
 (defparameter *art-scan-gen* 0)
 (defparameter *art-gen* 0)
@@ -64,16 +71,33 @@
 (defparameter *art-ban-w* 0)
 (defparameter *art-ban-h* 0)
 (defparameter *art-ban-gen* 0)
+(defparameter *art-probe-count* 0)      ; total disk/container art probes performed (telemetry & tests)
 
 ;; Per-game state (1-based game index): 0 = unchecked, 1 = no local art, 2 = cached in a slot.
 ;; *ART-SYS* stores 1+machine-index when container sniffing identified the exact system (0 = use extension).
+;; *ART-SNIFFED* records whether container sniffing already ran (prevents repeated ISO/CUE/CHD re-opens).
+;; *ART-BAN-KNOWN* records per-game banner probe state: 0 = unchecked, 1 = confirmed miss, 2 = hit.
 (defparameter *art-state* (make-array 4001 :element-type 'u8 :initial-element 0))
+(defparameter *art-sniffed* (make-array 4001 :element-type 'u8 :initial-element 0))
+(defparameter *art-ban-known* (make-array 4001 :element-type 'u8 :initial-element 0))
 (defparameter *art-sys* (make-array 4001 :element-type 'u16 :initial-element 0))
-(defparameter *art-slot-game* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *art-slot-w* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *art-slot-h* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *art-slot-age* (make-array 16 :element-type 'u32 :initial-element 0))
-(defparameter *art-slot-logo* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *art-slot-game* (make-array 24 :element-type 'u32 :initial-element 0))
+(defparameter *art-slot-w* (make-array 24 :element-type 'u32 :initial-element 0))
+(defparameter *art-slot-h* (make-array 24 :element-type 'u32 :initial-element 0))
+(defparameter *art-slot-age* (make-array 24 :element-type 'u32 :initial-element 0))
+(defparameter *art-slot-frame* (make-array 24 :element-type 'u32 :initial-element 0))
+(defparameter *art-slot-logo* (make-array 24 :element-type 'u8 :initial-element 0))
+
+(defun art-sync-cache-dir ()
+  "Copy pending cache directory path from *ART-CACHE-BUF* into staging *ART-CACHE-DIR*."
+  (when (and (= *art-ready* 1) (/= *art-cache-dir* 0))
+    (let ((k (min *art-cache-buf-len* (- slot-size 1))))
+      (declare (type u32 k))
+      (dotimes (i k)
+        (mem-write 8 (+ *art-cache-dir* i) (aref *art-cache-buf* i)))
+      (mem-write 8 (+ *art-cache-dir* k) 0)
+      (setq *art-cache-len* k)))
+  nil)
 
 (defun art-init ()
   "Allocate the static thumbnail/banner slabs and reusable decode buffers once -> 1 when ready, 0 else."
@@ -96,33 +120,39 @@
       (mem-write 8 cdir 0)
       (setq *art-pool* pool *art-ban-pool* bpool *art-file* fbuf *art-idat* idat *art-raw* raw
             *art-rgba* rgba *art-path* path *art-iso-buf* ibuf *art-cache-dir* cdir
-            *art-disc-ids* dids *art-ready* 1)))
+            *art-disc-ids* dids *art-ready* 1)
+      (art-sync-cache-dir)))
   *art-ready*)
 
 (defun art-set-cache-from-config (ui)
-  "Derive local writable art cache directory (<config-dir>/art) from UI's config path."
+  "Derive local writable art cache directory (<config-dir>/art) from UI's config path
+   without allocating staging buffers before screen-open and open-fonts."
   (declare (type xmb ui))
-  (when (= (art-init) 0) (return-from art-set-cache-from-config nil))
   (let* ((cfg (slot-address ui 1))
          (clen (cstr-len cfg slot-size))
          (at (last-name cfg clen)))
     (declare (type u32 cfg clen at))
     (when (< (+ at 4) slot-size)
-      (when (> at 0) (guest-move *art-cache-dir* cfg at))
-      (let ((k (+ at (put-literal (+ *art-cache-dir* at) "art"))))
-        (declare (type u32 k))
-        (mem-write 8 (+ *art-cache-dir* k) 0)
-        (setq *art-cache-len* k))))
+      (dotimes (i at)
+        (setf (aref *art-cache-buf* i) (mem-read 8 (+ cfg i))))
+      (setf (aref *art-cache-buf* at) 97        ; 'a'
+            (aref *art-cache-buf* (+ at 1)) 114 ; 'r'
+            (aref *art-cache-buf* (+ at 2)) 116 ; 't'
+            (aref *art-cache-buf* (+ at 3)) 0)
+      (setq *art-cache-buf-len* (+ at 3))
+      (when (= *art-ready* 1) (art-sync-cache-dir))))
   nil)
 
 (defun art-invalidate-game (g)
   "Drop cached icon and banner state for 1-based game G so freshly fetched art reloads."
   (declare (type u32 g))
   (when (and (> g 0) (<= g max-games))
-    (setf (aref *art-state* g) 0)
+    (setf (aref *art-state* g) 0
+          (aref *art-ban-known* g) 0)
     (dotimes (i art-slots)
       (when (= (aref *art-slot-game* i) g)
-        (setf (aref *art-slot-game* i) 0 (aref *art-slot-w* i) 0 (aref *art-slot-h* i) 0)))
+        (setf (aref *art-slot-game* i) 0 (aref *art-slot-w* i) 0 (aref *art-slot-h* i) 0
+              (aref *art-slot-frame* i) 0)))
     (when (= *art-ban-game* g)
       (setq *art-ban-state* 0))
     (setq *art-gen* (wrap 32 (+ *art-gen* 1))))
@@ -130,19 +160,24 @@
 
 (defun art-reset ()
   "Clear cached game art state after a library rescan."
-  (dotimes (i 4001) (setf (aref *art-state* i) 0 (aref *art-sys* i) 0))
+  (dotimes (i 4001)
+    (setf (aref *art-state* i) 0 (aref *art-sniffed* i) 0
+          (aref *art-ban-known* i) 0 (aref *art-sys* i) 0))
   (when (/= *art-disc-ids* 0) (guest-zero *art-disc-ids* (* 4001 16)))
   (dotimes (i art-slots)
     (setf (aref *art-slot-game* i) 0 (aref *art-slot-w* i) 0 (aref *art-slot-h* i) 0
-          (aref *art-slot-age* i) 0 (aref *art-slot-logo* i) 0))
-  (setq *art-tick* 0 *art-loaded-now* 0
+          (aref *art-slot-age* i) 0 (aref *art-slot-frame* i) 0 (aref *art-slot-logo* i) 0))
+  (setq *art-tick* 0 *art-loaded-now* 0 *art-pending* 0
         *art-ban-game* 0 *art-ban-state* 0 *art-ban-w* 0 *art-ban-h* 0
         *art-gen* (wrap 32 (+ *art-gen* 1)))
   nil)
 
 (defun art-begin-frame ()
-  "Reset per-frame art probe budget."
-  (setq *art-budget* *art-frame-budget* *art-loaded-now* 0)
+  "Reset per-frame art probe budget (0 while *ART-DEFER* is active on input frames)."
+  (setq *art-frame-id* (wrap 32 (+ *art-frame-id* 1))
+        *art-budget* (if (= *art-defer* 1) 0 *art-frame-budget*)
+        *art-loaded-now* 0
+        *art-pending* 0)
   nil)
 
 (defmacro art-set-sys (g name)
@@ -166,18 +201,21 @@
     (when (= (aref *art-slot-game* i) g) (return i))))
 
 (defun art-pick-slot ()
-  "Choose an empty slot or evict the least-recently-used slot."
-  (let ((best 0) (oldest #xFFFFFFFF))
-    (declare (type u32 best oldest))
+  "Choose an empty slot or evict the least-recently-used slot not drawn on this frame -> slot, or -1."
+  (let ((best -1) (oldest #xFFFFFFFF))
+    (declare (type s32 best) (type u32 oldest))
     (dotimes (i art-slots)
-      (when (= (aref *art-slot-game* i) 0) (return-from art-pick-slot i))
-      (when (< (aref *art-slot-age* i) oldest)
-        (setq oldest (aref *art-slot-age* i) best i)))
+      (when (= (aref *art-slot-game* i) 0) (return-from art-pick-slot (the s32 i)))
+      (when (and (/= (aref *art-slot-frame* i) *art-frame-id*)
+                 (< (aref *art-slot-age* i) oldest))
+        (setq oldest (aref *art-slot-age* i) best (the s32 i))))
+    (when (< best 0) (return-from art-pick-slot -1))
     (let ((old-g (aref *art-slot-game* best)))
       (declare (type u32 old-g))
       (when (and (> old-g 0) (<= old-g max-games))
         (setf (aref *art-state* old-g) 0)))
-    (setf (aref *art-slot-game* best) 0 (aref *art-slot-w* best) 0 (aref *art-slot-h* best) 0)
+    (setf (aref *art-slot-game* best) 0 (aref *art-slot-w* best) 0 (aref *art-slot-h* best) 0
+          (aref *art-slot-frame* best) 0)
     best))
 
 (defun art-scale-rgba (dst max-w max-h src sw sh)
@@ -725,9 +763,13 @@
   nil)
 
 (defun art-sniff-game (g)
-  "Ensure container-level console sniffing has run for 1-based game G."
+  "Ensure container-level console sniffing has run at most once for 1-based game G."
   (declare (type u32 g))
-  (when (/= (aref *art-sys* g) 0) (return-from art-sniff-game nil))
+  (when (or (= g 0) (> g max-games)) (return-from art-sniff-game nil))
+  (when (or (/= (aref *art-sys* g) 0) (= (aref *art-sniffed* g) 1))
+    (return-from art-sniff-game nil))
+  (when (= (art-init) 0) (return-from art-sniff-game nil))
+  (setf (aref *art-sniffed* g) 1)
   (let* ((path (game-path g))
          (n (game-path-length g))
          (dot (ending path n)))
@@ -840,21 +882,27 @@
         (declare (type s32 s))
         (when (>= s 0)
           (setq *art-tick* (wrap 32 (+ *art-tick* 1)))
-          (setf (aref *art-slot-age* s) *art-tick*)
+          (setf (aref *art-slot-age* s) *art-tick*
+                (aref *art-slot-frame* s) *art-frame-id*)
           (return-from art-lookup s))))
-    ;; Unchecked (or evicted): probe within the per-frame budget
-    (when (= *art-budget* 0) (return-from art-lookup -1))
-    (setq *art-budget* (- *art-budget* 1))
+    ;; Unchecked (or evicted): defer cleanly when budget is exhausted or input frame deferred I/O
+    (when (= *art-budget* 0)
+      (setq *art-pending* 1)
+      (return-from art-lookup -1))
     (let ((s (art-pick-slot)))
-      (declare (type u32 s))
-      (if (= 1 (art-probe-game g s))
+      (declare (type s32 s))
+      (when (< s 0) (return-from art-lookup -1))
+      (setq *art-budget* (- *art-budget* 1)
+            *art-probe-count* (wrap 32 (+ *art-probe-count* 1)))
+      (if (= 1 (art-probe-game g (wrap 32 s)))
           (progn
             (setq *art-tick* (wrap 32 (+ *art-tick* 1))
                   *art-loaded-now* 1)
             (setf (aref *art-slot-game* s) g
                   (aref *art-slot-age* s) *art-tick*
+                  (aref *art-slot-frame* s) *art-frame-id*
                   (aref *art-state* g) 2)
-            (the s32 s))
+            s)
           (progn
             (setf (aref *art-state* g) 1)
             -1)))))
@@ -867,13 +915,25 @@
   (when (/= *art-scan-gen* *scan-gen*)
     (art-reset)
     (setq *art-scan-gen* *scan-gen*))
-  (when (or (/= *art-ban-game* g) (/= *art-ban-gen* *art-gen*))
-    (setq *art-ban-game* g *art-ban-state* 0 *art-ban-gen* *art-gen*))
-  (when (= *art-ban-state* 1) (return-from art-lookup-banner 0))
-  (when (= *art-ban-state* 2) (return-from art-lookup-banner 1))
+  (when (= (aref *art-ban-known* g) 1) (return-from art-lookup-banner 0))
+  (when (and (= *art-ban-game* g) (= *art-ban-gen* *art-gen*) (= *art-ban-state* 2))
+    (return-from art-lookup-banner 1))
+  (when (= *art-budget* 0)
+    (setq *art-pending* 1)
+    (return-from art-lookup-banner 0))
+  (setq *art-budget* (- *art-budget* 1)
+        *art-probe-count* (wrap 32 (+ *art-probe-count* 1))
+        *art-ban-game* g
+        *art-ban-gen* *art-gen*)
   (if (= 1 (art-probe-banner g))
-      (progn (setq *art-ban-state* 2 *art-loaded-now* 1) 1)
-      (progn (setq *art-ban-state* 1) 0)))
+      (progn
+        (setf (aref *art-ban-known* g) 2)
+        (setq *art-ban-state* 2 *art-loaded-now* 1)
+        1)
+      (progn
+        (setf (aref *art-ban-known* g) 1)
+        (setq *art-ban-state* 1)
+        0)))
 
 (defun art-blit-bilinear (at iw ih off-x off-y crop-w crop-h x y w h rad a &optional (feather 0))
   "Bilinear-filtered blit of sub-rect (OFF-X, OFF-Y, CROP-W, CROP-H) from AT (IW x IH)

@@ -2788,6 +2788,6 @@
     ;; Modal Dialog overlay
     (when (/= 0 (ui-dialog ui))
       (draw-dialog ui (aref *move* move-dialog)))
-    ;; Keep pacing awake while additional uncached visible tiles load (one per frame)
-    (when (= *art-loaded-now* 1) (setq *moving* 1)))
+    ;; Keep pacing awake while additional uncached visible tiles or banners load (one per idle frame)
+    (when (or (= *art-loaded-now* 1) (= *art-pending* 1)) (setq *moving* 1)))
   nil)

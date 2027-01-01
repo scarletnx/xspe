@@ -1,3 +1,4 @@
+lazy-art-init: 0
 zero-cards: 0 1 1 1 2 1 1 18
 grid-nav: 1 2 2 2 4 3 1 0
 bar-ctls: 4 3 3 2 2 2 1 0 1 1 1 1 1
@@ -6,4 +7,5 @@ settings-sub: 1 5 1 1 9 2 1 1 1 1 1 0
 log-mach: 1 1 1 0
 quit-dlg: 1 1 0
 anim: 0 0 0 1 1 0 1 1 1 1 1 1 1
+lag-art: 0 0 1 1 1 1
 [exit 0]
