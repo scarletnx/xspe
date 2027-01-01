@@ -207,7 +207,7 @@
                *gcm-context-pointer* *gcm-segments* *gcm-labels* *gcm-offset-table* *gcm-display-info*
                *gcm-tile-info* *gcm-zcull-info* *gcm-flip-handler* *gcm-vblank-handler* *gcm-second-v-handler* *gcm-user-handler*
                *gcm-queue-handler* *gcm-graphics-handler* *gcm-flip-mode* *gcm-vblank-count*
-               *gcm-vblank-handlers* *gcm-second-v-handlers* *gcm-vblank-frequency*
+               *gcm-vblank-handlers* *gcm-second-v-handlers* *gcm-vblanks-queued* *gcm-vblank-frequency*
                *gcm-second-v-frequency* *gcm-reserved* *gcm-command-size* *gcm-segment-size* *gcm-handler-arg*
                *rsx-ctx-id* *rsx-ctx-eq-slot* *rsx-local-alloc-size* *rsx-mem-handle*
                *gcm-flip-handlers* *gcm-user-head* *gcm-user-count*)
@@ -247,6 +247,7 @@
 (defparameter *gcm-vblank-count* 0)
 (defparameter *gcm-vblank-handlers* 0)  ; vblank handler calls owed
 (defparameter *gcm-second-v-handlers* 0)  ; second-V handler calls owed
+(defparameter *gcm-vblanks-queued* 0)   ; threaded +rsx-op-vblank+ items in flight on RSX worker
 (defparameter *gcm-vblank-frequency* cell_gcm_display_frequency_59_94hz)
 (defparameter *gcm-second-v-frequency* cell_gcm_display_frequency_59_94hz)
 (defparameter *gcm-handler-arg* 0)      ; the argument of the handler GCM-NEXT-HANDLER returned
@@ -366,7 +367,7 @@
         *gcm-zcull-info* 0 *gcm-flip-handler* 0 *gcm-vblank-handler* 0 *gcm-second-v-handler* 0
         *gcm-user-handler* 0
         *gcm-queue-handler* 0 *gcm-graphics-handler* 0 *gcm-flip-mode* cell_gcm_display_vsync
-        *gcm-vblank-count* 0 *gcm-vblank-handlers* 0 *gcm-second-v-handlers* 0
+        *gcm-vblank-count* 0 *gcm-vblank-handlers* 0 *gcm-second-v-handlers* 0 *gcm-vblanks-queued* 0
         *gcm-vblank-frequency* cell_gcm_display_frequency_59_94hz
         *gcm-second-v-frequency* cell_gcm_display_frequency_59_94hz *gcm-handler-arg* 0 *gcm-reserved* 0
         *gcm-command-size* #x400 *gcm-segment-size* #x100 *gcm-last-flip-time* 0
@@ -545,6 +546,8 @@
 (defun gcm-record-vblank (at)
   "Under sched_lock: count vblank at AT, owe vblank/second-V handlers, and emit RsxDriverInfo/equeue vblank events."
   (declare (type (unsigned-byte 64) at))
+  (when (> *gcm-vblanks-queued* 0)
+    (setq *gcm-vblanks-queued* (- *gcm-vblanks-queued* 1)))
   (setq *gcm-vblank-count* (wrap 32 (+ *gcm-vblank-count* 1))
         *gcm-last-vblank-time* at)
   ;; one call per vblank, the late ones too: the system library's interrupt thread takes the RSX's events one
@@ -628,26 +631,21 @@
   (let* ((r *gcm-rsx*)
          (flips (rsx-flips r))
          (before (rsx-status r))
-         (cmds0 (rsx-commands r))
-         (notices0 (rsx-notices r)))
-    (declare (type (unsigned-byte 64) flips cmds0) (type (unsigned-byte 32) notices0)
-             (type (unsigned-byte 8) before))
+         (cmds0 (rsx-commands r)))
+    (declare (type (unsigned-byte 64) flips cmds0) (type (unsigned-byte 8) before))
     (rsx-run r budget)
     (let* ((new-err (and (= (rsx-status r) +rsx-error+) (/= before +rsx-error+)))
            (lost (and (/= *rsx-lost-object* 0) (/= *rsx-lost-object* #xFFFFFFFF)))
            (flipped (/= flips (rsx-flips r)))
            (flip-done (and flipped (/= (rsx-flip-wait r) 1)))
            (flip-buf (rsx-flip-buffer r))
-           (ran (/= cmds0 (rsx-commands r)))
-           (noticed (/= notices0 (rsx-notices r))))
+           (ran (/= cmds0 (rsx-commands r))))
       (declare (type (unsigned-byte 32) flip-buf))
       (when ran (setq *rsx-work-looked* 0))
       (sched-unit-locked
         (gcm-sync-shadows)
         (when (rsx-work-threaded-p)
           (gcm-transfer-rsx-events))
-        (when noticed
-          (sched-unit-notice-published (clock-now) +plat-vb-defer-max-us+ +thr-woke-insns+ ppu-thread-max *plat-handler*))
         (when new-err
           (lib:say 0 "rsx: the command at GET cannot run, and nothing after it does: no such command, a GET that is not "
                    "mapped, or a label whose memory was never named (method 0060h or 01A4h names it). A console may hang here")
@@ -849,7 +847,8 @@
       (let ((imm *gcm-imm-flip-pending*)
             (imm-id *gcm-imm-flip-id*))
         (declare (type (unsigned-byte 8) imm imm-id))
-        (setq *gcm-imm-flip-pending* 0)
+        (setq *gcm-imm-flip-pending* 0
+              *gcm-vblanks-queued* (+ *gcm-vblanks-queued* 1))
         (rsx-work-push-locked (logior +rsx-op-vblank+ (ash imm 8) (ash imm-id 16)) at))
       (progn
         ;; the display's vblank: a flip it took is done here (its flip handler then owed below, in order)

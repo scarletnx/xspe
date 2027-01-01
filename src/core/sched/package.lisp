@@ -99,6 +99,7 @@
     #:sched-wmask-add #:sched-wmask-del #:sched-wmask-clear #:sched-wmask-wake-all
     ;; periodic handler deferral after asynchronous unit notices (table.lisp, conc.lisp, host.lisp)
     #:*sched-notice-defer-until* #:*sched-notice-grant*
+    #:*sched-notice-waited* #:*sched-notice-capped*
     #:sched-notice-reset #:sched-notice-active-p #:sched-notice-clear #:sched-notice-consume
     #:sched-notice-begin-turn #:sched-notice-on-block
     #:sched-notice-quantum #:sched-periodic-defer-deadline

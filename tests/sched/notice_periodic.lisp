@@ -166,6 +166,52 @@
       (host-exit-status 1))
     (sched-lock-leave))
 
+  ;; ---- Case 5: expired cap renews on a fresh notice; waited & capped counters track episodes ----
+  (sched-threads-reset)
+  (let ((t0 500000) (cap 2000) (insns 64))
+    (declare (type (unsigned-byte 64) t0 cap insns))
+    (sched-lock-enter +sched-lc-loop+)
+    (setf (aref *thr-state* 1) thread-ready)
+    ;; Episode 1: notice at t0, periodic handler waits at t0 + 10, then hits cap at t0 + cap.
+    (sched-unit-notice-published t0 cap insns 8 8)
+    (unless (and (sched-periodic-handler-defer-p (+ t0 10) 8 8)
+                 (= *sched-notice-waited* 1)
+                 (= *sched-notice-capped* 0))
+      (host-write-string "FAIL case5-ep1-wait") (host-newline)
+      (host-exit-status 1))
+    ;; Polling again within the same deferred episode must not double-count *sched-notice-waited*.
+    (unless (and (sched-periodic-handler-defer-p (+ t0 20) 8 8)
+                 (= *sched-notice-waited* 1))
+      (host-write-string "FAIL case5-ep1-no-double-count") (host-newline)
+      (host-exit-status 1))
+    (when (sched-periodic-handler-defer-p (+ t0 cap) 8 8)
+      (host-write-string "FAIL case5-ep1-cap") (host-newline)
+      (host-exit-status 1))
+    (unless (and (= *sched-notice-waited* 1) (= *sched-notice-capped* 1))
+      (host-write-string "FAIL case5-ep1-counters") (host-newline)
+      (host-exit-status 1))
+    ;; Episode 2: notice at t1 expires WITHOUT defer-p ever polling it; a fresh notice at
+    ;; t2 = t1 + cap + 50 must renew the cap to t2 + cap and protect thread 2's short sleep.
+    (let* ((t1 (+ t0 10000))
+           (t2 (+ t1 cap 50)))
+      (declare (type (unsigned-byte 64) t1 t2))
+      (setf (aref *thr-state* 1) thread-ready
+            (aref *thr-state* 2) thread-waiting
+            (aref *thr-wait* 2) 1
+            (aref *thr-deadline* 2) (+ t2 30))
+      (sched-unit-notice-published t1 cap insns 8 8)
+      (setf (aref *thr-state* 1) thread-free)
+      (sched-unit-notice-published t2 cap insns 8 8)
+      (unless (and (sched-notice-active-p)
+                   (= (sched-periodic-defer-deadline) (+ t2 cap))
+                   (= (aref *sched-notice-grant* 1) 0)
+                   (sched-periodic-handler-defer-p (+ t2 10) 8 8)
+                   (= *sched-notice-waited* 2)
+                   (= *sched-notice-capped* 1))
+        (host-write-string "FAIL case5-expired-cap-renew") (host-newline)
+        (host-exit-status 1)))
+    (sched-lock-leave))
+
   (host-write-string "lower_sched_notice_periodic: PASS")
   (host-newline)
   nil)

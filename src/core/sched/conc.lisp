@@ -1056,7 +1056,7 @@
     (when (> *sched-notice-count* 0)
       (setq *sched-notice-count* (- *sched-notice-count* 1)))
     (when (= *sched-notice-count* 0)
-      (setq *sched-notice-defer-until* 0)
+      (setq *sched-notice-defer-until* 0 *sched-notice-waited-this* 0)
       (when (sched-host-mode-p)
         (sched-lock-signal thread-max))))
   nil)

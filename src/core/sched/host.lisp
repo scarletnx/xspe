@@ -1421,6 +1421,8 @@
    already-active deferral cap."
   (declare (type (unsigned-byte 64) now cap-us insns) (type (unsigned-byte 32) nslots exclude-slot))
   (when (and (sched-host-mode-p) (> cap-us 0) (> insns 0))
+    (when (and (/= *sched-notice-defer-until* 0) (<= *sched-notice-defer-until* now))
+      (sched-notice-reset))
     (let ((cap (if (= *sched-notice-defer-until* 0) (+ now cap-us) *sched-notice-defer-until*))
           (ins (min insns 255))
           (armed nil))
@@ -1467,6 +1469,8 @@
   (when (or (not (sched-host-mode-p)) (= *sched-notice-defer-until* 0))
     (return-from sched-periodic-handler-defer-p nil))
   (when (>= now *sched-notice-defer-until*)
+    (when (/= *sched-notice-waited-this* 0)
+      (setq *sched-notice-capped* (+ *sched-notice-capped* 1)))
     (sched-notice-reset)
     (return-from sched-periodic-handler-defer-p nil))
   (let ((waiting nil))
@@ -1494,6 +1498,9 @@
                       (sched-notice-clear i)))))
                 (t
                  (sched-notice-clear i))))))))
-    (unless waiting
-      (sched-notice-reset))
+    (if waiting
+        (when (= *sched-notice-waited-this* 0)
+          (setq *sched-notice-waited-this* 1
+                *sched-notice-waited* (+ *sched-notice-waited* 1)))
+        (sched-notice-reset))
     waiting))

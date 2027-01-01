@@ -389,6 +389,7 @@
    end has read of them by then is read before (RSX-READ-AHEAD)"
   `(progn (rsx-read-ahead ,rsx)
           (rsx-tell ,address ,value)
+          (order-accesses :ss)
           (setf (rsx-notices ,rsx) (wrap 32 (+ (rsx-notices ,rsx) 1)))))
 
 ;; The RSX's own signals (a report, a semaphore it releases) end work that a console's RSX needs time for, while the

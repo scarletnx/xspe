@@ -1085,6 +1085,7 @@
               (mem-write 32 (wrap 32 (+ a 8))
                          (if (/= (mreg NV4097_SET_ZCULL_STATS_ENABLE) 0) (rsx-report-zcull rsx) 0))
               (mem-write 32 (wrap 32 (+ a 12)) 0)))
+        (order-accesses :ss)
         (setf (rsx-notices rsx) (wrap 32 (+ (rsx-notices rsx) 1)))))))
 
 (defmethod-rsx NV4097_SET_RENDER_ENABLE #x1E98 (value)

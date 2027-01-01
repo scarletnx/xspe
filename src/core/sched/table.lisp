@@ -148,13 +148,20 @@
 ;; All reads and writes occur under sched_lock (or during reset).
 (defconstant +sched-notice-started+ #x0080000000000000)
 (defconstant +sched-notice-deadline-mask+ #x007FFFFFFFFFFFFF)
-(declaim (type (unsigned-byte 64) *sched-notice-defer-until*)
+(declaim (type (unsigned-byte 64) *sched-notice-defer-until* *sched-notice-waited* *sched-notice-capped*)
          (type (unsigned-byte 32) *sched-notice-count*)
+         (type (unsigned-byte 8) *sched-notice-waited-this*)
          (type (simple-array (unsigned-byte 64) (256)) *sched-notice-grant*))
 (defparameter *sched-notice-defer-until* 0
   "host-thread deadline cap (us) while periodic handler invocation yields one turn after an async notice (0: none)")
 (defparameter *sched-notice-count* 0
   "number of thread slots with a non-zero *SCHED-NOTICE-GRANT*")
+(defparameter *sched-notice-waited-this* 0
+  "1 once a periodic handler has waited during the current deferral window")
+(defparameter *sched-notice-waited* 0
+  "total periodic handler invocations deferred to yield a turn after an async unit notice")
+(defparameter *sched-notice-capped* 0
+  "total deferred periodic handler invocations that waited until the deferral cap expired")
 (defparameter *sched-notice-grant* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
   "per-slot pending one-turn grant (high 8 bits: budget, bit 55: started, low 55 bits: short wait deadline or 0)")
 (weak-globals :own *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok* *thr-held-core*)
@@ -280,7 +287,8 @@
                           *sched-lock-prof* *sched-lock-check* *sched-lock-held-active* *sched-lock-held-since* *sched-lock-held-caller*
                           *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us*
                           *sched-lock-wake-us* *sched-lock-sig-us*
-                          *sched-notice-defer-until* *sched-notice-count* *sched-notice-grant*
+                          *sched-notice-defer-until* *sched-notice-count* *sched-notice-waited-this*
+                          *sched-notice-waited* *sched-notice-capped* *sched-notice-grant*
                           *ref-sched-held* *ref-sched-usec* *ref-sched-wait-buckets* *ref-sched-epoch*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------
@@ -303,7 +311,8 @@
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1 (aref *thr-core-grant* i) 255
           (aref *thr-turn* i) 0 (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1
           (aref *sched-notice-grant* i) 0))
-  (setq *sched-world-stop* 0 *sched-notice-defer-until* 0 *sched-notice-count* 0)
+  (setq *sched-world-stop* 0 *sched-notice-defer-until* 0 *sched-notice-count* 0
+        *sched-notice-waited-this* 0 *sched-notice-waited* 0 *sched-notice-capped* 0)
   (when host-p
     ;; wake any threads or unit workers parked in either mask before zeroing them, plus any
     ;; started unit workers and live guest host threads, then wait for guest host threads to exit
@@ -345,7 +354,7 @@
 
 (defun sched-notice-reset ()
   "clear any pending notice-driven periodic-handler deferral across all thread slots"
-  (setq *sched-notice-defer-until* 0 *sched-notice-count* 0)
+  (setq *sched-notice-defer-until* 0 *sched-notice-count* 0 *sched-notice-waited-this* 0)
   (dotimes (i thread-max)
     (setf (aref *sched-notice-grant* i) 0))
   nil)

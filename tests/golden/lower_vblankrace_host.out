@@ -9,3 +9,8 @@ released after 64 insns 00000001
 defer deadline uses cap 00000001
 released at defer cap 00000001
 next vblank not deferred 00000001
+far notice skips deferral 00000001
+mid-batch label visible before fifo end 00000001
+mid-batch vblank handler deferred 00000001
+mid-batch sleeper saw label 2 00000001
+mid-batch vblank handler ran after turn 00000001
