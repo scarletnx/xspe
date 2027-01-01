@@ -1694,7 +1694,7 @@
             (present-flush p)
             (vk-storage-wait caller (host-vkp-wait-last))
             (setq *present-wait-gen* (wrap 64 (+ *present-wait-gen* 1)))
-            (setq *present-vk-ssbo-ptr* 0))
+            (present-vk-reset-ssbo-cursor))
           (setq *present-vk-flushing-wb* 0)
           ret)))))
 

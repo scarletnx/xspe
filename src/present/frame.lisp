@@ -614,6 +614,28 @@
 (defparameter *present-vk-ssbo-size* 0)
 (defparameter *present-vk-ssbo-ptr* 0)
 
+;; Offsets captured before staging a draw can become stale independently of
+;; the upload ring. An append or a write in place does not relocate a binding.
+(declaim (type u32 *present-vk-ssbo-epoch*))
+(defparameter *present-vk-ssbo-epoch* 0)
+
+(defun present-vk-input-stamp (p)
+  "The two allocation generations plus one. Zero denotes independent inputs."
+  (declare (type present p))
+  (+ (logior (ash (the u64 *present-vk-ssbo-epoch*) 32) (the u64 (pr-uploads p))) 1))
+
+(defun present-vk-relocate-inputs ()
+  ;; Keep room for the +1 even at the last upload generation.
+  (setq *present-vk-ssbo-epoch*
+        (if (= *present-vk-ssbo-epoch* #xFFFFFFFE) 0 (+ *present-vk-ssbo-epoch* 1)))
+  nil)
+
+(defun present-vk-reset-ssbo-cursor ()
+  (when (/= *present-vk-ssbo-ptr* 0)
+    (present-vk-relocate-inputs)
+    (setq *present-vk-ssbo-ptr* 0))
+  nil)
+
 (defmacro define-present-vk-ssbo-sort ()
   (let ((wcap (build-value :gfx-wins 32)))
     `(progn
@@ -631,7 +653,7 @@
       (when (/= (logand (gfx-win-wb-off i) #x80000000) 0)
         (setq ssbo-cnt (+ ssbo-cnt 1))))
     (when (= ssbo-cnt 0)
-      (setq *present-vk-ssbo-ptr* 0)))
+      (present-vk-reset-ssbo-cursor)))
   nil)
 
 (defun present-vk-compact-ssbo (p)
@@ -666,7 +688,7 @@
             (setf (aref *present-vk-ssbo-sort* pos) i)
             (setq cnt (+ cnt 1))))))
     (when (= cnt 0)
-      (setq *present-vk-ssbo-ptr* 0)
+      (present-vk-reset-ssbo-cursor)
       (return-from present-vk-compact-ssbo 0))
     ;; Refuse compaction cleanly before ending pass or issuing copies if any two sorted ranges overlap.
     (let* ((prev-idx (aref *present-vk-ssbo-sort* 0))
@@ -718,6 +740,7 @@
              (setq dst (max dst (wrap 32 (+ src aln))))))))
       (setq *present-vk-ssbo-ptr* dst)
       (when (/= moved 0)
+        (present-vk-relocate-inputs)
         (gfx-win-wb-gen-bump))
       dst)))
 
@@ -749,7 +772,7 @@
               (setq ssbo-cnt (+ ssbo-cnt 1)
                     live-bytes (+ live-bytes aln)))))
       (when (= ssbo-cnt 0)
-        (setq *present-vk-ssbo-ptr* 0))
+        (present-vk-reset-ssbo-cursor))
       (when (= up-cnt 0)
         (return-from present-vk-persist-win-wb 1))
       (when (= (pr-cb p) 0)

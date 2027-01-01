@@ -89,10 +89,24 @@
         *present-vk-flushing-wb* 0)
   (setf (pr-slot p) 0 (pr-cb p) 1)
   (gfx-win-wb-record #x10000 64 (logior #x80000000 128))
-  (gfx-win-wb-record #x20000 64 #x400)
-  (gfx-win-wb-mark-range #x10000 64)
-  (multiple-value-bind (ret tail) (present-vk-enqueue-win-wb-marked p)
-    (setq *present-vk-flushing-wb* 0)
-    (format t "case3: ret=#x~X tail=~D up-rem=~D ssbo-ptr=~D~%"
-            ret tail (mw-count-upload-ring) *present-vk-ssbo-ptr*)
-    (format t "case3-log: ~S~%" (reverse *mw-log*))))
+  ;; Capture an indirect input. A disjoint record must not invalidate it.
+  ;; Use a zero draw count to test the admission check without a pipeline.
+  (let ((g (make-gfx)))
+    (gfx-draw-indirect g (gfx-code draw-kind indirect) (host-vkp-ssbo-buffer) 128 0 16)
+    (setf (gfx-ref g draw upload-stamp) (present-vk-input-stamp p))
+    (gfx-win-wb-record #x20000 64 #x400)
+    (unless (= (present-draw p g 0 0) 1)
+      (error "unrelated record invalidated draw inputs"))
+    (gfx-win-wb-mark-range #x10000 64)
+    (multiple-value-bind (ret tail) (present-vk-enqueue-win-wb-marked p)
+      (setq *present-vk-flushing-wb* 0)
+      (unless (and (= (gfx-win-wb-locate #x10000 16) #x80000000)
+                   (= (present-draw p g 0 0) 0))
+        (error "stale indirect input accepted after compaction"))
+      (setf (gfx-ref g draw offset) 0
+            (gfx-ref g draw upload-stamp) (present-vk-input-stamp p))
+      (unless (= (present-draw p g 0 0) 1)
+        (error "fresh indirect input refused after compaction"))
+      (format t "case3: ret=#x~X tail=~D up-rem=~D ssbo-ptr=~D~%"
+              ret tail (mw-count-upload-ring) *present-vk-ssbo-ptr*)
+      (format t "case3-log: ~S~%" (reverse *mw-log*)))))
