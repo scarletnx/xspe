@@ -35,17 +35,17 @@ foreach(o KIT TOOLS)
     add_test(NAME ${n}_taken_win_arm64
         COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=ARM64|-DXSPE_PLATFORM=win32|-DWIN32=1|-DCOMPILER=clang" ${kitcc_check})
     add_test(NAME ${n}_macos
-        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DAPPLE=1|-DCOMPILER=/usr/bin/cc"
+        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc"
             "-DEXPECT=XSPE_${o}_CC=xcc: macOS gives a program none of its first 4 GiB|-DXSPE_${o}_CC=cc takes" ${kitcc_check})
 endforeach()
 add_test(NAME kit_cc_macos_by_cc # as the menu (tools/gui/build.c) and the release (tools/dist/dist.sh) give it there
-    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DAPPLE=1|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
 add_test(NAME kit_cc_format_elf
-    COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DAPPLE=0 -DWIN32=0 -DCHECK_OBJ_FORMAT=elf -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
+    COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DFOR_MACOS=0 -DWIN32=0 -DCHECK_OBJ_FORMAT=elf -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 add_test(NAME kit_cc_format_coff
-    COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=win32 -DAPPLE=0 -DWIN32=1 -DCHECK_OBJ_FORMAT=coff -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
+    COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=win32 -DFOR_MACOS=0 -DWIN32=1 -DCHECK_OBJ_FORMAT=coff -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 add_test(NAME kit_cc_format_macho
-    COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DAPPLE=1 -DWIN32=0 -DCHECK_OBJ_FORMAT=macho -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
+    COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DFOR_MACOS=1 -DWIN32=0 -DCHECK_OBJ_FORMAT=macho -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 # K1: xspe_kit_cc_hosts_check refuses hosts requiring the system C library with standalone CMAKE_C_COMPILER_ID=XCC,
 # accepts self-contained / raw hosts, and allows hybrid XSPE_KIT_CC=xcc + host cc linker builds (as kit_twin does)
 # to link against system C libraries.
