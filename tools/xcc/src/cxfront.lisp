@@ -43,7 +43,9 @@
                        (pp incl-start) at (pp incl-len) (bf nincl))))))
     (when (= (tx full) 0)
       (scr-st pn)
-      (setq ntok (xcc.cxx::cxx-preprocess (fname-from-scr s (- (tx nscr) s)) (- (tx nscr) s) start len (mn tg))))
+      (setq xcc.cxx::*cxx-keep* 1)
+      (setq ntok (xcc.cxx::cxx-preprocess (fname-from-scr s (- (tx nscr) s)) (- (tx nscr) s) start len (mn tg)))
+      (setq xcc.cxx::*cxx-keep* 0))
     (setf (tx nscr) s (pp cxx) 0 (pp object) obj
           (pp defs-start) dstart (pp defs-len) dlen
           (pp imac-start) istart (pp imac-len) ilen

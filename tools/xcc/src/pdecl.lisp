@@ -25,6 +25,8 @@
            (type (signed-byte 32) base) (type (signed-byte 64) bitn))
   (let ((ty ty0))
     (declare (type (unsigned-byte 32) ty))
+    (when (and (= any 0) (or (is "asm") (is "__asm__") (is "__asm")))
+      (perr "an asm outside a function is not taken: xcc has no assembler (tools/xcc/README.md, \"GNU C\")"))
     (when (and (= any 0) (= *implicit* 0)) (perr "expected a declaration"))   ; C90: no specifier is int
     (when (> bitn 0)
       (when (and (= nunsigned 0) (< bitn 2)) (perr "_BitInt(" (:dec bitn) "): a signed one needs 2 bits or more"))

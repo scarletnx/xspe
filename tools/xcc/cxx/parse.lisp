@@ -210,6 +210,9 @@
 
 ;;; ---- the preprocessor ----------------------------------------------------------------------------
 
+(defvar *cxx-keep* 0 "1: the preprocessor's tokens stay for -E, and none are made into the parser's")
+(declaim (type (unsigned-byte 32) *cxx-keep*))
+
 (defun cxx-preprocess (nstart nlen tstart tlen tg)
   "the unit of the file named by NLEN bytes at NSTART (names of files), its text TLEN bytes at TSTART of
    xcc's text pool, for target TG: xcc's preprocessor in C++ -> the count of its tokens, 0 with a message
@@ -311,6 +314,7 @@
 #define __cpp_variadic_templates 200704L
 "))
   (setq *lex-streamed* 0)
+  (when (= *cxx-keep* 1) (return-from cxx-preprocess (xcc::cf-preprocess nstart nlen tstart tlen tg)))
   (if (= (xcc::cf-preprocess-begin nstart nlen tstart tlen tg) 0)
       0
       (progn

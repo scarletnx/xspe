@@ -163,6 +163,8 @@
     (:section "The language")
     ("-std=" :joined :do (("--std" :long)) :do ((set-std v)) :doc "the version of C or C++")
     ("-ansi" nil :do (("--ansi" nil)) :do ((set-std (st-lit "c89"))) :doc "-std=c89")
+    ("-fgnuc-version=" :joined :do nil :do ((set-gnuc v))
+     :doc "the version of GNU C that __GNUC__ and its like say, A[.B[.C]]; 0 for none of them, which is the default of C")
     ("-fgnu89-inline" nil :do nil :do ((setf (mn ginl) 1)) :undo ((setf (mn ginl) 0)) :doc "inline as GNU C90 has it")
     ("-fpermissive" nil :do nil :do ((setf (mn permissive) 1)) :undo ((setf (mn permissive) 0))
      :doc "implicit int and implicit declarations")

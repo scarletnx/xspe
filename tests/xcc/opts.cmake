@@ -125,6 +125,13 @@ endif()
 file(WRITE ${OUT}/lines.c "#define M three\nint one;\nM four;\nM\n__LINE__ five;\n")
 says(lines "^int one ?;\nthree four ?;\nthree\n5 five ?;\n$" -E -P lines.c)
 
+# C++'s text is whole too
+file(WRITE ${OUT}/mac.cpp "#define ADD(a, b) a + b\nclass c { int x = ADD(1, 2)@ }@\nconst char *s = \"s\"@\n")
+file(READ ${OUT}/mac.cpp text)
+string(REPLACE "@" ";" text "${text}")
+file(WRITE ${OUT}/mac.cpp "${text}")
+says(cxx "^class c { int x = 1 \\+ 2 ?. }.\nconst char [*]s = \"s\".\n$" -E -P mac.cpp)
+
 # a file of arguments, in which a '\' takes the next byte; a file that is not there is an argument
 file(WRITE ${OUT}/args.rsp "-DA=3 '-DB=4 5'\n-DC=\\\"q\\\" -E -P")
 file(WRITE ${OUT}/rsp.c "A B C\n")

@@ -449,6 +449,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_opts "-DGCC=$<$<BOOL:${XSPE_TEST_GCC}>:${XSPE_TEST_GCC}>"
             -P ${cc_t}/opts.cmake)
+    add_test(NAME xcc_gnuc
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_gnuc
+            -P ${cc_t}/gnuc.cmake)
     # deep nesting is taken or refused by a stated limit, never a crash
     add_test(NAME xcc_deep
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep

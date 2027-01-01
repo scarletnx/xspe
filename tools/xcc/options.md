@@ -104,6 +104,7 @@ tools/xcc/README.md, "The options of GCC and Clang", says what the classes mean.
 |---|---|---|
 | `-std=ARG`, `--std=ARG` | done | the version of C or C++ |
 | `-ansi`, `--ansi` | done | -std=c89 |
+| `-fgnuc-version=ARG` | done | the version of GNU C that __GNUC__ and its like say, A[.B[.C]]; 0 for none of them, which is the default of C |
 | `-fgnu89-inline` | done | inline as GNU C90 has it |
 | `-fpermissive` | done | implicit int and implicit declarations |
 | `-ffreestanding` | done | a freestanding implementation: __STDC_HOSTED__ is 0 |
@@ -484,7 +485,7 @@ instructions at the link.
 `-ffriend-injection` `-ffrontend-optimize` `-ffuchsia-api-level=` `-ffunction-cse` `-ffunction-sections`
 `-ffuse-ops-with-volatile-access` `-fgcse` `-fgcse-after-reload` `-fgcse-las` `-fgcse-lm` `-fgcse-sm` `-fgimple`
 `-fglobal-isel` `-fgnat-encodings=` `-fgnu-inline-asm` `-fgnu-keywords` `-fgnu-linker` `-fgnu-runtime` `-fgnu-unique`
-`-fgnuc-version=` `-fgpu-allow-device-init` `-fgpu-approx-transcendentals` `-fgpu-default-stream=` `-fgpu-defer-diag`
+`-fgpu-allow-device-init` `-fgpu-approx-transcendentals` `-fgpu-default-stream=` `-fgpu-defer-diag`
 `-fgpu-exclude-wrong-side-overloads` `-fgpu-flush-denormals-to-zero` `-fgpu-inline-threshold=` `-fgpu-rdc`
 `-fgpu-sanitize` `-fgraphite` `-fgraphite-identity` `-fguess-branch-probability` `-fguiding-decls`
 `-fhandle-signatures` `-fhardcfr-check-exceptions` `-fhardcfr-check-noreturn-calls=` `-fhardcfr-check-returning-calls`

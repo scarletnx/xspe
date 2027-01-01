@@ -32,6 +32,8 @@
   (nld) (ld +list-cap+) (nwp) (wp +list-cap+))
 (defaccess ag *ag*)
 
+(defconstant +gnuc-parts+ 3 "the numbers of a version of GNU C: A.B.C")
+
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64)) (min-base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
@@ -42,6 +44,8 @@
   ;; the places in the three lists of arguments; what xcc is asked to say of itself, and of what
   (arg-at) (wp-at) (ld-at) (say) (say-arg) (verbose) (say-unknown)
   (syntax-only) (save-temps) (iprefix) (sysroot) (no-lines) (dump-macros) (char-sign) (short-enums) (pack)
+  ;; -fgnuc-version=: given, and its three numbers
+  (gnuc-given) (gnuc +gnuc-parts+)
   ;; the features that -mNAME adds to -march='s and that -mno-NAME takes from it; the checks of -fsanitize=
   (feat-on nil (unsigned-byte 64)) (feat-off nil (unsigned-byte 64)) (san nil (unsigned-byte 64)) (san-arg))
 (defaccess mn *mn*)
@@ -2003,6 +2007,24 @@
         (setf (mn pack) (ldb (byte 32 0) n))
         (opt-fail "xcc: -fpack-struct=" (:st v) " is not taken: the alignment is 1, 2, 4, 8 or 16"))))
 
+(defun set-gnuc (v)
+  "-fgnuc-version=A[.B[.C]]: what __GNUC__, __GNUC_MINOR__ and __GNUC_PATCHLEVEL__ are; 0: there are none"
+  (declare (type (unsigned-byte 32) v))
+  (let ((k 0) (digits 0) (ok 1))
+    (declare (type (unsigned-byte 32) k digits) (type (unsigned-byte 8) ok))
+    (dotimes (i +gnuc-parts+) (setf (mn gnuc i) 0))
+    (dotimes (i (st-length v))
+      (let ((c (st-at v i)))
+        (declare (type (unsigned-byte 32) c))
+        (cond ((and (<= 48 c 57) (< digits 6))
+               (setf (mn gnuc k) (+ (* (mn gnuc k) 10) (- c 48)))
+               (setq digits (+ digits 1)))
+              ((and (= c 46) (> digits 0) (< (+ k 1) +gnuc-parts+)) (setq k (+ k 1) digits 0))
+              (t (setq ok 0)))))
+    (if (and (= ok 1) (> digits 0))
+        (setf (mn gnuc-given) 1)
+        (opt-fail "xcc: -fgnuc-version=" (:st v) " is not taken: a version is A, A.B or A.B.C, each a number"))))
+
 (defun set-olevel (v)
   (declare (type (unsigned-byte 32) v))
   (let ((ok 1))
@@ -2535,6 +2557,35 @@ Target: ")
       (when (/= (tx full) 0) (return-from run (say-full))))
     #xFFFFFFFF))
 
+(defun cd-udec (n)
+  "the number N in the macros that stand before a unit"
+  (declare (type (unsigned-byte 32) n))
+  (let ((p 1))
+    (declare (type (unsigned-byte 32) p))
+    (loop while (>= (floor n p) 10) do (setq p (* p 10)))
+    (loop while (> p 0) do (cd-byte (+ 48 (mod (floor n p) 10))) (setq p (floor p 10)))))
+
+(defun gnuc-macros ()
+  "-fgnuc-version='s macros, in the place of those that the target's system says"
+  (when (= (mn gnuc-given) 1)
+    (cd-lit "#undef __GNUC__
+#undef __GNUC_MINOR__
+#undef __GNUC_PATCHLEVEL__
+#undef __GNUG__
+")
+    (when (/= (logior (mn gnuc 0) (mn gnuc 1) (mn gnuc 2)) 0)
+      (cd-lit "#define __GNUC__ ") (cd-udec (mn gnuc 0))
+      (cd-lit "
+#define __GNUC_MINOR__ ") (cd-udec (mn gnuc 1))
+      (cd-lit "
+#define __GNUC_PATCHLEVEL__ ") (cd-udec (mn gnuc 2))
+      (cd-lit "
+#ifdef __cplusplus
+#define __GNUG__ ") (cd-udec (mn gnuc 0))
+      (cd-lit "
+#endif
+"))))
+
 (defun main-cpu ()
   "main.c's main: the CPU, -Q --help=target and -### -> #xFFFFFFFF to go on, or the exit status"
   (block run
@@ -2611,6 +2662,7 @@ Target: ")
 #define __unix__ 1
 #define __unix 1
 "))))
+    (gnuc-macros)
     (when (or (= (mn has-cpu) 1) (/= (mn mtune-given) 0))
       (msg-lit "xcc: ")
       (let ((m (tune-model (mn mtune-given) (model-isa (mn tg)))))

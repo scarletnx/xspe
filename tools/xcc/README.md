@@ -310,6 +310,34 @@ as written: its objects stay in the frame, the optimisers pass it by and no
 call of it is inlined. A variable length array has no `sizeof` and is no
 struct's member; both are refused.
 
+xcc says it is no GNU compiler: C has no `__GNUC__`, unless the target's
+system asks for it (Windows, for MinGW's headers) or the command line does.
+`-fgnuc-version=A[.B[.C]]`, Clang's option ([CLANG-CLREF]), defines
+`__GNUC__`, `__GNUC_MINOR__` and `__GNUC_PATCHLEVEL__`, and `__GNUG__` in C++;
+with 0 there is none of them, whatever the system asks. The last one counts.
+Code that believes it then asks for what it would ask of GCC. xcc has the
+attributes, the statement expressions, `__typeof__`, the atomic and the
+overflow built-ins and most others of it, and refuses these, each with an
+error that names it (`tests/xcc/gnuc.cmake`):
+
+- `asm` with operands or instructions, other than an empty one and a pause,
+  and any `asm` outside a function or of a register: there is no assembler.
+- The attributes `alias`, `ifunc`, `section`, `mode`, `target`,
+  `transparent_union` and `vector_size`, and with the last the vectors of
+  GNU C and `__builtin_shuffle`.
+- The words `__auto_type`, `__label__`, `__real__`, `__imag__` and
+  `__float128`; complex numbers.
+- The built-ins that `src/ppdata.lisp` does not declare, among them
+  `__builtin_alloca`, `__builtin_frame_address`, `__builtin_return_address`,
+  `__builtin_classify_type`, `__builtin_cpu_supports` and the checked
+  functions (`__builtin___memcpy_chk`).
+
+Nested functions, a range in an initialiser (`[0 ... 3] = x`) and a cast to a
+union are refused too, as an error of the syntax or of the lowering.
+
+`#if __has_builtin(X)` and `#if __has_attribute(X)` say what xcc has; code
+that asks them needs no version.
+
 ## Calls of the host
 
 A program that xcc links, or writes with `--native`, may call through a
@@ -566,7 +594,8 @@ compares them).
   keeps the target's own types, and so do files without the option.
 - The environment: `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`,
   `LIBRARY_PATH` and `SOURCE_DATE_EPOCH` (`__DATE__` and `__TIME__`).
-- xcc defines neither `__GNUC__` nor `__clang__`.
+- xcc defines neither `__GNUC__` nor `__clang__`; `-fgnuc-version=` defines
+  the first (see "GNU C").
 
 A new option is a line in `*opts-run*`. The options of a width (`-m16`) go
 under the comment THE WIDTHS, those of `long double` under THE LONG DOUBLES;

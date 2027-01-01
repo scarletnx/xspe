@@ -88,7 +88,7 @@ float-store fold-mem-offsets fold-simple-inlines for-scope force-addr force-chec
 force-dwarf-frame force-emit-vtables force-enable-int128 force-mem forward-propagate fp-int-builtin-inexact
 fpe-trap= free-line-length- friend-injection frontend-optimize fuchsia-api-level= function-cse function-sections
 fuse-ops-with-volatile-access gcse gcse-after-reload gcse-las gcse-lm gcse-sm gimple global-isel gnat-encodings=
-gnu-inline-asm gnu-keywords gnu-linker gnu-runtime gnu-unique gnuc-version= gpu-allow-device-init
+gnu-inline-asm gnu-keywords gnu-linker gnu-runtime gnu-unique gpu-allow-device-init
 gpu-approx-transcendentals gpu-default-stream= gpu-defer-diag gpu-exclude-wrong-side-overloads
 gpu-flush-denormals-to-zero gpu-inline-threshold= gpu-rdc gpu-sanitize graphite graphite-identity
 guess-branch-probability guiding-decls handle-signatures hardcfr-check-exceptions hardcfr-check-noreturn-calls=

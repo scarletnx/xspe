@@ -1108,6 +1108,24 @@
       (setf (ca ty n) (ct-array elem (+ len 1))))
     n))
 
+;; the words of GNU C that xcc does not have, where no declaration has them; and every __builtin_ that
+;; ppdata.lisp does not declare
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *gnu-words*
+    '("__auto_type" "__real__" "__real" "__imag__" "__imag" "__label__" "__float128" "__ibm128" "_Float128" "__fp16"
+      "__seg_fs" "__seg_gs")))
+
+(defun gnu-word-p (k)
+  "is token K a word of GNU C that xcc does not have"
+  (declare (type (unsigned-byte 32) k))
+  (macrolet ((words () `(or ,@(loop for w in *gnu-words* collect `(is-at k ,w))))
+             (starts (text) `(let ((name (tks k)))
+                               (declare (type (unsigned-byte 32) name))
+                               (and (> (name-len name) ,(length text))
+                                    ,@(loop for c across text for i from 0
+                                            collect `(= (name-byte name ,i) ,(char-code c)))))))
+    (or (starts "__builtin_") (words))))
+
 (defun name-primary ()
   "the primary expression that a name starts at token PS.i, or the error for any other token"
   (let ((t0 (ps i)) (n 0) (s 0))
@@ -1130,6 +1148,8 @@
           (setf (ca iv n) s (ca ty n) (sy ty s))
           n)
          ((= s 0)
+          (when (gnu-word-p t0)
+            (perr "'" (:tx t0) "' is a word of GNU C that xcc does not have (tools/xcc/README.md, \"GNU C\")"))
           (when (is "(")
             (perr "'" (:tx t0) "' is not declared (C99 has no implicit declarations; #include its header)"))
           (perr "'" (:tx t0) "' is not declared")

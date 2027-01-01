@@ -141,9 +141,10 @@
                                       collect `(= (name-byte sym (+ from ,k)) ,(char-code c))))))
       (cond
         ;; kept by both front ends
-        ((or (nis "aligned") (nis "vector_size")) 1)
+        ((nis "aligned") 1)
         ((= cxx 1)
-         (cond ((nis "no_unique_address") 201803)
+         (cond ((nis "vector_size") 1)
+               ((nis "no_unique_address") 201803)
                ((or (nis "likely") (nis "unlikely")) 201803)
                ((nis "nodiscard") 201907)
                ((or (nis "maybe_unused") (nis "fallthrough")) 201603)
