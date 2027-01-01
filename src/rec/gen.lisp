@@ -4076,8 +4076,9 @@
                         (append main-non-store
                                 (remove-if-not (lambda (w) (eq (caar w) :store)) main)
                                 (remove-if-not #'then-write-p rest-writes))))
-           (orig-share (let ((p (if (eq plan :compute) (writes-plan writes) plan)))
-                         (if (eq p :none) nil (share-ensure-index p writes))))
+           (orig-plan (if (eq plan :compute) (writes-plan writes) plan))
+           (orig-share (if (eq orig-plan :none) nil (share-ensure-index orig-plan writes)))
+           (orig-spilled-p (and (consp orig-share) (getf (cdr orig-share) :spill)))
            ;; Detect flag/value reuse pairs on original write order first so RMW flag producers (e.g. XER.CA in
            ;; ADDIC/ADDC/SUBFC) retain single-op flag/value fusion when live while still allowing dead-flag elision!
            (orig-fv (variant-flag-val-pairs orig-order orig-share (flag-val-headroom writes orig-order orig-share)))
@@ -4093,9 +4094,10 @@
                                 (remove-if-not #'then-write-p rest-writes))))
            (cand-reordered-p (not (equal cand-order orig-order)))
            (cand-plan (and cand-reordered-p (writes-plan cand-order)))
+           (cand-spilled-p (and (consp cand-plan) (getf (cdr cand-plan) :spill)))
            (reordered-p (and cand-reordered-p
                              (not (eq cand-plan :none))
-                             (not (and (consp cand-plan) (getf (cdr cand-plan) :spill)))))
+                             (or (not cand-spilled-p) orig-spilled-p (eq orig-plan :none))))
            (order (if reordered-p cand-order orig-order))
            (share (if reordered-p
                       (share-ensure-index cand-plan cand-order)
@@ -4167,6 +4169,8 @@
                         (rmw-p (and (not test) (not no-commit) (not calls) (not (then-write-p w))
                                     (not (write-in-flag-vals-p w flag-vals))
                                     (not (plan-root-shared-p plan share))
+                                    (not (and cand-reordered-p (not reordered-p)
+                                              (rmw-defines-shared-op-p w order share)))
                                     (rmw-flag-write-p w)))
                         (decomp-p (and (not rmw-p) (not test) (not no-commit) (not trap) (not calls) (not (then-write-p w))
                                        (not (write-in-flag-vals-p w flag-vals))
