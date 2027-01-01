@@ -797,7 +797,8 @@ static int64_t cbc_err(int e)
 		{EPERM, 1}, {ENOENT, 2}, {ESRCH, 3}, {EINTR, 4}, {EIO, 5}, {EBADF, 9}, {ECHILD, 10}, {EAGAIN, 11},
 		{E2BIG, 7}, {ENOMEM, 12}, {EACCES, 13}, {EFAULT, 14}, {EBUSY, 16}, {EEXIST, 17}, {ENOTDIR, 20},
 		{EISDIR, 21}, {EINVAL, 22}, {ENFILE, 23}, {EMFILE, 24}, {ENOSPC, 28}, {ESPIPE, 29}, {EROFS, 30},
-		{EPIPE, 32}, {EDOM, 33}, {ERANGE, 34},
+		{EPIPE, 32}, {EDOM, 33}, {ERANGE, 34}, {ENXIO, 6}, {ENOEXEC, 8}, {EXDEV, 18}, {ENODEV, 19},
+		{ENOTTY, 25}, {ELOOP, 40},
 #ifdef EDEADLK
 		{EDEADLK, 35},
 #endif
@@ -2753,7 +2754,8 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 	return cbc_err(ENOSYS);
 }
 
-/* rlimit (which, new, old): Linux's numbers; 0 to 4 are the same on the other unix hosts */
+/* rlimit (which, new, old): Linux's numbers; 0 to 4 are the same on the other unix hosts, which number the open files (7)
+ * and the address space (9) in their own way */
 static int64_t cbc_sys_rlimit(uint64_t which, uint64_t new_ea, uint64_t old_ea)
 {
 	struct rlimit l;
@@ -2761,10 +2763,15 @@ static int64_t cbc_sys_rlimit(uint64_t which, uint64_t new_ea, uint64_t old_ea)
 
 #ifdef __linux__
 	if (which > 15)
-#else
-	if (which > 4)
-#endif
 		return cbc_err(EINVAL);
+#else
+	if (which == 7)
+		which = RLIMIT_NOFILE;
+	else if (which == 9)
+		which = RLIMIT_AS;
+	else if (which > 4)
+		return cbc_err(EINVAL);
+#endif
 	if (old_ea != 0) {
 		if (getrlimit((int)which, &l) != 0)
 			return cbc_err(errno);

@@ -157,7 +157,8 @@
 ;;;;                                   64-bit words: interval sec/usec, value sec/usec);
 ;;;;                                   new 0 with old non-0 queries getitimer
 ;;;;  84 rlimit (which new old)    -> 0; the process's resource limit, which as Linux numbers it (CPU 0,
-;;;;                                   FSIZE 1, DATA 2, STACK 3, CORE 4; others on a Linux host only);
+;;;;                                   FSIZE 1, DATA 2, STACK 3, CORE 4, NOFILE 7, AS 9; others on a
+;;;;                                   Linux host only);
 ;;;;                                   new/old are two 64-bit words, the soft and hard limit, all ones for
 ;;;;                                   no limit; 0 for new reads only, 0 for old writes only
 ;;;;  87 clear-cache (begin end)   -> 0; the words stored in [begin, end) run as stored (__builtin___clear_cache);
