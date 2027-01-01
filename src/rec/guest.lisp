@@ -594,7 +594,12 @@
                                     ((not (,native word nil)) nil)
                                     ((and (not (,cond-uncond c)) (= (,cond-val c nil) 255)) nil)
                                     ((not emit)
-                                     (unless (,cond-uncond c) (rec-need-temps (,cond-val c nil)))
+                                     (unless (,cond-uncond c)
+                                       (rec-need-temps (,cond-val c nil))
+                                       (when (= *rec-writes-npc* 1)
+                                         (if (= *rec-exit-ntargets* 1)
+                                             (rec-note-exit-2 *rec-exit-target0* (wrap 64 (+ at ,ib)))
+                                             (setq *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))))
                                      t)
                                     (t
                                      (let (,@(when carried `((slot ,pred-slot))))
@@ -701,7 +706,7 @@
       (loop for (sl st m stale) in (nreverse entries)
             collect (list sl st m (logand stale m)))))
 
-  (core:defmacro-cached define-rec-emitters "rec-emitters:v1"
+  (core:defmacro-cached define-rec-emitters "rec-emitters:v2"
       (guest &key isa prefix decode plans step native-p of mode note-slots note-slot-masks)
     "GUEST's emitter context and emitters alone (P-begin, P-native,
      P-native/NAME, P-covered-names; the file's header): what a test that
@@ -3854,7 +3859,37 @@
     "the host's function that runs a chain of blocks of a guest of STATE (hosts.lisp)"
     (if (rec-guest-wide-p state) 'host-code-run-chain-wide 'host-code-run-chain)))
 
-(core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v1"
+  (defun rec-sets-changes-mode-indices (isa mode-slot mode-field mode-val &optional check-carried)
+    "indices of instructions in ISA whose lowered canonical body may write MODE-SLOT as a whole
+     (SETF (:RF MODE-SLOT) ...) or MODE-SLOT's MODE-FIELD to a value other than MODE-VAL
+     (SETF (:FLAG MODE-SLOT MODE-FIELD) VAL), or (when CHECK-CARRIED is true) write the ISA's
+     carried predicate state"
+    (let ((has-pred (and (core:find-predicate isa) t))
+          (out nil))
+      (labels ((place-changes-mode-p (place val)
+                 (cond
+                   ((and (consp place) (eq (car place) :rf)
+                         (symbolp (second place)) (core::same-name-p (second place) mode-slot))
+                    t)
+                   ((and (consp place) (eq (car place) :flag)
+                         (symbolp (second place)) (core::same-name-p (second place) mode-slot)
+                         (symbolp (third place)) (core::same-name-p (third place) mode-field))
+                    (not (eql val mode-val)))
+                   (t nil)))
+               (walk (x)
+                 (cond
+                   ((not (consp x)) nil)
+                   ((eq (car x) 'setf)
+                    (loop for (p v) on (cdr x) by #'cddr
+                          thereis (or (place-changes-mode-p p v) (walk v))))
+                   (t (or (walk (car x)) (walk (cdr x)))))))
+        (dolist (i (isa-insn-list isa) (nreverse out))
+          (let ((canon (if has-pred (isel::guest-predicate-canon isa i 0) (isel::insn-canon i))))
+            (when (or (walk canon)
+                      (and check-carried (isel::guest-predicate-carried-written isa i)))
+              (push (insn-index i) out)))))))
+
+(core:defmacro-cached define-rec-sets-guest "rec-sets-guest:v3"
     (guest &key (prefix 'rec) read begin refuse-p done outside-p ends-p before after counted most (chain nil))
   "derive from GUEST's DEFCONTROL :sets, DEFPREDICATE and bodies the emitters, block.lisp's hooks and the run of one
    block (above)"
@@ -3895,6 +3930,8 @@
         (let* ((mode (var "MODE")) (set-of (n "SET-OF")) (decoder (n "DECODE")) (native (n "SET-NATIVE"))
                (now (n "PRED-NOW")) (kept (n "PRED-SLOT")) (sync (n "CARRIED-SYNC")) (cond-now (var "INSN-COND"))
                (last-native (var "LAST-NATIVE")) (count-i (var "COUNT-I")) (block-n (var "BLOCK-N"))
+               (last-exn (var "LAST-EXN")) (last-ext0 (var "LAST-EXT0")) (last-ext1 (var "LAST-EXT1"))
+               (last-ended (var "LAST-ENDED")) (mode-chg (n "MODE-CHANGE-P")) (exit-1hop (n "FLAG-EXIT-1HOP"))
                (words (var "WORDS-AT")) (pcs (var "PCS-AT")) (states (var "CARRIED-AT"))
                (has-carried (some (lambda (s) (and (key-of s :carried t)
                                                    (some (lambda (i) (isel::guest-predicate-carried-written (first s) i))
@@ -3922,13 +3959,20 @@
                                    for hit = (assoc (first s) idioms)
                                    when hit collect (list (key-of s :code) (intern (format nil "~A-TRY-EMIT" (cdr hit)) :rec))))))
           `(progn
-             (declaim (type u32 ,mode ,cond-now ,count-i ,block-n) (type u8 ,last-native)
+             (declaim (type u32 ,mode ,cond-now ,count-i ,block-n)
+                      (type u8 ,last-native ,last-exn ,last-ended)
+                      (type u64 ,last-ext0 ,last-ext1)
                       (type (simple-array u32 (,+rec-max-insns+)) ,words ,states)
                       (type (simple-array u64 (,+rec-max-insns+)) ,pcs))
-             (define-tls ,mode ,cond-now ,count-i ,block-n ,last-native ,words ,states ,pcs)
+             (define-tls ,mode ,cond-now ,count-i ,block-n ,last-native ,last-exn ,last-ended ,last-ext0 ,last-ext1
+                         ,words ,states ,pcs)
              (defparameter ,mode 0 ,(format nil "the block's ~{~(~A~)'s ~(~A~)~}: which instruction sets it is of" field))
              (defparameter ,cond-now ,(or (getf pred :uncond) 14) "the condition of the instruction looked at last")
              (defparameter ,last-native 0 "1: the count pass found the last instruction native")
+             (defparameter ,last-exn 0 "static direct exit target count of the last counted instruction")
+             (defparameter ,last-ended 0 "1: the last counted instruction ended its block")
+             (defparameter ,last-ext0 0 "first static exit target of the last counted instruction")
+             (defparameter ,last-ext1 0 "second static exit target of the last counted instruction")
              (defparameter ,count-i 0 "the instructions the first pass read")
              (defparameter ,block-n 0 "the block's instructions (REC-BLOCK-COUNTED)")
              (defparameter ,words (make-array ,+rec-max-insns+ :element-type 'u32 :initial-element 0)
@@ -4057,9 +4101,9 @@
                      ,mode (ldb (byte ,mbits ,aw) key)
                      ,now (ldb (byte ,(getf carried :width) ,(+ aw mbits)) key)
                      ,kept ,now
-                     ,count-i 0
-                     *rec-track-off* (slot-offset ,state ,(intern (symbol-name slot) pkg))
-                     *rec-track-mask* ,mask)
+                     ,count-i 0 ,last-exn 0 ,last-ended 0 ,last-ext0 0 ,last-ext1 0)
+               (rec-track-clear)
+               (rec-track-add (slot-offset ,state ,(intern (symbol-name slot) pkg)) ,mask 0)
                ,@(when begin `((,begin)))
                nil)
              (defun rec-block-end-sync (at) (declare (type u64 at) (ignore at)) (,sync))
@@ -4074,14 +4118,26 @@
                                 "may INSN, interpreted, write the next pc?"
                                 (declare (type u32 insn) (ignorable insn))
                                 (case (,(decode s) insn) ,@(rec-auto-ends-cases (first s) state) (t nil))))
+             ,@(loop for s in sets
+                     for chg = (rec-sets-changes-mode-indices (first s) mode-slot (second field) (key-of s :mode)
+                                                              (and has-carried (key-of s :carried t)))
+                     collect `(defun ,(of s "MODE-CHG-P") (insn)
+                                "may INSN change the block's instruction-set mode field?"
+                                (declare (type u32 insn) (ignorable insn))
+                                ,(if chg `(case (,(decode s) insn) ((,@chg) t) (t nil)) nil)))
+             (defun ,mode-chg (insn)
+               (declare (type u32 insn))
+               ,(by-set `(,set-of insn) (lambda (s) `(,(of s "MODE-CHG-P") insn))))
              (defun rec-ends-block-p (insn)
                "after the count pass of INSN: a native instruction ends its block when its variant writes the next pc; an
                 interpreted one when it may (its step leaves the block when it does); or where the machine says so"
                (declare (type u32 insn))
-               (or ,@(when ends-p `((,ends-p insn)))
-                   (if (= ,last-native 1)
-                       (= *rec-writes-npc* 1)
-                       ,(by-set `(,set-of insn) (lambda (s) `(,(of s "ENDS-P") insn))))))
+               (let ((e (or ,@(when ends-p `((,ends-p insn)))
+                            (if (= ,last-native 1)
+                                (= *rec-writes-npc* 1)
+                                ,(by-set `(,set-of insn) (lambda (s) `(,(of s "ENDS-P") insn)))))))
+                 (setq ,last-ended (if e 1 0))
+                 e))
              (defun rec-insn-done (insn fallback)
                "after INSN (FALLBACK 1: the interpreter ran it): the carried state follows"
                (declare (type u32 insn) (type u8 fallback) (ignorable insn fallback))
@@ -4094,9 +4150,18 @@
                (declare (type u32 insn))
                (let ((i ,count-i))
                  (declare (type u32 i))
-                 (setq *rec-dead-fields* ,mask *rec-counting* 0)
+                 (setq *rec-dead-fields* ,mask *rec-counting* 0
+                       *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
+                       ,last-exn 0 ,last-ended 0 ,last-ext0 0 ,last-ext1 0)
+                 (setf (aref *rec-dead-fields-v* 0) ,mask)
                  (setq ,last-native (if (,native *rec-insn-pc* insn nil) 1 0))
-                 (setq *rec-dead-fields* 0 *rec-counting* 1)
+                 (when (and (= ,last-native 1) (not (,mode-chg insn))
+                            (or (= *rec-exit-ntargets* 1) (= *rec-exit-ntargets* 2)))
+                   (setq ,last-exn *rec-exit-ntargets*
+                         ,last-ext0 *rec-exit-target0*
+                         ,last-ext1 *rec-exit-target1*))
+                 (rec-dead-clear)
+                 (setq *rec-counting* 1)
                  (when (< i +rec-max-insns+)
                    (setf (aref ,words i) insn (aref ,pcs i) *rec-insn-pc* (aref ,states i) ,now)
                    (setq ,count-i (+ i 1))))
@@ -4107,8 +4172,9 @@
                "instruction I of the block, as the first pass read it, under its condition with the flags DEAD after it: its
                 variant counted (when *REC-COUNTING*), its flag writes and reads noted -> true when native"
                (declare (type u32 i dead))
-               (setq ,now (aref ,states i) *rec-insn-pc* (aref ,pcs i)
-                     *rec-noted-writes* 0 *rec-noted-read* 0 *rec-dead-fields* dead)
+               (rec-noted-clear)
+               (setq ,now (aref ,states i) *rec-insn-pc* (aref ,pcs i) *rec-dead-fields* dead)
+               (setf (aref *rec-dead-fields-v* 0) dead)
                (,native (aref ,pcs i) (aref ,words i) nil))
              (defun rec-writes-sure-p () (,(n "COND-UNCOND-P") ,cond-now))
              (defun rec-gpr-write-sure-p () (rec-writes-sure-p))
@@ -4117,17 +4183,62 @@
                (declare (type u32 i))
                (setq ,last-native 0)
                (rec-ends-block-p (aref ,words i)))
+             (defun ,(n "1HOP-PROBE") (kpc kw)
+               (declare (type u64 kpc) (type u32 kw))
+               (setq ,now 0)
+               (,native kpc kw nil))
+             (defun ,(n "1HOP-ENDS-P") (kw)
+               (declare (type u32 kw))
+               (setq ,last-native 1)
+               (rec-ends-block-p kw))
+             (defun ,(n "1HOP-STOP-P") (kw)
+               (declare (type u32 kw))
+               (or (,mode-chg kw)
+                   ,(if has-carried `(/= ,now 0) nil)))
+             (define-rec-flag-exit-1hop
+               :name ,exit-1hop
+               :fetch rec-fetch
+               :insn-bytes rec-insn-bytes
+               :native-probe ,(n "1HOP-PROBE")
+               :ends-p ,(n "1HOP-ENDS-P")
+               :outside-p rec-outside-p
+               :hook-p rec-hook-p
+               :extra-stop-p ,(n "1HOP-STOP-P")
+               :max-unit ,max-unit)
              (defun rec-block-counted (n)
-               "after the first pass read N instructions: the flags dead after each (REC-FIELDS-BACKWARD); then each
-                instruction counted under its dead flags -> the block's instructions"
+               "after the first pass read N instructions: 1-hop same-page exit liveness when uncarried, the flags dead
+                after each (REC-FIELDS-BACKWARD); then each instruction counted under its dead flags -> the block's instructions"
                (declare (type u32 n))
-               (let* ((carried ,now) (end (rec-fields-backward ,(if most `(min n ,most) 'n))))
-                 (declare (type u32 carried end))
-                 (dotimes (k end)
-                   (unless (rec-field-probe k (aref *rec-dead-fields-at* k))
-                     (rec-note-feat +rec-feat-fallback+)))
-                 (setq *rec-dead-fields* 0 ,now carried ,block-n end)
-                 end))
+               (let* ((carried ,now)
+                      (n0 ,(if most `(min n ,most) 'n))
+                      (exit-live ,mask))
+                 (declare (type u32 carried n0 exit-live))
+                 ,@(when chain
+                     `((when (and (> n0 0) (= n0 n) (= carried 0) (= (aref ,states 0) 0) (= (aref ,states (- n0 1)) 0))
+                         (let* ((lw (aref ,words (- n0 1)))
+                                (lpc (aref ,pcs (- n0 1)))
+                                (end-pc (wrap 64 (+ lpc (rec-insn-bytes lw))))
+                                (fl-exn 0) (fl-ext0 0) (fl-ext1 0))
+                           (declare (type u32 lw) (type u64 lpc end-pc fl-ext0 fl-ext1) (type u8 fl-exn))
+                           (unless (,mode-chg lw)
+                             (cond
+                               ((= ,last-ended 0)
+                                (setq fl-exn 1 fl-ext0 end-pc))
+                               ((and (= ,last-native 1) (or (= ,last-exn 1) (= ,last-exn 2)))
+                                (setq fl-exn ,last-exn fl-ext0 ,last-ext0 fl-ext1 ,last-ext1))))
+                           (when (/= fl-exn 0)
+                             (setq exit-live (,exit-1hop fl-exn fl-ext0 fl-ext1 (aref ,pcs 0) end-pc)))))))
+                 (let ((end (rec-fields-backward n0 exit-live)))
+                   (declare (type u32 end))
+                   (when (< end n0)
+                     (setq *rec-blk-tr-span* 0)
+                     (setq end (rec-fields-backward end ,mask)))
+                   (dotimes (k end)
+                     (unless (rec-field-probe k (aref *rec-dead-fields-at* k))
+                       (rec-note-feat +rec-feat-fallback+)))
+                   (rec-dead-clear)
+                   (setq ,now carried ,block-n end)
+                   end)))
              (defun ,(n "BLOCK-GOES-ON") (at i)
                "the block's I-th instruction, at AT, interpreted, would end its block, and more follow: said, and the run
                 stopped (an index past the end of an array: lowered code has no other error). REC-BLOCK-COUNTED ends a
@@ -4143,9 +4254,12 @@
                "INSN at AT, the block's I-th: native with the flags dead after it (REC-BLOCK-COUNTED: their commits left
                 out, a variant made under their contract allowed), or through the interpreter -> true when native"
                (declare (type u64 at) (type u32 i insn))
-               (setq *rec-dead-fields* (if (< i +rec-max-insns+) (aref *rec-dead-fields-at* i) 0))
+               (let ((d (if (< i +rec-max-insns+) (aref *rec-dead-fields-at* i) 0)))
+                 (declare (type u32 d))
+                 (setq *rec-dead-fields* d)
+                 (setf (aref *rec-dead-fields-v* 0) d))
                (let ((native (,native at insn t)))
-                 (setq *rec-dead-fields* 0)
+                 (rec-dead-clear)
                  (if native
                      t
                      (progn (when (and (< (+ i 1) ,block-n) (progn (setq ,last-native 0) (rec-ends-block-p insn)))

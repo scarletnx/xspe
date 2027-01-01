@@ -1765,6 +1765,73 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppcflags.lisp)
     xspe_search_fixture(rec_ppcflags_search TESTS rec_ppcflags INPUT ${rec_ppcflags_plans})
+    # Condition 3 per-processor gate for #6703 (design_parts.py + shrinking allowlist design-parts-left.txt):
+    # reads repo declarations to discover every recompiled guest processor family and translates small synthetic
+    # programs via ctil --eval (zero kit builds, zero titles) to prove active parts across all guests.
+    if(Python3_EXECUTABLE)
+        xspe_isa_with_models(rec_dp_sh4_isa sh ${PROJECT_SOURCE_DIR}/src/isa/sh sh4 ${XSPE_SH_MACHINE})
+        set(rec_dp_a64_pre ${XSPE_CORE} ${XSPE_A64_EL0} ${rec_t}/a64hz.lisp ${XSPE_X86_BUILD}
+            ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_A64X86})
+        set(rec_dp_a64_post ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
+        xspe_rec_auto_regmap(rec_dp_a64_post "${rec_auto_gen}" a64 x86)
+        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom place discover a64)
+            list(APPEND rec_dp_a64_post ${rec_core}/${f}.lisp)
+        endforeach()
+
+        set(rec_dp_ppc_pre ${XSPE_CORE} ${rec_fpcold_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+            ${isel_ppu_start} ${PROJECT_SOURCE_DIR}/src/isel/guest-ppc.lisp)
+        set(rec_dp_ppc_post ${rec_t}/ppclv2.lisp ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap}
+            ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp
+            ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/block.lisp ${rec_core}/lcode.lisp
+            ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp ${rec_core}/guest.lisp ${rec_core}/devirt.lisp
+            ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp ${rec_core}/ppc.lisp)
+
+        set(rec_dp_a32_pre ${XSPE_CORE} ${rec_a32_cond_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
+            ${XSPE_ISEL_A32X86} ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp)
+        set(rec_dp_a32_post ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
+        xspe_rec_auto_regmap(rec_dp_a32_post "${rec_auto_gen}" a32 x86)
+        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block lcode guest place a32)
+            list(APPEND rec_dp_a32_post ${rec_core}/${f}.lisp)
+        endforeach()
+
+        set(rec_dp_sh_pre ${XSPE_CORE} ${rec_dp_sh4_isa} ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SHX86})
+        set(rec_dp_sh_post ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
+        xspe_rec_auto_regmap(rec_dp_sh_post "${rec_auto_gen}" sh x86)
+        foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest sh)
+            list(APPEND rec_dp_sh_post ${rec_core}/${f}.lisp)
+        endforeach()
+
+        function(_xspe_dp_json_array out)
+            set(_items)
+            foreach(_p IN LISTS ARGN)
+                string(REPLACE "\\" "\\\\" _e "${_p}")
+                string(REPLACE "\"" "\\\"" _e "${_e}")
+                list(APPEND _items "\"${_e}\"")
+            endforeach()
+            list(JOIN _items ", " _joined)
+            set(${out} "[${_joined}]" PARENT_SCOPE)
+        endfunction()
+        _xspe_dp_json_array(_dp_a64_pre ${rec_dp_a64_pre})
+        _xspe_dp_json_array(_dp_a64_post ${rec_dp_a64_post})
+        _xspe_dp_json_array(_dp_ppc_pre ${rec_dp_ppc_pre})
+        _xspe_dp_json_array(_dp_ppc_post ${rec_dp_ppc_post})
+        _xspe_dp_json_array(_dp_a32_pre ${rec_dp_a32_pre})
+        _xspe_dp_json_array(_dp_a32_post ${rec_dp_a32_post})
+        _xspe_dp_json_array(_dp_sh_pre ${rec_dp_sh_pre})
+        _xspe_dp_json_array(_dp_sh_post ${rec_dp_sh_post})
+        _xspe_dp_json_array(_dp_cache_args ${xspe_ctil_cache_args})
+        set(rec_dp_manifest "${CMAKE_CURRENT_BINARY_DIR}/design_parts_manifest.json")
+        file(WRITE "${rec_dp_manifest}"
+            "{\n  \"ctil_cache_args\": ${_dp_cache_args},\n  \"a64\": {\"pre\": ${_dp_a64_pre}, \"post\": ${_dp_a64_post}},\n  \"ppc\": {\"pre\": ${_dp_ppc_pre}, \"post\": ${_dp_ppc_post}},\n  \"a32\": {\"pre\": ${_dp_a32_pre}, \"post\": ${_dp_a32_post}},\n  \"sh\": {\"pre\": ${_dp_sh_pre}, \"post\": ${_dp_sh_post}}\n}\n")
+        add_test(NAME rec_design_parts
+            COMMAND ${Python3_EXECUTABLE} ${rec_t}/design_parts.py
+                --root ${PROJECT_SOURCE_DIR}
+                --ctil $<TARGET_FILE:ctil>
+                --ctil-opts @${xspe_ctil_optdir}/rec_design_parts.rsp
+                --manifest ${rec_dp_manifest})
+        set_tests_properties(rec_design_parts PROPERTIES ${xspe_rec_props} TIMEOUT 600)
+        xspe_ctil_opts(TESTS rec_design_parts OPTS --workers ${xspe_rec_workers})
+    endif()
 endif()
 # PS3 (PPU + SPU) on A64: full recompiler stack (src/rec/files.cmake with XSPE_HOST=a64),
 # verifying emitter coverage/decode and bit-exact differential execution through isa.a64

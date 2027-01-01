@@ -1,0 +1,7 @@
+# Shrinking allowlist for #6703 design parts across all guest processors (tests/rec/design_parts.py).
+# Format: PART GUEST # reason
+# Entries may only shrink: the test fails if an unlisted guest lacks a part, if a part that was on
+# regresses, or if a listed guest now passes (remove its line or run design_parts.py --update).
+dead-state m68k # uses define-rec-prefix-exit (mid-block prefix exits require exact architectural SR)
+dead-state vu # custom VLIW intra-block vu-rec-flags-dead only, no 1-hop past-exit probe yet
+dead-state z80 # uses define-rec-prefix-exit (mid-block prefix exits require exact architectural F)

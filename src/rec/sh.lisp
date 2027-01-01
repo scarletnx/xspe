@@ -116,6 +116,20 @@
                      (not (rec-sh-body-mentions-p (core::insn-body insn) '("OP-PC" "SLOT-ILLEGAL"))))
             (push (core::insn-index insn) out))))))
 
+  (defun rec-sh-guarded-indices ()
+    "All native SuperH instruction indices whose plans carry a :trap or seed guard (may fault or
+     fall back to the interpreter mid-block, requiring exact architectural SR before them)."
+    (let ((isa (rec-sh-isa)) (out nil))
+      (dolist (entry (rec-sh-raw-plans) (nreverse out))
+        (let* ((name (car entry))
+               (variants (cdr entry))
+               (insn (core:find-insn isa name)))
+          (when (some (lambda (v)
+                        (or (second v)
+                            (find :trap (third v) :key #'caar)))
+                      variants)
+            (push (core::insn-index insn) out))))))
+
   (defun rec-sh-slot-guarded-indices ()
     "Subset of REC-SH-SLOT-NATIVE-INDICES whose plans carry a :trap or seed guard."
     (let ((isa (rec-sh-isa)) (out nil))
@@ -192,15 +206,24 @@
          (watch (and cw lines
                      (if wbytes
                          (list (getf (cdr cw) :base) (getf (cdr cw) :line-shift) lines wbytes)
-                         (list (getf (cdr cw) :base) (getf (cdr cw) :line-shift) lines)))))
+                         (list (getf (cdr cw) :base) (getf (cdr cw) :line-shift) lines))))
+         (plans (rec-sh-plans))
+         (tracks (rec-guest-flag-tracks isa 'isa.sh::sh plans)))
     `(progn
        ,@(when cw `((define-rec-lines-at ,(intern (car cw) :keyword))))
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *rec-gen-store-watch* ',watch))
        (define-rec-emitters :sh :isa ,isa :prefix rec :decode ,dec
-         :plans (rec-sh-plans) :step (rec-step-address insn) :native-p t)
+         :plans (rec-sh-plans) :step (rec-step-address insn) :native-p t
+         ,@(when tracks `(:note-slots ,(mapcar #'first tracks))))
        (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setq *rec-gen-store-watch* nil)))))
+         (setq *rec-gen-store-watch* nil))
+       (defun rec-sh-track-init ()
+         (rec-track-clear)
+         ,@(loop for (sl st-sl mk st-mk) in tracks
+                 collect `(rec-track-add (slot-offset isa.sh::sh ,st-sl) ,mk ,st-mk))
+         nil)
+       (defun rec-field-mask () ,(if tracks (third (first tracks)) 0)))))
 
 (define-rec-sh-emitters)
 
@@ -210,7 +233,8 @@
          (ends (rec-sh-end-indices))
          (noslot (rec-sh-no-slot-indices))
          (slotok (rec-sh-slot-native-indices))
-         (slotgd (rec-sh-slot-guarded-indices)))
+         (slotgd (rec-sh-slot-guarded-indices))
+         (allgd (rec-sh-guarded-indices)))
     `(progn
        (defun rec-sh-br-kind (insn)
          "0: non-branch, 1: BT/BF (delay 0), 2: BRA/BSR, 3: BT/S or BF/S, 4: JMP/JSR/RTS/BRAF/BSRF."
@@ -233,6 +257,13 @@
          (declare (type u32 insn))
          (case (,dec insn)
            ((,@slotok) t)
+           (t nil)))
+
+       (defun rec-sh-guarded-p (insn)
+         "True when native INSN carries a :trap or seed guard (conservative flag-liveness barrier)."
+         (declare (type u32 insn))
+         (case (,dec insn)
+           ((,@allgd) t)
            (t nil)))
 
        (defun rec-sh-slot-guarded-p (insn)
@@ -265,17 +296,24 @@
 (define-rec-sh-tables)
 
 (declaim (type u8 *rec-sh-br* *rec-sh-br-kind*)
-         (type u32 *rec-sh-br-pc* *rec-sh-br-target*))
+         (type u32 *rec-sh-br-pc* *rec-sh-br-target* *rec-sh-count-i*)
+         (type (simple-array u32 (#.+rec-max-insns+)) *rec-sh-words*)
+         (type (simple-array u64 (#.+rec-max-insns+)) *rec-sh-pcs*))
+(define-tls *rec-sh-count-i* *rec-sh-words* *rec-sh-pcs*)
 (defparameter *rec-sh-br* 0 "0: none, 1: delay-0 branch, 2: awaiting delay slot, 3: native slot done, 4: fallback slot done")
 (defparameter *rec-sh-br-kind* 0)
 (defparameter *rec-sh-br-pc* 0)
 (defparameter *rec-sh-br-target* 0)
+(defparameter *rec-sh-count-i* 0 "instructions buffered during pass 1 for backward flag liveness")
+(defparameter *rec-sh-words* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-sh-pcs* (make-array +rec-max-insns+ :element-type 'u64 :initial-element 0))
 
 (defun rec-insn-bytes (insn) (declare (type u32 insn) (ignore insn)) 2)
 (defun rec-block-begin (key)
   (declare (type u64 key) (ignore key))
-  (setq *rec-sh-br* 0 *rec-sh-br-kind* 0 *rec-sh-br-pc* 0 *rec-sh-br-target* 0)
+  (setq *rec-sh-br* 0 *rec-sh-br-kind* 0 *rec-sh-br-pc* 0 *rec-sh-br-target* 0 *rec-sh-count-i* 0)
   (rec-begin)
+  (rec-sh-track-init)
   nil)
 
 (defun rec-delay-branch-p (at insn)
@@ -294,11 +332,68 @@
   (>= (rec-sh-br-kind insn) 2))
 
 (defun rec-count-one (insn)
+  "Buffer INSN and *REC-INSN-PC* in pass 1; REC-BLOCK-COUNTED runs 1-hop + backward flag liveness
+   and recounts each instruction under its dead-flag bitmask."
   (declare (type u32 insn))
-  (when (> (rec-sh-br-kind insn) 0)
-    (rec-need-temps 1))
-  (unless (rec-native insn nil)
-    (rec-note-feat +rec-feat-fallback+))
+  (let ((i *rec-sh-count-i*))
+    (declare (type u32 i))
+    (when (< i +rec-max-insns+)
+      (setf (aref *rec-sh-words* i) insn
+            (aref *rec-sh-pcs* i) *rec-insn-pc*)
+      (setq *rec-sh-count-i* (+ i 1))))
+  nil)
+
+(define-rec-fields-backward)
+(defun rec-writes-sure-p () t)
+(defun rec-predicate-reads () 0)
+(defun rec-ends-interpreted-p (i) (declare (type u32 i) (ignore i)) nil)
+
+(defun rec-field-probe (i dead)
+  "Probe instruction I of the buffered block under dead-flag bitmask DEAD.
+   Guarded native instructions (:trap/seed guards that may fault or fall back mid-block, e.g.
+   loads/stores/FPU) and non-native/guarded delay slots act as conservative flag-liveness
+   barriers (clearing dead bits on I and returning nil so all flags stay live before I,
+   without forcing I itself to fall back)."
+  (declare (type u32 i dead))
+  (let ((w (aref *rec-sh-words* i)))
+    (declare (type u32 w))
+    (when (or (rec-sh-guarded-p w)
+              (and (>= i 1) (>= (rec-sh-br-kind (aref *rec-sh-words* (- i 1))) 2)
+                   (or (not (rec-sh-slot-native-p w)) (rec-sh-slot-guarded-p w))))
+      (dotimes (s *rec-track-n*)
+        (setf (aref *rec-dead-fields-at-v* (+ (* s +rec-max-insns+) i)) 0))
+      (setf (aref *rec-dead-fields-at* i) 0)
+      (return-from rec-field-probe nil))
+    (setq *rec-insn-pc* (aref *rec-sh-pcs* i) *rec-dead-fields* dead)
+    (rec-native w nil)))
+
+(defun rec-sh-1hop-probe (kpc kw)
+  (declare (type u64 kpc) (type u32 kw) (ignore kpc))
+  (if (rec-sh-guarded-p kw)
+      nil
+      (rec-native kw nil)))
+
+(define-rec-flag-exit-1hop
+  :name rec-sh-flag-exit-1hop
+  :fetch rec-fetch
+  :insn-bytes rec-insn-bytes
+  :native-probe rec-sh-1hop-probe
+  :ends-p rec-ends-block-p
+  :outside-p rec-outside-p
+  :hook-p rec-hook-p
+  :extra-stop-p rec-sh-guarded-p
+  :max-unit 2)
+
+(defun rec-sh-load-dead (i)
+  "Install dead-flag masks computed by REC-FIELDS-BACKWARD for instruction I."
+  (declare (type u32 i))
+  (if (and (< i +rec-max-insns+) (> *rec-track-n* 0))
+      (progn
+        (dotimes (s *rec-track-n*)
+          (setf (aref *rec-dead-fields-v* s)
+                (aref *rec-dead-fields-at-v* (+ (* s +rec-max-insns+) i))))
+        (setq *rec-dead-fields* (aref *rec-dead-fields-at* i)))
+      (rec-dead-clear))
   nil)
 
 (defun rec-sh-emit-slot-state ()
@@ -332,7 +427,9 @@
                (when (/= *rec-sh-br-kind* 3)
                  (rec-store-state-imm (rec-taken-off) 8 1))
                (setq *rec-tcold-on* 0 *rec-slot-exit* 1))
+             (if guarded (rec-dead-clear) (rec-sh-load-dead i))
              (let ((ok (rec-native insn t)))
+               (rec-dead-clear)
                (when guarded
                  (setq *rec-tcold-on* saved-tcold *rec-slot-exit* 0 *rec-no-sync* 0))
                (if ok
@@ -364,12 +461,15 @@
              (fall (wrap 32 (+ at 2))))
          (declare (type u32 target fall))
          (rec-store-state-imm (rec-npc-off) 32 fall)
-         (if (rec-native insn t)
-             (progn
-               (setq *rec-sh-br* 1 *rec-sh-br-kind* 1 *rec-sh-br-pc* (wrap 32 at) *rec-sh-br-target* target)
-               (rec-note-exit-2 target fall)
-               t)
-             (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil))))
+         (rec-sh-load-dead i)
+         (let ((ok (rec-native insn t)))
+           (rec-dead-clear)
+           (if ok
+               (progn
+                 (setq *rec-sh-br* 1 *rec-sh-br-kind* 1 *rec-sh-br-pc* (wrap 32 at) *rec-sh-br-target* target)
+                 (rec-note-exit-2 target fall)
+                 t)
+               (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil)))))
       ;; Delayed static or indirect branch (BRA, BSR, BT/S, BF/S, BRAF, BSRF, JMP, JSR, RTS)
       ((>= kind 2)
        (let ((target (if (= kind 4) 0 (rec-sh-br-target insn (wrap 32 at))))
@@ -378,20 +478,79 @@
          (when (= kind 3)
            (rec-store-state-imm (rec-nnpc-off) 32 fall)
            (rec-store-state-imm (rec-taken-off) 8 0))
-         (if (rec-native insn t)
-             (progn
-               (setq *rec-sh-br* 2 *rec-sh-br-kind* kind *rec-sh-br-pc* (wrap 32 at) *rec-sh-br-target* target)
-               t)
-             (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil))))
+         (rec-sh-load-dead i)
+         (let ((ok (rec-native insn t)))
+           (rec-dead-clear)
+           (if ok
+               (progn
+                 (setq *rec-sh-br* 2 *rec-sh-br-kind* kind *rec-sh-br-pc* (wrap 32 at) *rec-sh-br-target* target)
+                 t)
+               (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil)))))
       ;; Straight-line instruction
       (t
-       (if (rec-native insn t)
-           t
-           (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil))))))
+       (rec-sh-load-dead i)
+       (let ((ok (rec-native insn t)))
+         (rec-dead-clear)
+         (if ok
+             t
+             (progn (rec-emit-fallback at i insn (rec-step-address insn)) nil)))))))
 
 (defun rec-insn-done (insn fallback) (declare (type u32 insn fallback) (ignore insn fallback)) nil)
 (defun rec-block-end-sync (at) (declare (type u64 at) (ignore at)) nil)
-(defun rec-block-counted (n) (declare (type u32 n)) n)
+(defmacro define-rec-sh-block-counted ()
+  `(defun rec-block-counted (n)
+     "Compute backward dead flags (plus 1-hop same-page exit liveness when no LLE hardware
+      interrupt loop saves SR->SSR across block exits), then recount all N instructions under
+      their dead-flag bitmasks before register allocation."
+     (declare (type u32 n))
+     (when (> n 0)
+       (let ((exit-live (rec-field-mask)))
+         (declare (type u32 exit-live))
+         ,@(unless (rec-sh-code-watch)
+             `((let* ((lw (aref *rec-sh-words* (- n 1)))
+                      (lpc (aref *rec-sh-pcs* (- n 1)))
+                      (lk (rec-sh-br-kind lw))
+                      (pk (if (>= n 2) (rec-sh-br-kind (aref *rec-sh-words* (- n 2))) 0))
+                      (fl-exn 0) (fl-ext0 0) (fl-ext1 0))
+                 (declare (type u32 lw) (type u64 lpc fl-ext0 fl-ext1) (type u8 lk pk fl-exn))
+                 (setq *rec-counting* 0)
+                 (rec-dead-clear)
+                 (cond
+                   ((>= pk 2)
+                    (let ((bw (aref *rec-sh-words* (- n 2)))
+                          (bpc (aref *rec-sh-pcs* (- n 2))))
+                      (declare (type u32 bw) (type u64 bpc))
+                      (when (and (rec-sh-slot-native-p lw) (not (rec-sh-guarded-p lw))
+                                 (progn (setq *rec-insn-pc* bpc) (rec-native bw nil)))
+                        (cond ((= pk 2)
+                               (setq fl-exn 1 fl-ext0 (rec-sh-br-target bw (wrap 32 bpc))))
+                              ((= pk 3)
+                               (setq fl-exn 2
+                                     fl-ext0 (rec-sh-br-target bw (wrap 32 bpc))
+                                     fl-ext1 (wrap 32 (+ bpc 4))))))))
+                   ((= lk 1)
+                    (when (progn (setq *rec-insn-pc* lpc) (rec-native lw nil))
+                      (setq fl-exn 2
+                            fl-ext0 (rec-sh-br-target lw (wrap 32 lpc))
+                            fl-ext1 (wrap 32 (+ lpc 2)))))
+                   ((and (not (rec-ends-block-p lw)) (not (rec-sh-guarded-p lw)))
+                    (setq fl-exn 1 fl-ext0 (wrap 32 (+ lpc 2)))))
+                 (setq *rec-counting* 1)
+                 (setq exit-live (rec-sh-flag-exit-1hop fl-exn fl-ext0 fl-ext1
+                                                        (aref *rec-sh-pcs* 0) (wrap 64 (+ lpc 2)))))))
+         (rec-fields-backward n exit-live)
+         (dotimes (k n)
+           (let ((w (aref *rec-sh-words* k)))
+             (declare (type u32 w))
+             (setq *rec-insn-pc* (aref *rec-sh-pcs* k))
+             (when (> (rec-sh-br-kind w) 0) (rec-need-temps 1))
+             (rec-sh-load-dead k)
+             (unless (rec-native w nil)
+               (rec-note-feat +rec-feat-fallback+))))
+         (rec-dead-clear)))
+     n))
+
+(define-rec-sh-block-counted)
 
 (defun rec-block-end-pc (at)
   "Finalize PC/NPC/NNPC/TAKEN after a native branch so block chaining and C exits see exact SH-4 state."
