@@ -1056,7 +1056,7 @@
     (when (> *sched-notice-count* 0)
       (setq *sched-notice-count* (- *sched-notice-count* 1)))
     (when (= *sched-notice-count* 0)
-      (setq *sched-notice-defer-until* 0 *sched-notice-waited-this* 0)
+      (setq *sched-notice-defer-until* 0)   ; waited-this stays: the waiting handler goes before a new window
       (when (sched-host-mode-p)
         (sched-lock-signal thread-max))))
   nil)

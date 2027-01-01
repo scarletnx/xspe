@@ -1418,9 +1418,12 @@
    notice (label, semaphore, reference, or report). Grant ready CPU threads and short-deadline
    timed sleepers (deadline <= NOW + CAP-US) one turn of INSNS guest instructions before the next
    periodic handler invocation. Never shifts the clock or periodic timestamps, and never extends an
-   already-active deferral cap."
+   already-active deferral cap. The cap belongs to the handler that waits: once one has waited, a window
+   that expired or whose grants are all taken is not opened anew until that handler was let run."
   (declare (type (unsigned-byte 64) now cap-us insns) (type (unsigned-byte 32) nslots exclude-slot))
-  (when (and (sched-host-mode-p) (> cap-us 0) (> insns 0))
+  (when (and (sched-host-mode-p) (> cap-us 0) (> insns 0)
+             (or (= *sched-notice-waited-this* 0)
+                 (and (/= *sched-notice-defer-until* 0) (> *sched-notice-defer-until* now))))
     (when (and (/= *sched-notice-defer-until* 0) (<= *sched-notice-defer-until* now))
       (sched-notice-reset))
     (let ((cap (if (= *sched-notice-defer-until* 0) (+ now cap-us) *sched-notice-defer-until*))
@@ -1467,6 +1470,7 @@
    once every granted thread has taken its turn or the cap is reached."
   (declare (type (unsigned-byte 64) now) (type (unsigned-byte 32) nslots exclude-slot))
   (when (or (not (sched-host-mode-p)) (= *sched-notice-defer-until* 0))
+    (setq *sched-notice-waited-this* 0)   ; the handler runs now
     (return-from sched-periodic-handler-defer-p nil))
   (when (>= now *sched-notice-defer-until*)
     (when (/= *sched-notice-waited-this* 0)

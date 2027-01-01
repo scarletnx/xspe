@@ -5,7 +5,8 @@
 ;;;;   (a) After an asynchronous unit publishes a guest-visible notice, ready CPU threads and short-deadline
 ;;;;       sleepers get one bounded turn before a periodic handler runs (never shifting the periodic clock);
 ;;;;   (b) Between consecutive overdue periodic handlers, ready / short-sleeping CPU threads get one turn;
-;;;;   (c) The deferral cap is strictly bounded (repeated notices never extend it) and long sleepers never defer.
+;;;;   (c) The deferral cap is strictly bounded (repeated notices never extend it) and long sleepers never defer;
+;;;;   (d) A handler that waits is bounded by one cap: no notice opens a new window before it has run.
 
 (in-package :sched)
 
@@ -211,6 +212,36 @@
         (host-write-string "FAIL case5-expired-cap-renew") (host-newline)
         (host-exit-status 1)))
     (sched-lock-leave))
+
+  ;; ---- Case 6: the cap is the waiting handler's: notices every 1 ms do not renew it ----
+  ;; As plat-handlers does it: at each poll the new notice is published first, then the handler asks.
+  ;;   6a: a ready thread that never takes its turn;
+  ;;   6b: a thread that takes its turn between the polls and is ready again at each one.
+  (dotimes (takes 2)
+    (declare (type (unsigned-byte 32) takes))
+    (sched-threads-reset)
+    (let ((t0 600000) (cap 2000) (insns 64) (ran 0))
+      (declare (type (unsigned-byte 64) t0 cap insns ran))
+      (sched-lock-enter +sched-lc-loop+)
+      (setf (aref *thr-state* 1) thread-ready)
+      (dotimes (i 8)
+        (let ((now (+ t0 (* i 1000))))
+          (declare (type (unsigned-byte 64) now))
+          (when (= ran 0)
+            (sched-unit-notice-published now cap insns 8 8)
+            (if (sched-periodic-handler-defer-p now 8 8)
+                (when (= takes 1) (sched-notice-consume 1 insns))
+                (setq ran now)))))
+      (unless (and (/= ran 0) (<= ran (+ t0 cap)))
+        (host-write-string (if (= takes 0) "FAIL case6a-handler-starved" "FAIL case6b-handler-starved"))
+        (host-newline)
+        (host-exit-status 1))
+      ;; the handler has run: the next notice arms a window again
+      (sched-unit-notice-published (+ ran 100) cap insns 8 8)
+      (unless (and (sched-notice-active-p) (= (sched-periodic-defer-deadline) (+ ran 100 cap)))
+        (host-write-string "FAIL case6-rearm") (host-newline)
+        (host-exit-status 1))
+      (sched-lock-leave)))
 
   (host-write-string "lower_sched_notice_periodic: PASS")
   (host-newline)
