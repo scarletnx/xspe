@@ -55,7 +55,7 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_lower_test(ps1_cardstate ${PROJECT_SOURCE_DIR}/tests/run/cardstate.h ${ps1_lisp} ${XSPE_BIOS}
         ${ps1_t}/cardstate.lisp ${PROJECT_SOURCE_DIR}/tests/run/cardstate.c)
     # the BIOS's Kanji font: the glyphs the boot puts in the ROM, B(51h) Krom2RawAdd's addresses for them (fails
-    # without the embedded font bytes, cmake/ps1.cmake)
+    # without the embedded font bytes, cmake/guests.cmake)
     xspe_eval_test(ps1_kanji ${ps1_lisp} ${XSPE_BIOS} ${ps1_t}/kanji.lisp)
     # relocated kit: B(51h) Krom2RawAdd serves both charsets after copying the kit binary alone into another folder
     if(TARGET ${XSPE_PREFIX})

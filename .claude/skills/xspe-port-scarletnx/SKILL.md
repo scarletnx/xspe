@@ -44,7 +44,7 @@ cmake --build build-nx && ctest --test-dir build-nx -R 'horizon_|kit_nx_|a64' --
 
 - A build reads the committed tables and needs no ScarletNX tree. `XSPE_REGEN` with `XSPE_SCARLETNX_DIR` adds the
   `*_gen` targets that rewrite them and the `*_regen` tests that check them. Commit what they write.
-- A new generated table follows `cmake/horizon.cmake`. It has these parts:
+- A new generated table follows `cmake/guests.cmake`. It has these parts:
   - A generator in `tools/<x>gen/` (C99), and its output in git under the area's `gen/`.
   - A `*_gen` target that rewrites the output, and a `*_regen` test (`tests/regenfile.cmake`) that checks it. Both
     are there only with `XSPE_REGEN`.

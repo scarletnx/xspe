@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# cmake_ctr_repro: cmake/ctr.cmake in two differently named build trees makes byte-for-byte identical
+# cmake_ctr_repro: cmake/guests.cmake in two differently named build trees makes byte-for-byte identical
 # gen/ctrfont.lisp and lowered C (no build-tree path in shared-font-path, #816).
 #   cmake -DSRC=<source tree> -DBIN=<scratch folder> -DCTIL=<ctil> -DCC=<c compiler>
 #         -DGEN=<generator> "-DCORE=<XSPE_CORE>" -P tests/ctrrepro.cmake
@@ -9,7 +9,7 @@ if(CTIL_OPTS)
     list(APPEND CTIL ${CTIL_OPTS})
 endif()
 file(REMOVE_RECURSE ${BIN})
-# the ctil that cmake/ctr.cmake runs tools/isagen/ctrfont.lisp with: this test's, as the target ctil
+# the ctil that cmake/guests.cmake runs tools/isagen/ctrfont.lisp with: this test's, as the target ctil
 list(GET CTIL 0 ctil_exe)
 file(WRITE ${BIN}/src/shared_font.app.romfs.h
     "unsigned char SHARED_FONT_DATA[] = {0};\nunsigned int SHARED_FONT_DATA_len = 1;\n")
@@ -17,7 +17,7 @@ file(SHA512 ${BIN}/src/shared_font.app.romfs.h font_hash)
 file(WRITE ${BIN}/src/cpmfile.json
     "{\n  \"azahar-shared-font\": {\"hash\": \"${font_hash}\", \"package\": \"AzaharSharedFont\", \"url\": \"file://${BIN}/src/shared_font.app.romfs.h\", \"version\": \"v1\"}\n}\n")
 file(WRITE ${BIN}/src/CMakeLists.txt
-    "cmake_minimum_required(VERSION 3.28)\nproject(ctrrepro LANGUAGES C)\nadd_executable(ctil IMPORTED)\nset_target_properties(ctil PROPERTIES IMPORTED_LOCATION ${ctil_exe})\nset(XSPE_MACHINE ctr)\nset(XSPE_GEN_DIR \${CMAKE_BINARY_DIR}/gen)\nfile(MAKE_DIRECTORY \${XSPE_GEN_DIR})\ninclude(${SRC}/cmake/ctr.cmake)\n")
+    "cmake_minimum_required(VERSION 3.28)\nproject(ctrrepro LANGUAGES C)\nadd_executable(ctil IMPORTED)\nset_target_properties(ctil PROPERTIES IMPORTED_LOCATION ${ctil_exe})\nset(XSPE_MACHINE ctr)\nset(XSPE_GEN_DIR \${CMAKE_BINARY_DIR}/gen)\nfile(MAKE_DIRECTORY \${XSPE_GEN_DIR})\ninclude(${SRC}/cmake/guests.cmake)\nxspe_guests_configure()\n")
 file(WRITE ${BIN}/pkg.lisp "(defpackage :sys.ctr.hle (:use :cl :core :lib))\n")
 file(WRITE ${BIN}/entry.lisp "(in-package :sys.ctr.hle)\n(define-entry main \"main\" () (shared-font-path 0) 0)\n")
 

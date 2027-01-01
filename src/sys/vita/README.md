@@ -20,7 +20,7 @@ The NID table of the system's functions, their names and arguments, is made
 from ScarletNX's `src/vita/hle/*.hook` (`tools/isagen/vnidgen.lisp`) and committed
 (`gen/nid.lisp`): a build needs no ScarletNX tree. With `-DXSPE_REGEN=ON
 -DXSPE_SCARLETNX_DIR=...` the target `vita_nid_gen` rewrites it and the
-test `vita_nid_regen` checks it (`cmake/vita.cmake`).
+test `vita_nid_regen` checks it (`cmake/guests.cmake`).
 
 | File | What |
 |---|---|

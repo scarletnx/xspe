@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The virtual DLLs (src/sys/win32), in any build:
 # - win32_spec_regen: tools/winspec on the Wine tree XSPE_WINE_DIR names would change none of the committed
-#   files (XSPE_REGEN, cmake/win32.cmake)
+#   files (XSPE_REGEN, cmake/guests.cmake)
 if(XSPE_REGEN AND XSPE_WINSPEC)
     add_test(NAME win32_spec_regen COMMAND ${XSPE_WINSPEC} --check)
 endif()

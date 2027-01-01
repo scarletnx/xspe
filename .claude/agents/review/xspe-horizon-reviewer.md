@@ -1,6 +1,6 @@
 ---
 name: xspe-horizon-reviewer
-description: "Reviewer for Switch/Horizon: `src/os/horizon/` (NSO, NRO, NPDM, MOD0, LZ4, relocations, SVCs), `src/sys/nx/`, `svcgen.lisp`, `cmake/horizon.cmake` and `tests/os/horizon`. Hand-offs: A64/A32 to `xspe-isa-reviewer`, SM53/SM86 to `xspe-gpu-reviewer`, ctil to `xspe-ctil-reviewer`."
+description: "Reviewer for Switch/Horizon: `src/os/horizon/` (NSO, NRO, NPDM, MOD0, LZ4, relocations, SVCs), `src/sys/nx/`, `svcgen.lisp`, `cmake/guests.cmake` and `tests/os/horizon`. Hand-offs: A64/A32 to `xspe-isa-reviewer`, SM53/SM86 to `xspe-gpu-reviewer`, ctil to `xspe-ctil-reviewer`."
 tools: Bash, Read, Grep, Glob
 ---
 

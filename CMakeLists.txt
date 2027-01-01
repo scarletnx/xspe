@@ -117,22 +117,9 @@ xspe_resolve_machine(${PROJECT_SOURCE_DIR}/src/sys "${XSPE_MACHINE}")
 # the slots of the build's work (XSPE_GPUS, by default auto: sw and every GPU; docs/multigpu.md): after the build
 # models and machine resolution, before anything reads XSPE_GPU, which becomes the first GPU slot's host
 include(cmake/gpuslots.cmake)
-# the PS1 BIOS's Kanji font, fetched (cmake/cpmfile.cmake): <build>/gen/ps1font.lisp
-include(cmake/ps1.cmake)
-# Horizon's tables, made from ScarletNX and committed (remade only with XSPE_REGEN), before the binary that loads them;
-include(cmake/horizon.cmake)
-# the 3DS's shared font stand-in
-include(cmake/ctr.cmake)
-# the Vita's NID table, the same way
-include(cmake/vita.cmake)
-# the Xbox's kernel exports, the same way
-include(cmake/xbox.cmake)
-# the Windows DLLs' exports (src/sys/win32), the same way (patched only with XSPE_REGEN)
-include(cmake/win32.cmake)
-# the Orbis libraries' functions by NID, the same way (made again only with XSPE_REGEN)
-include(cmake/orbis.cmake)
-# the PS3's firmware fonts' open stand-ins, fetched: <build>/gen/ps3font.lisp
-include(cmake/ps3.cmake)
+# per-guest committed tables (regenerated only with XSPE_REGEN) and fetched stand-in fonts
+include(cmake/guests.cmake)
+xspe_guests_configure()
 # Horizon's shared font stand-ins, from ScarletNX's files: <build>/gen/xspe_plfont.c (XSPE_PL_FONT_DIR)
 include(cmake/plfont.cmake)
 # the C compiler to the C bitcode (tools/xcc): built by default on native hosts (off on cross/DOS/LV2/XCC builds).

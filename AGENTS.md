@@ -185,7 +185,7 @@ cover `XSPE_ECL_ORACLE`, `XSPE_REGEN` and external-tool tests.
 | Presenter | `src/present/`: abstract graphics state to Vulkan, Metal 4, Direct3D 12, raw Adreno, raw RDNA, raw NV or software (`docs/gfx.md`, `docs/shade.md`, `docs/texfmt.md`) |
 | Around a machine | `src/run/` (`define-options`, pace, machine interface), `src/lib/` (ELF, ISO 9660, AES, inflate, PNG, SHA-1, guest structs) |
 | ctil and C toolchain | `tools/btil/src/`, `tools/ctil/lisp/prelude.lisp`, `tools/ctil/resolute/`, `tools/xcc/` (Lisp C compiler), `tools/cbcaot/` (`docs/ctil.md`) |
-| Build | `CMakeLists.txt`, `src/files.cmake`, `cmake/switch.cmake`, `cmake/kit.cmake`, `cmake/vklimits.cmake`, `cmake/mtllimits.cmake`, `cmake/horizon.cmake`, `cpmfile.json` |
+| Build | `CMakeLists.txt`, `src/files.cmake`, `cmake/switch.cmake`, `cmake/guests.cmake`, `cmake/kit.cmake`, `cmake/vklimits.cmake`, `cmake/mtllimits.cmake`, `cpmfile.json` |
 | Tests | `tests/` mirrors `src/`, golden files in `tests/golden/` (`docs/tests.md`) |
 | References and CI | `docs/refs.md`, `tools/ci/check-placement.py`, `.github/workflows/ci-sync.yml` (docs/sys/placement/table sync on PRs), `.github/workflows/dist.yml` (release archives) |
 

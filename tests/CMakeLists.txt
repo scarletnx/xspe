@@ -2114,12 +2114,12 @@ add_test(NAME cmake_test_input
 add_test(NAME cmake_cpm_file
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/cpmfile
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cpmfile.cmake)
-# the PS3's font stand-ins (cmake/ps3.cmake) with one of the four to be had: the configure goes on, a warning for
+# the PS3's font stand-ins (cmake/guests.cmake) with one of the four to be had: the configure goes on, a warning for
 # each other, and the kit's paths the one file and empty ones (file:// entries, no network)
 add_test(NAME cmake_ps3_font
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ps3font
         -P ${CMAKE_CURRENT_SOURCE_DIR}/ps3font.cmake)
-# the 3DS's shared font stand-in (cmake/ctr.cmake) that cannot be had: the configure goes on with a warning, and the
+# the 3DS's shared font stand-in (cmake/guests.cmake) that cannot be had: the configure goes on with a warning, and the
 # kit's path to it is empty, so APT refuses the font by name (a file:// entry, no network)
 add_test(NAME cmake_ctr_font
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrfont
@@ -2129,7 +2129,7 @@ add_test(NAME cmake_cpm_semicolon
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/cpmsemi
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cpmsemi.cmake)
 set_tests_properties(cmake_cpm_semicolon PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
-# the 3DS's shared font stand-in as tools/isagen/ctrfont.lisp writes it at build time (cmake/ctr.cmake): a header's
+# the 3DS's shared font stand-in as tools/isagen/ctrfont.lisp writes it at build time (cmake/guests.cmake): a header's
 # bytes, a NUL and 0xff among them, and a wrong count refused
 add_test(NAME cmake_ctr_fontgen
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrfgen
@@ -2145,7 +2145,7 @@ add_test(NAME cmake_commit
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/commit
         -DCC=${CMAKE_C_COMPILER} -DCC_ID=${CMAKE_C_COMPILER_ID}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/commit.cmake)
-# cmake/ctr.cmake in two differently named build trees makes identical gen/ctrfont.lisp and lowered C (#816); with
+# cmake/guests.cmake in two differently named build trees makes identical gen/ctrfont.lisp and lowered C (#816); with
 # no run cache (-DRUN_CACHE=OFF), which would give the second tree the first one's C
 add_test(NAME cmake_ctr_repro
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DBIN=${CMAKE_CURRENT_BINARY_DIR}/ctrrepro

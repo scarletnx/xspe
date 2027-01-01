@@ -232,7 +232,7 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
             -DSERVICES=${hz_services} -P ${hz_t}/kitdump.cmake)
     set_tests_properties(kit_nx_dump PROPERTIES FIXTURES_REQUIRED horizon_fix PASS_REGULAR_EXPRESSION "PASS")
 endif()
-# The SVC table (src/os/horizon/gen/svc.lisp, made from ScarletNX's hos.svc and committed: cmake/horizon.cmake)
+# The SVC table (src/os/horizon/gen/svc.lisp, made from ScarletNX's hos.svc and committed: cmake/guests.cmake)
 set(XSPE_LISP_SAVED ${XSPE_LISP})
 set(XSPE_LISP)
 include(${PROJECT_SOURCE_DIR}/src/os/horizon/files.cmake)

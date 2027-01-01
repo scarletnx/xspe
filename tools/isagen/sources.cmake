@@ -59,7 +59,7 @@ xspe_isagen(rv128 SOURCE rv64.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/rv64/gen/rv
 xspe_isagen(mips_vfpu SOURCE vfpu.lisp OUT ${PROJECT_SOURCE_DIR}/src/isa/mips/gen/vfputab.lisp TARGET vfpu-regen
     SETTINGS in=${XSPE_PPSSPP_VFPU_UTILS} version=${XSPE_PPSSPP_VFPU_VERSION})
 
-# Horizon's SVC table: ScarletNX's hos.svc (cmake/horizon.cmake, XSPE_SCARLETNX_DIR)
+# Horizon's SVC table: ScarletNX's hos.svc (cmake/guests.cmake, XSPE_SCARLETNX_DIR)
 if(XSPE_SCARLETNX_DIR)
     xspe_isagen(horizon_svc SOURCE svcgen.lisp OUT ${XSPE_SVC_LISP} TARGET horizon_svc_gen
         SETTINGS in=${XSPE_HOS_SVC})
@@ -308,7 +308,7 @@ if(XSPE_AGX_MESA_SRC)
 endif()
 
 # Tables of another project (docs/design.md), each from a checkout that its cache variable names
-# (cmake/vita.cmake, xbox.cmake, ps3.cmake, orbis.cmake). ctil has no DIRECTORY: CMake lists a tree's files.
+# (cmake/guests.cmake). ctil has no DIRECTORY: CMake lists a tree's files.
 # xspe_isagen_rev(DIR VAR): DIR's git commit, or "" when DIR is not a git checkout
 function(xspe_isagen_rev dir var)
     execute_process(COMMAND git -C ${dir} rev-parse HEAD OUTPUT_VARIABLE rev

@@ -859,7 +859,7 @@ No firmware is needed. A program that reads the firmware's fonts as files
 (`/dev_flash/data/font/SCE-PS3-*.TTF`) gets open fonts in their place, one
 regular face for each script: Noto Sans, Noto Sans JP, Noto Sans SC and Noto
 Sans KR (docs/refs.md [NOTOFONTS]; src/sys/ps3/lv2/README.md, `flash.lisp`).
-The build fetches the four files into the package cache (cmake/ps3.cmake,
+The build fetches the four files into the package cache (cmake/guests.cmake,
 `CPM_SOURCE_CACHE`), which is where the kit reads them; one that could not be
 fetched is a warning at configure time, which goes on, and the kit refuses it
 by the name of the font asked for.

@@ -90,7 +90,7 @@ areas.
 - `cpmfile.json` pins each input with its version and hash. `cmake/cpmutil` fetches it only with `-DXSPE_REGEN=ON`.
 - `CPM_SOURCE_CACHE` can point at a cache that you already have.
 - Git keeps the tables that tools make from another project's sources (ScarletNX's SVCs, NIDs and IPC files). A build
-  reads them. Only `-DXSPE_REGEN=ON` with `XSPE_SCARLETNX_DIR` makes them again (`cmake/horizon.cmake`, `cmake/vita.cmake`).
+  reads them. Only `-DXSPE_REGEN=ON` with `XSPE_SCARLETNX_DIR` makes them again (`cmake/guests.cmake`).
   What depends on the build machine (the Vulkan limits, the host CPU, the isel plans) stays in `<build>/gen/`.
 - Do not add a dependency for a small decoder. Write it in Lisp. Put a large library behind a `defhost`, and record
   the decision in `docs/design.md`.

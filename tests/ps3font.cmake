@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# cmake/ps3.cmake's font stand-ins without the network: a cpmfile.json of file:// entries, the Latin face there and
+# cmake/guests.cmake's font stand-ins without the network: a cpmfile.json of file:// entries, the Latin face there and
 # the three others at urls that cannot be read. The configure goes on (file(DOWNLOAD ... EXPECTED_HASH) stopped it
 # at the first: "cannot compute hash on failed download"), each of the three a warning that names it and the fonts
 # the kit refuses for it, and <gen>/ps3font.lisp gives the kit the Latin face's path and an empty one for each other.
@@ -11,7 +11,8 @@ if(CONFIGURE)
     set(PROJECT_SOURCE_DIR ${BIN}/src)
     set(CPM_SOURCE_CACHE ${BIN}/cache)
     set(XSPE_GEN_DIR ${BIN}/gen)
-    include(${SRC}/cmake/ps3.cmake)
+    include(${SRC}/cmake/guests.cmake)
+    xspe_guests_configure()
     return()
 endif()
 

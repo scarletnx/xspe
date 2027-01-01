@@ -2083,7 +2083,7 @@ they belong to.
   `tsc_generate.cpp` and `format_traits.inc`, Copyright (C) 2018-2020 fincs, zlib);
   `src/nx/gpu/shader/sm53.decode` (its encodings are [EDEN]'s) and
   `sm86.decode` (its encodings are [NAK]'s); `src/nx/hle/svc/hos.svc`, which
-  tools/isagen/svcgen.lisp reads (cmake/horizon.cmake: src/os/horizon/gen/svc.lisp as
+  tools/isagen/svcgen.lisp reads (cmake/guests.cmake: src/os/horizon/gen/svc.lisp as
   committed is what it writes from commit
   `9ef32632dafe236dc06939e93b9ac1e3a4e366fd`, with the lines that its
   *SVC-AMENDED* reads in place of that file's own, as is src/sys/vita/gen/nid.lisp
@@ -2336,7 +2336,7 @@ they belong to.
   `process.h` and `main.c` (the memory map, the module_start chain, the
   shipped modules' places), `src/vita/hle/*.c` (what each system function
   answers), and `src/vita/hle/*.hook`, which the build reads
-  (cmake/vita.cmake, tools/isagen/vnidgen.lisp, written for xspe): the NIDs, names and
+  (cmake/guests.cmake, tools/isagen/vnidgen.lisp, written for xspe): the NIDs, names and
   signatures of the system's functions. Copyright the ScarletNX
   contributors, GPL-3.0-or-later. Its Nintendo 3DS driver at the same
   commit `9ef32632dafe236dc06939e93b9ac1e3a4e366fd` (src/sys/ctr):
@@ -5005,7 +5005,7 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   GPL-2.0-or-later): a RomFS of `cbf_std.bcfnt.lz`, made from Montserrat
   (SIL Open Font License 1.1) and GNU Unifont 10.0.05 (GPL-2.0-or-later with
   the font embedding exception). Pinned in cpmfile.json
-  (`azahar-shared-font`, SHA-512) and fetched by cmake/ctr.cmake into the
+  (`azahar-shared-font`, SHA-512) and fetched by cmake/guests.cmake into the
   package cache, never into git; tools/isagen/ctrfont.lisp writes its bytes for APT's
   GetSharedFont (src/sys/ctr/service/font.lisp), as ScarletNX's
   cmake/ctr_system_archives.cmake serves it ([SCARLETNX]).
@@ -5022,7 +5022,7 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   SC and KR for the Japanese, Chinese and Korean ones, one regular face for
   every family and weight of a script. Pinned in cpmfile.json (`noto-sans`,
   `noto-sans-jp`, `noto-sans-sc`, `noto-sans-kr`, SHA-512) and fetched by
-  cmake/ps3.cmake into the package cache, never into git. Which firmware
+  cmake/guests.cmake into the package cache, never into git. Which firmware
   file is of which script is [RPCS3]'s (`Modules/cellFont.cpp`,
   `cellFontOpenFontset`; `rpcs3/Emu/RSX/Overlays/overlay_fonts.cpp`).
 - **[NXFONTS]** The stand-ins of the Switch's shared fonts, as [SCARLETNX]
@@ -10402,7 +10402,7 @@ code is never translated or copied. Cite the file and the commit.
   public domain, free to modify, convert, embed and redistribute) in that
   format, converted by Wei Mingzhi (`openbios/charset/README.md`). Pinned
   in cpmfile.json (`openbios-font1`, `openbios-font2`, SHA-512) and fetched
-  by cmake/ps1.cmake into the package cache, never into git. The HLE BIOS
+  by cmake/guests.cmake into the package cache, never into git. The HLE BIOS
   puts them in the ROM at BFC66000h and BFC69D68h, where OpenBIOS links
   them (`psx-bios.ld`), and its B(51h) Krom2RawAdd and B(53h) Krom2Offset
   take OpenBIOS's layout for this font (`charset/sjis.c`, newBiosTable)

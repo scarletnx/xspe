@@ -799,7 +799,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         file(CREATE_LINK ${xspe_rt} ${CMAKE_BINARY_DIR}/resolute SYMBOLIC)
         set(xspe_rt_inc ${CMAKE_BINARY_DIR}/resolute)
     endif()
-    # the files the binary reads at run time from the build folder (the 3DS's shared font: cmake/ctr.cmake)
+    # the files the binary reads at run time from the build folder (the 3DS's shared font: cmake/guests.cmake)
     if(TARGET ctr_shared_font)
         add_dependencies(${XSPE_PREFIX} ctr_shared_font)
     endif()

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Run a generator into the build tree and require the committed file it makes (REF) to be identical: the tables made
-# from another project's sources (cmake/horizon.cmake, cmake/vita.cmake), checked with XSPE_REGEN.
+# from another project's sources (cmake/guests.cmake), checked with XSPE_REGEN.
 # cmake "-DCMD=generator;args...;@OUT@;..." -DOUT=<file> -DREF=<committed file> -P regenfile.cmake
 # (@OUT@ in CMD stands for OUT)
 cmake_minimum_required(VERSION 3.28)

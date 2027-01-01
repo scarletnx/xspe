@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# cmake/ctr.cmake's shared font stand-in without the network: a cpmfile.json whose azahar-shared-font entry is a
+# cmake/guests.cmake's shared font stand-in without the network: a cpmfile.json whose azahar-shared-font entry is a
 # file:// url that cannot be read. The configure goes on (file(DOWNLOAD ... EXPECTED_HASH) stopped it: "cannot
 # compute hash on failed download", #351), with a warning that names the entry and that APT will refuse the font, and
 # <gen>/ctrfont.lisp gives the kit an empty path, which APT refuses by name (src/sys/ctr/service/font.lisp).
@@ -12,7 +12,8 @@ if(CONFIGURE)
     set(PROJECT_BINARY_DIR ${BIN}/build)
     set(CPM_SOURCE_CACHE ${BIN}/cache)
     set(XSPE_GEN_DIR ${BIN}/gen)
-    include(${SRC}/cmake/ctr.cmake)
+    include(${SRC}/cmake/guests.cmake)
+    xspe_guests_configure()
     return()
 endif()
 

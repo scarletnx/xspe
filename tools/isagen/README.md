@@ -55,7 +55,7 @@ variable names a checkout (`XSPE_SCARLETNX_DIR`).
 | `onidgen.lisp` | AnyPS5's library headers and KytyPS5's `LIB_FUNC` tables (facts only) to `src/os/orbis/gen/nids.lisp` |
 | `agcdefs.lisp` | KytyPS5's `agcRegisterDefaults.inc` and Mesa's `gfx103.json` to `src/sys/ps5/hle/agcregs.lisp` |
 | `t210gen.lisp` | The Tegra X1 TRM's register chapters (`XSPE_T210_TRM`, a PDF) to `src/dev/soc/tegra/gen/xusb.lisp` |
-| `ctrfont.lisp` | Azahar's shared font header to the bytes of the 3DS's shared font RomFS, at build time (`cmake/ctr.cmake`) |
+| `ctrfont.lisp` | Azahar's shared font header to the bytes of the 3DS's shared font RomFS, at build time (`cmake/guests.cmake`) |
 
 ### The binutils generators
 

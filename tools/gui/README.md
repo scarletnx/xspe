@@ -648,7 +648,7 @@ files and does not copy any of them.
      build's Vulkan limits, the host CPU (`-march=native` and its cost
      model) and the GPU model into `<build>/gen`. `hostcpu.cmake` builds and
      runs its probe with `cc`, or asks `xcc --host-cpu`.
-   - `cmake/ps3.cmake` and the other font files fetch the stand-in fonts into
+   - `cmake/guests.cmake` and `cmake/plfont.cmake` fetch the stand-in fonts into
      the package cache (with `curl` or `fetch`).
    - `tools/ctil/CMakeLists.txt` and `cmake/kit.cmake` declare the targets
      and their custom commands.
