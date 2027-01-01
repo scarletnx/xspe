@@ -213,8 +213,21 @@ jobs=7
     (go-on "page_back" key-esc)
     (go-on "page_again" key-enter)
     (start-game 1))
-  (kit-names "kit.ps1" "kit.ps1.hle" "kit.ps1.r3000.lle" "kit.ps1.r3000.mle.exe" "kit.gba.arm7tdmi.hle.self" "kit.ps1.log"
-             "kit.ps" "kit.ps11.hle" "kit." "menu"))
+  (kit-names "kit.ps1" "kit.ps1.hle" "kit.ps1.r3000.lle" "kit.ps1.r3000.mle.exe" "kit.gba.arm7tdmi.hle.self" "kit.ps1.self"
+             "kit.ps1.mle" "kit.ps1.lle.exe" "kit.ps1.log" "kit.ps1.old.log" "kit.ps1.start.txt" "kit.ps1.bak" "kit.ps1.img"
+             "kit.ps1.self.bak" "kit.ps1.r3000" "kit.ps1.r3000.hle.log" "kit.ps1.r3000.hle.cc" "kit.ps1.a.b.hle" "kit.ps1..hle"
+             "kit.ps" "kit.ps11.hle" "kit." "menu")
+  ;; every machine's usual name is its emulator's in each mode that it has, and no other's
+  (let ((good 0) (bad 0))
+    (declare (type u32 good bad))
+    (dotimes (m machine-total)
+      (dotimes (mode 3)
+        (line-parts "kit." (machine-text m 0) ".model." (add-mode-name mode))
+        (if (= (kit-named *line* *line-n*) (if (logbitp mode (aref *machine-modes* m)) (+ (* 4 m) mode) no-kit))
+            (setq good (+ good 1))
+            (setq bad (+ bad 1)))))
+    (host-write-string "every machine in every mode: ") (host-write-udec bad)
+    (host-write-string (if (= good (* 3 machine-total)) " wrong" " wrong, and too few asked")) (host-newline)))
 
 (defun switched (ui)
   "options that only a build with a switch has, their values already in the settings: an emulator that does not say its switches,

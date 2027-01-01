@@ -227,6 +227,8 @@
             (setq code (host-exec-run (slot-address ui argv-slot) (ui-launch-argv-len ui)))
             (progn
               (setq code -1)
-              (when (= wrote 0) (setf (ui-status ui) 27))))))
+              (when (= wrote 0)
+                (line-parts "There is no program to start at " (:text prog) ".")
+                (say-status ui))))))
     (setf (ui-launch-code ui) code)
     code))

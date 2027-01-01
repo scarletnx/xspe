@@ -1,7 +1,7 @@
 ;;;; kits.lisp - the emulators that are here, and the options that each takes.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; An emulator (a kit) is a file kit.MACHINE[.MODEL][.MODE]: the settings name one with kit.<machine>=PATH, it stands beside
+;;;; An emulator (a kit) is a file kit.MACHINE[[.MODEL].MODE]: the settings name one with kit.<machine>=PATH, it stands beside
 ;;;; the menu, or a build put it into the sources' build-kit (making.lisp).
 (in-package :gui.xmb)
 
@@ -36,23 +36,36 @@
 (defconstant no-kit #xFFFF)
 (defconstant kits-end #xFFFFFFFF)
 
+(defun mode-named (at n)
+  "the mode whose name is the N bytes at AT, ANY-MODE: none"
+  (declare (type u32 at n))
+  (cond ((/= n 3) any-mode) ((bytes= at "hle") 0) ((bytes= at "mle") 1) ((bytes= at "lle") 2) (t any-mode)))
+
 (defun kit-named (at n)
-  "what the name of N bytes at AT says of an emulator, kit.MACHINE[.MODEL][.MODE]: the machine * 4 + the mode, or ANY-MODE when
-   it says none; NO-KIT: it is not such a name, or of no machine"
+  "what the name of N bytes at AT says of an emulator: kit.MACHINE, kit.MACHINE.MODE or kit.MACHINE.MODEL.MODE, a mode that the
+   machine has, alone or with the ending of a system's programs -> the machine * 4 + the mode, or ANY-MODE when it says none;
+   NO-KIT: every other name. An emulator writes files of its own beside itself, kit.gba.log and kit.gba.start.txt"
   (declare (type u32 at n))
   (when (or (< n 5) (not (bytes= at "kit."))) (return-from kit-named no-kit))
-  (let* ((dot (ending at n)) (tail (- n (min n (+ dot 1)))) (end 4))
-    (declare (type u32 dot tail end))
+  (let* ((dot (ending at n)) (tail (- n (min n (+ dot 1)))) (end 4) (next 0))
+    (declare (type u32 dot tail end next))
     ;; a system's own ending of its programs
     (when (or (and (= tail 3) (bytes= (+ at dot 1) "exe")) (and (= tail 4) (bytes= (+ at dot 1) "self")))
-      (setq n dot dot (ending at n) tail (- n (min n (+ dot 1)))))
+      (setq n dot dot (ending at n)))
     (loop while (and (< end n) (/= 46 (mem-read 8 (+ at end)))) do (setq end (+ end 1)))
-    (let ((m (machine-by-name (+ at 4) (- end 4))) (last (+ at dot 1)))
-      (declare (type u32 m last))
-      (cond ((= m machine-total) no-kit)
-            ((or (= end n) (/= tail 3)) (+ (* 4 m) any-mode))
-            ((bytes= last "hle") (* 4 m)) ((bytes= last "mle") (+ (* 4 m) 1)) ((bytes= last "lle") (+ (* 4 m) 2))
-            (t (+ (* 4 m) any-mode))))))
+    (let ((m (machine-by-name (+ at 4) (- end 4))))
+      (declare (type u32 m))
+      (when (= m machine-total) (return-from kit-named no-kit))
+      (when (= end n) (return-from kit-named (+ (* 4 m) any-mode)))
+      ;; the last word is the mode, and between it and the machine's is the model or nothing
+      (let ((mode (mode-named (+ at dot 1) (- n dot 1))))
+        (declare (type u32 mode))
+        (when (or (= mode any-mode) (not (logbitp mode (aref *machine-modes* m)))) (return-from kit-named no-kit))
+        (setq next (+ end 1))
+        (loop while (and (< next dot) (/= 46 (mem-read 8 (+ at next)))) do (setq next (+ next 1)))
+        (if (or (= dot end) (and (= next dot) (> dot (+ end 1))))
+            (+ (* 4 m) mode)
+            no-kit)))))
 
 (defun last-name (at n)
   "where the last name of the N-byte path at AT begins"

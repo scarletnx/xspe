@@ -1343,11 +1343,25 @@ kit.ps1.hle is ps1 in mode 0
 kit.ps1.r3000.lle is ps1 in mode 2
 kit.ps1.r3000.mle.exe is ps1 in mode 1
 kit.gba.arm7tdmi.hle.self is gba in mode 0
-kit.ps1.log is ps1 in mode 3
+kit.ps1.self is ps1 in mode 3
+kit.ps1.mle is ps1 in mode 1
+kit.ps1.lle.exe is ps1 in mode 2
+kit.ps1.log is no emulator
+kit.ps1.old.log is no emulator
+kit.ps1.start.txt is no emulator
+kit.ps1.bak is no emulator
+kit.ps1.img is no emulator
+kit.ps1.self.bak is no emulator
+kit.ps1.r3000 is no emulator
+kit.ps1.r3000.hle.log is no emulator
+kit.ps1.r3000.hle.cc is no emulator
+kit.ps1.a.b.hle is no emulator
+kit.ps1..hle is no emulator
 kit.ps is no emulator
 kit.ps11.hle is no emulator
 kit. is no emulator
 menu is no emulator
+every machine in every mode: 0 wrong
 == switch_not_said
   row the cartridge's save memory in a file = On: --saves
   off a part that some builds have = Not used: Only an emulator that was built with the switch extra has it. Its value stays in the settings and is not given to this one.

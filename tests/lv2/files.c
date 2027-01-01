@@ -109,8 +109,17 @@ static void more_files(void)
 	w = CTIL_N(host_file_size)((uint32_t)h);
 	CHECK(w == 0, w); /* emptied */
 	CHECK(CTIL_N(host_file_close)((uint32_t)h) == 0, h);
-	/* a file is what can be started; a folder and nothing are not */
-	CHECK(CTIL_N(host_file_exec_p)(NAME, guest_put(NAME, "fs/u/b")) == 1, 0);
+	/* a file that begins as a program does can be started; another, a folder and nothing can not */
+	CHECK(CTIL_N(host_file_exec_p)(NAME, guest_put(NAME, "fs/u/b")) == 0, 0); /* empty */
+	for (i = 0; i < 4; i++) {
+		static const char begin[4][5] = { "\177ELF", "SCE", "SCE", "[  0" }; /* the third of 3 bytes */
+		h = CTIL_N(host_file_create)(NAME, guest_put(NAME, "fs/u/b"));
+		CTIL_N(host_mem_put)((const uint8_t *)begin[i], BUF, 4);
+		w = CTIL_N(host_file_write)((uint32_t)h, 0, BUF, i == 2 ? 3 : 4);
+		CHECK(w == (i == 2 ? 3 : 4), w);
+		CHECK(CTIL_N(host_file_close)((uint32_t)h) == 0, h);
+		CHECK(CTIL_N(host_file_exec_p)(NAME, guest_put(NAME, "fs/u/b")) == (i < 2), i);
+	}
 	CHECK(CTIL_N(host_file_exec_p)(NAME, guest_put(NAME, "fs/u")) == 0, 0);
 	CHECK(CTIL_N(host_file_exec_p)(NAME, guest_put(NAME, "fs/u/c")) == 0, 0);
 	/* a folder made, again, in one that is not there, and where a file is; a file in it. No program runs beside this one */

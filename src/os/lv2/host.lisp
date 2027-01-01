@@ -179,16 +179,24 @@
               (setq r (if (and (= e 0) (= k 0)) -1 e) done (wrap 32 (+ done k)))))
           (if (/= r 0) lib:host-file-eio done)))))
 
-;; a file that is there and no folder: a file of LV2's does not say whether it is a program
+;; a file that begins as a program does: a signed one (SCE and a 0) or an ELF. A file of LV2's doesn't say what it is, and a
+;; start of one that is no program fails after this program has ended: the screen stays black
 (defhost-body lib:host-file-exec-p (name len)
-  (let ((path (host-lv2-file-path name len)))
-    (declare (type u32 path))
-    (if (= path 0)
-        0
-        (multiple-value-bind (r sb) (lv2-call ("sys_fs_stat" nil +lv2-enoent+) path)
-          (if (and (= r 0) (= (logand (host-dev-arg-get32 (+ sb (guest-offset cell-fs-stat mode))) #o170000) #o100000))
-              1
-              0)))))
+  (let ((path (host-lv2-file-path name len)) (is 0))
+    (declare (type u32 path) (type bit is))
+    (when (= path 0) (return-from lib:host-file-exec-p 0))
+    (multiple-value-bind (r sb) (lv2-call ("sys_fs_stat" nil +lv2-enoent+) path)
+      (when (or (/= r 0) (/= (logand (host-dev-arg-get32 (+ sb (guest-offset cell-fs-stat mode))) #o170000) #o100000))
+        (return-from lib:host-file-exec-p 0)))
+    (multiple-value-bind (r fd) (lv2-call ("sys_fs_open" nil) path 0 0 0 0)
+      (when (/= r 0) (return-from lib:host-file-exec-p 0))
+      (host-dev-arg-set64 16 0)
+      (multiple-value-bind (e got) (lv2-call ("sys_fs_read" nil) fd (host-dev-arg-addr 16) 4)
+        (let ((word (host-dev-arg-get32 16)))
+          (declare (type u32 word))
+          (when (and (= e 0) (= got 4) (or (= word #x53434500) (= word #x7F454C46))) (setq is 1))))
+      (multiple-value-bind (r) (lv2-call ("sys_fs_close" "a file") fd) (declare (ignore r))))
+    is))
 
 ;;; ---- a folder's names: read once and kept, by their bytes, since LV2 gives them in no order --------------------
 

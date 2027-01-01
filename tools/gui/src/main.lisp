@@ -48,7 +48,7 @@
   (if (eq (build-value :input-host :none) :lv2_pad)
       (label-at ui 25 "Cross  Select    Circle  Back")
       (label-at ui 25 "Enter  Select    Esc  Back"))
-  (label-at ui 26 "Launching game") (label-at ui 27 "Kit not found")
+  (label-at ui 26 "Launching game")
   (label-at ui 29 "The game did not start")
   (init-catalog ui)
   (setf (ui-writable ui) (config-load ui))
