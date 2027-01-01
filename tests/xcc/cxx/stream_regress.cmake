@@ -122,6 +122,83 @@ endif()
 # 8. Unparenthesised folded binary expr inside fold-expression refused
 check_cxx(fold_expr_bad 1 "fold" "int f(int a) { return (a + ... + 1 + 2); }")
 
+# 8b. Issue #5164: C++20 constraints on class, alias, and variable templates (+ partial specs, deduction, __is_constructible)
+check_cxx(i5164_class_tparam_ok 0 "" "
+template<class T> concept Integral = __is_integral(T);
+template<Integral T> struct Box { T x; };
+template<class T> requires (__is_integral(T)) struct ReqBox { T x; };
+template<Integral T> using IntPtr = T*;
+template<class T> requires (__is_integral(T)) using ReqPtr = T*;
+template<Integral T> constexpr int ivar = sizeof(T);
+Box<int> b{1};
+ReqBox<long> rb{2};
+IntPtr<int> ip = 0;
+ReqPtr<short> rp = 0;
+static_assert(ivar<int> == sizeof(int));
+static_assert(requires { typename Box<int>; });
+static_assert(!requires { typename Box<double>; });
+static_assert(requires { typename ReqBox<int>; });
+static_assert(!requires { typename ReqBox<double>; });
+static_assert(requires { typename IntPtr<int>; });
+static_assert(!requires { typename IntPtr<double>; });
+static_assert(requires { typename ReqPtr<int>; });
+static_assert(!requires { typename ReqPtr<double>; });
+")
+check_cxx(i5164_class_tparam_bad 1 "template argument that does not fit" "
+template<class T> concept Integral = __is_integral(T);
+template<Integral T> struct Box { T x; };
+Box<double> b;
+")
+check_cxx(i5164_class_tparam_ptr_bad 1 "template argument that does not fit" "
+template<class T> concept Integral = __is_integral(T);
+template<Integral T> struct Box { T x; };
+Box<double> *p = 0;
+")
+check_cxx(i5164_class_requires_bad 1 "template argument that does not fit" "
+template<class T> requires (__is_integral(T)) struct ReqBox { T x; };
+ReqBox<double> rb;
+")
+check_cxx(i5164_alias_tparam_bad 1 "template argument that does not fit" "
+template<class T> concept Integral = __is_integral(T);
+template<Integral T> using IntPtr = T*;
+IntPtr<double> p = 0;
+")
+check_cxx(i5164_alias_requires_bad 1 "template argument that does not fit" "
+template<class T> requires (__is_integral(T)) using ReqPtr = T*;
+ReqPtr<double> p = 0;
+")
+check_cxx(i5164_var_tparam_bad 1 "template argument that does not fit" "
+template<class T> concept Integral = __is_integral(T);
+template<Integral T> constexpr int ivar = 1;
+int k = ivar<double>;
+")
+check_cxx(i5164_partial_deduct_traits 0 "" "
+template<class T> struct Box { T v; };
+template<class T> struct Match { static constexpr int k = 0; };
+template<class T> struct Match<Box<T>> { static constexpr int k = 1; };
+template<class R, class A> struct Match<R(A)> { static constexpr int k = 2; };
+template<class T, unsigned long N> struct Match<T[N]> { static constexpr int k = 3; };
+static_assert(Match<int>::k == 0 && Match<Box<int>>::k == 1 && Match<int(double)>::k == 2 && Match<int[5]>::k == 3);
+template<class...> using void_t = void;
+template<class T, class = void> struct HasType { static constexpr int v = 0; };
+template<class T> struct HasType<T, void_t<typename T::type>> { static constexpr int v = 1; };
+struct WithT { using type = int; };
+struct NoT {};
+static_assert(HasType<WithT>::v == 1 && HasType<NoT>::v == 0);
+template<class T> constexpr int dbox(Box<T>) { return 1; }
+template<class T> constexpr int dbox(T) { return 0; }
+template<class R, class A> constexpr int dfn(R (*)(A)) { return 1; }
+template<class T> constexpr int dfn(T) { return 0; }
+template<class T, unsigned long N> constexpr int darr(T (&)[N]) { return (int)N; }
+template<class T> constexpr int darr(T&) { return 0; }
+int sample_fn(double);
+int sample_arr[6];
+static_assert(dbox(Box<int>{1}) == 1 && dfn(&sample_fn) == 1 && darr(sample_arr) == 6);
+struct C3 { C3(int); C3(int, int, int); };
+static_assert(__is_constructible(C3, int) && !__is_constructible(C3, int, int) && __is_constructible(C3, int, int, int));
+static_assert(!__is_constructible(C3));
+")
+
 # 9. xcc execution & lowering refusals (when XCC and CBCAOT are provided)
 if(XCC AND CBCAOT)
     check_xcc_run(run_local_cls 42 "${src_local_cls}")
