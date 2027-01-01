@@ -332,13 +332,13 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                     -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD} -DSRC=${PROJECT_SOURCE_DIR}
                     -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_show -P ${xspe_tests}/lv2/show.cmake)
-            # lv2_show_menu: the same, then the XMB's menu open over a program that shows nothing more
-            add_test(NAME lv2_show_menu
-                COMMAND ${CMAKE_COMMAND} ${lv2_ctil} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_show_menu.rsp -DMENU=40
+            # lv2_show_quiet: the same, then a program that shows nothing more
+            add_test(NAME lv2_show_quiet
+                COMMAND ${CMAKE_COMMAND} ${lv2_ctil} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_show_quiet.rsp -DQUIET=75
                     -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD} -DSRC=${PROJECT_SOURCE_DIR}
                     -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH}
-                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_show_menu -P ${xspe_tests}/lv2/show.cmake)
-            set_tests_properties(lv2_show lv2_show_menu PROPERTIES TIMEOUT 200)
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_show_quiet -P ${xspe_tests}/lv2/show.cmake)
+            set_tests_properties(lv2_show lv2_show_quiet PROPERTIES TIMEOUT 200)
         elseif(XSPE_GPU STREQUAL "sw")
             # programs that give the RSX draws of their own, made by grv's back end for it (tests/isel/tests.cmake has its
             # plans), drawn by the software rasterizer. lv2_draw: two triangles, whose pixels the program counts.

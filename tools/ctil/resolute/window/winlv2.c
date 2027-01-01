@@ -16,9 +16,13 @@
  *
  * The XMB talks through cellSysutil's callback, which cellSysutilCheckCallback calls in the pump, on this thread:
  * the end of the program is a CLOSE event, the XMB's menu a FOCUS one. The menu is drawn over the flips, so the run
- * goes on under it. A program that shows a picture only when something of it is another, or is paused, flips no more:
- * the menu would stand still. While it is open the pump shows the last picture again, one each vertical blank, once the
- * program has shown none for LW_QUIET of them.
+ * goes on under it.
+ *
+ * All that the system draws over a program needs the program's flips: that menu, its way in and out, the volume, a
+ * message. A program that shows a picture only when something of it is another, or is paused, has none, and the system
+ * then stands still; a console gave such a program nothing back after its menu (4.92, 2027-01-01). So the pump shows the
+ * last picture again, one each vertical blank, once the program has shown none for LW_QUIET of them. No notice of the
+ * system is asked: the menu's CLOSE comes before the menu is gone, and not all that is drawn has one.
  */
 #include "../common/digits.h"
 #include "../lv2/lv2.h"
@@ -61,8 +65,12 @@ enum {
 	LW_WAIT_US = 200, LW_WAITS = 5000,             /* a flip or a mode is waited for a second at most */
 	/* the XMB's events */
 	LW_XMB_EXIT = 0x0101, LW_XMB_MENU_OPEN = 0x0131, LW_XMB_MENU_CLOSE = 0x0132,
-	LW_QUIET = 4                    /* the periods of the display after which a program shows nothing of its own */
+	/* the periods of the display after which a program shows nothing of its own: a quarter of a second. Fewer would put
+	 * flips between the pictures of a slow one, and each of those makes its next picture wait for a vertical blank */
+	LW_QUIET = 15
 };
+
+enum { LAST_NONE, LAST_MAIN, LAST_LOCAL, LAST_SHOWN };
 
 static struct {
 	uint32_t opened, asked;         /* ASKED: the mode is known (or that there is none: WIDTH 0) */
@@ -77,9 +85,8 @@ static struct {
 	uint32_t clear;                 /* the buffers still to blacken, a bit each */
 	uint32_t *line, line_bytes;     /* a row of the display, scaled */
 	uint32_t slot;                  /* of the pictures' memory: where the next one is made, the other has the last */
-	uint32_t menu;                  /* 1: the XMB's menu is open */
 	uint64_t shown_ns;              /* when the program showed its last picture */
-	/* that picture, for the menu: LAST_KIND 1, in main memory's LAST_SLOT, 2, in the RSX's, 0, there is none */
+	/* that picture, to show again: in LAST_SLOT of main memory, in the RSX's, or in its display buffer alone */
 	uint32_t last_kind, last_slot, last_offset, last_pitch, last_x, last_y, last_width, last_height;
 } lw;
 
@@ -190,10 +197,8 @@ __attribute__((used)) static void lw_xmb(uint64_t status, uint64_t param, uint64
 		lv2_stop = LV2_STOP_SYSTEM;
 		CTIL_N(win_note)(0, CTIL_WIN_EV_CLOSE, 0, ns);
 	}
-	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE) {
-		lv2win_menu(status == LW_XMB_MENU_OPEN);
+	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE)
 		CTIL_N(win_note)(0, CTIL_WIN_EV_FOCUS, status == LW_XMB_MENU_CLOSE, ns);
-	}
 }
 LV2_OPD(lw_xmb_opd, lw_xmb);
 
@@ -278,7 +283,7 @@ void CTIL_N(win_close)(uint32_t w)
 	lw_wait();
 	lv2win_idle();
 	LV2_PRX_CALL("the XMB", cellSysutilUnregisterCallback, 0);
-	lw.opened = lw.menu = lw.last_kind = 0;
+	lw.opened = lw.last_kind = 0;
 }
 
 static void lw_again(void);
@@ -319,11 +324,9 @@ uint32_t *CTIL_N(win_pic_begin)(uint32_t w, uint32_t width, uint32_t height)
 			return 0;
 		lw.picture = p;
 		lw.picture_cap = cap;
-		lw.last_kind = 0;
+		if (lw.last_kind == LAST_MAIN)
+			lw.last_kind = LAST_NONE;
 	}
-	/* with one place alone the last picture is written over from here on: none is shown again until the next is whole */
-	if (!lw.rsx)
-		lw.last_kind = 0;
 	return lw_picture(lw.slot);
 }
 
@@ -428,7 +431,7 @@ int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, 
 {
 	if (lw_show_local(vram_off, pitch, src_x, src_y, width, height) != 0)
 		return -1;
-	lw.last_kind = 2;
+	lw.last_kind = LAST_LOCAL;
 	lw.last_offset = vram_off;
 	lw.last_pitch = pitch;
 	lw.last_x = src_x;
@@ -461,7 +464,7 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 		return -1;
 	if (lw_show_main(lw.slot, width, height) != 0)
 		return -1;
-	lw.last_kind = 1;
+	lw.last_kind = lw.rsx ? LAST_MAIN : LAST_SHOWN;
 	lw.last_slot = lw.slot;
 	lw.last_width = width;
 	lw.last_height = height;
@@ -470,23 +473,22 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 	return 0;
 }
 
-void lv2win_menu(uint32_t open)
-{
-	lw.menu = open;
-}
-
-/* the last picture again, under the XMB's open menu, where the program shows none: with a flip each vertical blank, as the
- * menu is drawn with them. No wait is made here: the flip before it has to be done */
+/* the last picture again where the program shows none, a flip each vertical blank, for what the system draws over it. The
+ * RSX makes it anew from its source, which costs the processor nothing; one that the processor scaled is not made again,
+ * and its buffer is flipped to once more. No wait is made here: the flip before it has to be done. The pump is the thread's
+ * that has the window (src/run/machine.lisp, WINDOW-LOOK), so no picture and no command of the program is under way */
 static void lw_again(void)
 {
 	uint64_t period;
-	if (!lw.menu || !lw.last_kind || (lw.flipping && !lv2win_flipped()))
+	if (lw.last_kind == LAST_NONE || (lw.flipping && !lv2win_flipped()))
 		return;
 	period = 1000000000000ull / (lw.refresh_mhz ? lw.refresh_mhz : 60000);
 	if (CTIL_N(win_now_ns)() - lw.shown_ns < LW_QUIET * period)
 		return;
-	if (lw.last_kind == 1)
+	if (lw.last_kind == LAST_MAIN)
 		lw_show_main(lw.last_slot, lw.last_width, lw.last_height);
+	else if (lw.last_kind == LAST_SHOWN)
+		lw.flipping = lv2win_flip((lw.next + LW_BUFFERS - 1) % LW_BUFFERS) == 0;
 	else
 		lw_show_local(lw.last_offset, lw.last_pitch, lw.last_x, lw.last_y, lw.last_width, lw.last_height);
 }
