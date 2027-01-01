@@ -412,6 +412,7 @@
   nil)
 
 (defun check-live-execution ()
+  (rec-entries-bind spu *cpu*)
   ;; 3a & 3b. Block [fa r3,r1,r2 ; fa r4,r5,r6]: fast path (trap=0) AND cold exact path (trap!=0 in lane 3)
   (setf (aref *insns* 0) (make-spu-rr +op-fa+ 2 1 3)
         (aref *insns* 1) (make-spu-rr +op-fa+ 6 5 4))

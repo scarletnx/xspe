@@ -378,6 +378,8 @@
   (setq *vu-rec-slow* (wrap 64 (+ *vu-rec-slow* 1)))
   nil)
 
+(define-rec-entry-group vu-rec-extra-entries vu-rec-lo-i vu-rec-count-slow)
+
 ;;; ---- translation ---------------------------------------------------------------------------
 ;;; A block has two ways through its pairs. The fast way holds the pairs' timing as it is when nothing the
 ;;; block did not write itself makes a pair wait: each pair's issue cycle is then the block's first cycle
@@ -951,6 +953,11 @@
   ;; the plans' context (VU-REC-EMIT-INSN): VU1's, an empty pool; the registers held across the block are the
   ;; first pass's (VU-REC-COUNT)
   (vu-rec-begin)
+  (vu-rec-up-entries)
+  (vu-rec-lo-entries)
+  (vu-rec-u-entries)
+  (vu-rec-l-entries)
+  (vu-rec-extra-entries)
   ;; MAC is the slot whose dead bits the plans' contracts ask for (VU-REC-FLAGS-DEAD)
   (setq *rec-track-off* (vu-off mac) *rec-track-mask* #xFFFFFFFF *rec-dead-fields* 0)
   (setq *rec-counting* 0 *rec-alias-scratch* 0 *rec-reserved* 0 *rec-npool* 0 *rec-nfix* 0
@@ -1220,6 +1227,7 @@
               (when (= *vu-rec-lockstep* 1)
                 (vu-rec-mirror-copy *vu-rec-ref* cpu)
                 (vu-rec-data-save cpu *vu-rec-dpre*))
+              (rec-entries-bind isa.vu:vu cpu)
               (let ((k (host-code-run-vu (aref *lcode-entry* slot) cpu)))
                 (declare (type u32 k))
                 (lcode-count-run slot k)

@@ -1215,8 +1215,10 @@
                                              ;; the other thread flushed this one's translations since the block was
                                              ;; looked up, or wants it to stop: what was found is not entered
                                              (progn (,(h "HW-RUN-MOVE") k) 0)
-                                             (let* ((msr0 (ppu-msr cpu))
-                                                    (ran (host-code-run-chain-wide (aref *rec-entry* slot) cpu budget)))
+                                             (progn
+                                               (rec-entries-bind ppu cpu)
+                                               (let* ((msr0 (ppu-msr cpu))
+                                                      (ran (host-code-run-chain-wide (aref *rec-entry* slot) cpu budget)))
                                                (declare (type u64 msr0) (type u32 ran))
                                                (,(h "HW-RUN-MOVE") k)
                                                (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
@@ -1239,7 +1241,7 @@
                                                             (= (logand (logxor msr0 (ppu-msr cpu)) #x9000000000004020)
                                                                0))
                                                    (rec-sys-link-pend k lcell (logxor npc ctx))))
-                                               ran)))
+                                               ran))))
                                       `(progn
                                          (setq ,(h "*HW-MMIO-WRITTEN*") 0
                                                *rec-hw-base-i* ,(h "*SLICE-I*")
@@ -1247,13 +1249,15 @@
                                          (,(h "HW-RUN-MOVE") k)
                                          (if (and (/= ,(h "*SMP-ON*") 0) (/= (ppu-mmu-gen cpu) mg))
                                              (progn (,(h "HW-RUN-MOVE") k) 0)
-                                             (let ((ran (host-code-run-wide (aref *rec-entry* slot) cpu)))
-                                               (declare (type u32 ran))
-                                               (,(h "HW-RUN-MOVE") k)
-                                               (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
-                                                 (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
-                                               (rec-count-run slot ran)
-                                               ran))))
+                                             (progn
+                                               (rec-entries-bind ppu cpu)
+                                               (let ((ran (host-code-run-wide (aref *rec-entry* slot) cpu)))
+                                                 (declare (type u32 ran))
+                                                 (,(h "HW-RUN-MOVE") k)
+                                                 (when (= (ldb (byte 1 63) (ppu-msr cpu)) 0)
+                                                   (setf (ppu-pc cpu) (wrap 32 (ppu-pc cpu))))
+                                                 (rec-count-run slot ran)
+                                                 ran)))))
                                  (progn (rec-sys-link-forget k) 0)))))))))
 
            (defun ,(h "HW-CPU-BLOCK-SAY") ()

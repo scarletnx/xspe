@@ -752,6 +752,11 @@
                    (defparameter ,pred-state 0)
                    (defparameter ,pred-now 0)
                    (defparameter ,pred-slot 0)))
+             (define-rec-entry-group ,(rec-guest-name prefix "CALL-ENTRIES")
+               ,@(mapcar #'core:call-name
+                         (sort (remove-if-not (lambda (k) (eq (core:call-state-type k) state))
+                                              (copy-list (core:all-calls)))
+                               #'string< :key #'core:call-c-name)))
              (defun ,(rec-guest-name prefix "BEGIN") ()
                "the emitter's guest context: this guest's"
                (rec-begin-identity ,wide-space-p)
@@ -764,6 +769,7 @@
                      *rec-gpr-base* ,(if (getf c :gpr-slot) `(slot-offset ,state ,(getf c :gpr-slot)) 0)
                      *rec-fpr-base* ,(if (getf c :fpr-slot) `(slot-offset ,state ,(getf c :fpr-slot)) 0)
                      *rec-spill-base* ,(if (> (rec-spill-slots state) 0) `(slot-offset ,state ,(rec-spill-slot state)) 0)
+                     *rec-entries-off* ,(if (> (rec-spill-slots state) 0) `(+ ,(rec-scratch-off-form state) 8) -1)
                      *rec-pc-at* (slot-offset ,state ,(getf c :pc-slot))
                      *rec-npc-at* (slot-offset ,state ,(getf c :npc-slot))
                      *rec-pc-bytes* ,(getf c :pc-bytes)
@@ -783,6 +789,7 @@
                    `((when (= *rec-mem-flat* 1)
                        (setf (aref *rec-alias-regs* ,(length aliases)) (rec-reg :membase))
                        (setq *rec-nalias* ,(+ (length aliases) 1)))))
+               (,(rec-guest-name prefix "CALL-ENTRIES"))
                nil)
              ,@defs
              (defun ,(rec-guest-name prefix "NATIVE-CASE") (insn emit)
@@ -1210,6 +1217,7 @@
                "translate the block at PC for the explorer"
                "compile the block at PC into thread-local *rec-code* without holding rec-lock")
           ,decl
+          (,(rec-guest-name prefix "STEP-ENTRIES"))
           (,begin)
           ;; an ahead-of-time block (aot.lisp) returns at each exit: no link cells in an object
           (setq *rec-chain* ,(if chain '(if (= *rec-aot* 1) 0 1) 0) *rec-cell-per-inst* ,(if (and chain local) 1 0)
@@ -2327,6 +2335,16 @@
                                   (declare (type ,state cpu) (type ,wt insn))
                                   (setf (aref ,counts ,idx) (wrap 64 (+ (aref ,counts ,idx) 1)))
                                   (,step ,(insn-fn i))))))
+         (define-rec-entry-group ,(rec-guest-name prefix "STEP-ENTRIES")
+           ,@(loop for i in insns collect (step-name i))
+           ,step-default
+           ,@(when call-hook (list call-hook))
+           ,@(when mode-check (list mode-check))
+           ,@(when heat (list (first heat)))
+           ,@(mapcar #'core:call-name
+                     (sort (remove-if-not (lambda (k) (eq (core:call-state-type k) state))
+                                          (copy-list (core:all-calls)))
+                           #'string< :key #'core:call-c-name)))
          (defun ,step-address (insn)
            "the interpreter entry for INSN: (cpu insn) -> true to leave the block"
            (declare (type ,wt insn))
@@ -3110,21 +3128,23 @@
          (let* ((pc ,pc) (key ,key-expr) (slot (rec-lookup key)) (len (aref *rec-len* slot)))
            (rec-link-pending key slot)
            (if (and (<= len max) (or (= stop ,none) (not (rec-block-passes-p slot pc (+ pc (* ,ib len)) stop))))
-               (let ((n (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop max len))))
-                 (declare (type u32 n))
-                 ,@(when fm-on
-                     `((when (= n +code-full+)
-                         (setq n (rec-fm-recover-cpu cpu))
-                         (host-rec-count-add +rec-count-entered+ 1)
-                         (host-rec-count-add +rec-count-ran+ n)
-                         (return-from rec-run-one n))))
-                 (host-rec-count-add +rec-count-entered+ 1)
-                 (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
-                 (host-rec-count-add +rec-count-ran+ n)
-                 (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
-                 (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
-                 (host-rec-pending-set (host-code-last-cell) ,post-key-expr *rec-gen*)
-                 n)
+               (progn
+                 (rec-entries-bind ,state cpu)
+                 (let ((n (,run-chain (aref *rec-entry* slot) cpu (rec-chain-room stop max len))))
+                   (declare (type u32 n))
+                   ,@(when fm-on
+                       `((when (= n +code-full+)
+                           (setq n (rec-fm-recover-cpu cpu))
+                           (host-rec-count-add +rec-count-entered+ 1)
+                           (host-rec-count-add +rec-count-ran+ n)
+                           (return-from rec-run-one n))))
+                   (host-rec-count-add +rec-count-entered+ 1)
+                   (when (> n len) (host-rec-count-add +rec-count-linked+ 1))
+                   (host-rec-count-add +rec-count-ran+ n)
+                   (host-rec-count-add +rec-count-ran-native+ (host-code-chain-native))
+                   (host-rec-count-add +rec-count-probed+ (host-code-chain-probed))
+                   (host-rec-pending-set (host-code-last-cell) ,post-key-expr *rec-gen*)
+                   n))
                ;; the block at each next address reaches at least as far as this one, so it would not
                ;; fit either: stepping here rather than through the run loop translates none of them
                (let ((n 0))
@@ -3141,6 +3161,7 @@
           (*rec-hook*), at STOP, on an exception, or when stale code awaits a drop (*rec-stale*) -> how many ran"
          (declare (type ,state cpu) (type u64 stop) (type u32 max))
          ,@(when fm-on '((when (= *rec-fastmem-armed* 0) (setq *rec-fastmem-armed* 1) (host-code-fastmem-set 1))))
+         (rec-entries-bind ,state cpu)
          (let ((total 0))
            (declare (type u32 total))
            (loop
@@ -3359,6 +3380,9 @@
            `((define-entry ,bad ,(format nil "~A_x" cname) ,lambda-list
                (declare ,@declare)
                (,body ,illegal))))
+       (define-rec-entry-group ,(intern (format nil "~A-ENTRIES" (symbol-name prefix)) (symbol-package prefix))
+         ,@(loop for i in insns collect (funcall name i))
+         ,@(when bad (list bad)))
        ,@(when address
            `((defun ,address (i)
                ,(format nil "the entry of ~(~A~)'s instruction of index I (~A: 0)" isa
@@ -4083,11 +4107,15 @@
                (declare (type u32 insn))
                ,(by-set `(,set-of insn) (lambda (s) `(,(of s "STEP-ADDRESS") insn))))
 
+             (define-rec-entry-group rec-multi-step-entries
+               rec-step
+               ,@(loop for s in sets append (loop for i in (isa-insn-list (first s)) collect (entry s i))))
              ;; block.lisp's hooks
              (defun rec-block-begin (key)
                "a block's mode and carried state from its KEY; the flags followed through it"
                (declare (type u64 key))
                (,(of lead "BEGIN"))
+               (rec-multi-step-entries)
                (setq *rec-pc-mask* #xFFFFFFFFFFFFFFFF
                      *rec-insn-bytes* 0                    ; no one length
                      *rec-fp-chain-word* +rec-fp-reset+    ; a block of another set may come next
@@ -4303,6 +4331,7 @@
                                    (if (and (= m *rec-pend-mode*) (= c 0))
                                        (rec-link-after key slot len key)
                                        (rec-link-forget))
+                                   (rec-entries-bind ,state cpu)
                                    (let ((ran (,(rec-guest-run-chain-fn state) (aref *rec-entry* slot) cpu
                                                                               (wrap 32 (min #xFFFFFFFF max)))))
                                      (declare (type u32 ran))
@@ -4330,8 +4359,10 @@
                                        (rec-link-forget)
                                        (if (and (> len 0) (<= len rem)
                                                 (not (rec-block-passes-p slot (the u64 pc) (+ (the u64 pc) (* ,max-unit len)) stop)))
-                                           (setq total (+ total (rec-count-run slot (,(rec-guest-run-chain-fn state)
-                                                                                     (aref *rec-entry* slot) cpu len))))
+                                           (progn
+                                             (rec-entries-bind ,state cpu)
+                                             (setq total (+ total (rec-count-run slot (,(rec-guest-run-chain-fn state)
+                                                                                       (aref *rec-entry* slot) cpu len)))))
                                            (progn (,step cpu) (setq total (+ total 1))))))))))))))
              (defun rec-run-one (cpu max)
                "run the block at the pc when it fits in MAX (> 0) instructions, else one instruction -> the instructions
@@ -4345,9 +4376,11 @@
                            ,(if chain
                                 `(progn
                                    (rec-link-forget)
+                                   (rec-entries-bind ,state cpu)
                                    (rec-count-run slot (,(rec-guest-run-chain-fn state) (aref *rec-entry* slot) cpu len)))
                                 `(progn
                                    (setq *rec-entered* (+ *rec-entered* 1))
+                                   (rec-entries-bind ,state cpu)
                                    (rec-count-run slot (,(rec-guest-run-fn state) (aref *rec-entry* slot) cpu))))
                            (progn (,step cpu) 1))))))))))))
 
@@ -4730,6 +4763,7 @@
                      ,@(when links '((rec-link-after pc slot len)))
                      (when (and (/= len 0) (/= (aref *rec-mask* slot) 0) (<= len left))
                        (setq *rec-charged* 0 *rec-each* ,each *rec-until* ,next-event)
+                       (rec-entries-bind ,state cpu)
                        (let ((n ,(if links
                                      '(host-code-run-chain (aref *rec-entry* slot) cpu left)
                                      '(host-code-run (aref *rec-entry* slot) cpu))))
@@ -5104,10 +5138,12 @@
                      (setq ,now (wrap 64 (+ ,now (,(first units) cpu insn
                                                         (wrap 64 (- ,now (+ (if (rec-word-loads-p ,isa insn) ,load 0) 1))))))))
                    nil)
+                 (define-rec-entry-group rec-unit-entries rec-unit-step)
                  (defun rec-emit-units (insn)
                    "after INSN's native code: the call that charges its units (REC-UNIT-STEP)"
                    (declare (type u32 insn))
                    (when (,(second units) insn)
+                     (rec-unit-entries)
                      (rec-emit-unit-call (entry-address rec-unit-step) insn))
                    nil)))
 
@@ -5167,6 +5203,7 @@
                   (setf (aref *rec-zero-wait* 0) 0 (aref *rec-zero-wait* 1) 0)
                   (setq *rec-acc* 0 *rec-entered* (+ *rec-entered* 1) *rec-until* ,next-event)
                   (rec-acc-block slot 0)
+                  (rec-entries-bind ,state cpu)
                   ;; the run's cycles: those before the next event less one (every instruction of a linked block starts
                   ;; before it), at least this block's worst, which its normal end takes from them (it runs on the
                   ;; worst of all but its last instruction)
@@ -5340,6 +5377,7 @@
                  (cond ((= len 0))
                        ((> len max) (setq ,(n "FIT-STEPS") (+ ,(n "FIT-STEPS") 1)))
                        (t
+                        (rec-entries-bind ,state cpu)
                         (setq ,(n "CLOCK") ,clock ,@(mapcan #'list moved (copy-list moves))
                               ,(n "ENTERED") (+ ,(n "ENTERED") 1)
                               ran (host-code-run-chain (aref *rec-entry* slot) cpu max)
@@ -5726,6 +5764,7 @@
                                    *rec-blk-extra* blk-ext
                                    *rec-charged* 0
                                    *rec-entered* (+ *rec-entered* 1))
+                             (rec-entries-bind ,state cpu)
                              (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
                                (declare (type u32 ran))
                                (rec-account cpu (min ran k))
@@ -5742,6 +5781,7 @@
                      0
                      (progn
                        (setq *rec-blk-native* k *rec-charged* 0 *rec-entered* (+ *rec-entered* 1))
+                       (rec-entries-bind ,state cpu)
                        (let ((ran (host-code-run-upto (aref *rec-entry* slot) cpu fit)))
                          (declare (type u32 ran))
                          (rec-account cpu (min ran k))

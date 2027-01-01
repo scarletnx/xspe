@@ -718,6 +718,7 @@
            (if (<= len (- limit ran))
                (progn
                  (when (= *spu-rec-lockstep* 1) (spu-mirror-copy *spu-rec-ref* cpu))
+                 (rec-entries-bind isa.spu:spu cpu)
                  ,@(if (host-layer (rec-host-key) :lcode-chain)
                        '((spu-rec-link-pending inst ls pc slot)
                          (host-code-chain-ctx inst *lcode-stamp*)

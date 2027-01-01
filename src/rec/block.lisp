@@ -3561,6 +3561,7 @@
                                ((> len (- max total)) (setq *rec-fit-steps* (+ *rec-fit-steps* 1)))
                                (t (setq *rec-entered* (+ *rec-entered* 1))
                                   ,@(when retired `((setq *rec-blk-retired* ,(rec-guest-place retired "retired" state))))
+                                  (rec-entries-bind ,state cpu)
                                   (let ((n (host-code-run-chain (aref *rec-entry* slot) cpu (- max total))))
                                     (declare (type u32 n))
                                     (setq ran (rec-count-chain len n ,pc)))

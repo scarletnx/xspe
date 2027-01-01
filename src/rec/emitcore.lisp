@@ -533,15 +533,25 @@
        ,(if wrap `(,wrap ,body) body))))
 
 (defmacro define-rec-link-probe (&key ctx key ip0 (load-imm 'rec-mov-imm) or-key
-                                      load-pc lcode-p after-stub-addr call-stub bnz-hit)
+                                      load-pc lcode-p after-stub-addr call-stub table-call base-mem bnz-hit)
   "define REC-EMIT-LINK-PROBE: load keyed/unkeyed probe stub address (supporting lcode fast-table
    stub when LCODE-P is true), call it, and branch to HIT when the returned entry is nonzero"
-  (let ((key-cond (if lcode-p
-                      '(and (= *rec-cell-per-inst* 0) (/= *rec-blk-key-hi* 0))
-                      '(/= *rec-blk-key-hi* 0)))
-        (stub-addr (if lcode-p
-                       '(if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*)
-                       '*rec-probe-stub*)))
+  (let* ((key-cond (if lcode-p
+                       '(and (= *rec-cell-per-inst* 0) (/= *rec-blk-key-hi* 0))
+                       '(/= *rec-blk-key-hi* 0)))
+         (stub-addr (if lcode-p
+                        '(if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*)
+                        '*rec-probe-stub*))
+         (unkeyed-slot (if lcode-p
+                           '(if (= *rec-cell-per-inst* 1) +rec-ent-lcode-probe+ +rec-ent-probe+)
+                           '+rec-ent-probe+))
+         (table-call (or table-call
+                         (and base-mem
+                              `(progn (,ctx 8 1 ,ip0 *rec-entries-off*)
+                                      (,base-mem 8 1 ,ip0 ,ip0 (* 8 slot))
+                                      ,call-stub))))
+         (after-stub-addr (or after-stub-addr
+                              (and base-mem '(setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))))))
     `(defun rec-emit-link-probe (hit)
        "call host table probe stub; branch to HIT if returned entry is nonzero"
        (declare (type u32 hit))
@@ -555,13 +565,90 @@
                ,(or load-pc `(,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off)))
                (,load-imm ,ip0 *rec-blk-key-hi*)
                ,or-key
-               (,load-imm ,ip0 (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
-             (,load-imm ,ip0 ,stub-addr))
-         ,@(when after-stub-addr (list after-stub-addr))
-         ,call-stub
+               ,(if table-call
+                    `(let ((slot +rec-ent-probe-keyed+))
+                       (declare (type u32 slot))
+                       (if (and (>= *rec-entries-off* 0) (/= (host-rec-entry-tab-load *rec-entry-tab* slot) 0))
+                           ,table-call
+                           (progn
+                             (,load-imm ,ip0 (+ *rec-probe-stub* *rec-probe-stub-keyed-off*))
+                             ,@(when after-stub-addr (list after-stub-addr))
+                             ,call-stub)))
+                    `(progn
+                       (,load-imm ,ip0 (+ *rec-probe-stub* *rec-probe-stub-keyed-off*))
+                       ,@(when after-stub-addr (list after-stub-addr))
+                       ,call-stub)))
+             ,(if table-call
+                  `(let ((slot ,unkeyed-slot))
+                     (declare (type u32 slot))
+                     (if (and (>= *rec-entries-off* 0) (/= (host-rec-entry-tab-load *rec-entry-tab* slot) 0))
+                         ,table-call
+                         (progn
+                           (,load-imm ,ip0 ,stub-addr)
+                           ,@(when after-stub-addr (list after-stub-addr))
+                           ,call-stub)))
+                  `(progn
+                     (,load-imm ,ip0 ,stub-addr)
+                     ,@(when after-stub-addr (list after-stub-addr))
+                     ,call-stub)))
          ,bnz-hit
          (when (/= past 0) (rec-patch-rel32 past)))
        nil)))
+
+(defmacro define-rec-entry-call (&key a0 target base-mem aot pre pre-jit call-reg call-mem
+                                      fallback-imm i386-body)
+  "define REC-EMIT-ENTRY-CALL: AOT branch, else indirect via [A0 + *rec-entries-off*] -> table[idx]
+   (preserving all argument registers arg0..arg7) or counted raw-immediate fallback"
+  (let ((jit-body
+          `(let ((idx (if (>= *rec-entries-off* 0) (rec-entry-index addr) +rec-no-entry+)))
+             (declare (type u32 idx))
+             ,@(when pre-jit (list pre-jit))
+             ,(if call-mem
+                  `(if (/= idx +rec-no-entry+)
+                       ,call-mem
+                       ,(or fallback-imm
+                            `(progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+                                    (rec-mov-imm ,target addr)
+                                    ,call-reg)))
+                  `(progn
+                     (if (/= idx +rec-no-entry+)
+                         (progn (,base-mem 8 1 ,target ,a0 *rec-entries-off*)
+                                (,base-mem 8 1 ,target ,target (* 8 idx)))
+                         (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+                                (rec-mov-imm ,target addr)))
+                     ,call-reg)))))
+    `(defun rec-emit-entry-call (addr kind)
+       "call runtime entry ADDR via state-indexed entry table (or AOT relocation / counted imm fallback)"
+       (declare (type u64 addr) (type u8 kind) (ignorable kind))
+       ,@(when pre (list pre))
+       (if (= *rec-aot* 1)
+           ,aot
+           ,(if i386-body
+                `(rec-host-case :x86-64 (,jit-body) :i386 (,i386-body))
+                jit-body))
+       nil)))
+
+(defmacro rec-emit-entry-slot-or-imm (base-mem reg base slot addr &optional max-off)
+  "load REG = [[BASE + *rec-entries-off*] + 8*SLOT] when live (and < MAX-OFF if given), else counted imm"
+  `(if (and (>= *rec-entries-off* 0) ,@(when max-off `((< *rec-entries-off* ,max-off)))
+            (/= (host-rec-entry-tab-load *rec-entry-tab* ,slot) 0))
+       (progn (,base-mem 8 1 ,reg ,base *rec-entries-off*)
+              (,base-mem 8 1 ,reg ,reg (* 8 ,slot)))
+       (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+              (rec-mov-imm ,reg ,addr))))
+
+(defmacro rec-emit-entry-pair-or-imm (base-mem ctx-fn stub-reg fn-reg stub-slot stub-addr fn-addr)
+  "load FN-REG = table[idx(FN-ADDR)] and STUB-REG = table[STUB-SLOT] when both live, else two counted imms"
+  `(let ((idx (if (>= *rec-entries-off* 0) (rec-entry-index ,fn-addr) +rec-no-entry+))
+         (ss ,stub-slot))
+     (declare (type u32 idx ss))
+     (if (and (/= idx +rec-no-entry+) (/= (host-rec-entry-tab-load *rec-entry-tab* ss) 0))
+         (progn (,ctx-fn 8 1 ,stub-reg *rec-entries-off*)
+                (,base-mem 8 1 ,fn-reg ,stub-reg (* 8 idx))
+                (,base-mem 8 1 ,stub-reg ,stub-reg (* 8 ss)))
+         (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 2))
+                (rec-mov-imm ,fn-reg ,fn-addr)
+                (rec-mov-imm ,stub-reg ,stub-addr)))))
 
 (defmacro define-rec-no-fp-mode (&key mode-load)
   "define host FP-mode hooks for hosts with fixed reset FP state (no per-block FP mode switching)"

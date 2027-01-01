@@ -474,9 +474,9 @@
 (declaim (type u64 *rec-ppc-prolog-stub* *rec-ppc-fb-pos-stub* *rec-ppc-fb-stub* *rec-ppc-epilogue-stub*)
          (type u32 *rec-ppc-chain-off* *rec-ppc-stub-fb-pos-off* *rec-ppc-stub-fb-off*
                    *rec-ppc-stub-epi-off* *rec-ppc-fb-rewind*)
-         (type u8 *rec-ppc-stubs-tried*))
+         (type u8 *rec-ppc-stubs-tried* *rec-ppc-prolog-via-tab*))
 (define-tls *rec-ppc-prolog-stub* *rec-ppc-fb-pos-stub* *rec-ppc-fb-stub* *rec-ppc-epilogue-stub*
-            *rec-ppc-chain-off* *rec-ppc-fb-rewind* *rec-ppc-stubs-tried*)
+            *rec-ppc-chain-off* *rec-ppc-fb-rewind* *rec-ppc-stubs-tried* *rec-ppc-prolog-via-tab*)
 (defparameter *rec-ppc-prolog-stub* 0 "shared PPC64 chained prologue stub address (single-threaded), 0 inline")
 (defparameter *rec-ppc-fb-pos-stub* 0 "shared PPC64 fallback+pos stub address (single-threaded), 0 inline")
 (defparameter *rec-ppc-fb-stub* 0 "shared PPC64 fallback-call + early-exit stub address (single-threaded), 0 inline")
@@ -487,6 +487,7 @@
 (defparameter *rec-ppc-stub-epi-off* 0 "byte offset of epilogue stub inside combined PPC64 runtime stub")
 (defparameter *rec-ppc-fb-rewind* 0 "nonzero *rec-pos* to rewind past inline fallback exit when fb-stub handled it")
 (defparameter *rec-ppc-stubs-tried* 0 "1 once single-threaded runtime stubs were initialized or attempted")
+(defparameter *rec-ppc-prolog-via-tab* 0 "1 when *rec-ppc-chain-off* was measured with table-indexed prolog stub")
 
 (defun rec-ppc-emit-chain-epilogue ()
   "add chain->total to r3 (+ppc-ret0+) and zero-extend to 32 bits"
@@ -501,7 +502,7 @@
   (declare (type u64 stub-addr))
   (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
   (rec-ppc (ppcw std :rs +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-lr-caller-off+ -2)))
-  (rec-mov-imm +ppc-ip0+ stub-addr)
+  (rec-emit-entry-slot-or-imm rec-ppc-base-mem +ppc-ip0+ +ppc-a0+ +rec-ent-ppc-prolog+ stub-addr 32768)
   (rec-ppc-ctr-branch +ppc-ip0+ 1)
   nil)
 
@@ -573,9 +574,16 @@
       (setq *rec-ppc-prolog-stub* base
             *rec-ppc-fb-pos-stub* (+ base *rec-ppc-stub-fb-pos-off*)
             *rec-ppc-fb-stub* (+ base *rec-ppc-stub-fb-off*)
-            *rec-ppc-epilogue-stub* (+ base *rec-ppc-stub-epi-off*))
-      (rec-ppc-emit-prolog-call base)
-      (setq *rec-ppc-chain-off* *rec-pos* *rec-pos* 0))
+            *rec-ppc-epilogue-stub* (+ base *rec-ppc-stub-epi-off*)
+            *rec-ppc-prolog-via-tab* (if (and (>= *rec-entries-off* 0) (< *rec-entries-off* 32768)) 1 0))
+      (rec-entry-put +rec-ent-ppc-prolog+ base)
+      (rec-entry-put +rec-ent-ppc-fb-pos+ *rec-ppc-fb-pos-stub*)
+      (rec-entry-put +rec-ent-ppc-fb+ *rec-ppc-fb-stub*)
+      (rec-entry-put +rec-ent-ppc-epi+ *rec-ppc-epilogue-stub*)
+      (let ((ha *rec-blk-host-addr*))
+        (declare (type u32 ha))
+        (rec-ppc-emit-prolog-call base)
+        (setq *rec-ppc-chain-off* *rec-pos* *rec-pos* 0 *rec-blk-host-addr* ha)))
     (setq *rec-ppc-stubs-tried* 1))
   nil)
 
@@ -588,13 +596,17 @@
                   (setq *rec-ppc-fb-rewind* 0))
   :alt-epilogue (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-epilogue-stub* 0))
                     (progn
-                      (rec-mov-imm +ppc-ip0+ *rec-ppc-epilogue-stub*)
+                      (rec-emit-entry-slot-or-imm rec-ppc-base-mem +ppc-ip0+ (rec-reg :context) +rec-ent-ppc-epi+ *rec-ppc-epilogue-stub*)
                       (rec-ppc-ctr-branch +ppc-ip0+ 0))
                     (progn
                       (when (= *rec-chain* 1) (rec-ppc-emit-chain-epilogue))
                       (rec-emit-pops)
                       (rec-ppc-ret)))
-  :alt-prologue (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-prolog-stub* 0))
+  :alt-prologue (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-prolog-stub* 0)
+                         (= *rec-ppc-prolog-via-tab*
+                            (if (and (>= *rec-entries-off* 0) (< *rec-entries-off* 32768)
+                                     (/= (host-rec-entry-tab-load *rec-entry-tab* +rec-ent-ppc-prolog+) 0))
+                                1 0)))
                     (rec-ppc-emit-prolog-call *rec-ppc-prolog-stub*)
                     (progn
                       (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
@@ -744,7 +756,7 @@
 (define-rec-link-helpers :write-from-at :ibtc)
 
 (define-rec-link-probe
-  :ctx rec-ppc-ctx :key +ppc-t4+ :ip0 +ppc-ip0+
+  :ctx rec-ppc-ctx :base-mem rec-ppc-base-mem :key +ppc-t4+ :ip0 +ppc-ip0+
   :or-key (rec-ppc (ppcw or :rs +ppc-t4+ :ra +ppc-t4+ :rb +ppc-ip0+))
   :call-stub (rec-ppc-ctr-branch +ppc-ip0+ 1)
   :bnz-hit (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
@@ -1167,22 +1179,12 @@
 
 ;;; ---- state fields and calls ----------------------------------------------------------------------------
 
-(defun rec-emit-entry-call (addr kind)
-  "call C runtime entry ADDR: BL + NOP TOC slot in AOT mode, else an indirect call as the ABI has it: r2 saved in
-   the frame's TOC slot, CTR from the pointer (REC-PPC-CALL-TARGET), BCTRL, r2 restored"
-  (declare (type u64 addr) (type u8 kind))
-  (setq *rec-br-kept* 0)
-  (if (= *rec-aot* 1)
-      (progn (rec-ppc-b 0 1)
-             (rec-aot-note addr kind)
-             (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0)))
-      (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-             (rec-ppc (ppcw std :rs +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
-             (rec-mov-imm +ppc-ip1+ addr)
-             (rec-ppc-call-target)
-             (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
-             (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))))
-  nil)
+(define-rec-entry-call :a0 +ppc-a0+ :target +ppc-ip1+ :base-mem rec-ppc-base-mem
+  :pre (setq *rec-br-kept* 0)
+  :aot (progn (rec-ppc-b 0 1) (rec-aot-note addr kind) (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0)))
+  :pre-jit (rec-ppc (ppcw std :rs +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
+  :call-reg (progn (rec-ppc-call-target) (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
+                   (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))))
 
 (define-rec-guest-guards
   :ctx rec-ppc-ctx :ip0 +ppc-ip0+ :acc +ppc-t5+ :tmp +ppc-t6+ :a0 +ppc-a0+ :a1 +ppc-a1+
@@ -1270,8 +1272,9 @@
       (progn
         (setq *rec-br-kept* 0)
         (rec-mov-imm +ppc-t2+ (logior (ash *rec-native-before* 8) (+ i 1)))
-        (rec-mov-imm +ppc-ip1+ step)
-        (rec-mov-imm +ppc-ip0+ (if (= *rec-step-pos* 1) *rec-ppc-fb-pos-stub* *rec-ppc-fb-stub*))
+        (rec-emit-entry-pair-or-imm rec-ppc-base-mem rec-ppc-ctx +ppc-ip0+ +ppc-ip1+
+          (if (= *rec-step-pos* 1) +rec-ent-ppc-fb-pos+ +rec-ent-ppc-fb+)
+          (if (= *rec-step-pos* 1) *rec-ppc-fb-pos-stub* *rec-ppc-fb-stub*) step)
         (rec-ppc-ctr-branch +ppc-ip0+ 1)
         (setq *rec-ppc-fb-rewind* *rec-pos*))
       (progn

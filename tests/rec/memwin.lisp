@@ -147,6 +147,7 @@
   (let ((r (ppu-gpr *mw-cpu*)) (fb0 *mw-fallbacks*))
     (declare (type u32 fb0))
     (setf (aref r 3) ea (aref r 4) #xDEADBEEF (aref r 5) val (aref r 6) 0)
+    (rec-entries-bind ppu *mw-cpu*)
     (host-code-run entry *mw-cpu*)
     (if (> *mw-fallbacks* fb0) 1 0)))
 

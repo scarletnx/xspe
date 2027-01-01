@@ -102,6 +102,7 @@
           (setf (aref *rec-plan-fails* *rec-plan-nfails*) ov)
           (setq *rec-plan-nfails* (+ *rec-plan-nfails* 1))))
       ;; what it wrote: the code lines (REC-PLAN-WROTE), the block left past the slot when it held code
+      (n64-rec-extra-entries)
       (rec-emit-fallback ra *rec-insn-index* (logior (ash dst 14) n) (entry-address rec-plan-wrote))
       (rec-store-state-imm (rec-nnpc-off) 32 0)
       (let ((done (rec-emit-skip)))
@@ -222,6 +223,8 @@
     (loop for a of-type u32 from (logand p #xFFFFFF00) below (+ p n) by 256
           do (sys.n64::code-line-check a))
     (or (/= sys.n64::*code-ndirty* 0) (/= sys.n64::*code-overflow* 0))))
+
+(define-rec-entry-group n64-rec-extra-entries rec-plan-wrote)
 
 ;; a block of VR4300 code: uint32_t (*)(mips *cpu, uint8_t *mem) -> the
 ;; instructions run. A Lisp runs no machine code: the reference interprets
@@ -392,6 +395,7 @@
              (slot (n64-rec-lookup pc key)) (len (aref *rec-len* slot)))
         (rec-link-after pc slot len key)
         (when (and (> len 0) (<= len (- budget total)))
+          (rec-entries-bind isa.mips::mips cpu)
           (let ((n (progn (setq *rec-entered* (+ *rec-entered* 1))
                           (host-code-run-chain (aref *rec-entry* slot) cpu (- budget total)))))
             (declare (type u32 n))
@@ -647,6 +651,7 @@
                    (when (/= slot +lcode-none+)
                      (let ((len (aref *lcode-len* slot)))
                        (when (<= len (- max ran))
+                         (rec-entries-bind isa.mips::mips cpu)
                          (let ((n (host-code-run-rsp (aref *lcode-entry* slot) cpu)) (mask (aref *lcode-mask* slot)))
                            (declare (type u32 n) (type u64 mask))
                            (setq ran (+ ran n) entered (+ entered 1)

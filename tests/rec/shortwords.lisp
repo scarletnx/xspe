@@ -136,6 +136,7 @@
   (rec-emit-end-exit #x104 1 nil)
   (rec-flush-tcold)
   (rec-emit-end-tail)
+  (rec-entries-bind spu *cpu*)
   (host-code-run (+ (host-code-commit *rec-code* *rec-pos*) entry) *cpu*)
   nil)
 

@@ -1488,6 +1488,7 @@
   (unless (rec-native insn t)
     (dn-check nil "compile-one pass2 not native"))
   (rec-emit-end #x104 1 nil)
+  (rec-entries-bind a64 *cpu-jit*)
   (+ (host-code-commit *rec-code* *rec-pos*) *blk-entry*))
 
 (defun diff-vec (entry insn fpcr v1 v2 want-calls label)

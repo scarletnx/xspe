@@ -113,8 +113,13 @@
   (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
   (isa.mips:mips-bus-read64 addr))
 
+(define-rec-entry-group ps2-ee-io-entries
+  ee-io-read8 ee-io-read16 ee-io-read32 ee-io-read64
+  ee-io-write8 ee-io-write16 ee-io-write32 ee-io-write64)
+
 (defun ee-io-read-entry (n)
   (declare (type u32 n))
+  (ps2-ee-io-entries)
   (case n
     (8 (entry-address ee-io-read8))
     (16 (entry-address ee-io-read16))
@@ -148,6 +153,7 @@
 
 (defun ee-io-write-entry (n)
   (declare (type u32 n))
+  (ps2-ee-io-entries)
   (case n
     (8 (entry-address ee-io-write8))
     (16 (entry-address ee-io-write16))

@@ -1011,6 +1011,7 @@
                            (setf (aref *rec-a57-pend-cell* k) +code-full+
                                  (a64-link-ctx cpu) ctx
                                  (a64-fp-trapped cpu) fp-trap)
+                           (rec-entries-bind a64 cpu)
                            (let* ((el0 (a64-el cpu))
                                   (mg0 (a64-mmu-gen cpu))
                                   (ran (host-code-run-chain-wide entry cpu budget)))
@@ -1039,12 +1040,14 @@
                                        (aref *rec-a57-pend-key* k) (logxor npc ctx)
                                        (aref *rec-a57-pend-gen* k) *rec-gen*)))
                              ran))
-                        '(let ((ran (host-code-run-wide entry cpu)))
-                           (declare (type u32 ran))
-                           (isa.a64::a64-excl-note cpu k)
-                           (host-rec-count-add +rec-count-entered+ 1)
-                           (host-rec-count-add +rec-count-ran+ ran)
-                           ran)))))))
+                        '(progn
+                           (rec-entries-bind a64 cpu)
+                           (let ((ran (host-code-run-wide entry cpu)))
+                             (declare (type u32 ran))
+                             (isa.a64::a64-excl-note cpu k)
+                             (host-rec-count-add +rec-count-entered+ 1)
+                             (host-rec-count-add +rec-count-ran+ ran)
+                             ran))))))))
 
            (defun isa.a64::a64-rec-burst (cpu most)
              "a57: run a recompiled burst of up to MOST instructions on CPU"

@@ -222,10 +222,12 @@
          (define-entry rec-space-wrote "rec_space_wrote" (cpu addr nbytes)
            (declare (type ,state cpu) (type u32 addr nbytes))
            (if (,hook cpu addr nbytes) t nil))
+         (define-rec-entry-group rec-space-entries rec-space-wrote)
          (defun rec-space-flush-cold ()
            "emit the block's deferred space-store write-hook stubs out of line, after its exit"
            ,@(if queue
                  `((when (> *rec-scold-n* 0)
+                     (rec-space-entries)
                      (let ((n *rec-scold-n*) (helper *rec-pos*))
                        (declare (type u32 n helper) (ignorable helper))
                        (setq *rec-scold-n* 0)
@@ -245,6 +247,7 @@
          (defun rec-space-store-check ()
            "the write hook's call for the instruction's store (the file's header)"
            (when (= *rec-store-pending* 1)
+             (rec-space-entries)
              (setq *rec-store-pending* 0)
              (let ((skip 0) (saved-dirty *rec-dirty*) (saved-vdirty *rec-vdirty*) (saved-fp *rec-fp-cur-word*))
                (declare (type u32 skip saved-vdirty saved-fp) (type u64 saved-dirty)

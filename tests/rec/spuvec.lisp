@@ -86,6 +86,7 @@
           (emit-end (+ +org+ (* 4 *block-n*)) *block-n*)
           ;; committed as a block of the recompiler is (REC-BYTES-BLOCK: bytes.lisp hashes it)
           (rec-bytes-block +org+)
+          (rec-entries-bind spu cpu)
           (host-code-run (+ (host-code-commit *rec-code* *rec-pos*) entry) cpu))
         99)))
 

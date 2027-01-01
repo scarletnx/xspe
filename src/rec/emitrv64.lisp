@@ -308,7 +308,7 @@
 (define-rec-link-helpers :write-from-at t)
 
 (define-rec-link-probe
-  :ctx rec-rv64-ctx :key +rv64-t4+ :ip0 +rv64-ip0+
+  :ctx rec-rv64-ctx :base-mem rec-rv64-base-mem :key +rv64-t4+ :ip0 +rv64-ip0+
   :or-key (rec-rv64-or +rv64-t4+ +rv64-t4+ +rv64-ip0+)
   :call-stub (rec-rv64-call-reg +rv64-ip0+)
   :bnz-hit (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ (wrap 64 (- hit *rec-pos*)))))
@@ -382,15 +382,9 @@
   (rec-rv64 (rv64w addiw :rd +rv64-ip0+ :rs1 r :imm12 0))
   (rec-aot-emit-branch-z-skip +rv64-ip0+ 0))
 
-(defun rec-emit-entry-call (addr kind)
-  "call runtime entry ADDR: PC-relative AUIPC + JALR in AOT mode, else imm64 + JALR"
-  (declare (type u64 addr) (type u8 kind))
-  (if (= *rec-aot* 1)
-      (rec-rv64-call-aot addr kind)
-      (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-             (rec-mov-imm +rv64-ip0+ addr)
-             (rec-rv64-call-reg +rv64-ip0+)))
-  nil)
+(define-rec-entry-call :a0 +rv64-a0+ :target +rv64-ip0+ :base-mem rec-rv64-base-mem
+  :aot (rec-rv64-call-aot addr kind)
+  :call-reg (rec-rv64-call-reg +rv64-ip0+))
 
 (defun rec-rv64-step-continues ()
   "branch past early exit if C bool return in a0 (low byte) is 0 -> patch pos"

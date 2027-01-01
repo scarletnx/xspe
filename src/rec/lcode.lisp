@@ -294,7 +294,9 @@
                  (when (= *rec-lcode-probe-stub-global* 0)
                    (setq *rec-lcode-probe-stub-global*
                          (host-code-stub *rec-code* (rec-lcode-probe-stub-write))
-                         *rec-pos* 0))
+                         *rec-pos* 0)
+                   (when (/= *rec-lcode-probe-stub-global* 0)
+                     (rec-entry-put +rec-ent-lcode-probe+ *rec-lcode-probe-stub-global*)))
                  (setq *rec-lcode-probe-stub* *rec-lcode-probe-stub-global*))
                nil)
              (defun rec-lcode-probe-stub-ensure ()

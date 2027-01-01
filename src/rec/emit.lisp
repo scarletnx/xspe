@@ -47,11 +47,12 @@
                 (type u16 *rec-gprs* *rec-gpr-count*)
                 (type u16 *rec-gprs-held*)
                 (type u8 *rec-vgprs* *rec-gpr-bytes* *rec-gpr-stride* *rec-pc-bytes* *rec-nalias*)
-                (type u32 *rec-gpr-base* *rec-fpr-base* *rec-pc-at* *rec-npc-at* *rec-spill-base*))
+                (type u32 *rec-gpr-base* *rec-fpr-base* *rec-pc-at* *rec-npc-at* *rec-spill-base*)
+                (type (signed-byte 32) *rec-entries-off*))
        (define-tls *rec-alias* *rec-uses* *rec-gpr-first* *rec-alias-regs*
                    *rec-nalias* *rec-gprs* *rec-gpr-count* *rec-gprs-held*
                    *rec-vgprs* *rec-gpr-bytes* *rec-gpr-stride*
-                   *rec-gpr-base* *rec-fpr-base* *rec-spill-base*
+                   *rec-gpr-base* *rec-fpr-base* *rec-spill-base* *rec-entries-off*
                    *rec-pc-at* *rec-npc-at* *rec-pc-bytes* *rec-pc-mask*)
        (defparameter *rec-alias* (make-array ,gprs :element-type '(unsigned-byte 8) :initial-element 255)
          "guest GPR -> its host alias in this block, or 255")
@@ -74,6 +75,8 @@
        (defparameter *rec-gpr-base* 0 "where its GPRs start in its state")
        (defparameter *rec-fpr-base* 0 "where its FPRs start, for a guest that has a file of them (FPR)")
        (defparameter *rec-spill-base* 0 "where its spill area starts, for a guest whose state has one (vec.lisp)")
+       (defparameter *rec-entries-off* -1
+         "byte offset in guest state holding *rec-entries-ptr* (+ (rec-scratch-off) 8), or -1 when unavailable")
        (defparameter *rec-pc-at* 0 "its pc in its state")
        (defparameter *rec-npc-at* 0 "its npc")
        (defparameter *rec-pc-bytes* (/ (rec-pc-bits) 8) "the size of its pc and npc")
@@ -390,6 +393,163 @@
 (defparameter *rec-probe-stub-keyed-off* 0 "byte offset into *rec-probe-stub* past the initial PC load, for pre-keyed calls")
 (defparameter *rec-lcode-probe-stub* 0 "thread-local cache of the local-code probe's stub address, 0 before fetched")
 (defparameter *rec-lcode-probe-stub-global* 0 "shared local-code probe stub address, initialized once under rec-lock")
+
+;;; ---- deterministic runtime entry table (read via [arg0 + *rec-entries-off*] -> table[idx]) ------------
+(defconstant +rec-entry-hash-cap+ 8192 "open-addressed hash capacity for addr -> slot lookup (power of 2)")
+(defconstant +rec-no-entry+ #xFFFFFFFF "sentinel returned by REC-ENTRY-INDEX when an address is not registered")
+
+;; Reserved stub/helper slots 0..7 (fixed across all guests and runs):
+(defconstant +rec-ent-probe+       0 "table probe stub (*rec-probe-stub*)")
+(defconstant +rec-ent-probe-keyed+ 1 "keyed table probe stub (*rec-probe-stub* + *rec-probe-stub-keyed-off*)")
+(defconstant +rec-ent-lcode-probe+ 2 "local-code fast-table probe stub (*rec-lcode-probe-stub*)")
+(defconstant +rec-ent-ppc-prolog+  3 "PPC64 single-thread chained prologue stub")
+(defconstant +rec-ent-ppc-fb-pos+  4 "PPC64 single-thread fallback+pos stub")
+(defconstant +rec-ent-ppc-fb+      5 "PPC64 single-thread fallback stub")
+(defconstant +rec-ent-ppc-epi+     6 "PPC64 single-thread chained epilogue stub")
+(defconstant +rec-ent-space-wrote+ 7 "wide-space write hook (entry-address rec-space-wrote)")
+(defconstant +rec-ent-first-guest+ 8 "first slot for compile-time deterministic per-guest entries")
+
+(declaim (type (simple-array u64 (4096)) *rec-entry-tab*)
+         (type (simple-array u64 (8192)) *rec-entry-hkey*)
+         (type (simple-array u32 (8192)) *rec-entry-hval*)
+         (type (simple-array u32 (1)) *rec-entry-lock*))
+(defparameter *rec-entry-tab* (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
+  "deterministic table of C runtime entry and JIT stub host addresses, read via [arg0 + *rec-entries-off*]")
+(defparameter *rec-entry-hkey* (make-array 8192 :element-type '(unsigned-byte 64) :initial-element 0)
+  "open-addressed hash keys (host entry address, 0 = empty) published with release store after *rec-entry-hval*")
+(defparameter *rec-entry-hval* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0)
+  "open-addressed hash values (index in *rec-entry-tab*), always written before *rec-entry-hkey*")
+(defparameter *rec-entry-lock* (make-array 1 :element-type '(unsigned-byte 32) :initial-element 0)
+  "leaf spinlock serializing one-time writes to *rec-entry-tab*/*rec-entry-hkey*/*rec-entry-hval* (never nests rec-lock)")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *rec-ct-entry-slots* (make-hash-table :test 'eq)
+    "compile-time map from entry symbol -> deterministic slot index in *REC-ENTRY-TAB*")
+  (defvar *rec-ct-entry-next* +rec-ent-first-guest+
+    "next compile-time deterministic slot index in *REC-ENTRY-TAB*")
+  (defvar *rec-ct-entry-inits* nil
+    "compile-time list of zero-arg thread-safe init functions for all registered entry groups")
+
+  (defun rec-ct-entry-slot (sym)
+    "assign or return the compile-time deterministic slot index in *REC-ENTRY-TAB* for SYM"
+    (cond ((and (symbolp sym) (string= (symbol-name sym) "REC-SPACE-WROTE"))
+           +rec-ent-space-wrote+)
+          ((gethash sym *rec-ct-entry-slots*))
+          (t
+           (let ((idx *rec-ct-entry-next*))
+             (when (>= idx +rec-entry-tab-cap+)
+               (error "rec-ct-entry-slot: exceeded +rec-entry-tab-cap+ (~D) at ~S" +rec-entry-tab-cap+ sym))
+             (incf *rec-ct-entry-next*)
+             (setf (gethash sym *rec-ct-entry-slots*) idx)
+             idx))))
+
+  (defun rec-ct-entry-puts (syms)
+    "emit (rec-entry-put-locked CONST-IDX (entry-address SYM)) forms for SYMS"
+    (let ((seen (make-hash-table :test 'eq)))
+      (loop for s in syms
+            when (and s (not (gethash s seen)))
+            do (setf (gethash s seen) t)
+            and collect `(rec-entry-put-locked ,(rec-ct-entry-slot s) (entry-address ,s))))))
+
+(defun rec-entry-hash (addr)
+  (declare (type u64 addr))
+  (let ((h (wrap 64 (* (logxor addr (ash addr -33)) #xFF51AFD7ED558CCD))))
+    (declare (type u64 h))
+    (ldb (byte 13 32) h)))
+
+(defun rec-entry-index (addr)
+  "lock-free O(1) lookup of host entry address ADDR in *rec-entry-tab* -> slot index (0..4095) or +rec-no-entry+"
+  (declare (type u64 addr))
+  (when (= addr 0) (return-from rec-entry-index +rec-no-entry+))
+  (let ((b (rec-entry-hash addr)) (step 0))
+    (declare (type u32 b step))
+    (loop while (< step +rec-entry-hash-cap+) do
+      (let ((k (host-rec-entry-hkey-load *rec-entry-hkey* b)))
+        (declare (type u64 k))
+        (when (= k 0) (return-from rec-entry-index +rec-no-entry+))
+        (when (= k addr) (return-from rec-entry-index (aref *rec-entry-hval* b)))
+        (setq b (logand (+ b 1) (- +rec-entry-hash-cap+ 1))
+              step (+ step 1))))
+    +rec-no-entry+))
+
+(defun rec-entry-put-locked (idx addr)
+  "store ADDR at fixed slot IDX in *rec-entry-tab* and publish hval before hkey (caller holds *rec-entry-lock*)"
+  (declare (type u32 idx) (type u64 addr))
+  (when (or (>= idx +rec-entry-tab-cap+) (= addr 0))
+    (return-from rec-entry-put-locked +rec-no-entry+))
+  (let ((cur (aref *rec-entry-tab* idx)))
+    (declare (type u64 cur))
+    (when (and (/= cur 0) (/= cur addr))
+      (return-from rec-entry-put-locked +rec-no-entry+))
+    (when (= cur 0)
+      (host-rec-entry-tab-store *rec-entry-tab* idx addr)))
+  (let ((b (rec-entry-hash addr)) (step 0))
+    (declare (type u32 b step))
+    (loop while (< step +rec-entry-hash-cap+) do
+      (let ((k (aref *rec-entry-hkey* b)))
+        (declare (type u64 k))
+        (when (or (= k 0) (= k addr))
+          (when (= k 0)
+            (setf (aref *rec-entry-hval* b) idx)
+            (host-rec-entry-hkey-store *rec-entry-hkey* b addr))
+          (return))
+        (setq b (logand (+ b 1) (- +rec-entry-hash-cap+ 1))
+              step (+ step 1)))))
+  idx)
+
+(defun rec-entry-put (idx addr)
+  "thread-safe store of ADDR at fixed slot IDX in *rec-entry-tab* and index ADDR -> IDX (idempotent)"
+  (declare (type u32 idx) (type u64 addr))
+  (when (or (>= idx +rec-entry-tab-cap+) (= addr 0))
+    (return-from rec-entry-put +rec-no-entry+))
+  (host-rec-entry-lock *rec-entry-lock*)
+  (let ((res (rec-entry-put-locked idx addr)))
+    (declare (type u32 res))
+    (host-rec-entry-unlock *rec-entry-lock*)
+    res))
+
+(defun rec-entry-tab-ptr ()
+  "host address of *rec-entry-tab*"
+  (host-rec-entry-tab-at *rec-entry-tab*))
+
+(defmacro define-rec-entry-group (name &body syms)
+  "define thread-safe double-checked NAME to populate compile-time deterministic slots of *REC-ENTRY-TAB*
+   (safe both inside and outside rec-lock: uses leaf *rec-entry-lock* with acquire/release flag)"
+  (let* ((pkg (symbol-package name))
+         (flag (intern (format nil "*~A-DONE*" (symbol-name name)) pkg))
+         (puts (rec-ct-entry-puts syms)))
+    (when puts (pushnew name *rec-ct-entry-inits*))
+    `(progn
+       ,@(if puts
+             `((declaim (type (simple-array u32 (1)) ,flag))
+               (defparameter ,flag (make-array 1 :element-type '(unsigned-byte 32) :initial-element 0))
+               (defun ,name ()
+                 (when (= (host-rec-entry-flag-load ,flag) 0)
+                   (host-rec-entry-lock *rec-entry-lock*)
+                   (when (= (host-rec-entry-flag-load ,flag) 0)
+                     ,@puts
+                     (host-rec-entry-flag-store ,flag 1))
+                   (host-rec-entry-unlock *rec-entry-lock*))
+                 nil))
+             `((defun ,name () nil))))))
+
+(defmacro rec-entries-bind (state cpu)
+  "ensure registered runtime entry groups are populated and store *rec-entry-tab*'s host pointer at byte
+   offset (+ (rec-scratch-off-form STATE) 8) of CPU (immune to zero-cpu / save-state load / multi-thread)"
+  (let* ((inits (reverse *rec-ct-entry-inits*))
+         (spill-p (and (fboundp 'rec-spill-slots) (> (rec-spill-slots state) 0)))
+         (accessor (and spill-p (intern (format nil "~A-REC-SPILL" (symbol-name state)) (symbol-package state))))
+         (slot (and spill-p (rec-spill-slots state))))
+    `(progn
+       ,@(loop for fn in inits collect `(,fn))
+       ,@(when spill-p
+           `((let ((p (rec-entry-tab-ptr)))
+               (declare (type u64 p))
+               (setf (aref (,accessor ,cpu) ,slot)
+                     ,(if (rec-host-be-p)
+                          '(the (unsigned-byte 128) p)
+                          '(ash (the (unsigned-byte 128) p) 64))))))
+       nil)))
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
@@ -2983,7 +3143,7 @@
          argument that is the instruction's place in the run (DEFCALL's :PLACE), 0 for none"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4 place))
         (when (/= place 0) (rec-emit-place (rec-call-arg-reg (- place 1) a0 a1 a2 a3 a4)))
-        (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0 *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
+        (setq *rec-blk-inline-flush* 1 *rec-seed-ok-n* 0)
         (rec-flush-dirty)
         (let ((saved-fp *rec-fp-cur-word*))
           (declare (type u32 saved-fp))
@@ -3334,7 +3494,11 @@
        (,wrap
          (when (= *rec-probe-stub* 0)
            (when (= *rec-probe-stub-global* 0)
-             (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0))
+             (setq *rec-probe-stub-global* (host-code-stub *rec-code* (rec-probe-stub-write)) *rec-pos* 0)
+             (when (/= *rec-probe-stub-global* 0)
+               (rec-entry-put +rec-ent-probe+ *rec-probe-stub-global*)
+               (when (> *rec-probe-stub-keyed-off* 0)
+                 (rec-entry-put +rec-ent-probe-keyed+ (+ *rec-probe-stub-global* *rec-probe-stub-keyed-off*)))))
            (setq *rec-probe-stub* *rec-probe-stub-global*)))
        nil)
 

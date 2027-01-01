@@ -184,6 +184,34 @@
 
 (define-rec-probe-hosts)
 
+(defconstant +rec-entry-tab-cap+ 4096
+  "slots in *REC-ENTRY-TAB* (4096 * 8 = 32768 B: fits single-instruction scaled LDR on A64 and LD on PPC64)")
+
+(defhost host-rec-entry-tab-at ((tab (simple-array u64 (4096)))) u64
+  (declare (ignore tab))
+  0)
+(defhost host-rec-entry-lock ((mu (simple-array u32 (1)))) nil
+  (declare (ignore mu))
+  nil)
+(defhost host-rec-entry-unlock ((mu (simple-array u32 (1)))) nil
+  (declare (ignore mu))
+  nil)
+(defhost host-rec-entry-flag-load ((f (simple-array u32 (1)))) u32
+  (aref f 0))
+(defhost host-rec-entry-flag-store ((f (simple-array u32 (1))) (v u32)) nil
+  (setf (aref f 0) v)
+  nil)
+(defhost host-rec-entry-tab-load ((a (simple-array u64 (4096))) (i u32)) u64
+  (aref a i))
+(defhost host-rec-entry-tab-store ((a (simple-array u64 (4096))) (i u32) (v u64)) nil
+  (setf (aref a i) v)
+  nil)
+(defhost host-rec-entry-hkey-load ((a (simple-array u64 (8192))) (i u32)) u64
+  (aref a i))
+(defhost host-rec-entry-hkey-store ((a (simple-array u64 (8192))) (i u32) (v u64)) nil
+  (setf (aref a i) v)
+  nil)
+
 ;; the probe's first table as the emitters know it (block.lisp, *REC-IBTC*)
 (defconstant +rec-ibtc-bits+ (rec-ibtc-bits))
 (defconstant +rec-ibtc-size+ (ash 1 +rec-ibtc-bits+))

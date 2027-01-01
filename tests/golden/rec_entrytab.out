@@ -1,0 +1,5 @@
+1. fallback scan + determinism: ok
+2. defcall + call-hook scan: ok
+3. rec-space-wrote single + multi-store scan: ok
+4. post-zero-cpu parity (lockstep 0 & 1): ok
+rec_entrytab: PASS

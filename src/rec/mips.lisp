@@ -1256,8 +1256,17 @@
               *rec-pc-bytes* ,(floor (or (second (assoc :pc-bits m)) 64) 8)
               *rec-nalias* ,(length aliases)
               *rec-pc-mask* ,(or mask #xFFFFFFFFFFFFFFFF)
-              *rec-spill-base* (slot-offset isa.mips::mips isa.mips::rec-spill))
+              *rec-spill-base* (slot-offset isa.mips::mips isa.mips::rec-spill)
+              *rec-entries-off* (+ ,(rec-scratch-off-form 'isa.mips::mips) 8))
         ,@(loop for r in aliases for k from 0 collect `(setf (aref *rec-alias-regs* ,k) ,r))))))
+
+(defmacro define-mips-call-entries ()
+  (let ((calls (mapcar #'core:call-name
+                       (sort (remove-if-not (lambda (c) (eq (core:call-state-type c) 'isa.mips::mips))
+                                            (copy-list (core:all-calls)))
+                             #'string< :key #'core:call-c-name))))
+    `(define-rec-entry-group mips-rec-call-entries ,@calls)))
+(define-mips-call-entries)
 
 ;; A guest's branches with their delay slots, its emitters and its accesses
 ;; put together, named from PREFIX (rec when absent: block.lisp's hooks), for
@@ -1306,6 +1315,7 @@
                  '((setq *rec-carried* (ash key -32))))
              ,@(when cpu `((setq *rec-cpu* ,(position isa (rec-mips-isas)))))
              ,@(mips-rec-context map mask)
+             (mips-rec-call-entries)
              (setq *rec-br* 0 *rec-br-slot* 0 *rec-br-reg* 0 *rec-br-exit* 0 *rec-ld* 0
                    *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0)
              ,@(when cpu '((rec-stack-begin)))
@@ -1931,9 +1941,13 @@
                             (declare (type isa.mips::mips cpu) (type u32 insn ,@(when pos '(pos))))
                             (setf (aref ,counts ,idx) (wrap 64 (+ (aref ,counts ,idx) 1)))
                             (,body (isa.mips::mips-insn-step ,m ,(insn-name i) ,fetch))))
+         (define-rec-entry-group ,(intern (format nil "~A-STEP-ENTRIES" (symbol-name count-prefix)) :rec)
+           ,@(loop for i in insns collect (name i))
+           ,entry)
          (defun ,(or address (intern (format nil "~A-ADDRESS" prefix) :rec)) (insn)
            "the interpreter entry for INSN: its instruction's own, else the step that decodes (above)"
            (declare (type u32 insn))
+           (,(intern (format nil "~A-STEP-ENTRIES" (symbol-name count-prefix)) :rec))
            (case (,decode insn)
              ,@(loop for i in insns
                      collect `(,(insn-index i) (entry-address ,(name i))))

@@ -901,7 +901,7 @@
 (define-rec-link-helpers :write-from-at :ibtc)
 
 (define-rec-link-probe
-  :ctx rec-a64-ctx :lcode-p t :key +a64-t2+ :ip0 +a64-ip0+
+  :ctx rec-a64-ctx :base-mem rec-a64-base-mem :lcode-p t :key +a64-t2+ :ip0 +a64-ip0+
   :or-key (rec-a64 (a64w orr-log-shift-64 :rd +a64-t2+ :rn +a64-t2+ :rm +a64-ip0+ :shift 0 :imm6 0))
   :call-stub (rec-a64 (a64w blr :rn +a64-ip0+))
   :bnz-hit (rec-a64 (a64w cbnz-64 :rt +a64-t1+ :imm19 (ash (wrap 21 (- hit *rec-pos*)) -2))))
@@ -934,17 +934,9 @@
 
 ;;; ---- calls ---------------------------------------------------------------------------------------------
 
-(defun rec-emit-entry-call (addr kind)
-  "call the runtime entry at ADDR: its address in X16, BLR X16; in an ahead-of-time block a BL whose imm26 the
-   object's relocation fills, noted as KIND (rec-aot-note: the BL is the word before *rec-pos*)"
-  (declare (type u64 addr) (type u8 kind))
-  (if (= *rec-aot* 1)
-      (progn (rec-a64 (a64w bl :imm26 0))
-             (rec-aot-note addr kind))
-      (progn (setq *rec-blk-host-addr* (+ *rec-blk-host-addr* 1))
-             (rec-mov-imm +a64-ip0+ addr)
-             (rec-a64 (a64w blr :rn +a64-ip0+))))
-  nil)
+(define-rec-entry-call :a0 +a64-a0+ :target +a64-ip0+ :base-mem rec-a64-base-mem
+  :aot (progn (rec-a64 (a64w bl :imm26 0)) (rec-aot-note addr kind))
+  :call-reg (rec-a64 (a64w blr :rn +a64-ip0+)))
 
 (defun rec-a64-step-continues ()
   ;; the result is a C bool in w0's low byte: TST W0, #0xFF (ANDS WZR, W0, #0xFF: N 0, immr 0, imms 7)

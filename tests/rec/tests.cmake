@@ -1947,6 +1947,20 @@ xspe_eval_test(rec_poolreads EXPECT_NONZERO ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86}
 xspe_eval_test(rec_poolroom ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/spuvecm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_core}/block.lisp ${rec_core}/guest.lisp ${rec_t}/poolroom.lisp)
+# state-indexed runtime entry table (src/rec/emit.lisp, emitx86.lisp): proof-of-emission byte scan
+# (zero literal 64-bit entry addresses for fallback rec_step_N, defcall, call-hook, and rec-space-wrote)
+# and bit-exact execution parity after zeroing rec-spill on x86-64
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    set(rec_entrytab_lisp ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_SPUX86} ${rec_t}/entrytabplans.lisp
+        ${rec_core}/package.lisp ${rec_core}/regmap.lisp)
+    xspe_rec_auto_regmap(rec_entrytab_lisp "${rec_auto_gen}" spu x86)
+    list(APPEND rec_entrytab_lisp
+        ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp
+        ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/block.lisp ${rec_core}/lcode.lisp
+        ${rec_core}/guest.lisp ${rec_core}/place.lisp ${rec_core}/spu.lisp)
+    xspe_lower_run(rec_entrytab rec_entrytab NO_ECL ${rec_entrytab_lisp} ${rec_t}/entrytab.lisp)
+endif()
 # declarative memory-window guards (src/rec/memwin.lisp): macro-time checks, executing whole-span (12/32/36/128B)
 # range/grain guards, and :append FIFO host-array window on x86-64
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")

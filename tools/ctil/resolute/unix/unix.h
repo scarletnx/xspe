@@ -343,10 +343,52 @@ static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t
 {
 	__atomic_store_n(&tags[i], v, __ATOMIC_RELEASE);
 }
+static inline void CTIL_N(host_rec_entry_lock)(uint32_t *mu)
+{
+	uint32_t exp = 0;
+	while (!__atomic_compare_exchange_n(&mu[0], &exp, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+		exp = 0;
+}
+static inline void CTIL_N(host_rec_entry_unlock)(uint32_t *mu)
+{
+	__atomic_store_n(&mu[0], 0u, __ATOMIC_RELEASE);
+}
+static inline uint32_t CTIL_N(host_rec_entry_flag_load)(const uint32_t *f)
+{
+	return __atomic_load_n(&f[0], __ATOMIC_ACQUIRE);
+}
+static inline void CTIL_N(host_rec_entry_flag_store)(uint32_t *f, uint32_t v)
+{
+	__atomic_store_n(&f[0], v, __ATOMIC_RELEASE);
+}
+static inline uint64_t CTIL_N(host_rec_entry_tab_load)(const uint64_t *a, uint32_t i)
+{
+	return __atomic_load_n(&a[i], __ATOMIC_ACQUIRE);
+}
+static inline void CTIL_N(host_rec_entry_tab_store)(uint64_t *a, uint32_t i, uint64_t v)
+{
+	__atomic_store_n(&a[i], v, __ATOMIC_RELEASE);
+}
+static inline uint64_t CTIL_N(host_rec_entry_hkey_load)(const uint64_t *a, uint32_t i)
+{
+	return __atomic_load_n(&a[i], __ATOMIC_ACQUIRE);
+}
+static inline void CTIL_N(host_rec_entry_hkey_store)(uint64_t *a, uint32_t i, uint64_t v)
+{
+	__atomic_store_n(&a[i], v, __ATOMIC_RELEASE);
+}
 #else
 /* a 32-bit host (IA-32) or a single-threaded build (CTIL_ONE_THREAD) runs its blocks on one host thread */
 static inline uint64_t CTIL_N(host_rec_tag)(const uint64_t *tags, uint32_t i) { return tags[i]; }
 static inline void CTIL_N(host_rec_tag_set)(uint64_t *tags, uint32_t i, uint64_t v) { tags[i] = v; }
+static inline void CTIL_N(host_rec_entry_lock)(uint32_t *mu) { (void)mu; }
+static inline void CTIL_N(host_rec_entry_unlock)(uint32_t *mu) { (void)mu; }
+static inline uint32_t CTIL_N(host_rec_entry_flag_load)(const uint32_t *f) { return f[0]; }
+static inline void CTIL_N(host_rec_entry_flag_store)(uint32_t *f, uint32_t v) { f[0] = v; }
+static inline uint64_t CTIL_N(host_rec_entry_tab_load)(const uint64_t *a, uint32_t i) { return a[i]; }
+static inline void CTIL_N(host_rec_entry_tab_store)(uint64_t *a, uint32_t i, uint64_t v) { a[i] = v; }
+static inline uint64_t CTIL_N(host_rec_entry_hkey_load)(const uint64_t *a, uint32_t i) { return a[i]; }
+static inline void CTIL_N(host_rec_entry_hkey_store)(uint64_t *a, uint32_t i, uint64_t v) { a[i] = v; }
 #endif
 #ifdef CTIL_ONE_THREAD
 static inline uint8_t CTIL_N(host_rec_one_thread)(void) { return 1; }
@@ -375,6 +417,7 @@ static inline uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (
 static inline uint64_t CTIL_N(host_rec_u32_at)(const uint32_t *p) { return (uint64_t)(uintptr_t)p; }
 static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
 static inline uint64_t CTIL_N(host_rec_ibtc_at)(const uint64_t *ibtc) { return (uint64_t)(uintptr_t)ibtc; }
+static inline uint64_t CTIL_N(host_rec_entry_tab_at)(const uint64_t *tab) { return (uint64_t)(uintptr_t)tab; }
 /* the host addresses of a local code table, which a linked exit's fast-table probe reads (src/rec/lcode.lisp) */
 static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }
 static inline uint64_t CTIL_N(host_lcode_fast_u16_at)(const uint16_t *a) { return (uint64_t)(uintptr_t)a; }

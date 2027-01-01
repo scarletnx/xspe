@@ -515,6 +515,7 @@
                                  len (aref *rec-len* slot) *rec-block-most* +rec-max-insns+)))
                        (when (= len 0) (return total))
                        (,(g "LLE-BLOCK-BEGIN"))
+                       (rec-entries-bind arm cpu)
                        (let ((ran (rec-count-run slot (,(rec-guest-run-fn 'arm) (aref *rec-entry* slot) cpu))))
                          (declare (type u32 ran))
                          (,(g "LLE-BLOCK-END") ran)
@@ -644,6 +645,8 @@
                        (not (rec-board-start slot (arm-pc cpu)
                                              (if (= (ldb (byte 1 5) (arm-cpsr cpu)) 1) 2 4))))))))
 
+         (define-rec-entry-group rec-board-entries rec-board-link)
+
          (defun rec-board-left ()
            "the instructions a run may take through links: what is left of the run's limit (none: all)"
            (if (= ,(g "*INSN-LIMIT*") 0)
@@ -671,6 +674,7 @@
                            ;; the exit the last run returned from goes on to this block next time
                            (rec-link-after key slot n)
                            (setq *rec-chain-insns* 0)
+                           (rec-entries-bind arm c)
                            (let ((ran (host-code-run-chain (aref *rec-entry* slot) c (rec-board-left))))
                              (declare (type u32 ran))
                              ;; a run that left in a block (an interpreted instruction left it): that block's share
@@ -725,6 +729,7 @@
 
        (defun rec-emit-link-guard ()
          ;; the exit's call of REC-BOARD-LINK with the state and its cell's index: true goes back to the run loop
+         (rec-board-entries)
          (rec-emit-link-guard-call (entry-address rec-board-link)))
 
        ;; the block at ENTRY and those its normal exits link to, within LEFT instructions; the reference follows the

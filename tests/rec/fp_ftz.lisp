@@ -254,6 +254,7 @@
 (defparameter *cpu* (make-a64))
 
 (defun run-tests ()
+  (rec-entries-bind a64 *cpu*)
   ;; Multi-FP block: [FADD.4S v3,v1,v2 ; FMUL.4S v4,v5,v6 ; FADD.4S v7,v1,v2]
   ;; Must emit exactly 1 LDMXCSR enter in hot body + 1 LDMXCSR restore at block exit = 2 total in [hs..cs).
   (setf (aref *insns* 0) (make-fadd-4s 3 1 2)
