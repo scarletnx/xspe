@@ -8,7 +8,7 @@
     #:defunix-call #:define-unix-numbers #:define-unix-constants #:define-unix-conv #:define-unix-system
     #:define-unix-libraries
     #:unix-const #:unix-system-fact #:unix-conv-fact #:unix-declared #:unix-pads
-    #:unix-numbering #:unix-constant
+    #:unix-numbering #:unix-constant #:unix-renumber
     ;; serving (serve.lisp)
     #:define-unix-dispatch #:define-unix-binder #:defunix-serve #:unix-result-word #:unix-result-flag
     #:unix-result-errno #:unix-reset

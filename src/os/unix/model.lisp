@@ -42,6 +42,13 @@
     "NUMBERING's calls: ((number \"name\" argc) ...)"
     (cdr (unix-entry numbering *unix-numbers* "numbering")))
 
+  (defun unix-renumber (from to)
+    "a vector: the number in TO of the call that has the index's number in FROM, by its name, or nil: TO has none"
+    (let* ((calls (unix-numbering from)) (own (unix-numbering to))
+           (v (make-array (+ 1 (reduce #'max calls :key #'first)) :initial-element nil)))
+      (dolist (c calls v)
+        (setf (aref v (first c)) (first (find (second c) own :key #'second :test #'string=))))))
+
   (defun unix-numbers (system)
     (unix-numbering (unix-system-fact system :numbers)))
 

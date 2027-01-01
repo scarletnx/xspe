@@ -8,7 +8,7 @@
 ;;;;     directly by the Linux kernel at its link address (skipping dead bitcode code pages
 ;;;;     when flags bit 1 separates code from data).
 ;;;;   - PT_LOAD (RX, at file offset 0): ELF header, program headers, pure-Lisp runtime stubs
-;;;;     (_start, __cbc_sys_{arg,env,map,unmap,open,getauxval,stat}, __cbc_trap), and the
+;;;;     (_start, __cbc_sys_{arg,env,map,unmap,open,getauxval,stat,raw}, __cbc_trap), and the
 ;;;;     compiled AOT blocks (cbc_aot_text).
 ;;;;   - PT_LOAD (RW): cbc_aot_table (dense indirect-call jump table), followed by zero-filled
 ;;;;     BSS holding saved argc/argv/envp/auxv, the cbc CPU state struct (2072 bytes), the
@@ -29,7 +29,7 @@
          (type (simple-array u8 (64)) *sa-patch-kind*)
          (type u32 *sa-pos* *sa-npatch*
                *sa-off-start* *sa-off-arg* *sa-off-env* *sa-off-map* *sa-off-unmap*
-               *sa-off-open* *sa-off-auxv* *sa-off-stat* *sa-off-trap*))
+               *sa-off-open* *sa-off-auxv* *sa-off-stat* *sa-off-raw* *sa-off-trap*))
 (defparameter *sa-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *sa-patch-at* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
   "offset inside *sa-code* of each address patch site")
@@ -46,6 +46,7 @@
 (defparameter *sa-off-open* 0)
 (defparameter *sa-off-auxv* 0)
 (defparameter *sa-off-stat* 0)
+(defparameter *sa-off-raw* 0)
 (defparameter *sa-off-trap* 0)
 
 (defun sa-say (what)
@@ -687,6 +688,15 @@
   (a-w (logior word (ash rm 16) (ash rn 5) rd)))
 (defun a-ret () (a-w #xD65F03C0))
 
+(defmacro sa-a64-renumbered (what)
+  "AArch64's numbers of Linux's calls by x86-64's, two a word: :length how many, :words them into the code"
+  (let* ((v (map 'vector (lambda (x) (or x #xFFFF)) (os.unix:unix-renumber 'os.unix::linux-x86-64 'os.unix::linux-a64)))
+         (n (length v)))
+    (if (eq what :length)
+        n
+        `(progn ,@(loop for i from 0 below n by 2
+                        collect `(a-w ,(logior (aref v i) (ash (if (< (+ i 1) n) (aref v (+ i 1)) #xFFFF) 16))))))))
+
 (defun sa-emit-a64-stubs (entry tls-init tls-init-size)
   "emit all pure-Lisp AArch64 standalone runtime stubs into *sa-code*"
   (declare (type u64 entry tls-init tls-init-size))
@@ -955,6 +965,25 @@
     (a-patch err))
   (a-ret)
 
+  ;; ---- __cbc_sys_raw (x0 = cpu -> x0): the call whose number, Linux's for x86-64, is r0 --------------
+  (setq *sa-off-raw* *sa-pos*)
+  (a-ldr64 8 0 0)
+  (a-cmp-imm 8 (sa-a64-renumbered :length))
+  (let ((past (a-bcond 2)) (none 0) (table *sa-pos*))  ; b.hs
+    (declare (type u32 past none table))
+    (a-w 0)                                            ; adr x9, the table
+    (a-w (logior #x78607800 (ash 8 16) (ash 9 5) 8))   ; ldrh w8, [x9, x8, lsl #1]
+    (a-mov-imm64 9 #xFFFF)
+    (a-cmp-reg 8 9)
+    (setq none (a-bcond 0))
+    (a-ldr64 1 0 16) (a-ldr64 2 0 24) (a-ldr64 3 0 32) (a-ldr64 4 0 40) (a-ldr64 0 0 8)
+    (a-movz 5 8 0)                                     ; the size of a signal mask
+    (a-svc) (a-ret)
+    (a-patch past) (a-patch none)
+    (a-movn 0 37) (a-ret)                              ; -38 (-ENOSYS)
+    (sa-put-u32 table (logior #x10000009 (ash (ldb (byte 19 2) (- *sa-pos* table)) 5)))
+    (sa-a64-renumbered :words))
+
   ;; ---- __cbc_trap (x0 = cpu, x1 = insn -> w0: 1=leave, 0=continue) ------------------
   (setq *sa-off-trap* *sa-pos*)
   (a-w (logior #xD378FC00 (ash 1 5) 2))                ; lsr x2, x1, #56 (op)
@@ -1133,6 +1162,8 @@
                              ((exe-name-is s "__cbc_sys_getauxval") (+ stub-vaddr *sa-off-auxv*))
                              ((and (= *elf-machine* +em-aarch64+) (exe-name-is s "__cbc_sys_stat"))
                               (+ stub-vaddr *sa-off-stat*))
+                             ((and (= *elf-machine* +em-aarch64+) (exe-name-is s "__cbc_sys_raw"))
+                              (+ stub-vaddr *sa-off-raw*))
                              (t 0))))
             (declare (type u64 s addr))
             (cond ((/= addr 0) (setf (aref *exe-host* k) addr))
@@ -1172,6 +1203,10 @@
   (if (= *elf-machine* +em-x86-64+)
       (sa-emit-x86-stubs entry tls-init tls-init-size)
       (sa-emit-a64-stubs entry tls-init tls-init-size))
+  ;; the emitters drop what passes the end
+  (when (or (>= *sa-pos* +sa-code-cap+) (>= *sa-npatch* +sa-max-patches+))
+    (sa-say "its own routines pass +sa-code-cap+ bytes or +sa-max-patches+ addresses") (host-newline)
+    (return-from elf-standalone-write 0))
   (let* ((align (if (and (= *elf-machine* +em-aarch64+) (= (logand base #x3FFF) 0)) #x4000 #x1000))
          (code-bytes (* 8 ncode))
          (img-bytes (* 8 words))

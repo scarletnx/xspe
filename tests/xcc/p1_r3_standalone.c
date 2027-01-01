@@ -3,6 +3,7 @@
  * End-to-end verification for P1 (declarative native Linux syscall lowering)
  * and R3 (zero-runtime pure-Lisp static ELF with _start reading argc/argv/envp/auxv).
  */
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@
 #include <sys/auxv.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 #include <x86intrin.h>
@@ -92,5 +94,11 @@ main(int argc, char **argv)
 	close(sv[0]);
 	close(sv[1]);
 	printf("sock=%s\n", sb);
+
+	/* the raw call, its number by name on AArch64: one thread, whose id is the process's */
+	errno = 0;
+	a = syscall(SYS_gettid);
+	b = syscall(100000);
+	printf("raw=%d nosys=%d\n", a == getpid() ? 1 : 0, b == -1 && errno == ENOSYS ? 1 : 0);
 	return 7;
 }

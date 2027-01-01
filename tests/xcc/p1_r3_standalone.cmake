@@ -48,6 +48,7 @@ file=13:p1-r3-payload stat_sz=13
 clk=1 pid_ok=1 aux_pg=4096 tsc_ok=1
 divwrap=1,0 fp=3.75
 sock=PING
+raw=1 nosys=1
 ")
 if(NOT rst EQUAL 7 OR NOT rout STREQUAL "${expected}")
     message(FATAL_ERROR "full standalone ELF mismatch (rc=${rst}):\ngot:\n${rout}\nexpected:\n${expected}\nstderr:\n${rerr}")

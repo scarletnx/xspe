@@ -10,6 +10,7 @@
 ;;;;
 ;;;;   ("name" ARG ...)       the call: an ARG is Rn, the bitcode's word, a number, or "NAME", a constant of the
 ;;;;                          numbering's :at group. The result goes to r0, an error as it comes, minus its number
+;;;;   (r0 ARG ...)           the call whose number r0 has: bitcode has Linux's for x86-64 on every host
 ;;;;   (:on NUMBERING FORM)   FORM, which is right on that numbering alone
 ;;;;   (:exit "name")         the program's end, with r0's low byte
 ;;;;   (:seek "name")         whence above 2 is -EINVAL, else the call with r0, r1, r2
@@ -30,7 +31,8 @@
       (3 . "__cbc_sys_unmap")
       (4 . "__cbc_sys_open")
       (5 . "__cbc_sys_getauxval")
-      (6 . "__cbc_sys_stat"))
+      (6 . "__cbc_sys_stat")
+      (7 . "__cbc_sys_raw"))
     "standalone pure-Lisp helper routines resolved by elfstandalone.lisp")
 
   (defparameter *syslin-numbering* '((:x86-64 . os.unix::linux-x86-64) (:a64 . os.unix::linux-a64))
@@ -85,6 +87,7 @@
       (51 ("nanosleep" r0 r1))
       (52 ("rt_sigprocmask" r0 r1 r2 8))           ; the kernel's mask has 8 bytes
       (54 ("ioctl" r0 r1 r2))
+      (55 (:on os.unix::linux-x86-64 (r0 r1 r2 r3 r4 r5 8)) (:helper 7)) ; the sixth: a signal mask's size
       (56 (:const 4096))                           ; pagesize
       (60 (:const 1))                              ; thread-self
       (61 ("futex" r0 128 r1 r2 0 0))              ; FUTEX_WAIT_PRIVATE
@@ -122,11 +125,11 @@
     (dolist (f forms nil)
       (when (eq (first f) :on)
         (setq f (and (eq (second f) numbering) (third f))))
-      (let* ((callp (stringp (first f)))
+      (let* ((callp (not (keywordp (first f))))
              (names (remove-if-not #'stringp (if callp (list (first f)) (rest f))))
              (numbers (mapcar (lambda (n) (syslin-number numbering n)) names)))
         (when (and f (notany #'null numbers))
-          (return (cond (callp (list* :call (first numbers)
+          (return (cond (callp (list* :call (or (first numbers) (first f))
                                       (mapcar (lambda (a) (if (stringp a) (os.unix:unix-constant numbering :at a) a))
                                               (rest f))))
                         (numbers (cons (first f) numbers))
@@ -154,8 +157,9 @@
       (case kind
         (:call
          `((aot-with-saved-ctx
+             ,@(and (symbolp a) (list (syslin-arg 0 a))) ; before r10 goes
              ,@(syslin-x86-args (cddr form))
-             ,@(syslin-x86-syscall-forms a))
+             ,@(if (symbolp a) '((syslin-x86-raw2 #x0F #x05)) (syslin-x86-syscall-forms a)))
            (rec-store-gpr 0 0)))
         (:exit
          `((aot-with-saved-ctx
