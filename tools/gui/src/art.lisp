@@ -32,7 +32,7 @@
                *art-loaded-now* *art-scan-gen* *art-gen*
                *art-dec-w* *art-dec-h* *art-out-w* *art-out-h*
                *art-ban-game* *art-ban-state* *art-ban-w* *art-ban-h* *art-ban-gen* *art-probe-count*)
-         (type (simple-array u8 (512)) *art-cache-buf*)
+         (type (simple-array u8 (1024)) *art-cache-buf*)
          (type (simple-array u8 (4001)) *art-state* *art-sniffed* *art-ban-known*)
          (type (simple-array u16 (4001)) *art-sys*)
          (type (simple-array u32 (24)) *art-slot-game* *art-slot-w* *art-slot-h* *art-slot-age* *art-slot-frame*)
@@ -50,7 +50,7 @@
 (defparameter *art-iso-buf* 0)
 (defparameter *art-cache-dir* 0)
 (defparameter *art-cache-len* 0)
-(defparameter *art-cache-buf* (make-array 512 :element-type 'u8 :initial-element 0))
+(defparameter *art-cache-buf* (make-array 1024 :element-type 'u8 :initial-element 0))
 (defparameter *art-cache-buf-len* 0)
 (defparameter *art-disc-ids* 0)         ; 4001 x 16 bytes: optional disc ID (GC/Wii 6B)
 (defparameter *art-tick* 0)
