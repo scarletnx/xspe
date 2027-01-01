@@ -332,19 +332,19 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                     -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD} -DSRC=${PROJECT_SOURCE_DIR}
                     -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_show -P ${xspe_tests}/lv2/show.cmake)
-            # lv2_show_quiet, lv2_show_quiet_slow: a program of 60 or of 12 pictures a second, which then shows nothing more
-            foreach(t "" _slow)
-                set(pace 1)
-                if(t)
-                    set(pace 5)
-                endif()
+            # lv2_show_quiet and its _slow and _rare: a program with a picture in every period of the display, in every 5
+            # or in every 200, which then shows nothing more
+            foreach(pace 1 5 200)
+                string(REGEX REPLACE "^1$" "" t ${pace})
+                string(REGEX REPLACE "^5$" "_slow" t "${t}")
+                string(REGEX REPLACE "^200$" "_rare" t "${t}")
                 add_test(NAME lv2_show_quiet${t}
                     COMMAND ${CMAKE_COMMAND} ${lv2_ctil} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_show_quiet${t}.rsp -DQUIET=60
                         -DPACE=${pace} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD} -DSRC=${PROJECT_SOURCE_DIR}
                         -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH}
                         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_show_quiet${t} -P ${xspe_tests}/lv2/show.cmake)
             endforeach()
-            set_tests_properties(lv2_show lv2_show_quiet lv2_show_quiet_slow PROPERTIES TIMEOUT 200)
+            set_tests_properties(lv2_show lv2_show_quiet lv2_show_quiet_slow lv2_show_quiet_rare PROPERTIES TIMEOUT 200)
         elseif(XSPE_GPU STREQUAL "sw")
             # programs that give the RSX draws of their own, made by grv's back end for it (tests/isel/tests.cmake has its
             # plans), drawn by the software rasterizer. lv2_draw: two triangles, whose pixels the program counts.

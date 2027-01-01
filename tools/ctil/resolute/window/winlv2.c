@@ -64,7 +64,10 @@ enum {
 	LW_LOCAL_ALIGN = 0x10000,
 	LW_WAIT_US = 200, LW_WAITS = 5000,             /* a flip or a mode is waited for a second at most */
 	/* the XMB's events */
-	LW_XMB_EXIT = 0x0101, LW_XMB_MENU_OPEN = 0x0131, LW_XMB_MENU_CLOSE = 0x0132
+	LW_XMB_EXIT = 0x0101, LW_XMB_MENU_OPEN = 0x0131, LW_XMB_MENU_CLOSE = 0x0132,
+	/* a cost, no time to wait: a picture shown again makes the next one of the program up to a period of the display
+	 * late. Of a gap of 5 periods that is a fifth, of one of more than 32 it is less than 3 %, and is taken */
+	LW_LATE_SHARE = 32
 };
 
 enum { LAST_NONE, LAST_MAIN, LAST_LOCAL, LAST_SHOWN };
@@ -195,12 +198,8 @@ __attribute__((used)) static void lw_xmb(uint64_t status, uint64_t param, uint64
 		lv2_stop = LV2_STOP_SYSTEM;
 		CTIL_N(win_note)(0, CTIL_WIN_EV_CLOSE, 0, ns);
 	}
-	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE) {
-		/* the menu waits for the next flip: not for the pace of one who pressed a button now and then */
-		if (status == LW_XMB_MENU_OPEN)
-			lw.gap_ns = lw.pace_ns = 0;
+	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE)
 		CTIL_N(win_note)(0, CTIL_WIN_EV_FOCUS, status == LW_XMB_MENU_CLOSE, ns);
-	}
 }
 LV2_OPD(lw_xmb_opd, lw_xmb);
 
@@ -488,17 +487,18 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 }
 
 /* the last picture again where the program shows none, a flip each vertical blank, for what the system draws over it: once
- * twice its pace has gone by, or twice the display's period where that is longer or its pace is not known. Sooner would
- * put flips between the pictures of a slow program, and each makes its next picture wait for a vertical blank. The
+ * twice its pace has gone by. Sooner would put flips between the pictures of a slow program, and each makes its next
+ * picture wait for a vertical blank. Where its pace is not known, or so slow that this costs it nothing (LW_LATE_SHARE: a
+ * menu drawn anew at a press now and then), twice the display's period. The
  * RSX makes it anew from its source, which costs the processor nothing; one that the processor scaled is not made again,
  * and its buffer is flipped to once more. No wait is made here: the flip before it has to be done. The pump is the thread's
  * that has the window (src/run/machine.lisp, WINDOW-LOOK), so no picture and no command of the program is under way */
 static void lw_again(void)
 {
-	uint64_t pace = lw.refresh_mhz ? 1000000000000ull / lw.refresh_mhz : 0;
+	uint64_t period = lw.refresh_mhz ? 1000000000000ull / lw.refresh_mhz : 0, pace = period;
 	if (lw.last_kind == LAST_NONE || (lw.flipping && !lv2win_flipped()))
 		return;
-	if (pace < lw.pace_ns)
+	if (lw.pace_ns > period && lw.pace_ns <= LW_LATE_SHARE * period)
 		pace = lw.pace_ns;
 	if (CTIL_N(win_now_ns)() - lw.shown_ns < 2 * pace)
 		return;
