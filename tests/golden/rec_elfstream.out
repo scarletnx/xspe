@@ -1,0 +1,4 @@
+elfstream elf64-le-rela-full: exact 1816 bytes
+elfstream elf64-be-rela-ppc64: exact 1136 bytes
+elfstream elf32-be-rel-ppc: exact 780 bytes
+[exit 0]

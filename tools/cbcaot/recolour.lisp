@@ -136,7 +136,7 @@
 
 (defun rcl-emptied-p (idx)
   (declare (type u64 idx))
-  (/= (logand (mem-read 8 (+ +aot-mark+ idx)) 8) 0))
+  (/= (logand (mem-read 8 (+ *aot-mark-ea* idx)) 8) 0))
 
 (defun rcl-leaves-p (k w)
   "true if word W goes where registers are read by number: out of the function, and not only by a raise, which reads the
@@ -151,7 +151,7 @@
   (let ((starts 1))                                   ; the word starts a block: marked, or after one that jumps
     (declare (type u32 starts))
     (dotimes (q len)
-      (let* ((idx (+ i q)) (m (mem-read 8 (+ +aot-mark+ idx))))
+      (let* ((idx (+ i q)) (m (mem-read 8 (+ *aot-mark-ea* idx))))
         (declare (type u64 idx) (type u8 m))
         (rcl-put +rcl-head+ q 0)
         (when (or (= starts 1) (/= (logand m 1) 0))
@@ -161,7 +161,7 @@
         (setq starts 0)
         (rcl-put +rcl-def+ q *rcl-n*)
         (unless (rcl-emptied-p idx)
-          (let* ((w (aot-word (+ +aot-load+ (* 8 idx)))) (k (aot-lv-insn w)))
+          (let* ((w (aot-word (+ *aot-load-ea* (* 8 idx)))) (k (aot-lv-insn w)))
             (declare (type u64 w) (type u32 k))
             (when (= k 0) (return-from rcl-number 0))
             (when (/= (aot-lv-flow k) 0) (setq starts 1))
@@ -230,7 +230,7 @@
   (dotimes (q (+ len 1)) (rcl-put +rcl-depth+ q 0))
   (dotimes (q len)
     (unless (rcl-emptied-p (+ i q))
-      (let* ((w (aot-word (+ +aot-load+ (* 8 (+ i q))))) (k (aot-lv-insn w)) (pc (+ *aot-base* (* 8 (+ i q)))))
+      (let* ((w (aot-word (+ *aot-load-ea* (* 8 (+ i q))))) (k (aot-lv-insn w)) (pc (+ *aot-base* (* 8 (+ i q)))))
         (declare (type u64 w pc) (type u32 k))
         (when (or (= (aot-lv-flow k) 1) (= (aot-lv-flow k) 2))
           (let ((to (aot-lv-target k pc w)))
@@ -262,7 +262,7 @@
             (setq h (+ h 1))))
         (if (rcl-emptied-p idx)
             (setq skip-b 256)
-            (let* ((w (aot-word (+ +aot-load+ (* 8 idx)))) (kw (aot-lv-insn w)) (d (rcl-u32 +rcl-def+ q)))
+            (let* ((w (aot-word (+ *aot-load-ea* (* 8 idx)))) (kw (aot-lv-insn w)) (d (rcl-u32 +rcl-def+ q)))
               (declare (type u64 w) (type u32 kw d))
               (setq flow (aot-lv-flow kw) exit (aot-lv-exit kw w))
               (when (or (= flow 1) (= flow 2))
@@ -577,7 +577,7 @@
           (setf (aref *rcl-cur* r) (- h 1))
           (setq h (+ h 1))))
       (unless (rcl-emptied-p idx)
-        (let* ((at (+ +aot-load+ (* 8 idx))) (w (aot-word at)) (kw (aot-lv-insn w)) (nd (rcl-u32 +rcl-def+ q)) (nw 0))
+        (let* ((at (+ *aot-load-ea* (* 8 idx))) (w (aot-word at)) (kw (aot-lv-insn w)) (nd (rcl-u32 +rcl-def+ q)) (nw 0))
           (declare (type u64 at w nw) (type u32 kw nd))
           (aot-lv-uses kw w)
           (rcl-do-bits (r (aref *aot-lv-bits* k))
@@ -593,7 +593,7 @@
             (declare (type u32 kv))
             (when (and (= (aot-vn-kind kv) 1) (= (aot-vn-copy kv) 1)
                        (= (aot-vn-src kv (aot-vn-copy-src kv) nw) (aot-vn-dst kv nw)))
-              (mem-write 8 (+ +aot-mark+ idx) (logior (mem-read 8 (+ +aot-mark+ idx)) 8))))))))
+              (mem-write 8 (+ *aot-mark-ea* idx) (logior (mem-read 8 (+ *aot-mark-ea* idx)) 8))))))))
   nil)
 
 (defun rec-aot-recolour (i j)

@@ -26,18 +26,50 @@
 (defconstant +dw-max-rows+  1048576)
 (defconstant +dw-max-fns+   65536)
 
+;; Demand-paged flat-memory backing for DWARF metadata:
+;; zero static .bss and zero physical RAM touched when CBCLINE1 is absent (*dw-active* = 0).
+(defconstant +dw-file-base+ #x0A000000 "default 16B/file: ea(0) len(8)")
+(defconstant +dw-src-base+  #x0A010000 "default 12B/src: word(0) file(4) line(8)")
+(defconstant +dw-row-base+  #x0A610000 "default 12B/row: pc(0) line(4) file(8)")
+(defconstant +dw-fn-base+   #x0B210000 "default 32B/fn: name(0) nlen(8) lo(12) hi(16) line(20) file(24)")
+
+(declaim (type u64 *dw-file-base* *dw-src-base* *dw-row-base* *dw-fn-base*))
+(defparameter *dw-file-base* +dw-file-base+)
+(defparameter *dw-src-base* +dw-src-base+)
+(defparameter *dw-row-base* +dw-row-base+)
+(defparameter *dw-fn-base* +dw-fn-base+)
+
+(defun dwarf-set-tables (base)
+  "place the 21 MiB DWARF metadata tables dynamically starting at BASE"
+  (declare (type u64 base))
+  (setq *dw-file-base* base
+        *dw-src-base* (+ base #x00010000)
+        *dw-row-base* (+ base #x00610000)
+        *dw-fn-base* (+ base #x01210000))
+  nil)
+
+(declaim (inline dw-file-ea-at dw-file-len-at dw-src-word-at dw-src-file-at dw-src-line-at
+                 dw-row-pc-at dw-row-line-at dw-row-file-at
+                 dw-fn-name-at dw-fn-nlen-at dw-fn-lo-at dw-fn-hi-at dw-fn-line-at dw-fn-file-at))
+(defun dw-file-ea-at  (i) (declare (type u32 i)) (mem-read 64 (+ *dw-file-base* (ash (the u64 i) 4))))
+(defun dw-file-len-at (i) (declare (type u32 i)) (mem-read 32 (+ *dw-file-base* (ash (the u64 i) 4) 8)))
+(defun dw-src-word-at (i) (declare (type u32 i)) (mem-read 32 (+ *dw-src-base* (* 12 (the u64 i)))))
+(defun dw-src-file-at (i) (declare (type u32 i)) (mem-read 32 (+ *dw-src-base* (* 12 (the u64 i)) 4)))
+(defun dw-src-line-at (i) (declare (type u32 i)) (mem-read 32 (+ *dw-src-base* (* 12 (the u64 i)) 8)))
+(defun dw-row-pc-at   (i) (declare (type u32 i)) (mem-read 32 (+ *dw-row-base* (* 12 (the u64 i)))))
+(defun dw-row-line-at (i) (declare (type u32 i)) (mem-read 32 (+ *dw-row-base* (* 12 (the u64 i)) 4)))
+(defun dw-row-file-at (i) (declare (type u32 i)) (mem-read 16 (+ *dw-row-base* (* 12 (the u64 i)) 8)))
+(defun dw-fn-name-at  (i) (declare (type u32 i)) (mem-read 64 (+ *dw-fn-base* (ash (the u64 i) 5))))
+(defun dw-fn-nlen-at  (i) (declare (type u32 i)) (mem-read 32 (+ *dw-fn-base* (ash (the u64 i) 5) 8)))
+(defun dw-fn-lo-at    (i) (declare (type u32 i)) (mem-read 32 (+ *dw-fn-base* (ash (the u64 i) 5) 12)))
+(defun dw-fn-hi-at    (i) (declare (type u32 i)) (mem-read 32 (+ *dw-fn-base* (ash (the u64 i) 5) 16)))
+(defun dw-fn-line-at  (i) (declare (type u32 i)) (mem-read 32 (+ *dw-fn-base* (ash (the u64 i) 5) 20)))
+(defun dw-fn-file-at  (i) (declare (type u32 i)) (mem-read 16 (+ *dw-fn-base* (ash (the u64 i) 5) 24)))
+
 (declaim (type u8 *dw-active*)
          (type u32 *dw-nfiles* *dw-nsrc* *dw-nrows* *dw-nfns* *dw-code-end*
                *dw-nline* *dw-ninfo* *dw-nabbrev* *dw-last-pc* *dw-last-line*)
-         (type u16 *dw-last-file*)
-         (type (simple-array u64 (4096)) *dw-file-ea*)
-         (type (simple-array u32 (4096)) *dw-file-len*)
-         (type (simple-array u32 (524288)) *dw-src-word* *dw-src-file* *dw-src-line*)
-         (type (simple-array u32 (1048576)) *dw-row-pc* *dw-row-line*)
-         (type (simple-array u16 (1048576)) *dw-row-file*)
-         (type (simple-array u64 (65536)) *dw-fn-name*)
-         (type (simple-array u32 (65536)) *dw-fn-nlen* *dw-fn-lo* *dw-fn-hi* *dw-fn-line*)
-         (type (simple-array u16 (65536)) *dw-fn-file*))
+         (type u16 *dw-last-file*))
 
 (defparameter *dw-active* 0 "1 when CBCLINE1 debug line data was loaded from the image")
 (defparameter *dw-nfiles* 0)
@@ -51,21 +83,6 @@
 (defparameter *dw-last-pc* #xFFFFFFFF)
 (defparameter *dw-last-file* 0)
 (defparameter *dw-last-line* 0)
-
-(defparameter *dw-file-ea* (make-array +dw-max-files+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *dw-file-len* (make-array +dw-max-files+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-src-word* (make-array +dw-max-src+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-src-file* (make-array +dw-max-src+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-src-line* (make-array +dw-max-src+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-row-pc* (make-array +dw-max-rows+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-row-file* (make-array +dw-max-rows+ :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *dw-row-line* (make-array +dw-max-rows+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-fn-name* (make-array +dw-max-fns+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *dw-fn-nlen* (make-array +dw-max-fns+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-fn-lo* (make-array +dw-max-fns+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-fn-hi* (make-array +dw-max-fns+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *dw-fn-file* (make-array +dw-max-fns+ :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *dw-fn-line* (make-array +dw-max-fns+ :element-type '(unsigned-byte 32) :initial-element 0))
 
 ;;; ---- byte / LEB128 helpers -------------------------------------------------------------------------
 
@@ -178,13 +195,16 @@
         (declare (type u32 nlen pad))
         (setq p (+ p 4))
         (when (> (+ p pad) end) (return-from dwarf-parse-trailer nil))
-        (setf (aref *dw-file-ea* i) p (aref *dw-file-len* i) nlen)
+        (mem-write 64 (+ *dw-file-base* (ash (the u64 i) 4)) p)
+        (mem-write 32 (+ *dw-file-base* (ash (the u64 i) 4) 8) nlen)
         (setq p (+ p pad))))
     (when (> (+ p (* 12 ne)) end) (return-from dwarf-parse-trailer nil))
     (dotimes (i (wrap 32 ne))
-      (setf (aref *dw-src-word* i) (wrap 32 (dw-get 4 p))
-            (aref *dw-src-file* i) (wrap 32 (dw-get 4 (+ p 4)))
-            (aref *dw-src-line* i) (wrap 32 (dw-get 4 (+ p 8))))
+      (let ((sb (+ *dw-src-base* (* 12 (the u64 i)))))
+        (declare (type u64 sb))
+        (mem-write 32 sb (wrap 32 (dw-get 4 p)))
+        (mem-write 32 (+ sb 4) (wrap 32 (dw-get 4 (+ p 4))))
+        (mem-write 32 (+ sb 8) (wrap 32 (dw-get 4 (+ p 8)))))
       (setq p (+ p 12)))
     (setq *dw-nfiles* (wrap 32 nf) *dw-nsrc* (wrap 32 ne) *dw-active* 1))
   nil)
@@ -197,7 +217,7 @@
     (loop while (< lo hi) do
       (let ((mid (+ lo (ash (- hi lo) -1))))
         (declare (type u32 mid))
-        (if (<= (aref *dw-src-word* mid) word-idx)
+        (if (<= (dw-src-word-at mid) word-idx)
             (setq lo (+ mid 1))
             (setq hi mid))))
     (if (= lo 0) #xFFFFFFFF (- lo 1))))
@@ -208,10 +228,12 @@
     (when (or (= *dw-nrows* 0)
               (and (> pc *dw-last-pc*)
                    (or (/= file *dw-last-file*) (/= line *dw-last-line*))))
-      (setf (aref *dw-row-pc* *dw-nrows*) pc
-            (aref *dw-row-file* *dw-nrows*) file
-            (aref *dw-row-line* *dw-nrows*) line
-            *dw-nrows* (+ *dw-nrows* 1)
+      (let ((rb (+ *dw-row-base* (* 12 (the u64 *dw-nrows*)))))
+        (declare (type u64 rb))
+        (mem-write 32 rb pc)
+        (mem-write 32 (+ rb 4) line)
+        (mem-write 16 (+ rb 8) file))
+      (setq *dw-nrows* (+ *dw-nrows* 1)
             *dw-last-pc* pc *dw-last-file* file *dw-last-line* line)))
   nil)
 
@@ -226,8 +248,8 @@
     (let ((idx (dw-src-lookup (+ w0 i))))
       (declare (type u32 idx))
       (when (/= idx #xFFFFFFFF)
-        (let* ((f (wrap 16 (aref *dw-src-file* idx)))
-               (l (aref *dw-src-line* idx))
+        (let* ((f (wrap 16 (dw-src-file-at idx)))
+               (l (dw-src-line-at idx))
                (pc (if (= i 0) text-at (+ text-at (aref ipos i)))))
           (declare (type u16 f) (type u32 l pc))
           (dw-push-row pc f l)))))
@@ -239,14 +261,18 @@
   (when (or (= *dw-active* 0) (>= *dw-nfns* +dw-max-fns+))
     (return-from dwarf-record-func nil))
   (let* ((idx (dw-src-lookup w0))
-         (f (if (/= idx #xFFFFFFFF) (wrap 16 (aref *dw-src-file* idx)) 1))
-         (l (if (/= idx #xFFFFFFFF) (aref *dw-src-line* idx) 1))
-         (k *dw-nfns*))
-    (declare (type u32 idx l k) (type u16 f))
-    (setf (aref *dw-fn-name* k) name-ea (aref *dw-fn-nlen* k) name-len
-          (aref *dw-fn-lo* k) text-off (aref *dw-fn-hi* k) 0
-          (aref *dw-fn-file* k) f (aref *dw-fn-line* k) l
-          *dw-nfns* (+ k 1)))
+         (f (if (/= idx #xFFFFFFFF) (wrap 16 (dw-src-file-at idx)) 1))
+         (l (if (/= idx #xFFFFFFFF) (dw-src-line-at idx) 1))
+         (k *dw-nfns*)
+         (fb (+ *dw-fn-base* (ash (the u64 k) 5))))
+    (declare (type u32 idx l k) (type u16 f) (type u64 fb))
+    (mem-write 64 fb name-ea)
+    (mem-write 32 (+ fb 8) name-len)
+    (mem-write 32 (+ fb 12) text-off)
+    (mem-write 32 (+ fb 16) 0)
+    (mem-write 32 (+ fb 20) l)
+    (mem-write 16 (+ fb 24) f)
+    (setq *dw-nfns* (+ k 1)))
   nil)
 
 ;;; ---- DWARF v4 section builders ---------------------------------------------------------------------
@@ -257,13 +283,13 @@
   (let ((limit (if (> *dw-code-end* 0) (min *dw-code-end* text-size) text-size)))
     (declare (type u32 limit))
     (dotimes (i *dw-nfns*)
-      (let ((lo (aref *dw-fn-lo* i)) (hi limit))
+      (let ((lo (dw-fn-lo-at i)) (hi limit))
         (declare (type u32 lo hi))
         (dotimes (j *dw-nfns*)
-          (let ((o (aref *dw-fn-lo* j)))
+          (let ((o (dw-fn-lo-at j)))
             (declare (type u32 o))
             (when (and (> o lo) (< o hi)) (setq hi o))))
-        (setf (aref *dw-fn-hi* i) hi))))
+        (mem-write 32 (+ *dw-fn-base* (ash (the u64 i) 5) 16) hi))))
   nil)
 
 (defun dw-build-line (text-vaddr text-size)
@@ -290,7 +316,7 @@
     (dw-line-byte 0)
     ;; file_names: 1..*dw-nfiles*
     (dotimes (i *dw-nfiles*)
-      (let ((ea (aref *dw-file-ea* i)) (nlen (aref *dw-file-len* i)))
+      (let ((ea (dw-file-ea-at i)) (nlen (dw-file-len-at i)))
         (declare (type u64 ea) (type u32 nlen))
         (dotimes (k nlen) (dw-line-byte (mem-read 8 (+ ea k))))
         (dw-line-byte 0) ; NUL terminator
@@ -302,15 +328,15 @@
     (elf-put 4 (+ +dw-line-buf+ 6) (- *dw-nline* hdr-start)))
   ;; Line Number Program
   (when (> *dw-nrows* 0)
-    (let ((cur-pc (aref *dw-row-pc* 0)) (cur-file 1) (cur-line 1))
+    (let ((cur-pc (dw-row-pc-at 0)) (cur-file 1) (cur-line 1))
       (declare (type u32 cur-pc cur-file cur-line))
       ;; DW_LNE_set_address (extended opcode 2, length 9 = 1 + 8)
       (dw-line-byte 0) (dw-line-byte 9) (dw-line-byte 2)
       (dw-line-le 8 (+ text-vaddr cur-pc))
       (dotimes (i *dw-nrows*)
-        (let ((rpc (aref *dw-row-pc* i))
-              (rf (aref *dw-row-file* i))
-              (rl (aref *dw-row-line* i)))
+        (let ((rpc (dw-row-pc-at i))
+              (rf (dw-row-file-at i))
+              (rl (dw-row-line-at i)))
           (declare (type u32 rpc rf rl))
           (when (or (= i 0) (>= rpc cur-pc))
             (when (/= rf cur-file)
@@ -327,7 +353,10 @@
               (setq cur-line rl))
             (dw-line-byte 1)))) ; DW_LNS_copy
       ;; End sequence at end of .text
-      (let* ((end-pc (if (> *dw-code-end* cur-pc) *dw-code-end* (if (> text-size cur-pc) text-size (+ cur-pc 1))))
+      (let* ((end-pc (cond
+                       ((> *dw-code-end* cur-pc) *dw-code-end*)
+                       ((> text-size cur-pc) text-size)
+                       (t (+ cur-pc 1))))
              (da (- end-pc cur-pc)))
         (declare (type u32 end-pc da))
         (when (> da 0)
@@ -377,7 +406,7 @@
   (dw-info-byte 120) (dw-info-byte 99) (dw-info-byte 99) (dw-info-byte 0) ; "xcc\0"
   (dw-info-le 2 #x000C)                                                    ; DW_LANG_C99
   (if (> *dw-nfiles* 0)
-      (dw-info-cstr (aref *dw-file-ea* 0) (aref *dw-file-len* 0))
+      (dw-info-cstr (dw-file-ea-at 0) (dw-file-len-at 0))
       (dw-info-byte 0))
   (dw-info-byte 46) (dw-info-byte 0)                                       ; ".\0"
   (dw-info-le 8 text-vaddr)
@@ -385,15 +414,15 @@
   (dw-info-le 4 0)                                                         ; stmt_list = 0
   ;; Child DIEs: DW_TAG_subprogram (abbrev 2)
   (dotimes (i *dw-nfns*)
-    (let ((lo (aref *dw-fn-lo* i)) (hi (aref *dw-fn-hi* i)))
+    (let ((lo (dw-fn-lo-at i)) (hi (dw-fn-hi-at i)))
       (declare (type u32 lo hi))
       (when (and (< lo hi) (<= hi text-size))
         (dw-info-byte 2)
-        (dw-info-cstr (aref *dw-fn-name* i) (aref *dw-fn-nlen* i))
+        (dw-info-cstr (dw-fn-name-at i) (dw-fn-nlen-at i))
         (dw-info-le 8 (+ text-vaddr lo))
         (dw-info-le 4 (- hi lo))
-        (dw-info-le 4 (aref *dw-fn-file* i))
-        (dw-info-le 4 (aref *dw-fn-line* i)))))
+        (dw-info-le 4 (dw-fn-file-at i))
+        (dw-info-le 4 (dw-fn-line-at i)))))
   ;; End of CU children
   (dw-info-byte 0)
   ;; Patch unit_length
@@ -444,7 +473,7 @@
   (let ((nvalid 0) (str-sz 1))
     (declare (type u32 nvalid str-sz))
     (dotimes (i *dw-nfns*)
-      (let ((lo (aref *dw-fn-lo* i)) (hi (aref *dw-fn-hi* i)) (nl (aref *dw-fn-nlen* i)))
+      (let ((lo (dw-fn-lo-at i)) (hi (dw-fn-hi-at i)) (nl (dw-fn-nlen-at i)))
         (declare (type u32 lo hi nl))
         (when (and (< lo hi) (<= hi ntext) (< (+ (* 24 (+ nvalid 2)) str-sz nl 1) +dw-sym-room+))
           (setq nvalid (+ nvalid 1) str-sz (+ str-sz nl 1)))))
@@ -468,8 +497,8 @@
       (let ((si 1) (so 1))
         (declare (type u32 si so))
         (dotimes (i *dw-nfns*)
-          (let ((lo (aref *dw-fn-lo* i)) (hi (aref *dw-fn-hi* i))
-                (nea (aref *dw-fn-name* i)) (nl (aref *dw-fn-nlen* i)))
+          (let ((lo (dw-fn-lo-at i)) (hi (dw-fn-hi-at i))
+                (nea (dw-fn-name-at i)) (nl (dw-fn-nlen-at i)))
             (declare (type u32 lo hi nl) (type u64 nea))
             (when (and (< lo hi) (<= hi ntext) (< si nsym))
               (let ((se (+ ea off-sym (* 24 si))))

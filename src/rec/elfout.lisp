@@ -50,17 +50,26 @@
 (defpackage :elfout
   (:use :cl :core)
   (:export #:elf-eh-byte #:elf-lsda-byte #:elf-eh-put4 #:+elf-eh+ #:+elf-lsda+ #:*elf-neh* #:*elf-nlsda*
-           #:elf-reset #:elf-set-format #:elf-set-tls #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
+           #:elf-reset #:elf-set-tables #:elf-set-format #:elf-set-tls #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
            #:coff-write #:pe-exec-write #:pe-import-lib-add #:macho-write #:elf-arch-fact
            #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-tdata+ #:+elf-tbss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+ #:+elf-tls+
+           #:+elf-eh-ea+ #:+elf-lsda-ea+ #:*elf-eh-ea* #:*elf-lsda-ea*
+           #:+elf-max-syms+ #:+elf-max-relocs+ #:+elf-eh-room+
+           #:*elf-max-syms* #:*elf-max-relocs* #:*elf-eh-room*
+           #:*elf-text* #:*elf-data* #:*elf-strtab* #:*elf-tdata-ea* #:*elf-ntext* #:*elf-ndata* #:*elf-nstrtab*
+           #:*elf-neh* #:*elf-nlsda* #:*elf-ntdata* #:*elf-nsyms* #:*elf-nrel* #:*elf-ninit* #:*exe-min-base*
+           #:elf-stream-prepare #:elf-stream-header #:elf-stream-sym-chunk #:elf-stream-rel-chunk
+           #:elf-stream-init-rel-chunk #:elf-stream-tail
+           #:*elf-st-off-text* #:*elf-st-off-data* #:*elf-st-off-eh* #:*elf-st-off-lsda*
+           #:*elf-st-off-tdata* #:*elf-st-off-sym* #:*elf-st-off-str* #:*elf-st-off-rt*
+           #:*elf-st-off-sh* #:*elf-st-total* #:*elf-st-symsize* #:*elf-st-relsize* #:*elf-st-cur*
            #:+r-x86-64-64+ #:+r-x86-64-pc32+ #:+r-x86-64-plt32+ #:+r-x86-64-gottpoff+ #:+r-aarch64-abs64+ #:+r-aarch64-call26+
            #:+r-aarch64-jump26+ #:+r-aarch64-adr-prel-pg-hi21+ #:+r-aarch64-add-abs-lo12-nc+
            #:+r-riscv-64+ #:+r-riscv-call-plt+ #:+r-riscv-pcrel-hi20+ #:+r-riscv-pcrel-lo12-i+
            #:+r-ppc64-addr64+ #:+r-ppc64-rel24+ #:+r-ppc64-rel16-lo+ #:+r-ppc64-rel16-ha+
            #:+em-386+ #:+em-m68k+ #:+em-mips+ #:+em-ppc+ #:+em-ppc64+ #:+em-arm+ #:+em-sh+
            #:+em-x86-64+ #:+em-aarch64+ #:+em-riscv+
-           #:*elf-ntext* #:*elf-ndata* #:*exe-min-base*
-           #:dwarf-active-p #:dwarf-reset #:dwarf-parse-trailer #:dwarf-record-block
+           #:dwarf-active-p #:dwarf-reset #:dwarf-set-tables #:dwarf-parse-trailer #:dwarf-record-block
            #:dwarf-record-func #:dwarf-append-exe #:dwarf-append-so))
 
 (in-package :elfout)
@@ -114,24 +123,67 @@
 (defconstant +elf-max-relocs+ (ash 1 20))
 (defconstant +elf-max-init+ 64)
 
+;; Demand-paged flat-memory backing for symbol, relocation, and unwind tables:
+;; zero static .bss; physical pages are touched only for entries actually written.
+;; Defaults preserve standalone unit-test layout; aot-plan-arena re-places them per image.
+(defconstant +elf-sym-ea+  #x05000000 "default 32B/sym: value(0) size(8) name(16) file(20) info(24) sec(25)")
+(defconstant +elf-rel-ea+  #x05400000 "default 24B/rel: offset(0) addend(8) sym(16) type(20) sec(22)")
+(defconstant +elf-eh-ea+   #x06C00000 "default 8 MiB .eh_frame buffer (untouched when *elf-neh* = 0)")
+(defconstant +elf-lsda-ea+ #x07400000 "default 8 MiB .gcc_except_table buffer (untouched when *elf-nlsda* = 0)")
+
+(declaim (type u64 *elf-sym-ea* *elf-rel-ea* *elf-eh-ea* *elf-lsda-ea*)
+         (type u32 *elf-max-syms* *elf-max-relocs* *elf-eh-room*))
+(defparameter *elf-sym-ea* +elf-sym-ea+)
+(defparameter *elf-rel-ea* +elf-rel-ea+)
+(defparameter *elf-eh-ea* +elf-eh-ea+)
+(defparameter *elf-lsda-ea* +elf-lsda-ea+)
+(defparameter *elf-max-syms* +elf-max-syms+)
+(defparameter *elf-max-relocs* +elf-max-relocs+)
+(defparameter *elf-eh-room* +elf-eh-room+)
+
+(defun elf-set-tables (sym-ea max-syms rel-ea max-relocs eh-ea lsda-ea eh-room)
+  "place the flat-memory symbol, relocation, and unwind tables dynamically for the current image"
+  (declare (type u64 sym-ea rel-ea eh-ea lsda-ea) (type u32 max-syms max-relocs eh-room))
+  (setq *elf-sym-ea* sym-ea *elf-max-syms* max-syms
+        *elf-rel-ea* rel-ea *elf-max-relocs* max-relocs
+        *elf-eh-ea* eh-ea *elf-lsda-ea* lsda-ea *elf-eh-room* eh-room)
+  nil)
+
+(declaim (inline elf-sym-value-at elf-sym-size-at elf-sym-name-at elf-sym-file-at elf-sym-info-at elf-sym-sec-at
+                 elf-sym-set-value elf-sym-set-size elf-sym-set-name elf-sym-set-file elf-sym-set-info elf-sym-set-sec
+                 elf-rel-offset-at elf-rel-addend-at elf-rel-sym-at elf-rel-type-at elf-rel-sec-at
+                 elf-rel-set-offset elf-rel-set-addend elf-rel-set-sym elf-rel-set-type elf-rel-set-sec))
+(defun elf-sym-value-at (k) (declare (type u32 k)) (mem-read 64 (+ *elf-sym-ea* (ash (the u64 k) 5))))
+(defun elf-sym-size-at  (k) (declare (type u32 k)) (mem-read 64 (+ *elf-sym-ea* (ash (the u64 k) 5) 8)))
+(defun elf-sym-name-at  (k) (declare (type u32 k)) (mem-read 32 (+ *elf-sym-ea* (ash (the u64 k) 5) 16)))
+(defun elf-sym-file-at  (k) (declare (type u32 k)) (mem-read 32 (+ *elf-sym-ea* (ash (the u64 k) 5) 20)))
+(defun elf-sym-info-at  (k) (declare (type u32 k)) (mem-read 8  (+ *elf-sym-ea* (ash (the u64 k) 5) 24)))
+(defun elf-sym-sec-at   (k) (declare (type u32 k)) (mem-read 8  (+ *elf-sym-ea* (ash (the u64 k) 5) 25)))
+(defun elf-sym-set-value (k v) (declare (type u32 k) (type u64 v)) (mem-write 64 (+ *elf-sym-ea* (ash (the u64 k) 5)) v) nil)
+(defun elf-sym-set-size  (k v) (declare (type u32 k) (type u64 v)) (mem-write 64 (+ *elf-sym-ea* (ash (the u64 k) 5) 8) v) nil)
+(defun elf-sym-set-name  (k v) (declare (type u32 k v)) (mem-write 32 (+ *elf-sym-ea* (ash (the u64 k) 5) 16) v) nil)
+(defun elf-sym-set-file  (k v) (declare (type u32 k v)) (mem-write 32 (+ *elf-sym-ea* (ash (the u64 k) 5) 20) v) nil)
+(defun elf-sym-set-info  (k v) (declare (type u32 k) (type u8 v)) (mem-write 8 (+ *elf-sym-ea* (ash (the u64 k) 5) 24) v) nil)
+(defun elf-sym-set-sec   (k v) (declare (type u32 k) (type u8 v)) (mem-write 8 (+ *elf-sym-ea* (ash (the u64 k) 5) 25) v) nil)
+(defun elf-rel-offset-at (k) (declare (type u32 k)) (mem-read 64 (+ *elf-rel-ea* (* 24 (the u64 k)))))
+(defun elf-rel-addend-at (k) (declare (type u32 k)) (mem-read 64 (+ *elf-rel-ea* (* 24 (the u64 k)) 8)))
+(defun elf-rel-sym-at    (k) (declare (type u32 k)) (mem-read 32 (+ *elf-rel-ea* (* 24 (the u64 k)) 16)))
+(defun elf-rel-type-at   (k) (declare (type u32 k)) (mem-read 16 (+ *elf-rel-ea* (* 24 (the u64 k)) 20)))
+(defun elf-rel-sec-at    (k) (declare (type u32 k)) (mem-read 8  (+ *elf-rel-ea* (* 24 (the u64 k)) 22)))
+(defun elf-rel-set-offset (k v) (declare (type u32 k) (type u64 v)) (mem-write 64 (+ *elf-rel-ea* (* 24 (the u64 k))) v) nil)
+(defun elf-rel-set-addend (k v) (declare (type u32 k) (type u64 v)) (mem-write 64 (+ *elf-rel-ea* (* 24 (the u64 k)) 8) v) nil)
+(defun elf-rel-set-sym    (k v) (declare (type u32 k v)) (mem-write 32 (+ *elf-rel-ea* (* 24 (the u64 k)) 16) v) nil)
+(defun elf-rel-set-type   (k v) (declare (type u32 k) (type u16 v)) (mem-write 16 (+ *elf-rel-ea* (* 24 (the u64 k)) 20) v) nil)
+(defun elf-rel-set-sec    (k v) (declare (type u32 k) (type u8 v)) (mem-write 8 (+ *elf-rel-ea* (* 24 (the u64 k)) 22) v) nil)
+
 (defmacro declare-elf-tables ()
   `(declaim (type u64 *elf-text* *elf-data* *elf-strtab* *elf-text-room* *elf-data-room* *elf-strtab-room*
-                  *elf-ntext* *elf-ndata* *elf-nstrtab*)
+                  *elf-ntext* *elf-ndata* *elf-nstrtab* *elf-neh* *elf-nlsda*)
             (type u32 *elf-nbss* *elf-bss-align* *elf-nsyms* *elf-nrel* *elf-ninit* *elf-flags*)
             (type u16 *elf-machine*) (type u8 *elf-class* *elf-be* *elf-rela*)
-            (type (simple-array u32 (,+elf-max-syms+)) *elf-sym-name* *elf-sym-file*)
-            (type (simple-array u8 (,+elf-max-syms+)) *elf-sym-info* *elf-sym-sec*)
-            (type (simple-array u64 (,+elf-max-syms+)) *elf-sym-value* *elf-sym-size*)
-            (type (simple-array u32 (,+elf-max-relocs+)) *elf-rel-sym*)
-            (type (simple-array u16 (,+elf-max-relocs+)) *elf-rel-type*)
-            (type (simple-array u8 (,+elf-max-relocs+)) *elf-rel-sec*)
-            (type (simple-array u64 (,+elf-max-relocs+)) *elf-rel-offset* *elf-rel-addend*)
             (type (simple-array u32 (,+elf-max-init+)) *elf-init-sym*)
-            (type (simple-array u16 (,+elf-max-init+)) *elf-init-type*)
-            (type u64 *elf-neh* *elf-nlsda*) (type (simple-array u8 (,+elf-eh-room+)) *elf-eh* *elf-lsda*)))
+            (type (simple-array u16 (,+elf-max-init+)) *elf-init-type*)))
 (declare-elf-tables)
-(defparameter *elf-eh* (make-array +elf-eh-room+ :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *elf-lsda* (make-array +elf-eh-room+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *elf-neh* 0)
 (defparameter *elf-nlsda* 0)
 (defparameter *elf-text* 0 "the guest address where .text is built")
@@ -157,16 +209,6 @@
 (defparameter *elf-rela* 1 "relocation format: 1 = SHT_RELA (explicit addends), 0 = SHT_REL (in-place addends)")
 (declaim (type u8 *elf-failed*))
 (defparameter *elf-failed* 0 "1 once something did not fit: elf-write says what and refuses the object")
-(defparameter *elf-sym-name* (make-array +elf-max-syms+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *elf-sym-info* (make-array +elf-max-syms+ :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *elf-sym-sec* (make-array +elf-max-syms+ :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *elf-sym-value* (make-array +elf-max-syms+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *elf-sym-size* (make-array +elf-max-syms+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *elf-rel-offset* (make-array +elf-max-relocs+ :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *elf-rel-sym* (make-array +elf-max-relocs+ :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *elf-rel-type* (make-array +elf-max-relocs+ :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *elf-rel-sec* (make-array +elf-max-relocs+ :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *elf-rel-addend* (make-array +elf-max-relocs+ :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun elf-full (what n room)
   "WHAT needed N, and its room is ROOM: said once, by elf-write, when N is past it"
@@ -230,7 +272,7 @@
 
 (defun elf-eh-byte (b)
   (declare (type u8 b))
-  (if (< *elf-neh* +elf-eh-room+) (setf (aref *elf-eh* *elf-neh*) b) (setq *elf-failed* 1))
+  (if (< *elf-neh* *elf-eh-room*) (mem-write 8 (+ *elf-eh-ea* *elf-neh*) b) (setq *elf-failed* 1))
   (setq *elf-neh* (+ *elf-neh* 1))
   (- *elf-neh* 1))
 
@@ -259,15 +301,15 @@
 (defun elf-eh-put4 (at v)
   "the 4 bytes of .eh_frame at AT, written before, get V"
   (declare (type u64 at) (type u32 v))
-  (when (<= (+ at 4) +elf-eh-room+)
+  (when (<= (+ at 4) *elf-eh-room*)
     (if (elf-be-p)
-        (dotimes (i 4) (setf (aref *elf-eh* (+ at i)) (ldb (byte 8 (* 8 (- 3 i))) v)))
-        (dotimes (i 4) (setf (aref *elf-eh* (+ at i)) (ldb (byte 8 (* 8 i)) v)))))
+        (dotimes (i 4) (mem-write 8 (+ *elf-eh-ea* at i) (ldb (byte 8 (* 8 (- 3 i))) v)))
+        (dotimes (i 4) (mem-write 8 (+ *elf-eh-ea* at i) (ldb (byte 8 (* 8 i)) v)))))
   nil)
 
 (defun elf-lsda-byte (b)
   (declare (type u8 b))
-  (if (< *elf-nlsda* +elf-eh-room+) (setf (aref *elf-lsda* *elf-nlsda*) b) (setq *elf-failed* 1))
+  (if (< *elf-nlsda* *elf-eh-room*) (mem-write 8 (+ *elf-lsda-ea* *elf-nlsda*) b) (setq *elf-failed* 1))
   (setq *elf-nlsda* (+ *elf-nlsda* 1))
   (- *elf-nlsda* 1))
 
@@ -291,19 +333,19 @@
 (defun elf-sym-sec (k)
   "the section index of symbol K"
   (declare (type u32 k))
-  (aref *elf-sym-sec* k))
+  (elf-sym-sec-at k))
 
 (defun elf-sym-val (k)
   "the section offset/value of symbol K"
   (declare (type u32 k))
-  (aref *elf-sym-value* k))
+  (elf-sym-value-at k))
 
 (defun elf-find-defined-sym (name len)
-  "find an already-defined symbol in *ELF-SYM-* matching LEN bytes at guest address NAME -> sym index, or 0"
+  "find an already-defined symbol in the ELF symbol table matching LEN bytes at guest address NAME -> sym index, or 0"
   (declare (type u64 name) (type u32 len))
   (loop for k from 1 below *elf-nsyms*
-        do (when (/= (aref *elf-sym-sec* k) +elf-undef+)
-             (let ((off (aref *elf-sym-name* k)))
+        do (when (/= (elf-sym-sec-at k) +elf-undef+)
+             (let ((off (elf-sym-name-at k)))
                (declare (type u32 off))
                (when (and (< (+ off len) *elf-nstrtab*)
                           (= (mem-read 8 (+ *elf-strtab* off len)) 0))
@@ -318,40 +360,41 @@
 (defun elf-sym-define (k section value size kind global)
   "redefine previously allocated symbol K with SECTION, VALUE, SIZE, KIND and binding GLOBAL (0=local, 1=global, 2=weak)"
   (declare (type u32 k) (type u64 value size) (type u8 section kind global))
-  (when (and (> k 0) (< k +elf-max-syms+))
-    (setf (aref *elf-sym-info* k)
-          (logior (ash (logand global 15) 4)
-                  (if (and (= section +elf-undef+) (/= kind +elf-tls+)) 0 kind))
-          (aref *elf-sym-sec* k) section
-          (aref *elf-sym-value* k) value
-          (aref *elf-sym-size* k) size))
+  (when (and (> k 0) (< k *elf-max-syms*))
+    (elf-sym-set-info k (logior (ash (logand global 15) 4)
+                                (if (and (= section +elf-undef+) (/= kind +elf-tls+)) 0 kind)))
+    (elf-sym-set-sec k section)
+    (elf-sym-set-value k value)
+    (elf-sym-set-size k size))
   nil)
 
 (defun elf-symbol (name len section value size kind global)
   (declare (type u64 name value size) (type u32 len) (type u8 section kind global))
   (let ((k *elf-nsyms*))
-    (when (>= k +elf-max-syms+)
-      (setq *elf-failed* 1 *elf-nsyms* (1+ k))
+    (when (>= k *elf-max-syms*)
+      (setq *elf-failed* 1 *elf-nsyms* (+ k 1))
       (return-from elf-symbol 0))
-    (setf (aref *elf-sym-name* k) (elf-string name len)
-          (aref *elf-sym-info* k)
-          (logior (ash (logand global 15) 4)
-                  (if (and (= section +elf-undef+) (/= kind +elf-tls+)) 0 kind))
-          (aref *elf-sym-sec* k) section
-          (aref *elf-sym-value* k) value
-          (aref *elf-sym-size* k) size)
-    (setq *elf-nsyms* (1+ k))
+    (elf-sym-set-name k (wrap 32 (elf-string name len)))
+    (elf-sym-set-info k (logior (ash (logand global 15) 4)
+                                (if (and (= section +elf-undef+) (/= kind +elf-tls+)) 0 kind)))
+    (elf-sym-set-sec k section)
+    (elf-sym-set-value k value)
+    (elf-sym-set-size k size)
+    (setq *elf-nsyms* (+ k 1))
     k))
 
 (defun elf-reloc (section offset symbol type addend)
   (declare (type u8 section) (type u16 type) (type u64 offset addend) (type u32 symbol))
   (let ((k *elf-nrel*))
-    (when (>= k +elf-max-relocs+)
-      (setq *elf-failed* 1 *elf-nrel* (1+ k))
+    (when (>= k *elf-max-relocs*)
+      (setq *elf-failed* 1 *elf-nrel* (+ k 1))
       (return-from elf-reloc nil))
-    (setf (aref *elf-rel-sec* k) section (aref *elf-rel-offset* k) offset (aref *elf-rel-sym* k) symbol
-          (aref *elf-rel-type* k) type (aref *elf-rel-addend* k) addend)
-    (setq *elf-nrel* (1+ k))
+    (elf-rel-set-sec k section)
+    (elf-rel-set-offset k offset)
+    (elf-rel-set-sym k symbol)
+    (elf-rel-set-type k type)
+    (elf-rel-set-addend k addend)
+    (setq *elf-nrel* (+ k 1))
     nil))
 
 (defun elf-init-add (symbol rtype)
@@ -432,8 +475,6 @@
   `(progn ,@(loop for c across +elf-shstrtab-tls+ for i from 0
                   collect `(mem-write 8 (+ ,ea ,i) ,(if (char= c #\|) 0 (char-code c))))))
 
-(defparameter *elf-sym-file* (make-array +elf-max-syms+ :element-type '(unsigned-byte 32) :initial-element 0))
-
 (defun elf-align (x a) (declare (type u64 x a)) (* a (ceiling x a)))
 
 (defun elf-shdr (ea name type flags off size link info align entsize)
@@ -455,7 +496,10 @@
   (let* ((ehsize (if (elf-32-p) 52 64))
          (shsize (if (elf-32-p) 40 64))
          (symsize (if (elf-32-p) 16 24))
-         (relsize (if (elf-32-p) (if (elf-rela-p) 12 8) (if (elf-rela-p) 24 16)))
+         (relsize (cond
+                    ((elf-32-p) (if (elf-rela-p) 12 8))
+                    ((elf-rela-p) 24)
+                    (t 16)))
          (walign (if (elf-32-p) 4 8))
          (off-text (elf-align ehsize 16))
          (off-data (elf-align (+ off-text *elf-ntext*) 16))
@@ -477,16 +521,19 @@
       (elf-full ".text's bytes" *elf-ntext* *elf-text-room*)
       (elf-full ".data's bytes" *elf-ndata* *elf-data-room*)
       (elf-full "the string table's bytes" *elf-nstrtab* *elf-strtab-room*)
-      (elf-full "the symbols" *elf-nsyms* +elf-max-syms+)
-      (elf-full "the relocations" *elf-nrel* +elf-max-relocs+)
-      (elf-full ".eh_frame's bytes" *elf-neh* +elf-eh-room+)
-      (elf-full ".gcc_except_table's bytes" *elf-nlsda* +elf-eh-room+)
+      (elf-full "the symbols" *elf-nsyms* *elf-max-syms*)
+      (elf-full "the relocations" *elf-nrel* *elf-max-relocs*)
+      (elf-full ".eh_frame's bytes" *elf-neh* *elf-eh-room*)
+      (elf-full ".gcc_except_table's bytes" *elf-nlsda* *elf-eh-room*)
       (elf-full "the object's bytes" size room)
       (return-from elf-write 0)))
   (let* ((is32 (elf-32-p)) (rela (elf-rela-p))
          (ehsize (if is32 52 64)) (shsize (if is32 40 64))
          (symsize (if is32 16 24))
-         (relsize (if is32 (if rela 12 8) (if rela 24 16)))
+         (relsize (cond
+                    (is32 (if rela 12 8))
+                    (rela 24)
+                    (t 16)))
          (reltype (if rela 4 9))
          (walign (if is32 4 8))
          (base-len (if rela +elf-shstrtab-len+ +elf-shstrtab-rel-len+))
@@ -513,19 +560,19 @@
                    ninit ntdata ntbss nloc off-text off-data off-tdata off-init init-bytes off-sym off-str nreltext nreldata
                    neh nlsda off-eh off-lsda nreleh s-init init-nm-off s-tls s-tdata s-tbss tls-nm-off has-tls nsh nnames))
     ;; the file's order: the null symbol, the locals (STB_LOCAL = 0), then globals & weaks (STB_GLOBAL = 1, STB_WEAK = 2)
-    (setf (aref *elf-sym-file* 0) 0)
+    (elf-sym-set-file 0 0)
     (loop for k from 1 below nsyms
-          when (= (ash (aref *elf-sym-info* k) -4) 0)
-            do (setf (aref *elf-sym-file* k) nloc) (setq nloc (1+ nloc)))
+          when (= (ash (elf-sym-info-at k) -4) 0)
+            do (elf-sym-set-file k (wrap 32 nloc)) (setq nloc (+ nloc 1)))
     (let ((g nloc))
       (declare (type u64 g))
       (loop for k from 1 below nsyms
-            when (/= (ash (aref *elf-sym-info* k) -4) 0)
-              do (setf (aref *elf-sym-file* k) g) (setq g (1+ g))))
+            when (/= (ash (elf-sym-info-at k) -4) 0)
+              do (elf-sym-set-file k (wrap 32 g)) (setq g (+ g 1))))
     (dotimes (k *elf-nrel*)
-      (cond ((= (aref *elf-rel-sec* k) +elf-text+) (setq nreltext (1+ nreltext)))
-            ((= (aref *elf-rel-sec* k) +elf-eh+) (setq nreleh (1+ nreleh)))
-            (t (setq nreldata (1+ nreldata)))))
+      (cond ((= (elf-rel-sec-at k) +elf-text+) (setq nreltext (+ nreltext 1)))
+            ((= (elf-rel-sec-at k) +elf-eh+) (setq nreleh (+ nreleh 1)))
+            (t (setq nreldata (+ nreldata 1)))))
     (let* ((off-rt (elf-align (+ off-str *elf-nstrtab*) walign)) (off-rd (+ off-rt (* relsize nreltext)))
            (off-re (+ off-rd (* relsize nreldata)))
            (off-ri (+ off-re (* relsize nreleh)))
@@ -548,39 +595,39 @@
       ;; the sections' bytes
       (dotimes (i ntext) (mem-write 8 (+ ea off-text i) (mem-read 8 (+ *elf-text* i))))
       (dotimes (i ndata) (mem-write 8 (+ ea off-data i) (mem-read 8 (+ *elf-data* i))))
-      (dotimes (i neh) (mem-write 8 (+ ea off-eh i) (aref *elf-eh* i)))
-      (dotimes (i nlsda) (mem-write 8 (+ ea off-lsda i) (aref *elf-lsda* i)))
+      (dotimes (i neh) (mem-write 8 (+ ea off-eh i) (mem-read 8 (+ *elf-eh-ea* i))))
+      (dotimes (i nlsda) (mem-write 8 (+ ea off-lsda i) (mem-read 8 (+ *elf-lsda-ea* i))))
       (dotimes (i ntdata) (mem-write 8 (+ ea off-tdata i) (mem-read 8 (+ *elf-tdata-ea* i))))
       (loop for k from 1 below nsyms
-            do (let* ((at (+ ea off-sym (* symsize (aref *elf-sym-file* k))))
-                      (raw-sec (aref *elf-sym-sec* k))
+            do (let* ((at (+ ea off-sym (* symsize (elf-sym-file-at k))))
+                      (raw-sec (elf-sym-sec-at k))
                       (shndx (cond ((= raw-sec +elf-tdata+) s-tdata)
                                    ((= raw-sec +elf-tbss+) s-tbss)
                                    (t raw-sec))))
                  (declare (type u64 at shndx) (type u8 raw-sec))
                  (if is32
                      (progn
-                       (elf-put 4 at (aref *elf-sym-name* k))
-                       (elf-put 4 (+ at 4) (aref *elf-sym-value* k))
-                       (elf-put 4 (+ at 8) (aref *elf-sym-size* k))
-                       (mem-write 8 (+ at 12) (aref *elf-sym-info* k))
+                       (elf-put 4 at (elf-sym-name-at k))
+                       (elf-put 4 (+ at 4) (elf-sym-value-at k))
+                       (elf-put 4 (+ at 8) (elf-sym-size-at k))
+                       (mem-write 8 (+ at 12) (elf-sym-info-at k))
                        (elf-put 2 (+ at 14) shndx))
                      (progn
-                       (elf-put 4 at (aref *elf-sym-name* k))
-                       (mem-write 8 (+ at 4) (aref *elf-sym-info* k))
+                       (elf-put 4 at (elf-sym-name-at k))
+                       (mem-write 8 (+ at 4) (elf-sym-info-at k))
                        (elf-put 2 (+ at 6) shndx)
-                       (elf-put 8 (+ at 8) (aref *elf-sym-value* k))
-                       (elf-put 8 (+ at 16) (aref *elf-sym-size* k))))))
+                       (elf-put 8 (+ at 8) (elf-sym-value-at k))
+                       (elf-put 8 (+ at 16) (elf-sym-size-at k))))))
       (dotimes (i *elf-nstrtab*) (mem-write 8 (+ ea off-str i) (mem-read 8 (+ *elf-strtab* i))))
       (let ((t-at off-rt) (d-at off-rd) (e-at off-re))
         (declare (type u64 t-at d-at e-at))
         (dotimes (k *elf-nrel*)
-          (let* ((sec (aref *elf-rel-sec* k))
+          (let* ((sec (elf-rel-sec-at k))
                  (at (cond ((= sec +elf-text+) t-at) ((= sec +elf-eh+) e-at) (t d-at)))
-                 (roff (aref *elf-rel-offset* k))
-                 (fsym (aref *elf-sym-file* (aref *elf-rel-sym* k)))
-                 (rtype (aref *elf-rel-type* k))
-                 (radd (aref *elf-rel-addend* k)))
+                 (roff (elf-rel-offset-at k))
+                 (fsym (elf-sym-file-at (elf-rel-sym-at k)))
+                 (rtype (elf-rel-type-at k))
+                 (radd (elf-rel-addend-at k)))
             (declare (type u8 sec) (type u64 at roff radd) (type u32 fsym) (type u16 rtype))
             ;; SHT_REL stores addends in place in the target section word
             (when (and (not rela) (/= radd 0))
@@ -602,7 +649,7 @@
       (dotimes (k ninit)
         (let ((at (+ ea off-ri (* k relsize)))
               (roff (* k walign))
-              (fsym (aref *elf-sym-file* (aref *elf-init-sym* k)))
+              (fsym (elf-sym-file-at (aref *elf-init-sym* k)))
               (rtype (aref *elf-init-type* k)))
           (declare (type u64 at roff) (type u32 fsym) (type u16 rtype))
           (if is32
@@ -650,11 +697,292 @@
           (elf-shdr (+ sh (* s-tbss shsize)) (+ tls-nm-off 7) 8 #x403 (+ off-tdata ntdata) ntbss 0 0 *elf-tbss-align* 0))) ; .tbss, WAT, NOBITS
       (+ off-shdr (* nsh shsize)))))
 
+;;; ---- zero-copy streaming ELF object writer (avoids duplicating .text + .data into +aot-out+) -------
+
+(declaim (type u64 *elf-st-off-text* *elf-st-off-data* *elf-st-off-eh* *elf-st-off-lsda*
+               *elf-st-off-tdata* *elf-st-off-init* *elf-st-off-sym* *elf-st-off-str*
+               *elf-st-off-rt* *elf-st-off-rd* *elf-st-off-re* *elf-st-off-ri*
+               *elf-st-off-sh* *elf-st-off-shdr* *elf-st-total*
+               *elf-st-nloc* *elf-st-nreltext* *elf-st-nreldata* *elf-st-nreleh*
+               *elf-st-symsize* *elf-st-relsize* *elf-st-s-tdata* *elf-st-s-tbss*
+               *elf-st-nsh* *elf-st-nnames*)
+         (type u32 *elf-st-cur*))
+(defparameter *elf-st-off-text* 0)
+(defparameter *elf-st-off-data* 0)
+(defparameter *elf-st-off-eh* 0)
+(defparameter *elf-st-off-lsda* 0)
+(defparameter *elf-st-off-tdata* 0)
+(defparameter *elf-st-off-init* 0)
+(defparameter *elf-st-off-sym* 0)
+(defparameter *elf-st-off-str* 0)
+(defparameter *elf-st-off-rt* 0)
+(defparameter *elf-st-off-rd* 0)
+(defparameter *elf-st-off-re* 0)
+(defparameter *elf-st-off-ri* 0)
+(defparameter *elf-st-off-sh* 0)
+(defparameter *elf-st-off-shdr* 0)
+(defparameter *elf-st-total* 0)
+(defparameter *elf-st-nloc* 0)
+(defparameter *elf-st-nreltext* 0)
+(defparameter *elf-st-nreldata* 0)
+(defparameter *elf-st-nreleh* 0)
+(defparameter *elf-st-symsize* 0)
+(defparameter *elf-st-relsize* 0)
+(defparameter *elf-st-s-tdata* 0)
+(defparameter *elf-st-s-tbss* 0)
+(defparameter *elf-st-nsh* 0)
+(defparameter *elf-st-nnames* 0)
+(defparameter *elf-st-cur* 0)
+
+(defun elf-stream-prepare ()
+  "plan section offsets and symbol ordering for zero-copy ELF streaming -> total file bytes, or 0 on overflow"
+  (when (= *elf-failed* 1)
+    (elf-full ".text's bytes" *elf-ntext* *elf-text-room*)
+    (elf-full ".data's bytes" *elf-ndata* *elf-data-room*)
+    (elf-full "the string table's bytes" *elf-nstrtab* *elf-strtab-room*)
+    (elf-full "the symbols" *elf-nsyms* *elf-max-syms*)
+    (elf-full "the relocations" *elf-nrel* *elf-max-relocs*)
+    (elf-full ".eh_frame's bytes" *elf-neh* *elf-eh-room*)
+    (elf-full ".gcc_except_table's bytes" *elf-nlsda* *elf-eh-room*)
+    (return-from elf-stream-prepare 0))
+  (let* ((is32 (elf-32-p)) (rela (elf-rela-p))
+         (shsize (if is32 40 64)) (symsize (if is32 16 24))
+         (relsize (cond
+                    (is32 (if rela 12 8))
+                    (rela 24)
+                    (t 16)))
+         (walign (if is32 4 8))
+         (base-len (if rela +elf-shstrtab-len+ +elf-shstrtab-rel-len+))
+         (eh-len (if rela +elf-shstrtab-eh-len+ +elf-shstrtab-eh-rel-len+))
+         (init-len (if rela +elf-shstrtab-init-len+ +elf-shstrtab-init-rel-len+))
+         (ntext *elf-ntext*) (ndata *elf-ndata*) (nsyms *elf-nsyms*) (ninit *elf-ninit*)
+         (ntdata *elf-ntdata*) (ntbss *elf-ntbss*) (neh *elf-neh*) (nlsda *elf-nlsda*)
+         (nloc 1) (off-text 64) (off-data (elf-align (+ off-text ntext) 16))
+         (off-eh (+ off-data ndata)) (off-lsda (+ off-eh neh))
+         (off-tdata (if (> ntdata 0) (elf-align (+ off-lsda nlsda) *elf-tdata-align*) (+ off-lsda nlsda)))
+         (off-init (elf-align (+ off-tdata ntdata) walign)) (init-bytes (* walign ninit))
+         (off-sym (+ off-init init-bytes)) (off-str (+ off-sym (* symsize nsyms)))
+         (nreltext 0) (nreldata 0) (nreleh 0)
+         (s-init (if (> neh 0) 13 10))
+         (init-nm-off (if (> neh 0) (+ base-len eh-len) base-len))
+         (s-tls (+ s-init (if (> ninit 0) 2 0)))
+         (s-tdata (if (> ntdata 0) s-tls 0))
+         (s-tbss (if (> ntbss 0) (+ s-tls (if (> ntdata 0) 1 0)) 0))
+         (tls-nm-off (+ init-nm-off (if (> ninit 0) init-len 0)))
+         (has-tls (if (or (> ntdata 0) (> ntbss 0)) 1 0))
+         (nsh (+ s-tls (if (> ntdata 0) 1 0) (if (> ntbss 0) 1 0)))
+         (nnames (+ tls-nm-off (if (/= has-tls 0) +elf-shstrtab-tls-len+ 0))))
+    (declare (type u64 shsize symsize relsize walign base-len eh-len init-len
+                   ninit ntdata ntbss neh nlsda nloc off-text off-data off-eh off-lsda off-tdata
+                   off-init init-bytes off-sym off-str nreltext nreldata nreleh s-init init-nm-off
+                   s-tls s-tdata s-tbss tls-nm-off has-tls nsh nnames))
+    (elf-sym-set-file 0 0)
+    (loop for k from 1 below nsyms
+          when (= (ash (elf-sym-info-at k) -4) 0)
+            do (elf-sym-set-file k (wrap 32 nloc)) (setq nloc (+ nloc 1)))
+    (let ((g nloc))
+      (declare (type u64 g))
+      (loop for k from 1 below nsyms
+            when (/= (ash (elf-sym-info-at k) -4) 0)
+              do (elf-sym-set-file k (wrap 32 g)) (setq g (+ g 1))))
+    (dotimes (k *elf-nrel*)
+      (let ((sec (elf-rel-sec-at k)))
+        (declare (type u8 sec))
+        (cond ((= sec +elf-text+) (setq nreltext (+ nreltext 1)))
+              ((= sec +elf-eh+) (setq nreleh (+ nreleh 1)))
+              (t (setq nreldata (+ nreldata 1))))
+        ;; SHT_REL stores addends in place in the target section buffer before streaming it out
+        (when (and (not rela) (/= (elf-rel-addend-at k) 0))
+          (let ((dst (+ (cond ((= sec +elf-text+) *elf-text*)
+                              ((= sec +elf-eh+) *elf-eh-ea*)
+                              (t *elf-data*))
+                        (elf-rel-offset-at k))))
+            (declare (type u64 dst))
+            (elf-put 4 dst (wrap 32 (+ (elf-get4 dst) (wrap 32 (elf-rel-addend-at k)))))))))
+    (let* ((off-rt (elf-align (+ off-str *elf-nstrtab*) walign))
+           (off-rd (+ off-rt (* relsize nreltext)))
+           (off-re (+ off-rd (* relsize nreldata)))
+           (off-ri (+ off-re (* relsize nreleh)))
+           (off-sh (+ off-ri (* relsize ninit)))
+           (off-shdr (elf-align (+ off-sh nnames) walign))
+           (total (+ off-shdr (* nsh shsize))))
+      (declare (type u64 off-rt off-rd off-re off-ri off-sh off-shdr total))
+      (setq *elf-st-off-text* off-text *elf-st-off-data* off-data *elf-st-off-eh* off-eh
+            *elf-st-off-lsda* off-lsda *elf-st-off-tdata* off-tdata *elf-st-off-init* off-init
+            *elf-st-off-sym* off-sym *elf-st-off-str* off-str *elf-st-off-rt* off-rt
+            *elf-st-off-rd* off-rd *elf-st-off-re* off-re *elf-st-off-ri* off-ri
+            *elf-st-off-sh* off-sh *elf-st-off-shdr* off-shdr *elf-st-total* total
+            *elf-st-nloc* nloc *elf-st-nreltext* nreltext *elf-st-nreldata* nreldata
+            *elf-st-nreleh* nreleh *elf-st-symsize* symsize *elf-st-relsize* relsize
+            *elf-st-s-tdata* s-tdata *elf-st-s-tbss* s-tbss *elf-st-nsh* nsh *elf-st-nnames* nnames)
+      total)))
+
+(defun elf-stream-header (ea)
+  "write the 64-byte ELF header (+ pad to .text) at EA -> 64"
+  (declare (type u64 ea))
+  (let* ((is32 (elf-32-p)) (ehsize (if is32 52 64)) (shsize (if is32 40 64)))
+    (declare (type u64 ehsize shsize))
+    (dotimes (i 64) (mem-write 8 (+ ea i) 0))
+    (mem-write 8 ea #x7F) (mem-write 8 (+ ea 1) #x45) (mem-write 8 (+ ea 2) #x4C) (mem-write 8 (+ ea 3) #x46)
+    (mem-write 8 (+ ea 4) *elf-class*) (mem-write 8 (+ ea 5) (if (elf-be-p) 2 1)) (mem-write 8 (+ ea 6) 1)
+    (elf-put 2 (+ ea 16) 1) (elf-put 2 (+ ea 18) *elf-machine*) (elf-put 4 (+ ea 20) 1)
+    (if is32
+        (progn
+          (elf-put 4 (+ ea 32) *elf-st-off-shdr*) (elf-put 4 (+ ea 36) *elf-flags*)
+          (elf-put 2 (+ ea 40) ehsize) (elf-put 2 (+ ea 46) shsize)
+          (elf-put 2 (+ ea 48) *elf-st-nsh*) (elf-put 2 (+ ea 50) 8))
+        (progn
+          (elf-put 8 (+ ea 40) *elf-st-off-shdr*) (elf-put 4 (+ ea 48) *elf-flags*)
+          (elf-put 2 (+ ea 52) ehsize) (elf-put 2 (+ ea 58) shsize)
+          (elf-put 2 (+ ea 60) *elf-st-nsh*) (elf-put 2 (+ ea 62) 8))))
+  64)
+
+(defun elf-stream-sym-chunk (ea globals start max-bytes)
+  "encode a chunk of .symtab entries into EA (at most MAX-BYTES): GLOBALS=0 null+locals, GLOBALS=1 globals/weaks;
+   starts from symbol index START, updates *ELF-ST-CUR* to next index -> bytes written"
+  (declare (type u64 ea max-bytes) (type u8 globals) (type u32 start))
+  (let ((is32 (elf-32-p)) (symsize *elf-st-symsize*) (pos 0) (k start) (nsyms *elf-nsyms*)
+        (s-tdata *elf-st-s-tdata*) (s-tbss *elf-st-s-tbss*))
+    (declare (type u64 symsize pos s-tdata s-tbss) (type u32 k nsyms))
+    (when (and (= globals 0) (= k 0) (<= symsize max-bytes))
+      (dotimes (i symsize) (mem-write 8 (+ ea i) 0))
+      (setq pos symsize k 1))
+    (loop while (and (< k nsyms) (<= (+ pos symsize) max-bytes))
+          do (let ((is-g (if (/= (ash (elf-sym-info-at k) -4) 0) 1 0)))
+               (declare (type u8 is-g))
+               (when (= is-g globals)
+                 (let* ((at (+ ea pos))
+                        (raw-sec (elf-sym-sec-at k))
+                        (shndx (cond ((= raw-sec +elf-tdata+) s-tdata)
+                                     ((= raw-sec +elf-tbss+) s-tbss)
+                                     (t raw-sec))))
+                   (declare (type u64 at shndx) (type u8 raw-sec))
+                   (dotimes (i symsize) (mem-write 8 (+ at i) 0))
+                   (if is32
+                       (progn
+                         (elf-put 4 at (elf-sym-name-at k))
+                         (elf-put 4 (+ at 4) (elf-sym-value-at k))
+                         (elf-put 4 (+ at 8) (elf-sym-size-at k))
+                         (mem-write 8 (+ at 12) (elf-sym-info-at k))
+                         (elf-put 2 (+ at 14) shndx))
+                       (progn
+                         (elf-put 4 at (elf-sym-name-at k))
+                         (mem-write 8 (+ at 4) (elf-sym-info-at k))
+                         (elf-put 2 (+ at 6) shndx)
+                         (elf-put 8 (+ at 8) (elf-sym-value-at k))
+                         (elf-put 8 (+ at 16) (elf-sym-size-at k)))))
+                 (setq pos (+ pos symsize))))
+             (setq k (+ k 1)))
+    (setq *elf-st-cur* k)
+    pos))
+
+(defun elf-stream-rel-chunk (ea want-sec start max-bytes)
+  "encode a chunk of relocations for WANT-SEC (+elf-text+, +elf-data+, or +elf-eh+) into EA -> bytes written"
+  (declare (type u64 ea max-bytes) (type u8 want-sec) (type u32 start))
+  (let ((is32 (elf-32-p)) (rela (elf-rela-p)) (relsize *elf-st-relsize*)
+        (pos 0) (k start) (nrel *elf-nrel*))
+    (declare (type u64 relsize pos) (type u32 k nrel))
+    (loop while (and (< k nrel) (<= (+ pos relsize) max-bytes))
+          do (let* ((sec (elf-rel-sec-at k))
+                    (match (cond ((= want-sec +elf-text+) (= sec +elf-text+))
+                                 ((= want-sec +elf-eh+) (= sec +elf-eh+))
+                                 (t (and (/= sec +elf-text+) (/= sec +elf-eh+))))))
+               (declare (type u8 sec))
+               (when match
+                 (let ((at (+ ea pos))
+                       (roff (elf-rel-offset-at k))
+                       (fsym (elf-sym-file-at (elf-rel-sym-at k)))
+                       (rtype (elf-rel-type-at k))
+                       (radd (elf-rel-addend-at k)))
+                   (declare (type u64 at roff radd) (type u32 fsym) (type u16 rtype))
+                   (if is32
+                       (progn
+                         (elf-put 4 at roff)
+                         (elf-put 4 (+ at 4) (logior (ash fsym 8) (logand rtype #xFF)))
+                         (when rela (elf-put 4 (+ at 8) radd)))
+                       (progn
+                         (elf-put 8 at roff)
+                         (elf-put 8 (+ at 8) (logior (ash fsym 32) rtype))
+                         (when rela (elf-put 8 (+ at 16) radd)))))
+                 (setq pos (+ pos relsize))))
+             (setq k (+ k 1)))
+    (setq *elf-st-cur* k)
+    pos))
+
+(defun elf-stream-init-rel-chunk (ea)
+  "encode all .init_array relocations at EA -> bytes written"
+  (declare (type u64 ea))
+  (let* ((is32 (elf-32-p)) (rela (elf-rela-p)) (relsize *elf-st-relsize*)
+         (walign (if is32 4 8)) (ninit *elf-ninit*))
+    (declare (type u64 relsize walign ninit))
+    (dotimes (k ninit)
+      (let ((at (+ ea (* k relsize))) (roff (* k walign))
+            (fsym (elf-sym-file-at (aref *elf-init-sym* k))) (rtype (aref *elf-init-type* k)))
+        (declare (type u64 at roff) (type u32 fsym) (type u16 rtype))
+        (if is32
+            (progn (elf-put 4 at roff)
+                   (elf-put 4 (+ at 4) (logior (ash fsym 8) (logand rtype #xFF)))
+                   (when rela (elf-put 4 (+ at 8) 0)))
+            (progn (elf-put 8 at roff)
+                   (elf-put 8 (+ at 8) (logior (ash fsym 32) rtype))
+                   (when rela (elf-put 8 (+ at 16) 0))))))
+    (* relsize ninit)))
+
+(defun elf-stream-tail (ea)
+  "encode .shstrtab + alignment pad + all section headers at EA -> bytes written"
+  (declare (type u64 ea))
+  (let* ((is32 (elf-32-p)) (rela (elf-rela-p))
+         (shsize (if is32 40 64)) (reltype (if rela 4 9)) (walign (if is32 4 8))
+         (base-len (if rela +elf-shstrtab-len+ +elf-shstrtab-rel-len+))
+         (eh-len (if rela +elf-shstrtab-eh-len+ +elf-shstrtab-eh-rel-len+))
+         (init-len (if rela +elf-shstrtab-init-len+ +elf-shstrtab-init-rel-len+))
+         (neh *elf-neh*) (nlsda *elf-nlsda*) (ninit *elf-ninit*) (ntdata *elf-ntdata*) (ntbss *elf-ntbss*)
+         (s-init (if (> neh 0) 13 10))
+         (init-nm-off (if (> neh 0) (+ base-len eh-len) base-len))
+         (tls-nm-off (+ init-nm-off (if (> ninit 0) init-len 0)))
+         (has-tls (if (or (> ntdata 0) (> ntbss 0)) 1 0))
+         (pad-sh (- *elf-st-off-shdr* *elf-st-off-sh*))
+         (tail-bytes (+ pad-sh (* *elf-st-nsh* shsize)))
+         (sh (+ ea pad-sh))
+         (nm-rd (if rela 45 44)) (nm-sh (if rela 56 54)) (nm-gn (if rela 66 64)))
+    (declare (type u64 shsize reltype walign base-len eh-len init-len neh nlsda ninit ntdata ntbss
+                   s-init init-nm-off tls-nm-off has-tls pad-sh tail-bytes sh nm-rd nm-sh nm-gn))
+    (dotimes (i tail-bytes) (mem-write 8 (+ ea i) 0))
+    (if rela (elf-put-shstrtab ea) (elf-put-shstrtab-rel ea))
+    (when (> neh 0)
+      (if rela (elf-put-shstrtab-eh (+ ea base-len)) (elf-put-shstrtab-eh-rel (+ ea base-len))))
+    (when (> ninit 0)
+      (if rela (elf-put-shstrtab-init (+ ea init-nm-off)) (elf-put-shstrtab-init-rel (+ ea init-nm-off))))
+    (when (/= has-tls 0)
+      (elf-put-shstrtab-tls (+ ea tls-nm-off)))
+    (elf-shdr (+ sh (* 1 shsize)) 1 1 6 *elf-st-off-text* *elf-ntext* 0 0 16 0)
+    (elf-shdr (+ sh (* 2 shsize)) 7 1 3 *elf-st-off-data* *elf-ndata* 0 0 8 0)
+    (elf-shdr (+ sh (* 3 shsize)) 13 8 3 *elf-st-off-data* *elf-nbss* 0 0 *elf-bss-align* 0)
+    (elf-shdr (+ sh (* 4 shsize)) 18 2 0 *elf-st-off-sym* (* *elf-st-symsize* *elf-nsyms*) 5 *elf-st-nloc* walign *elf-st-symsize*)
+    (elf-shdr (+ sh (* 5 shsize)) 26 3 0 *elf-st-off-str* *elf-nstrtab* 0 0 1 0)
+    (elf-shdr (+ sh (* 6 shsize)) 34 reltype #x40 *elf-st-off-rt* (* *elf-st-relsize* *elf-st-nreltext*) 4 1 walign *elf-st-relsize*)
+    (elf-shdr (+ sh (* 7 shsize)) nm-rd reltype #x40 *elf-st-off-rd* (* *elf-st-relsize* *elf-st-nreldata*) 4 2 walign *elf-st-relsize*)
+    (elf-shdr (+ sh (* 8 shsize)) nm-sh 3 0 *elf-st-off-sh* *elf-st-nnames* 0 0 1 0)
+    (elf-shdr (+ sh (* 9 shsize)) nm-gn 1 0 *elf-st-off-sh* 0 0 0 1 0)
+    (when (> neh 0)
+      (elf-shdr (+ sh (* 10 shsize)) base-len 1 2 *elf-st-off-eh* neh 0 0 walign 0)
+      (elf-shdr (+ sh (* 11 shsize)) (+ base-len 10) 1 2 *elf-st-off-lsda* nlsda 0 0 1 0)
+      (elf-shdr (+ sh (* 12 shsize)) (+ base-len 28) reltype #x40 *elf-st-off-re* (* *elf-st-relsize* *elf-st-nreleh*) 4 10 walign *elf-st-relsize*))
+    (when (> ninit 0)
+      (elf-shdr (+ sh (* s-init shsize)) init-nm-off 14 3 *elf-st-off-init* (* walign ninit) 0 0 walign walign)
+      (elf-shdr (+ sh (* (+ s-init 1) shsize)) (+ init-nm-off 12) reltype #x40 *elf-st-off-ri* (* *elf-st-relsize* ninit) 4 s-init walign *elf-st-relsize*))
+    (when (> ntdata 0)
+      (elf-shdr (+ sh (* *elf-st-s-tdata* shsize)) tls-nm-off 1 #x403 *elf-st-off-tdata* ntdata 0 0 *elf-tdata-align* 0))
+    (when (> ntbss 0)
+      (elf-shdr (+ sh (* *elf-st-s-tbss* shsize)) (+ tls-nm-off 7) 8 #x403 (+ *elf-st-off-tdata* ntdata) ntbss 0 0 *elf-tbss-align* 0))
+    tail-bytes))
+
 ;; Optional DWARF hooks overridden by tools/cbcaot/dwarf.lisp when loaded.
-(declaim (notinline dwarf-active-p dwarf-reset dwarf-parse-trailer dwarf-record-block
+(declaim (notinline dwarf-active-p dwarf-reset dwarf-set-tables dwarf-parse-trailer dwarf-record-block
                     dwarf-record-func dwarf-append-exe dwarf-append-so))
 (defun dwarf-active-p () 0)
 (defun dwarf-reset () nil)
+(defun dwarf-set-tables (base) (declare (type u64 base) (ignore base)) nil)
 (defun dwarf-parse-trailer (at end) (declare (type u64 at end) (ignore at end)) nil)
 (defun dwarf-record-block (w0 n text-at block-len ipos)
   (declare (type u32 w0 n text-at block-len) (type (simple-array u32 (64)) ipos)
