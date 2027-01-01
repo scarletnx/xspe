@@ -10,4 +10,6 @@ ok DeleteHeap frees extra grown chunks along with the initial heap
 ok null heap: Alloc 0, Free -4, HeapTotalFreeSize -4
 ok low-level chunk exports (11-15): prepare 232, alloc 64 -> 160 (in use), free -> 232 (empty)
 ok the start returned 0
+iop: heaplib walk on heap 00010B00 hit the 256-chunk bound: walk stopped (said once, counted)
+ok 256-chunk walk cap: counted across all 4 walks, logged once, reset on iop-kernel-reset
 [exit 0]

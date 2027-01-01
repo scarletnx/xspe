@@ -276,7 +276,7 @@
   (iop-vblank-reset)
   (iop-bootmode-reset)
   (dotimes (k 32) (setf (aref *fpl-used* k) 0 (aref *vpl-used* k) 0))
-  (setq *cd-callback* 0 *cd-cmdfunc* 0 *iodrvs* 0 *ioman-refused* 0)
+  (setq *cd-callback* 0 *cd-cmdfunc* 0 *iodrvs* 0 *ioman-refused* 0 *heap-walk-caps* 0)
   ;; cdvdman's handler holds the CDVD line, enabled
   (setf (aref *iop-intr-func* +iop-cdvd-line+) +iop-trap-cdvdman+ (aref *iop-intr-arg* +iop-cdvd-line+) 0)
   (setq *iop-imask* (logior *iop-imask* (ash 1 +iop-cdvd-line+)))

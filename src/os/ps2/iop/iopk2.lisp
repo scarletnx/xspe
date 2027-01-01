@@ -469,6 +469,19 @@
   (declare (type (unsigned-byte 32) c))
   (wrap 32 (* 8 (- (ash (wrap 32 (- (iop-mem32 (wrap 32 (+ c 4))) 16)) -3) (iop-mem32 (wrap 32 (+ c 8))) 1))))
 
+(defconstant +heap-walk-max+ 256 "maximum circular chunk-list steps in a single heaplib walk")
+(declaim (type (unsigned-byte 32) *heap-walk-caps*))
+(defparameter *heap-walk-caps* 0)          ; heaplib chunk-list walks that hit +heap-walk-max+
+
+(defun heap-walk-capped (heap)
+  "count and log once when a heaplib circular chunk-list walk hits +heap-walk-max+"
+  (declare (type (unsigned-byte 32) heap))
+  (setq *heap-walk-caps* (+ *heap-walk-caps* 1))
+  (when (= *heap-walk-caps* 1)
+    (say 0 "iop: heaplib walk on heap " (hex heap 8) " hit the " (udec +heap-walk-max+)
+         "-chunk bound: walk stopped (said once, counted)"))
+  nil)
+
 (defun heap-free-size (heap)
   "heaplib's HeapTotalFreeSize: the bytes all chunks of HEAP have free, past the headers -> that, or -4 with no heap"
   (declare (type (unsigned-byte 32) heap))
@@ -476,11 +489,13 @@
       (wrap 32 -4)
       (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)) (total 0))
         (declare (type (unsigned-byte 32) head item total))
-        (dotimes (steps 256 total)
+        (dotimes (steps +heap-walk-max+)
           (declare (ignore steps))
           (setq total (wrap 32 (+ total (heap-chunk-size (wrap 32 (+ item 8))))))
           (when (= item head) (return-from heap-free-size total))
-          (setq item (iop-mem32 item))))))
+          (setq item (iop-mem32 item)))
+        (heap-walk-capped heap)
+        total)))
 
 (defun heap-create (size flag)
   "heaplib's CreateHeap(SIZE, FLAG): bit 1 selects sysmem mode (0 lowest, 1 highest), bit 0 enables growing by
@@ -504,7 +519,7 @@
       0
       (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)))
         (declare (type (unsigned-byte 32) head item))
-        (dotimes (steps 256 0)
+        (dotimes (steps +heap-walk-max+)
           (declare (ignore steps))
           (let ((res (heap-chunk-alloc (wrap 32 (+ item 8)) n)))
             (declare (type (unsigned-byte 32) res))
@@ -530,7 +545,9 @@
                         (heap-chunk-prepare payload (wrap 32 (- bsize 8)))
                         (return-from heap-alloc (heap-chunk-alloc payload n))))))))
             (return-from heap-alloc 0))
-          (setq item (iop-mem32 item))))))
+          (setq item (iop-mem32 item)))
+        (heap-walk-capped heap)
+        0)))
 
 (defun heap-free (heap ptr)
   "heaplib's FreeHeapMemory: free PTR from its chunk, returning an emptied extra chunk to sysmem -> 0, -4 with no
@@ -540,7 +557,7 @@
       (wrap 32 -4)
       (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)))
         (declare (type (unsigned-byte 32) head item))
-        (dotimes (steps 256 (wrap 32 -1))
+        (dotimes (steps +heap-walk-max+)
           (declare (ignore steps))
           (let ((c (wrap 32 (+ item 8))))
             (declare (type (unsigned-byte 32) c))
@@ -554,7 +571,9 @@
                   (iop-free item)))
               (return-from heap-free 0)))
           (when (= item head) (return-from heap-free (wrap 32 -1)))
-          (setq item (iop-mem32 item))))))
+          (setq item (iop-mem32 item)))
+        (heap-walk-capped heap)
+        (wrap 32 -1))))
 
 (defun heap-delete (heap)
   "heaplib's DeleteHeap: invalidate and free every grown chunk and the heap's own sysmem block"
@@ -563,7 +582,7 @@
     (let* ((head (wrap 32 (+ heap 8))) (item (iop-mem32 head)))
       (declare (type (unsigned-byte 32) head item))
       (iop-mem-write32 heap 0)
-      (dotimes (steps 256)
+      (dotimes (steps +heap-walk-max+)
         (declare (ignore steps))
         (when (= item head) (return))
         (let ((nxt (iop-mem32 item)))
@@ -571,6 +590,7 @@
           (iop-mem-write32 (wrap 32 (+ item 8)) 0)
           (iop-free item)
           (setq item nxt)))
+      (when (/= item head) (heap-walk-capped heap))
       (iop-mem-write32 (wrap 32 (+ heap 16)) 0)
       (iop-free heap)))
   nil)
