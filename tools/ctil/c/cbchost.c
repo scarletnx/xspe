@@ -179,12 +179,60 @@ static void declare_hosts(sbuf *b)
 	}
 }
 
+/* the program's functions, N of them, each after those that it calls: a small one is put where it is called
+ * (tools/ctil/src/cbcinline.lisp), and for that it comes first. A circle of calls is cut where it is met */
+static spec **called_first(uint32_t *n)
+{
+	struct at { spec *s; uint32_t next; } *way;
+	spec *s, **by_id, **out;
+	uint32_t top = 0, count = 0, depth = 0;
+	uint8_t *seen;
+	for (s = specs; s; s = s->next) {
+		count++;
+		if (s->id > top)
+			top = s->id;
+	}
+	by_id = calloc((size_t)top + 1, sizeof *by_id);
+	seen = calloc((size_t)top + 1, 1);
+	out = malloc(((size_t)count + 1) * sizeof *out);
+	way = malloc(((size_t)count + 1) * sizeof *way);
+	if (!by_id || !seen || !out || !way)
+		ctil_error(ABSENT, "--emit-cbc: no memory for the order of %u functions", count);
+	for (s = specs; s; s = s->next)
+		by_id[s->id] = s;
+	*n = 0;
+	for (s = specs; s; s = s->next) {
+		if (seen[s->id])
+			continue;
+		seen[s->id] = 1;
+		way[depth++] = (struct at){s, 0};
+		while (depth) {
+			struct at *w = &way[depth - 1];
+			if (w->next == w->s->cg_n) {
+				out[(*n)++] = w->s;
+				depth--;
+			} else {
+				uint32_t id = w->s->cg_callees[w->next++];
+				if (id && id <= top && by_id[id] && !seen[id]) {
+					seen[id] = 1;
+					way[depth++] = (struct at){by_id[id], 0};
+				}
+			}
+		}
+	}
+	free(by_id);
+	free(seen);
+	free(way);
+	return out;
+}
+
 /* the program P, whose entries are made, as an image into OUT */
 void cbc_program(FILE *out, lowered *p)
 {
 	sbuf b = {0, 0, 0};
 	FILE *tmp = ctil_tmpfile();
-	spec *s;
+	spec *s, **order;
+	uint32_t i, count;
 	size_t n;
 	char buf[65536];
 	if (!tmp)
@@ -208,13 +256,16 @@ void cbc_program(FILE *out, lowered *p)
 	feed_free(&b);
 	declare_hosts(&b);
 	feed_free(&b);
-	for (s = specs; s; s = s->next) {
+	order = called_first(&count);
+	for (i = 0; i < count; i++) {
+		s = order[i];
 		if (s->par)
 			feed(s->par);
 		sb_printf(&b, "%s\n{\n%s}\n", s->proto, s->code);
 		s->code = s->par = NULL;
 		feed_free(&b);
 	}
+	free(order);
 	feed_free(&p->wrappers);
 	feed_free(&p->protos);
 	made(run("CBC-END", 0));

@@ -1,9 +1,10 @@
 ;;;; cbccore.lisp - the engine that makes an image of C bitcode (src/isa/cbc) from a program
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; cbctree.lisp is the tree of a function, cbcprim.lisp the lowering's own operations as trees, cbcgen.lisp the
-;;;; words of it, cbcimg.lisp the image, cbcread.lisp the tree from today's text. tools/ctil/c/cbchost.c calls these
-;;;; entries: START once, TEXT for each piece of the program in order, END for the file.
+;;;; cbctree.lisp is the tree of a function, cbcinline.lisp a small one put where it is called, cbcprim.lisp the
+;;;; lowering's own operations as trees, cbcgen.lisp the words of it, cbcimg.lisp the image, cbcread.lisp the tree from
+;;;; today's text. tools/ctil/c/cbchost.c calls these entries: START once, TEXT for each piece of the program in order,
+;;;; END for the file.
 
 (in-package :ctil)
 
@@ -19,6 +20,7 @@
   "a new program"
   (tree-reset)
   (image-reset)
+  (inline-reset)
   ;; the prefix of the program's names
   (name-start)
   (loop (let ((c (cb-prefix (cb mlen)))) (declare (type u32 c)) (when (= c 0) (return)) (name-add c)))

@@ -59,19 +59,23 @@
   break continue
   goto label                            ; the label A
   ret                                   ; A
-  decl)                                 ; the variable A is alive to the end of its block
+  decl                                  ; the variable A is alive to the end of its block
+  stmts)                                ; an expression of no value: the statement A
 
-(cb-enum "SEC" 1 data bss fn host tls)
+(cb-enum "SEC" 1 data bss fn host tls seen)
 
 ;; what a node's FL says
 (defconstant +nf-call+ 1 "it calls a function: the registers of a call do not live across it")
 (defconstant +nf-effect+ 2 "it does something: it may not be left out nor done twice")
 (defconstant +nf-fault+ 4 "it may fault, or is dear: it is not done before its test")
+(defconstant +nf-seen+ 8 "an object that another thread reads or writes: each load and store of it stays, once and where it is")
 
 ;; a variable's flags
 (defconstant +vf-param+ 1)
 (defconstant +vf-mem+ 2 "its address is taken, or it is no single value")
 (defconstant +vf-temp+ 4 "N-LET's")
+(defconstant +vf-set+ 8 "some N-SET has it")
+(defconstant +vf-arg+ 16 "a parameter of a function that is put in, which only its first value sets")
 
 ;; a declared name
 (cb-enum "DK" 1 typedef global func local macro prim ignored word tls)
@@ -115,6 +119,7 @@
   ;; functions: the name, the result's type, the parameters' types at FPAR, the address of its code, its host number + 1
   (nfn) (fname +cb-fns+) (fret +cb-fns+) (fpar +cb-fns+) (fnpar +cb-fns+) (fflag +cb-fns+)
   (fat +cb-fns+ (unsigned-byte 64)) (fhost +cb-fns+)
+  (fkeep +cb-fns+)                      ; its number among the kept ones (cbcinline.lisp), 0 for none
   (npar) (par +cb-params+)
   ;; what of the host's the generator calls itself
   (fn-trap) (fn-memcpy) (fn-memset) (fn-div128) (fn-errno)
@@ -127,8 +132,8 @@
   (nvar) (vty +cb-vars+) (vflag +cb-vars+) (vat +cb-vars+)
   (vlen +cb-vars+)                      ; the variable that says how many elements of this array there are, 0 for all
   (nlabel)
-  ;; the most nodes a function had
-  (most-nodes))
+  ;; the most nodes a function had; the functions too large for the optimizer; the frame's words are for it
+  (most-nodes) (infn))
 
 (defmacro cb (slot &optional (index nil index-p))
   "the store's counter SLOT, or element INDEX of its array SLOT"
@@ -328,7 +333,7 @@
   (let ((f (cb-take nfn +cb-fns+ 5)))
     (declare (type u32 f))
     (setf (cb fname f) name (cb fret f) ret (cb fpar f) (cb npar) (cb fnpar f) 0 (cb fflag f) 0 (cb fat f) 0
-          (cb fhost f) 0)
+          (cb fhost f) 0 (cb fkeep f) 0)
     f))
 
 (defun fn-param (f ty)
@@ -340,7 +345,7 @@
 
 (defun tree-reset ()
   (setf (cb failed) 0 (cb fail-arg) 0 (cb fail-line) 0
-        (cb nname) 1 (cb nbytes) 1 (cb ntype) 1 (cb nmem) 1 (cb nfn) 1 (cb npar) 0 (cb most-nodes) 0)
+        (cb nname) 1 (cb nbytes) 1 (cb ntype) 1 (cb nmem) 1 (cb nfn) 1 (cb npar) 0 (cb most-nodes) 0 (cb infn) 0)
   (dotimes (i +cb-name-slots+) (setf (cb nslot i) 0))
   (dotimes (i +cb-member-slots+) (setf (cb mslot i) 0))
   (type-new +tk-void+ 0 1 0 0)
@@ -539,6 +544,7 @@
 (defun n-set (a b)
   "the object A becomes B, a value of its type"
   (declare (type u32 a b))
+  (when (= (cb op a) +n-local+) (setf (cb vflag (cb na a)) (logior (cb vflag (cb na a)) +vf-set+)))
   (node-flag (node2 +n-set+ (cb ty a) a b)
              (logior +nf-effect+
                      (if (and (not (type-reg-p (cb ty a))) (> (cb tsize (cb ty a)) +cb-copy-here+)) +nf-call+ 0))))

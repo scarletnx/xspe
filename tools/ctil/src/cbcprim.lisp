@@ -405,7 +405,12 @@
 (defun n-once (n)
   "the load N, done once where it stands"
   (declare (type u32 n))
-  (node-flag n (logior (cb fl n) +nf-effect+)))
+  (node-flag n (logior (cb fl n) +nf-effect+ +nf-seen+)))
+
+(defun n-seen (n)
+  "the object N, whose store another thread sees"
+  (declare (type u32 n))
+  (node-flag n (logior (cb fl n) +nf-seen+)))
 
 (defprim "ctil_peek8" u8 ((a u64)) (lisp (n-at a 0 +ty-u8+)))
 (defprim "ctil_peek16" u16 ((a u64)) (lisp (n-at a 0 +ty-u16+)))
@@ -423,10 +428,10 @@
 (defprim "ctil_atomic_load16_relaxed" u16 ((a u64)) (lisp (n-once (n-at a 0 +ty-u16+))))
 (defprim "ctil_atomic_load32_relaxed" u32 ((a u64)) (lisp (n-once (n-at a 0 +ty-u32+))))
 (defprim "ctil_atomic_load64_relaxed" u64 ((a u64)) (lisp (n-once (n-at a 0 +ty-u64+))))
-(defprim "ctil_atomic_store8_relaxed" void ((a u64) (v u8)) (lisp (n-set (n-at a 0 +ty-u8+) v)))
-(defprim "ctil_atomic_store16_relaxed" void ((a u64) (v u16)) (lisp (n-set (n-at a 0 +ty-u16+) v)))
-(defprim "ctil_atomic_store32_relaxed" void ((a u64) (v u32)) (lisp (n-set (n-at a 0 +ty-u32+) v)))
-(defprim "ctil_atomic_store64_relaxed" void ((a u64) (v u64)) (lisp (n-set (n-at a 0 +ty-u64+) v)))
+(defprim "ctil_atomic_store8_relaxed" void ((a u64) (v u8)) (lisp (n-set (n-seen (n-at a 0 +ty-u8+)) v)))
+(defprim "ctil_atomic_store16_relaxed" void ((a u64) (v u16)) (lisp (n-set (n-seen (n-at a 0 +ty-u16+)) v)))
+(defprim "ctil_atomic_store32_relaxed" void ((a u64) (v u32)) (lisp (n-set (n-seen (n-at a 0 +ty-u32+)) v)))
+(defprim "ctil_atomic_store64_relaxed" void ((a u64) (v u64)) (lisp (n-set (n-seen (n-at a 0 +ty-u64+)) v)))
 
 ;; a result that is no number is the one NaN of the descriptions
 (defprim "fres32" u32 ((f f32)) (if (f/= f f) (as u32 #x7FC00000) (bits u32 f)))

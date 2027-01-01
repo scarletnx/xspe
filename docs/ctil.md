@@ -1371,7 +1371,9 @@ of it. A build takes it with `-DXSPE_KIT_CC=ctil` ([run.md](run.md#the-kits-comp
 | File | What it has |
 |---|---|
 | `cbctree.lisp` | the nodes: a function as a tree, with its types, its variables and its data. Who makes a program makes these |
+| `cbcinline.lisp` | a small function's tree, kept and put where the function is called |
 | `cbcgen.lisp` | the trees to words: the registers, the frame, the calls |
+| `cbcopt.lisp` | the words as xcc's optimizer takes them (`tools/xcc/src/optwords.lisp`): each function goes through it |
 | `cbcprim.lisp` | the operations of the lowering that are no function (`defprim`: checked arithmetic, bits, bytes, atomics) |
 | `cbcimg.lisp` | the image: code, data, zeros, the host's table |
 | `cbcread.lisp` | the lowering's text to trees, until the lowering makes them itself (#6851) |

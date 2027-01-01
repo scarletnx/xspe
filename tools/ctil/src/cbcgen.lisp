@@ -20,6 +20,7 @@
 
 (defconstant +r-temp+ 16)
 (defconstant +r-temp-end+ 78)
+(defconstant +r-temp-most+ 60 "past it what has a name goes to the frame")
 (defconstant +r-var+ 80)
 (defconstant +r-var-end+ 244)
 (defconstant +r-tls+ 252)
@@ -34,6 +35,7 @@
   (nstub) (slabel +cg-stubs+) (swhat +cg-stubs+) (swhere +cg-stubs+)
   ;; the next free register of an expression and of a variable; the frame's end, and that some call was made
   (td) (rv) (frame)
+  (tbase)                               ; the first register of a statement: above an expression's that it stands in
   (nlive) (lsize +cg-live+) (lat +cg-live+)
   (nfree) (fsize +cg-free+) (fat +cg-free+)
   ;; the values that wait for a call; the cases of the switches
@@ -96,7 +98,12 @@
   (declare (type u32 op reg label))
   (ins-imm op 0 reg label))
 
-(defun here (label) (declare (type u32 label)) (setf (cg lpos label) (cg ncode)) 0)
+(defun here (label)
+  (declare (type u32 label))
+  ;; a label of two places: some expression was made twice
+  (when (/= (cg lpos label) #xFFFFFFFF) (cb-fail +cbf-label+ label))
+  (setf (cg lpos label) (cg ncode))
+  0)
 
 (defun new-label ()
   (let ((l (label-new))) (declare (type u32 l)) (setf (cg lpos l) #xFFFFFFFF) l))
@@ -120,6 +127,13 @@
         (t (li +r-far+ off)
            (ins +op-add+ 3 +r-far+ base +r-far+)
            (setf (cg base) +r-far+ (cg off) 0)))
+  0)
+
+(defun seen (n)
+  "the word that loads or stores the object N is marked when another thread sees it"
+  (declare (type u32 n))
+  (when (/= (logand (cb fl n) +nf-seen+) 0)
+    (setf (cg code (- (cg ncode) 1)) (logior (cg code (- (cg ncode) 1)) (ash (the u64 +sec-seen+) 48))))
   0)
 
 (defun ld (w rd base off)
@@ -152,6 +166,7 @@
     (when (= at 0)
       (setq at (cg frame))
       (if (> (+ at size) #x40000000) (cb-fail +cbf-full+ 41) (setf (cg frame) (+ at size))))
+    (xcc::fval-object (- at 16) size)
     (cond ((>= n +cg-live+) (cb-fail +cbf-full+ 42))
           (t (setf (cg lsize n) size (cg lat n) at (cg nlive) (+ n 1))))
     at))
@@ -420,6 +435,7 @@
        (gen-address a (cb nv n))
        (setf (cg td) td)
        (ins +op-ld+ (width-of ty) rd (cg base) (wrap 16 (cg off)))
+       (seen n)
        (when (type-signed-p ty) (canonical rd ty))
        0)
       ((or (= op +n-laddr+) (= op +n-gaddr+))
@@ -499,13 +515,32 @@
       (t (cb-fail +cbf-form+ op)))
     0))
 
+(defun same-local (v value)
+  "the variable whose place the parameter V of a function that is put in has too, when VALUE is that alone: 0 for none"
+  (declare (type u32 v value))
+  (let ((n value))
+    (declare (type u32 n))
+    (loop while (and (= (cb op n) +n-conv+) (type-reg-p (cb ty n)) (type-reg-p (cb ty (cb na n)))
+                     (same-bits-p (cb na n) (cb ty n)))
+          do (setq n (cb na n)))
+    (if (and (= (logand (cb vflag v) (logior +vf-arg+ +vf-mem+ +vf-set+)) +vf-arg+) (= (cb op n) +n-local+)
+             (type-reg-p (cb ty n)) (= (logand (cb vflag (cb na n)) +vf-mem+) 0))
+        (cb na n)
+        0)))
+
 (defun gen-bind (n)
   "the variable of the N-LET N has its value. Its register is the expression's: what comes after it is above"
   (declare (type u32 n))
-  (let* ((v (cb na n)) (value (cb nb n)) (calls (calls-p (wrap 32 (cb nv n)))) (wide (= (cb ty value) +ty-u128+)))
+  (let* ((v (cb na n)) (value (cb nb n)) (wide (= (cb ty value) +ty-u128+))
+         ;; where registers are few, as at a call: in the frame
+         (calls (if (> (cg td) +r-temp-most+) 1 (calls-p (wrap 32 (cb nv n))))))
     (declare (type u32 v value calls))
     (cond
-      ((= (cb op value) +n-none+) (place-var v 1)) ; its place alone
+      ((/= (same-local v value) 0) (setf (cb vat v) (cb vat (same-local v value))))
+      ((= (cb op value) +n-none+)       ; its place alone
+       (if (or (/= calls 0) (/= (logand (cb vflag v) +vf-mem+) 0) (> (cg td) +r-temp-most+))
+           (place-var v 1)
+           (let ((r (temp))) (declare (type u32 r)) (when (= (cb vty v) +ty-u128+) (temp)) (setf (cb vat v) r))))
       ((not wide)
        (let ((r (cg td)))
          (declare (type u32 r))
@@ -658,7 +693,8 @@
              (let ((r (if (< h +cg-frame+) h 10)))
                (declare (type u32 r))
                (when (= r 10) (ld 3 10 +r-sp+ (- h +cg-frame+)))
-               (ins +op-st+ (width-of ty) (wrap 16 off) base r))))))
+               (ins +op-st+ (width-of ty) (wrap 16 off) base r)
+               (seen a))))))
     (setf (cg td) td)
     (frame-drop live)))
 
@@ -806,6 +842,19 @@
     (setf (cg td) td)
     (frame-drop live)))
 
+(defun lasting-p (n)
+  "N can be made at the function's end: it is no variable of a block"
+  (declare (type u32 n))
+  (loop while (= (cb op n) +n-conv+) do (setq n (cb na n)))
+  (or (= (cb op n) +n-gaddr+) (= (cb op n) +n-const+) (and (= (cb op n) +n-local+) (<= (cb na n) (cb fnpar (cb cur))))))
+
+(defun gen-trap (what)
+  "the trap WHAT, r1 its place"
+  (declare (type u32 what))
+  (ins-at +op-li+ 0 +sec-data+ what)
+  (ins-imm +op-hcall+ 0 0 (host-fn (cb fn-trap)))
+  (ins xcc::+o-halt+ 0 0 0 0))
+
 (defun trap-label (what where)
   "the label of the trap WHAT at the node WHERE, one for each pair"
   (declare (type u32 what where))
@@ -835,7 +884,24 @@
     (cond
       ((= (logand (cb fl n) (logior +nf-call+ +nf-effect+)) 0))
       ((= op +n-set+) (gen-set n))
-      ((= op +n-check+) (gen-branch a (trap-label b (wrap 32 (cb nv n))) 0))
+      ((= op +n-check+)
+       (let ((where (wrap 32 (cb nv n))))
+         (declare (type u32 where))
+         (if (lasting-p where)
+             (gen-branch a (trap-label b where) 0)
+             (let ((on (new-label)))
+               (declare (type u32 on))
+               (gen-branch a on 1)
+               (setf (cg td) td)
+               (gen-to where 1)
+               (gen-trap b)
+               (here on)))))
+      ((= op +n-stmts+)
+       (let ((base (cg tbase)))
+         (declare (type u32 base))
+         (setf (cg tbase) td)
+         (gen-stmt a)
+         (setf (cg tbase) base)))
       ((= op +n-comma+) (gen-effect a) (gen-effect b))
       ((= op +n-let+) (gen-bind n) (gen-effect (wrap 32 (cb nv n))))
       ((or (= op +n-call+) (= op +n-calli+))
@@ -955,12 +1021,21 @@
                (cond ((= (cb op n) +n-decl+)
                       (let ((v (cb na n)) (s (cb nx n)))
                         (declare (type u32 v s))
-                        ;; its own first value may come from the last call
-                        (place-var v (if (and (= left 1) (= s last) (/= s 0) (= (only-value-calls-p s v) 1)) 0 left))))
+                        (if (and (/= s 0) (/= (given-local v s) 0))
+                            (setf (cb vat v) (cb vat (given-local v s)) n s)
+                            ;; its own first value may come from the last call
+                            (place-var v (if (and (= left 1) (= s last) (/= s 0) (= (only-value-calls-p s v) 1)) 0 left)))))
                      (t (gen-stmt n)))
                (setq n (cb nx n))))
     (setf (cg rv) rv)
     (frame-drop live)))
+
+(defun given-local (v s)
+  "SAME-LOCAL of the parameter V, whose value the statement S says: 0 for none"
+  (declare (type u32 v s))
+  (let ((e (cb na s)))
+    (declare (type u32 e))
+    (if (and (/= (logand (cb vflag v) +vf-arg+) 0) (= (cb op s) +n-do+) (= (cb op e) +n-set+)) (same-local v (cb nb e)) 0)))
 
 (defun only-value-calls-p (s v)
   "1 when the statement S sets the variable V to a call's result"
@@ -975,7 +1050,7 @@
   (declare (type u32 n))
   (let ((op (cb op n)) (a (cb na n)) (b (cb nb n)) (c (wrap 32 (cb nv n))))
     (declare (type u32 op a b c))
-    (setf (cg td) +r-temp+)
+    (setf (cg td) (cg tbase))
     (cond
       ((= (cb failed) 0)
        (cond
@@ -994,13 +1069,14 @@
           (let ((brk (cg brk)) (cont (cg cont)) (top (new-label)) (next (new-label)) (end (new-label)))
             (declare (type u32 brk cont top next end))
             (setf (cg brk) end (cg cont) next)
-            (gen-branch a end 0)
+            ;; the test once: a tree is written once, and the optimizer puts the test at the end (opt-pass-loop-tests)
             (here top)
+            (gen-branch a end 0)
             (gen-stmt c)
             (here next)
-            (setf (cg td) +r-temp+)
+            (setf (cg td) (cg tbase))
             (gen-effect b)
-            (gen-branch a top 1)
+            (branch +op-br+ 0 top)
             (here end)
             (setf (cg brk) brk (cg cont) cont)))
          ((= op +n-dowhile+)
@@ -1010,7 +1086,7 @@
             (here top)
             (gen-stmt a)
             (here next)
-            (setf (cg td) +r-temp+)
+            (setf (cg td) (cg tbase))
             (gen-branch b top 1)
             (here end)
             (setf (cg brk) brk (cg cont) cont)))
@@ -1063,14 +1139,81 @@
           (setq k (+ k 1)))))
     0))
 
+;; the words of a function go through xcc's optimizer (tools/xcc/src/opt.lisp): a branch names its label there, and so does
+;; a call, whose label is one of no place in this function
+(defun better-word (w)
+  (declare (type u64 w))
+  (let* ((op (wrap 32 (bit-field w 56 8))) (sec (bit-field w 48 4)) (v (wrap 32 w)))
+    (declare (type u32 op sec v))
+    (cond ((and (>= op +op-br+) (<= op +op-bz+))
+           (when (= (cg lpos v) #xFFFFFFFF) (cb-fail +cbf-label+ v))
+           (xcc::ow-word (logand w #xFFFFFFFF00000000) v 0 0))
+          ((= op +op-call+) (xcc::ow-label (+ (cb nlabel) v) #xFFFFFFFF) (xcc::ow-word (word-of +op-call+ 0 0 0 0) (+ (cb nlabel) v) 0 0))
+          ((= sec +sec-seen+) (xcc::ow-word (logand w #xFFF0FFFFFFFFFFFF) 0 xcc::+of-vol+ 0))
+          ;; an address is a number there that says section and place: no pass reads it, and it comes back with its flag
+          ((/= sec 0)
+           (let ((id (logior v (cond ((= sec +sec-bss+) #x80000000) ((= sec +sec-data+) #x10000000) ((= sec +sec-fn+) #x20000000)
+                                     (t #x40000000)))))
+             (declare (type u32 id))
+             (when (or (/= op +op-li+) (>= v (if (= sec +sec-bss+) #x80000000 #x10000000))) (cb-fail +cbf-full+ 28))
+             (xcc::ow-word (logior (logand w #xFF00FFFF00000000) (the u64 id)) 0 (logior xcc::+of-addr+ xcc::+of-rel+) id)))
+          (t (xcc::ow-word w 0 0 0)))
+    0))
+
+(defun branch-word (w at i)
+  "the branch W at word I with the way to word AT; another word as it is"
+  (declare (type u64 w) (type u32 at i))
+  (let ((op (wrap 32 (bit-field w 56 8))))
+    (declare (type u32 op))
+    (cond ((and (>= op +op-br+) (<= op +op-bz+))
+           (when (= at #xFFFFFFFF) (cb-fail +cbf-label+ (wrap 32 w)))
+           (logior (logand w #xFFFFFFFF00000000) (wrap 32 (* 8 (- (the s64 at) (the s64 i))))))
+          (t w))))
+
+(defun code-better (size)
+  "the function's words, better, to the image; its frame has SIZE bytes, 0 for none"
+  (declare (type u32 size))
+  (let ((pro 0) (n 0))
+    (declare (type u32 pro n))
+    (xcc::ow-big (if (> size #x7FF8) 1 0))
+    (when (/= size 0)
+      (setf (cb infn) 1)
+      (put-frame size)
+      (setf (cb infn) 0)
+      (setq pro (if (> size #x7FF8) 3 2)))
+    (xcc::ow-labels (+ (cb nlabel) (cb nfn)))
+    (loop for l of-type u32 from 1 below (cb nlabel)
+          do (when (/= (cg lpos l) #xFFFFFFFF) (xcc::ow-label l (+ (cg lpos l) pro))))
+    (dotimes (i (cg ncode)) (better-word (cg code i)))
+    (setq n (xcc::ow-run))
+    (when (= n 0) (cb-fail +cbf-full+ 41))
+    (dotimes (i n)
+      (let* ((w (xcc::ow-get i)) (op (wrap 32 (bit-field w 56 8))) (l (xcc::ow-lab i)))
+        (declare (type u64 w) (type u32 op l))
+        (cond ((or (= op +op-call+) (= op +op-tail+))
+               (code-out (logior (word-of op 0 0 0 0) (ash (the u64 +sec-fn+) 48) (the u64 (- l (cb nlabel))))))
+              ((/= l 0) (code-out (branch-word w (xcc::ow-at l) i)))
+              ((/= (logand (xcc::ow-flag i) xcc::+of-addr+) 0)
+               (let* ((id (wrap 32 w)) (k (ash id -28)))
+                 (declare (type u32 id k))
+                 (code-out (logior (logand w #xFF00FFFF00000000)
+                                   (ash (the u64 (cond ((>= k 8) +sec-bss+) ((= k 1) +sec-data+) ((= k 2) +sec-fn+) (t +sec-host+))) 48)
+                                   (the u64 (logand id (if (>= k 8) #x7FFFFFFF #x0FFFFFFF)))))))
+              (t (code-out w)))))
+    0))
+
 (defun put-frame (size)
   "the frame's first words"
   (declare (type u32 size))
-  (cond ((<= size #x7FF8) (code-out (word-of +op-addi+ 0 +r-sp+ +r-sp+ (wrap 16 (- 65536 size)))))
-        (t (code-out (logior (word-of +op-li+ 0 +r-far+ 0 0) (wrap 32 (- #x100000000 size))))
-           (code-out (word-of +op-add+ 3 +r-sp+ +r-sp+ +r-far+))))
-  (code-out (word-of +op-st+ 3 0 +r-sp+ +r-lr+))
+  (cond ((<= size #x7FF8) (frame-word (word-of +op-addi+ 0 +r-sp+ +r-sp+ (wrap 16 (- 65536 size)))))
+        (t (frame-word (logior (word-of +op-li+ 0 +r-far+ 0 0) (wrap 32 (- #x100000000 size))))
+           (frame-word (word-of +op-add+ 3 +r-sp+ +r-sp+ +r-far+))))
+  (frame-word (word-of +op-st+ 3 0 +r-sp+ +r-lr+))
   0)
+
+(defun frame-word (w)
+  (declare (type u64 w))
+  (if (= (cb infn) 1) (xcc::ow-word w 0 0 0) (code-out w)))
 
 (defun code-out (w)
   (declare (type u64 w))
@@ -1083,9 +1226,10 @@
   (declare (type u32 body))
   (let* ((f (cb cur)) (calls (calls-p body)) (ret (cb fret f)) (aggregate (not (or (type-reg-p ret) (= ret +ty-void+)))))
     (declare (type u32 f calls ret))
-    (setf (cg ncode) 0 (cg nstub) 0 (cg td) +r-temp+ (cg rv) +r-var+ (cg frame) 16 (cg nlive) 0 (cg nfree) 0
+    (setf (cg ncode) 0 (cg nstub) 0 (cg td) +r-temp+ (cg tbase) +r-temp+ (cg rv) +r-var+ (cg frame) 16 (cg nlive) 0 (cg nfree) 0
           (cg nheld) 0 (cg ncase) 0 (cg brk) 0 (cg cont) 0 (cg cdef) 0)
     (dotimes (l (cb nlabel)) (setf (cg lpos l) #xFFFFFFFF))
+    (xcc::ow-begin)
     (setf (cg end-label) (new-label))
     (when aggregate
       (setf (cg result) (frame-take 8))
@@ -1107,20 +1251,10 @@
       (dotimes (i (cg nstub))
         (here (cg slabel i))
         (setf (cg td) +r-temp+)
-        (ins-at +op-li+ 0 +sec-data+ (cg swhat i))
         (gen-to (cg swhere i) 1)
-        (ins-imm +op-hcall+ 0 0 (host-fn (cb fn-trap)))
-        (branch +op-br+ 0 (cg end-label)))
-      (when framed (put-frame size))
+        (gen-trap (cg swhat i)))
       (setf (cb fat f) (+ +ci-base+ (* 8 base)) (cb fflag f) (logior (cb fflag f) +ff-defined+))
-      (dotimes (i (cg ncode))
-        (let* ((w (cg code i)) (op (wrap 32 (bit-field w 56 8))))
-          (declare (type u64 w) (type u32 op))
-          (when (and (>= op +op-br+) (<= op +op-bz+))
-            (when (= (cg lpos (wrap 32 w)) #xFFFFFFFF) (cb-fail +cbf-label+ (wrap 32 w)))
-            (setq w (logior (logand w #xFFFFFFFF00000000)
-                            (wrap 32 (* 8 (- (the s64 (cg lpos (wrap 32 w))) (the s64 i)))))))
-          (code-out w)))
+      (code-better (if framed size 0))
       (setf (cb most-nodes) (max (cb most-nodes) (cb nnode)))
       0)))
 

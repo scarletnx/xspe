@@ -260,14 +260,30 @@ set(ctil_engine_lisp_passcore
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passfloat.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passwait.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/passcore.lisp)
-# a lowered program as an image of C bitcode (ctil --emit-cbc, tools/ctil/c/cbchost.c)
+# a lowered program as an image of C bitcode (ctil --emit-cbc, tools/ctil/c/cbchost.c), its words made better by xcc's
+# optimizer (tools/xcc/src/optwords.lisp says what it asks of who makes them), which takes a function as large as
+# cbcgen.lisp makes one (+cg-code+ words, +cb-labels+ labels)
+set(ctil_engine_sets_cbccore --set xcc-opt-fn=4194304 --set xcc-opt-lab=1048576 --set xcc-opt-blk=262144)
 set(ctil_engine_lisp_cbccore
     ${PROJECT_SOURCE_DIR}/src/core/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/abi.lisp
     ${PROJECT_SOURCE_DIR}/src/core/host.lisp
     ${PROJECT_SOURCE_DIR}/src/core/bits.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/setting.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/package.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/package.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/package.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/base.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/ir.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/optwords.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cbcopt.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/opt.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/optsaves.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/optframe.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/opttail.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cbctree.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/cbcinline.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cbcimg.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cbcprim.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cbcgen.lisp

@@ -32,7 +32,7 @@
   (nscope) (sname +rd-scope+) (skind +rd-scope+) (stype +rd-scope+) (sval +rd-scope+ (unsigned-byte 64))
   ;; what the last type and declarator were
   (static) (extern) (typedef) (align) (first-run) (dname) (dfn) (tls)
-  (unknown) (vlen))
+  (unknown) (vlen) (vol))
 
 (defmacro rd (slot &optional (index nil index-p))
   (let ((reader (intern (format nil "RDS-~A" slot) :ctil)))
@@ -42,12 +42,12 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rd-words*
     '("if" "else" "for" "switch" "case" "default" "goto" "break" "continue" "return" "do" "while"
-      "sizeof" "offsetof" "static" "extern" "typedef" "const" "struct" "void" "char" "short" "int" "long" "unsigned"
+      "sizeof" "offsetof" "static" "extern" "typedef" "const" "volatile" "struct" "void" "char" "short" "int" "long" "unsigned"
       "signed" "float" "double" "UINT64_C" "INT64_C" "INT64_MIN" "CTIL_ALIGN" "CTIL_TLS" "CTIL_EXEC_BYTE"
       "CTIL_MEMO_STORE" "errno" "UINT32_C" "INT32_C" "UINT64_MAX" "INT64_MAX" "__thread"
       "__asm__" "__attribute__"))
   (defparameter *rd-ignored*
-    '("inline" "volatile" "__volatile__" "CTIL_FORCE_INLINE" "CTIL_HOT_SECTION" "CTIL_COLD_FN" "CTIL_SYSV_ABI"
+    '("inline" "__volatile__" "CTIL_FORCE_INLINE" "CTIL_HOT_SECTION" "CTIL_COLD_FN" "CTIL_SYSV_ABI"
       "CTIL_LANES" "CTIL_STATE_KEEP" "CTIL_UNUSED"))
   (defun punct-code (s)
     (loop with v = 0 for c across s for i from 0 do (setq v (logior v (ash (char-code c) (* 8 i)))) finally (return v)))
@@ -381,6 +381,7 @@
         ((accept "extern") (setq extern 1))
         ((accept "typedef") (setq typedef 1))
         ((accept "const"))
+        ((accept "volatile") (setf (rd vol) 1)) ; DECLARE-GLOBAL takes it
         ((or (accept "CTIL_TLS") (accept "__thread")) (setq tls 1))
         ((accept "__attribute__") (read-attribute))
         ((accept "CTIL_ALIGN") (read-align))
@@ -641,7 +642,7 @@
                 (n-comma (n-check (n-const 0 +ty-i32+) (str-lit "a host's own instruction in C bitcode")
                                   (node +n-gaddr+ (type-ptr +ty-i8+) +sec-data+ 0 (str-name (cb fname v))))
                          (n-at (n-const 0 +ty-u64+) 0 (cb fret v))))
-               (t (n-call v args)))))
+               (t (n-invoke v args)))))
       (t (cb-fail +cbf-name+ name) (setf (cb fail-line) (rd line)) 0))))
 
 (defun read-primary ()
@@ -708,7 +709,9 @@
   (cond ((= k +dk-local+) (n-local (wrap 32 v)))
         ((= k +dk-global+)
          ;; the section above the place
-         (n-at (node +n-gaddr+ (type-ptr ty) (wrap 32 (ash v -32)) 0 (wrap 32 v)) 0 ty))
+         (let ((o (n-at (node +n-gaddr+ (type-ptr ty) (wrap 32 (bit-field v 32 8)) 0 (wrap 32 v)) 0 ty)))
+           (declare (type u32 o))
+           (if (= (bit-field v 40 8) 0) o (n-once o))))
         ((= k +dk-func+) (node +n-gaddr+ ty +sec-fn+ 0 v))
         (t (cb-fail +cbf-name+ n) (setf (cb fail-line) (rd line)) (n-const 0 +ty-i32+))))
 
@@ -1215,7 +1218,8 @@
           ((= tls 1) (setq sec +sec-tls+ at (tls-room (cb tsize ty) al)))
           ((= init 1) (setq sec +sec-data+ at (data-room (cb tsize ty) al)))
           (t (setq at (bss-room (cb tsize ty) al))))
-    (name-declare n +dk-global+ ty (logior (ash (the u64 sec) 32) at))
+    (name-declare n +dk-global+ ty (logior (ash (the u64 (rd vol)) 40) (ash (the u64 sec) 32) at))
+    (setf (rd vol) 0)
     (when (= init 1) (read-init sec at ty))
     (when (and (= static 0) (= tls 0) (/= sec +sec-host+)) (export-object n sec at))
     0))
@@ -1254,6 +1258,7 @@
                (when (/= (- (cb nvar) 1) (cb fnpar f)) (cb-fail +cbf-args+ n))
                (let ((body (read-block)))
                  (declare (type u32 body))
+                 (unless (cb-failed-p) (keep-function body))
                  (unless (cb-failed-p) (gen-function body))))
               (t (rd-fail 70)))
         (end-scope mark)
@@ -1286,6 +1291,7 @@
                      (expect ";")))
                   ((accept "(") (declare-function n ty))
                   (t (declare-global n ty) (expect ";")))))))))
+  (when (/= (rd vol) 0) (rd-fail 72))   ; a volatile thing that is no object of the program
   0)
 
 (defmacro declare-words ()
