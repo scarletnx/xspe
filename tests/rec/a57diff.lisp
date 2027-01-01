@@ -614,6 +614,65 @@
                          na nb (cpu-hash *a*) (cpu-hash *b*) da db))))))
   nil)
 
+(defun test-sys-inside-a-block ()
+  ;; cache maintenance by VA, DAIFSet and SEVL stay inside their block: four turns of a loop with five of them enter a
+  ;; block once a turn, beside the two instructions before the loop
+  (setup-pt +org+)
+  (put-word +org+        (a64w isa.a64::movz-64 :rd 8 :imm16 4 :hw 0))
+  (put-word (+ +org+ 4)  (a64w isa.a64::add-addsub-imm-64 :rd 9 :rn 28 :imm12 64 :sh 0))
+  (put-word (+ +org+ 8)  (a64w isa.a64::sys :op1 3 :crn 7 :crm 14 :op2 1 :rt 9)) ; DC CIVAC
+  (put-word (+ +org+ 12) (a64w isa.a64::sys :op1 3 :crn 7 :crm 10 :op2 1 :rt 9)) ; DC CVAC
+  (put-word (+ +org+ 16) (a64w isa.a64::sys :op1 3 :crn 7 :crm 4 :op2 1 :rt 9))  ; DC ZVA
+  (put-word (+ +org+ 20) (a64w isa.a64::msr-imm :op1 3 :crm 2 :op2 6))           ; DAIFSet #2
+  (put-word (+ +org+ 24) (a64w isa.a64::hint :crm 0 :op2 5))                     ; SEVL
+  (put-word (+ +org+ 28) (a64w isa.a64::subs-addsub-imm-64 :rd 8 :rn 8 :imm12 1 :sh 0))
+  (put-word (+ +org+ 32) (a64w isa.a64::b-cond :cond 1 :imm19 (wrap 19 -6)))
+  (let ((stop (+ +org+ 36)))
+    (rec-reset)
+    (clear-data)
+    (init-el1-mmu *a* +org+ 1)
+    (setq *mmio-sel* 0)
+    (let ((na (a64-run *a* stop 200)) (da (data-hash)))
+      (clear-data)
+      (init-el1-mmu *b* +org+ 1)
+      (setq *mmio-sel* 1)
+      (let* ((ent0 (rec-entered)) (nb (rec-run *b* stop 200)) (db (data-hash)))
+        (report-diff "DC, DAIFSet and SEVL" na nb (cpu-hash *a*) (cpu-hash *b*) da db)
+        (format t "DC, DAIFSet and SEVL: ~D blocks entered~%" (- (rec-entered) ent0)))))
+  ;; an interrupt that comes due between DAIFSet and DAIFClr waits for the second, and is taken right after it
+  (put-word (+ +vec+ #x280) (mrs-sr 15 isa.a64::elr-el1))
+  (put-word +org+        (a64w isa.a64::movz-64 :rd 2 :imm16 #x5000 :hw 1))
+  (put-word (+ +org+ 4)  (a64w isa.a64::movz-64 :rd 3 :imm16 1 :hw 0))
+  (put-word (+ +org+ 8)  (a64w isa.a64::msr-imm :op1 3 :crm 2 :op2 6))             ; DAIFSet #2
+  (put-word (+ +org+ 12) (a64w isa.a64::str-32-uimm :rt 3 :rn 2 :imm12 0))         ; asserts the IRQ
+  (put-word (+ +org+ 16) (a64w isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 5 :sh 0))
+  (put-word (+ +org+ 20) (a64w isa.a64::msr-imm :op1 3 :crm 2 :op2 7))             ; DAIFClr #2
+  (put-word (+ +org+ 24) (a64w isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 7 :sh 0))
+  (run-el1-case "irq between DAIFSet and DAIFClr" (+ +vec+ #x284) 1)
+  (format t "irq between DAIFSet and DAIFClr: taken at +~D, x4 ~D~%" (- (aref (a64-x *b*) 15) +org+) (aref (a64-x *b*) 4))
+  ;; DC ZVA over the line that its own block goes on in: what follows there is zeroes now, an UNDEFINED word
+  (let ((stop (+ +vec+ #x200)) (na 0) (da 0))
+    (declare (type u32 na) (type u64 stop da))
+    (rec-reset)
+    (dotimes (i 2)
+      (put-word +org+        (a64w isa.a64::movz-64 :rd 9 :imm16 #x4000 :hw 1))
+      (put-word (+ +org+ 4)  (a64w isa.a64::add-addsub-imm-64 :rd 9 :rn 9 :imm12 64 :sh 0))
+      (put-word (+ +org+ 8)  (a64w isa.a64::b-uncond :imm26 12))
+      (put-word (+ +org+ 56) (a64w isa.a64::sys :op1 3 :crn 7 :crm 4 :op2 1 :rt 9)) ; DC ZVA
+      (put-word (+ +org+ 60) (a64w isa.a64::movz-64 :rd 1 :imm16 1 :hw 0))
+      (put-word (+ +org+ 64) (a64w isa.a64::movz-64 :rd 2 :imm16 2 :hw 0))
+      (put-word (+ +org+ 68) (a64w isa.a64::b-uncond :imm26 0))
+      (clear-data)
+      (setq *mmio-sel* i)
+      (if (= i 0)
+          (progn (init-el1-mmu *a* +org+ 1)
+                 (setq na (a64-run *a* stop 200) da (data-hash)))
+          (progn (init-el1-mmu *b* +org+ 1)
+                 (let ((nb (rec-run *b* stop 200)))
+                   (report-diff "DC ZVA over its own block" na nb (cpu-hash *a*) (cpu-hash *b*) da (data-hash))))))
+    (format t "DC ZVA over its own block: x1 ~D, x2 ~D~%" (aref (a64-x *b*) 1) (aref (a64-x *b*) 2)))
+  nil)
+
 (defun code-goes-p (pa bytes)
   "does a store of BYTES at PA drop a block? (what it queues is dropped)"
   (declare (type u64 pa) (type u32 bytes))
@@ -1860,6 +1919,7 @@
   (test-code-invalidation)
   (test-store-beside-code)
   (test-code-of-another-core)
+  (test-sys-inside-a-block)
   (test-returns)
   (test-link-of-another-space)
   (test-space-given-away)

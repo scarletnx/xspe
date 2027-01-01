@@ -394,7 +394,10 @@
 ;; form with Op0 0, CRn 4 and Rt 31). ARMv8.0 has no other field (PAN, UAO:
 ;; ARMv8.1, 8.2): UNDEFINED
 (when-a64-has (:el3)
+;; DAIFSet masks and ends no block: no interrupt is due that was not. SPSel has another SP and DAIFClr may find an
+;; interrupt that waited, so they do
 (defa64 msr-imm (:doc "msr pstate field, #imm")
+  (:props :end-guard (not (and (= op1 3) (= op2 6))))
   (let ((el (a64-el cpu)))
     (cond ((and (= op1 0) (= op2 5))
            (if (= el 0)
@@ -523,7 +526,10 @@
    :doc "IC IVAU: the instruction cache line that holds EA is invalidated, the code there may be other code now")
   (setf (a64-code-gone cpu) (code-line-gone ea)))
 
+;; In a57, DC (CRn 7: CRm 4 ZVA, 6 IVAC and ISW, 10 and 11 clean, 14 clean and invalidate) ends no block: it changes no
+;; state that a block was made for. ZVA's store leaves it as any other store does. IC, AT and TLBI do end one
 (defa64 sys (:doc "sys")
+  (:props :end-guard (not (and (= crn 7) (or (= crm 4) (= crm 6) (= crm 10) (= crm 11) (= crm 14)))))
   (feature-case
     (:el3 (sys-a57))
     (t
@@ -550,9 +556,9 @@
 ;;
 ;; In a57 (el.lisp's header): WFE (CRm 0 op2 2), WFI (3) wait or trap, SEV (4)
 ;; and SEVL (5) set the event register (SEV: A64-SEND-EVENT too); every other
-;; hint is a NOP in ARMv8.0.
+;; hint is a NOP in ARMv8.0. SEVL ends no block: this core's own event is no other's to see.
 (defa64 hint (:doc "hint")
-  (:props :end-guard (and (= crm 0) (>= op2 2) (<= op2 5)))
+  (:props :end-guard (and (= crm 0) (>= op2 2) (<= op2 4)))
   (feature-case
     (:el3
      (when (= crm 0)

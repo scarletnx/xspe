@@ -21,6 +21,12 @@ code of another core, turns of 3: 38 counted, then 9 same
 code of another core, turns of 7: 39 counted, then 9 same
 code of another core, turns of 16: 41 counted, then 9 same
 code of another core, turns of 64: 55 counted, then 9 same
+DC, DAIFSet and SEVL: 30 steps, state D0B0D1BDB1446BA3 same
+DC, DAIFSet and SEVL: 4 blocks entered
+irq between DAIFSet and DAIFClr: 8 steps, state 9C626F80A98737D0 same
+irq between DAIFSet and DAIFClr: taken at +24, x4 5
+DC ZVA over its own block: 6 steps, state 252957EB090A96EA same
+DC ZVA over its own block: x1 1, x2 0
 a routine's returns to four places, its code changed on the way: same, bursts whole
 links in three address spaces and in the first again: bursts of 64, 64, 64, 64 ok
 after a TLBI of another ASID a burst of 64, of its own 64 ok
