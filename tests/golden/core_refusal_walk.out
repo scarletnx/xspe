@@ -1,0 +1,15 @@
+ok m68000 has with-ea instructions
+ok plan-set-collect-core-ops walks every m68000 instruction without error
+ok macrolet shadowing 0-arg global macro does not crash and collects body ops
+ok symbol-macrolet binding list is not walked as a call
+ok flet shadowing 0-arg global macro walks def body and call args without expanding global
+ok labels recursive shadowed call does not expand global macro
+ok case/ecase key list starting with 0-arg global macro symbol is not expanded
+ok let binding with bare 0-arg global macro symbol init-form is not called
+ok lambda, function, the, multiple-value-bind, dotimes skip non-call slots
+ok fp-prune: macrolet binding 0-arg global macro (uncalled) prunes cleanly
+ok fp-prune: called macrolet macro fails closed without expanding global
+ok fp-prune: symbol-macrolet reference fails closed without crashing on binding
+ok fp-prune: flet shadowing 0-arg global macro tracks body bit reads and prunes unused
+ok fp-prune: ecase key list with 0-arg global macro symbol does not crash
+[exit 0]
