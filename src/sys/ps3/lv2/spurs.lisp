@@ -1086,10 +1086,7 @@
 (defun lfq-clz16 (x)
   "the leading zeros of the 16-bit X"
   (declare (type (unsigned-byte 32) x))
-  (let ((n 0))
-    (declare (type (unsigned-byte 32) n))
-    (loop while (and (< n 16) (not (logbitp (- 15 n) x))) do (setq n (+ n 1)))
-    n))
+  (clz 16 x))
 
 (defun lfq1-complete (q pointer cnt-off bits-off busy-a busy-b pack-off hs-off)
   "complete POINTER of a version 1 queue Q, as RPCS3's

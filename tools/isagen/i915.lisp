@@ -84,13 +84,12 @@
              (setq radix 16 p (+ p 2)))
             ((and (< p n) (char= (char s p) #\0))
              (setq radix 8))))
-    (let ((d0 p) (v 0))
-      (loop while (and (< p n) (digit-char-p (char s p) radix))
-            do (setq v (+ (* v radix) (digit-char-p (char s p) radix)))
-               (incf p))
+    (let ((d0 p))
+      (loop while (and (< p n) (digit-char-p (char s p) radix)) do (incf p))
       (if (= p d0)
           (values 0 start)
-          (values (if neg (- v) v) p)))))
+          (let ((v (parse-integer s :start d0 :end p :radix radix)))
+            (values (if neg (- v) v) p))))))
 
 (defun i915-lines-string (&rest lines)
   "LINES, each with a line break after it"

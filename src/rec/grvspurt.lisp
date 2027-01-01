@@ -473,11 +473,7 @@
 (defun gspu-ctz32 (v)
   "Trailing zero count of nonzero 32-bit unsigned V (0..31)."
   (declare (type u32 v))
-  (let ((n 0) (x v))
-    (declare (type u32 n x))
-    (loop while (and (< n 31) (= (logand x 1) 0)) do
-      (setq x (ash x -1) n (+ n 1)))
-    n))
+  (if (= v 0) 31 (ctz 32 v)))
 
 (defun gspu-magic-u32 (d)
   "Compute exact 32-bit unsigned Granlund-Montgomery magic constants ([HD13] Fig. 10-1 magicgu)

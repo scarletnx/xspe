@@ -89,10 +89,6 @@
   "FILES (a comma list of relative paths) as lists of their parts, in the order of a walk"
   (sort (mapcar (lambda (f) (split f "/")) (split files ",")) #'onid-walk-before-p))
 
-(defun onid-suffixp (suffix s)
-  (let ((n (length s)) (k (length suffix)))
-    (and (>= n k) (string= suffix s :start2 (- n k)))))
-
 (defun onid-ident-start-p (c)
   (and (onid-ident-p c) (not (digit-char-p c))))
 
@@ -126,7 +122,7 @@
     (dolist (parts (onid-walk files) out)
       (let ((n (length parts)))
         (when (and (>= n 2) (string= (nth (- n 2) parts) "include")
-                   (or (onid-suffixp ".hpp" (car (last parts))) (onid-suffixp ".h" (car (last parts)))))
+                   (or (suffixp ".hpp" (car (last parts))) (suffixp ".h" (car (last parts)))))
           (let ((text (file-string (format nil "~A/core/libs/prx/~{~A~^/~}" top parts)))
                 (lib (first parts)) (at 0))
             ;; APS5_VABI\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(
@@ -142,17 +138,17 @@
                         (onid-decl out lib (subseq text a e))))))))))))))
 
 (defun onid-decl (out lib name)
-  (if (onid-suffixp "_nid_no_patch" name)
+  (if (suffixp "_nid_no_patch" name)
       ;; ^[A-Za-z0-9]*(?:Unknown|Inventory)_(.+)_nid_no_patch$
       (let* ((u (position #\_ name))
              (end (- (length name) 13))
              (head (subseq name 0 u))
              (body (if (< u end) (subseq name (1+ u) end) "")))
-        (when (and (or (onid-suffixp "Unknown" head) (onid-suffixp "Inventory" head)) (plusp (length body)))
+        (when (and (or (suffixp "Unknown" head) (suffixp "Inventory" head)) (plusp (length body)))
           (let ((code (onid-replace (onid-replace body "_plus_" "+") "_minus_" "-")))
             (when (and (= (length code) 11) (every (lambda (c) (find c *onid-alphabet*)) code))
               (onid-set out lib code nil :keep t)))))
-      (let ((name (if (onid-suffixp "_nid_postfix" name) (subseq name 0 (- (length name) 12)) name)))
+      (let ((name (if (suffixp "_nid_postfix" name) (subseq name 0 (- (length name) 12)) name)))
         (onid-set out lib (onid-nid name) name))))
 
 (defun onid-last-part (fn)
@@ -173,7 +169,7 @@
   "a list of (library nid name-or-NIL) from KytyPS5's src/libs, in file order"
   (let ((out nil))
     (dolist (parts (onid-walk files) (nreverse out))
-      (when (onid-suffixp ".cpp" (car (last parts)))
+      (when (suffixp ".cpp" (car (last parts)))
         (let ((text (file-string (format nil "~A/src/libs/~{~A~^/~}" top parts)))
               (lib nil) (at 0))
           (flet ((sp (p) (onid-run text p #'scan-space-p))

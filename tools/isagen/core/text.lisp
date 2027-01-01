@@ -54,6 +54,10 @@
 (defun prefixp (prefix string)
   (and (<= (length prefix) (length string)) (string= prefix string :end2 (length prefix))))
 
+(defun suffixp (suffix string)
+  (and (<= (length suffix) (length string))
+       (string= suffix string :start2 (- (length string) (length suffix)))))
+
 (defun c-integer (s &optional (what "a value"))
   "S as C's strtol in base 0 reads it, all of it: an optional sign, then 0x hexadecimal, 0 octal or decimal"
   (let* ((neg (and (plusp (length s)) (char= (char s 0) #\-)))

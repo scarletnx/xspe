@@ -375,16 +375,13 @@
           (when (eql (mx-ch e q) #\U) (incf q))
           (and (= q (length e)) (list mask shift)))))))
 
-(defun mx-suffixp (suffix s)
-  (and (>= (length s) (length suffix)) (string= suffix s :start2 (- (length s) (length suffix)))))
-
 (defun mx-emit-gmmu-entry (fs chip entry)
   "the fields of one entry, ENTRY \"pde\" or \"pte\", as (defptentry CHIP-ENTRY ...)"
   (let ((prefix (format nil "~A_" entry)))
     (emit "~%(defptentry ~A-~A" chip entry)
     (loop for g across fs
           do (let ((n (first g)))
-               (when (and (prefixp prefix n) (>= (length n) 2) (mx-suffixp "_w" n))
+               (when (and (prefixp prefix n) (>= (length n) 2) (suffixp "_w" n))
                  (let* ((field (subseq n (length prefix) (- (length n) 2)))
                         (word (mx-parse-const (third g)))
                         (pl (+ (length prefix) (length field)))
@@ -393,7 +390,7 @@
                    (flet ((of-field (m) (and (prefixp prefix m) (prefixp field (subseq m (length prefix)))
                                              (eql (mx-ch m pl) #\_))))
                      (block one
-                       (when (and (> (length field) 4) (mx-suffixp "_vid" field))
+                       (when (and (> (length field) 4) (suffixp "_vid" field))
                          (emit "~%  ;; ")
                          (mx-emit-name field)
                          (emit ": dropped, video memory's address (the T210 has none; it lies over the _sys address)")
@@ -410,7 +407,7 @@
                                             ((string= rest "_s")
                                              (setq width (or (mx-parse-const (third h)) (die "~A: ~A's _s" entry field))
                                                    has-s t))
-                                            ((and (> (length rest) 2) (mx-suffixp "_f" m) (not (second h)))
+                                            ((and (> (length rest) 2) (suffixp "_f" m) (not (second h)))
                                              (setq ored (logior ored (or (mx-parse-const (third h))
                                                                          (die "~A: a value of ~A" entry field))))))))))
                        (cond (has-f
@@ -436,18 +433,18 @@
                          (loop for h across fs
                                do (let* ((m (first h)) (ml (length m)))
                                     (when (and (not (second h)) (of-field m) (>= ml (+ pl 3))
-                                               (or (mx-suffixp "_f" m) (mx-suffixp "_v" m))
+                                               (or (suffixp "_f" m) (suffixp "_v" m))
                                                ;; not a value of a longer field (vol_small is not a value of vol)
                                                (notany (lambda (o)
                                                          (let* ((o (first o)) (ol (length o)))
-                                                           (and (> ol 2) (mx-suffixp "_w" o) (> (- ol 2) pl)
+                                                           (and (> ol 2) (suffixp "_w" o) (> (- ol 2) pl)
                                                                 (prefixp (subseq o 0 (- ol 2)) m)
                                                                 (eql (mx-ch m (- ol 2)) #\_))))
                                                        fs))
                                       (let ((value (subseq m (1+ pl) (- ml 2)))
                                             (v (mx-parse-const (third h))))
                                         (unless v (die "~A: the value ~A of ~A" entry value field))
-                                        (when (mx-suffixp "_f" m) (setq v (ash v (- lo))))
+                                        (when (suffixp "_f" m) (setq v (ash v (- lo))))
                                         (emit (if (plusp nv) " (:" " :values ((:"))
                                         (incf nv)
                                         (mx-emit-name value)
@@ -463,7 +460,7 @@
     ;; the functions of no field: constants
     (loop for g across fs
           do (let* ((n (first g)) (nl (length n)))
-               (when (and (not (second g)) (>= nl 3) (mx-suffixp "_v" n)
+               (when (and (not (second g)) (>= nl 3) (suffixp "_v" n)
                           (or (search "address_shift" n) (search "__size" n)))
                  (let ((v (or (mx-parse-const (third g)) (die "the constant ~A" n))))
                    (emit "(defconstant +~A-" chip)
@@ -505,7 +502,7 @@
       (die "part ~A is not methods, formats, qmd, tex, sph or gmmu" part))
     (when (and model (not (member part '("methods" "qmd") :test #'string=)))
       (die "model goes with the class tables or the QMD only"))
-    (when (and model (or (< (length base) 6) (> (length base) 40) (not (mx-suffixp ".lisp" base))))
+    (when (and model (or (< (length base) 6) (> (length base) 40) (not (suffixp ".lisp" base))))
       (die "model writes NAME.lisp, not ~A" base))
     (when (null specs) (die "no specs"))
     (cond ((and model (string= part "qmd"))

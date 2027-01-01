@@ -50,19 +50,17 @@
 
 (defun tile-parse-int (str start)
   "parse decimal or 0x hex integer (optional leading -, optional ULL); -> (values val next-pos)"
-  (let ((i start) (n (length str)) (neg nil))
+  (let ((i start) (n (length str)) (neg nil) (radix 10))
     (loop while (and (< i n) (member (char str i) '(#\Space #\Tab #\Newline #\Return))) do (incf i))
     (when (and (< i n) (char= (char str i) #\-)) (setq neg t) (incf i))
-    (let ((val 0))
-      (if (and (< (+ i 1) n) (char= (char str i) #\0) (member (char str (1+ i)) '(#\x #\X)))
-          (progn
-            (incf i 2)
-            (loop while (and (< i n) (digit-char-p (char str i) 16))
-                  do (setq val (+ (* val 16) (digit-char-p (char str i) 16))) (incf i)))
-          (loop while (and (< i n) (digit-char-p (char str i)))
-                do (setq val (+ (* val 10) (digit-char-p (char str i)))) (incf i)))
-      (loop while (and (< i n) (find (char str i) "uUlL")) do (incf i))
-      (values (if neg (- val) val) i))))
+    (when (and (< (+ i 1) n) (char= (char str i) #\0) (member (char str (1+ i)) '(#\x #\X)))
+      (setq radix 16)
+      (incf i 2))
+    (let ((d0 i))
+      (loop while (and (< i n) (digit-char-p (char str i) radix)) do (incf i))
+      (let ((val (if (> i d0) (parse-integer str :start d0 :end i :radix radix) 0)))
+        (loop while (and (< i n) (find (char str i) "uUlL")) do (incf i))
+        (values (if neg (- val) val) i)))))
 
 (defun tile-parse-getters (hdr-text)
   "parse static __inline ... get_NAME(...) functions -> hash table name -> list of (bundle-lsb dst-lsb width)"

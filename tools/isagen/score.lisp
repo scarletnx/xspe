@@ -17,14 +17,15 @@
 
 (defun score-parse-hex (str start)
   "parse 0x... hex integer (with optional LL suffix) -> (values val next)"
-  (let ((i start) (n (length str)) (val 0))
+  (let ((i start) (n (length str)))
     (loop while (and (< i n) (member (char str i) '(#\Space #\Tab))) do (incf i))
     (when (and (< (+ i 1) n) (char= (char str i) #\0) (member (char str (1+ i)) '(#\x #\X)))
       (incf i 2))
-    (loop while (and (< i n) (digit-char-p (char str i) 16))
-          do (setq val (+ (* val 16) (digit-char-p (char str i) 16))) (incf i))
-    (loop while (and (< i n) (find (char str i) "uUlL")) do (incf i))
-    (values val i)))
+    (let ((d0 i))
+      (loop while (and (< i n) (digit-char-p (char str i) 16)) do (incf i))
+      (let ((val (if (> i d0) (parse-integer str :start d0 :end i :radix 16) 0)))
+        (loop while (and (< i n) (find (char str i) "uUlL")) do (incf i))
+        (values val i)))))
 
 (defun score-parse-table (text)
   "extract (width value mask mnem asm) rows from static struct score_opcode score_opcodes[]"

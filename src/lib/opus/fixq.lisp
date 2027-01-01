@@ -207,15 +207,7 @@
 (defun isqrt32 (val)
   "isqrt32: floor(sqrt(val)), exact (mathops.c), VAL > 0"
   (declare (type u32 val))
-  (let* ((g 0) (bshift (ash (- (ec-ilog val) 1) -1)) (b (ash 1 bshift)))
-    (declare (type u32 g b) (type (integer -1 15) bshift))
-    (loop
-      (let ((tt (wrap 32 (ash (+ (ash g 1) b) bshift))))
-        (when (<= tt val)
-          (setq g (+ g b) val (- val tt))))
-      (setq b (ash b -1) bshift (- bshift 1))
-      (when (< bshift 0) (return)))
-    g))
+  (isqrt val))
 
 (defun celt-rcp (x)
   "celt_rcp: 2^31/x approximated, X > 0 (Q15 in, Q16 out): a linear guess

@@ -44,10 +44,6 @@
   (dual nil)
   (ops nil))
 
-(defun mn-starts-with (s pre)
-  (and (>= (length s) (length pre))
-       (string= s pre :end1 (length pre))))
-
 (defun mn-split-lines (s)
   (let ((out nil) (start 0) (n (length s)))
     (loop for i from 0 below n do
@@ -98,7 +94,7 @@
         (text (mn-strip-comments (file-string path))))
     (dolist (raw (mn-split-lines text))
       (let ((s (trim raw)))
-        (when (mn-starts-with s "#define")
+        (when (prefixp "#define" s)
           (let* ((rest (trim (subseq s 7)))
                  (sp (position-if (lambda (c) (or (char= c #\Space) (char= c #\Tab))) rest)))
             (when sp
@@ -107,8 +103,8 @@
                 (when (and (plusp (length val))
                            (not (position #\( name))
                            (or (digit-char-p (char val 0))
-                               (mn-starts-with val "0x")
-                               (mn-starts-with val "0X")))
+                               (prefixp "0x" val)
+                               (prefixp "0X" val)))
                   (let ((v (ignore-errors (c-integer val path))))
                     (when v (setf (gethash name tab) v))))))))))
     tab))
@@ -128,12 +124,6 @@
                  (setq acc (logior acc (c-integer tok ctx)))))))
           acc))))
 
-(defun mn-parse-signed-int (s ctx)
-  (let ((s (trim s)))
-    (if (and (plusp (length s)) (char= (char s 0) #\-))
-        (- (c-integer (subseq s 1) ctx))
-        (c-integer s ctx))))
-
 (defun mn-parse-operands (text defs ctx)
   "parse mn10300_operands[] from m10300-opc.c -> hash table name->mn-opnd"
   (let ((tab (make-hash-table :test 'equal))
@@ -146,12 +136,12 @@
       (dolist (raw (mn-split-lines sec))
         (let ((s (trim raw)))
           (cond
-            ((mn-starts-with s "#define")
+            ((prefixp "#define" s)
              (let* ((rest (trim (subseq s 7)))
                     (sp (position-if (lambda (c) (or (char= c #\Space) (char= c #\Tab) (char= c #\())) rest)))
                (when (and sp (not (char= (char rest sp) #\()))
                  (setq cur-name (subseq rest 0 sp)))))
-            ((and cur-name (mn-starts-with s "{"))
+            ((and cur-name (prefixp "{" s))
              (let ((close (position #\} s)))
                (when close
                  (let ((parts (split (subseq s 1 close) ",")))
@@ -160,8 +150,8 @@
                    (setf (gethash cur-name tab)
                          (make-mn-opnd
                           :name cur-name
-                          :bits (mn-parse-signed-int (first parts) ctx)
-                          :shift (mn-parse-signed-int (second parts) ctx)
+                          :bits (c-integer (trim (first parts)) ctx)
+                          :shift (c-integer (trim (second parts)) ctx)
                           :flags (mn-eval-flags (third parts) defs ctx)))
                    (setq cur-name nil)))))))))
     tab))
@@ -453,7 +443,7 @@
 (defun mn-canonicalize (rows)
   "canonicalize parsed binutils rows -> deterministic, zero-overlap-per-model list"
   ;; 1. Drop generic udf* placeholders
-  (let ((non-udf (remove-if (lambda (r) (mn-starts-with (mnr-name r) "udf")) rows)))
+  (let ((non-udf (remove-if (lambda (r) (prefixp "udf" (mnr-name r))) rows)))
     ;; 2. Merge exact same (opc32, mask32) that appears on both AM30 and AM33 into :base
     (let ((am30-keys (make-hash-table :test 'equal))
           (am33-keys (make-hash-table :test 'equal)))

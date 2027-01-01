@@ -3,5 +3,5 @@
 
 (defpackage :isagen
   (:use :cl)
-  (:export #:setting #:need-setting #:die #:file-string #:file-lines #:split #:trim #:prefixp #:c-integer
+  (:export #:setting #:need-setting #:die #:file-string #:file-lines #:split #:trim #:prefixp #:suffixp #:c-integer
            #:emit #:emit-line))

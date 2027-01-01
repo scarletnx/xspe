@@ -119,7 +119,7 @@
 
 (defmacro spu-insert-bits (dst src pos width)
   "the low WIDTH bits of SRC at bit POS of DST"
-  `(let* ((d ,dst) (s ,src) (p ,pos) (mask (wrap 32 (ash (1- (ash 1 ,width)) p))))
+  `(let* ((d ,dst) (s ,src) (p ,pos) (mask (wrap 32 (dpb #xFFFFFFFF (byte ,width p) 0))))
      (declare (type u8 d s p) (type u32 mask))
      (rec-mov-imm +spu-own0+ mask)
      (rec-spu (spuw shli :rt +spu-own1+ :ra s :i7 p))

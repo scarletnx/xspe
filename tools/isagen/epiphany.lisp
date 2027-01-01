@@ -30,10 +30,6 @@
 (defun ep-trim (s)
   (string-trim '(#\Space #\Tab #\Return #\Newline) s))
 
-(defun ep-starts-with (s pre)
-  (and (>= (length s) (length pre))
-       (string= s pre :end1 (length pre))))
-
 (defun ep-strip-comments (s)
   (with-output-to-string (out)
     (let ((n (length s)) (i 0) (in-str nil))
@@ -173,8 +169,8 @@
   "keep architectural operand fields (drop F_DC_* and F_OPC*)"
   (let ((out nil))
     (dolist (f flds)
-      (unless (or (ep-starts-with f "F_DC_")
-                  (ep-starts-with f "F_OPC")
+      (unless (or (prefixp "F_DC_" f)
+                  (prefixp "F_OPC" f)
                   (string= f "F_CONDCODE")
                   (string= f "F_WORDSIZE")
                   (string= f "F_STORE")

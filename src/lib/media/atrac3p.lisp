@@ -1148,10 +1148,7 @@
 
 (defun at3p-ilog2 (v)
   (declare (type u32 v))
-  (let ((r 0))
-    (declare (type u32 r))
-    (loop while (> v 1) do (setq v (ash v -1) r (+ r 1)))
-    r))
+  (if (<= v 1) 0 (- (integer-length v) 1)))
 
 (defun atrac3p-reset (h)
   (declare (type u32 h))
