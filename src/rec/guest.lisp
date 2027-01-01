@@ -850,15 +850,7 @@
 ;;; *REC-DEVIRT-EXITS* counts the guarded exits written.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *rec-guest-devirt* nil "((guest fold rtti) ...): DEFINE-REC-GUEST-DEVIRT's, read by DEFINE-REC-GUEST")
-  (defvar *rec-guest-live-flags* nil "((guest . spec) ...): DEFINE-REC-GUEST-LIVE-FLAGS overrides, read by DEFINE-REC-GUEST"))
-
-(defmacro define-rec-guest-live-flags (guest spec)
-  "register declarative tracked flag/status slot SPEC ((slot field...) ...) for GUEST before its DEFINE-REC-GUEST"
-  (when (assoc guest *rec-guest-hooked*)
-    (error "define-rec-guest-live-flags: ~S's DEFINE-REC-GUEST came before it" guest))
-  (setq *rec-guest-live-flags* (cons (cons guest spec) (remove guest *rec-guest-live-flags* :key #'car)))
-  '(progn))
+  (defvar *rec-guest-devirt* nil "((guest fold rtti) ...): DEFINE-REC-GUEST-DEVIRT's, read by DEFINE-REC-GUEST"))
 
 (defmacro define-rec-guest-devirt (guest fold rtti)
   "GUEST's translator runs the fold FOLD (a DEFINE-REC-DEVIRT prefix), whose decisions are the RTTI reader RTTI's
@@ -1519,7 +1511,8 @@
                           (setf (aref ,fl-pcs k) kpc
                                 (aref ,fl-words k) kw
                                 (aref ,fl-skip k) ks)))
-                      ,@(when (and (not local) (not keyed) (not explore) (not step-pos) (eql guard -1))
+                      ,@(when (and (not local) (not keyed) (not explore) (not step-pos) (eql guard -1)
+                                   (eql (getf (find-control (first flag-track)) :delay 0) 0))
                           (let ((cfg-query (rec-guest-name prefix "CFG-LIVENESS-QUERY"))
                                 (call-p (rec-guest-name prefix "CALL-P")))
                             `((setq *rec-blk-cfg-dep-n* 0 *rec-blk-cfg-epoch0* *rec-cfg-epoch*)
@@ -2138,7 +2131,6 @@
       (error "define-rec-guest: ~S's instructions have no fixed size (DEFCONTROL :insn-bytes ~S)" guest (getf c :insn-bytes)))
     (let* ((wt (rec-word-type guest ib))
            (plans-val (eval plans))
-           (live-flags (or live-flags (cdr (assoc guest *rec-guest-live-flags*))))
            (flag-tracks (and (eq table :address) (null pred) (not *rec-prefix-declared*)
                              (rec-guest-flag-tracks isa state plans-val live-flags)))
            (fl-words (and flag-tracks (intern (format nil "*~A-FL-WORDS*" (symbol-name prefix)) :rec)))
@@ -2275,7 +2267,7 @@
                (defun rec-ends-interpreted-p (i)
                  (declare (type u32 i))
                  (and (= (aref ,fl-skip i) 0) (,ends (aref ,fl-words i))))
-               ,@(when (and (eq table :address) (not keyed))
+               ,@(when (and (eq table :address) (not keyed) (eql (getf c :delay 0) 0))
                    (multiple-value-bind (call-always call-guarded)
                        (rec-call-classify-cases isa state ib ends-block-p)
                      (labels
@@ -2453,8 +2445,6 @@
                            (let ((auto-tr (if (= *rec-track-n* 0) 1 0))
                                  (s-rpc *rec-cfg-root-pc*))
                              (declare (type u8 auto-tr) (type u64 s-rpc))
-                             (when (= *rec-cfg-root-pc* 0)
-                               (setq *rec-cfg-root-pc* root-pc))
                              (when (= auto-tr 1)
                                ,@(loop for (sl st-sl mk st-mk) in flag-tracks
                                        collect `(rec-track-add (slot-offset ,state ,st-sl) ,mk ,st-mk)))
@@ -2476,6 +2466,8 @@
                                  (setq *rec-cfg-root-pc* s-rpc)
                                  (when (= auto-tr 1) (rec-track-clear))
                                  (return-from ,cfg-query nil))
+                               (when (= *rec-cfg-root-pc* 0)
+                                 (setq *rec-cfg-root-pc* root-pc))
                                (if (= use-memo 1)
                                    (let ((hpgn (rec-cfg-memo-get root-key *rec-cfg-out-live* *rec-cfg-out-pg* 1)))
                                      (declare (type u8 hpgn))

@@ -240,10 +240,17 @@
     (rec-reset)
     (rec-cfg-liveness-query +org+ 0)
     (unless (and (= (aref *rec-cfg-out-live* 0) #xFFFFFFFF) (= *rec-cfg-out-pgn* 3)) (setq ok 0))
-    ;; Verify safe same-page default restriction (*test-ppc-allow-xpg* = 0) stops at Page 0 boundary
+    ;; Verify safe same-page default restriction (*test-ppc-allow-xpg* = 0):
+    ;; standalone call with *rec-cfg-root-pc* = 0 must NOT self-authorize (pgn = 0),
+    ;; while block translation with *rec-cfg-root-pc* = +org+ stops at Page 0 boundary (pgn = 1).
     (setq *test-ppc-allow-xpg* 0)
     (rec-reset)
+    (setq *rec-cfg-root-pc* 0)
     (rec-cfg-liveness-query +org+ 0)
+    (unless (and (= (aref *rec-cfg-out-live* 0) #xFFFFFFFF) (= *rec-cfg-out-pgn* 0)) (setq ok 0))
+    (setq *rec-cfg-root-pc* +org+)
+    (rec-cfg-liveness-query +org+ 0)
+    (setq *rec-cfg-root-pc* 0)
     (unless (and (= (aref *rec-cfg-out-live* 0) #xFFFFFFFF) (= *rec-cfg-out-pgn* 1)) (setq ok 0))
     (setq *test-ppc-allow-xpg* 1)
     (host-write-string "2. ppc-cfg-memo: ok=") (host-write-udec ok) (host-newline))

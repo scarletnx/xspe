@@ -394,6 +394,11 @@
     (rec-reset)
     (rec-lookup +org+)
     (unless (= (aref *rec-dead-fields-at* 0) 11) (setq ok 0))
+    ;; Standalone query with *rec-cfg-root-pc* = 0 under same-page default must NOT self-authorize!
+    (rec-reset)
+    (setq *rec-cfg-root-pc* 0)
+    (rec-cfg-liveness-query (+ +org+ #x0040) 0 0)
+    (unless (and (= (aref *rec-cfg-out-live* 0) #xF) (= *rec-cfg-out-pgn* 0)) (setq ok 0))
     (setq *test-allow-xpg* 1)
 
     ;; 4e: FastMem fault with partial :stale-at-fault in successor block

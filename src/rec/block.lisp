@@ -3406,7 +3406,9 @@
          (defun ,(intern (format nil "~A-CODE-CHECK" (symbol-name prefix)) :rec) ()
            "drop the blocks whose code may have changed (the machine's written code lines, above)"
            ,@(when (getf w :stored) `((setq ,(funcall sym "*CODE-STORED*") 0)))
-           (when ,(if unfindable `(or (/= ,over 0) (and (/= ,ndirty 0) (/= ,unfindable 0))) `(/= ,over 0))
+           (when ,(if unfindable
+                      `(or (/= ,over 0) (and (/= ,ndirty 0) (or (/= ,unfindable 0) (/= *rec-dep-overflow* 0))))
+                      `(or (/= ,over 0) (and (/= ,ndirty 0) (/= *rec-dep-overflow* 0))))
              (rec-stop-world)
              (rec-lock)
              (rec-reset)
