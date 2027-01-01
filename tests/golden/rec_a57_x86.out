@@ -43,6 +43,7 @@ a space whose place another core gave away: the pages there are the new one's al
 the upper half's links: one context for all processes, one for each once a page is not global ok
 fp-trap cpacr_el1: 11 steps, state F162D2E4774C1101 same
 fp-trap cptr_el3: 9 steps, state 400D6713E079E0D9 same
+a link to a block with a SIMD instruction: a burst of 65, 2 while it traps, 65 after; one context 1 ok
 simd zero-fallback: 25 steps, state 55DCA2C6FDDF6385 same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok
 data pages: another page after a TLBI, and after a state is loaded, code on a page stored to, EL0 after EL1, an address no page has same

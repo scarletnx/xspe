@@ -377,6 +377,7 @@
    values and reads the next instruction may add"
   (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* +rec-nscratch+ 32 (* 2 *rec-probe-room*)))
               (* 96 (+ *rec-scold-n* 1))
+              (if (= *rec-entry-guard-jmp* 0) 0 64)
               (* +rec-tcold-bytes+ (+ *rec-tcold-n* +rec-insn-tcolds+))
               15 (* 16 (+ *rec-npool* (rec-pool-insn-room)))
               ;; and the stubs of the block's prefix exits, the next instruction's too (block.lisp)
@@ -1123,7 +1124,8 @@
   (defun rec-guest-translator (table chain prefix begin translate lookup fetch hook native ends step-address ib
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
                                  probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info
-                                 mode mode-past flag-track heat emit-stack stack-after-native flag-branch)
+                                 mode mode-past flag-track heat emit-stack stack-after-native flag-branch
+                                 entry-guard)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -1618,6 +1620,12 @@
               (loop
                 (setq *rec-vdirty* 0 *rec-blk-idiom* 0
                       entry (rec-emit-prologue) mask 0 i 0 bnat 0 bfall 0)
+                ,@(when entry-guard
+                    ;; an instruction that the guest's dword may forbid: asked once, for the whole block
+                    `((dotimes (k n)
+                        (when (= (,(first entry-guard) ,(funcall word (funcall at 'k))) 1)
+                          (rec-entry-guard ,(second entry-guard))
+                          (return)))))
                 ,@(when mode
                     `((when (and (= *rec-mode-check* 1) (= *rec-aot* 0) (= (ash ,base-pc -32) 0))
                         (rec-emit-fallback ,base-pc 0 (ash *rec-blk-key-hi* -32) (entry-address ,mode)))))
@@ -2128,14 +2136,17 @@
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
                                        probe keyed step-pos link-ctx emit-mem emit-stack no-probe-in-p prelink-attach mode
                                        live-flags
-                                       weak-call)
+                                       weak-call entry-guard)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
    or local table: an exit after a native branch whose cells name other blocks looks its pc up in the table
    from its own code and goes on (hosts.lisp, the table probe; lcode.lisp, the fast-table probe), as the run
    loop would. NO-PROBE-IN-P (:local only): runtime predicate on a block's last instruction word; blocks where
-   it holds are marked noprobe so links and probes never enter them. MODE: its code changes its float mode, which its
+   it holds are marked noprobe so links and probes never enter them. ENTRY-GUARD (P SLOT): a block with an
+   instruction whose word P answers 1 for runs only while SLOT of the state, 32 bits that no block writes, is 0
+   (REC-ENTRY-GUARD): the state's links need no part that tells the two apart. MODE: its code changes
+   its float mode, which its
    blocks' keys hold (REC-MODE-FIELDS)"
   ;; its blocks link, and its lookup and its counters are of the region's owner
   (when (rec-second-p)
@@ -2672,7 +2683,8 @@
                                  (and mode-check (> (or (getf (find-control state) :addr-width) 32) 32))
                                  flag-track heat emit-stack
                                  (and emit-stack (getf (core::find-mem state nil) :fastmem) t)
-                                 flag-branch)
+                                 flag-branch
+                                 (and entry-guard (list (first entry-guard) `(slot-offset ,state ,(second entry-guard)))))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

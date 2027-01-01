@@ -293,6 +293,13 @@
                    (wmem-read 32 pa :le)
                    (a64-bus-read32 pa *rec-a57-ns*))))
 
+           (defun rec-a57-fp-insn-p (insn)
+             "1 when decoded INSN reads or writes VREG (derived from DEFINSN canonical semantics; no encoding masks)"
+             (declare (type u32 insn))
+             (case (a64-decode insn)
+               (,(loop for i in (isa-insn-list 'a64) when (a64-canon-uses-fp-p i) collect (insn-index i)) 1)
+               (t 0)))
+
            (defun rec-stop-p (addr)
              "end blocks at a 4 KiB page boundary so every instruction in a block shares one physical page, and at the
               short block's end (*REC-A57-PREFIX-END*) when one is being translated"
@@ -362,7 +369,7 @@
            :hook-p a64-hook-p :step a64-step-body :step-default rec-step
            :stop-p rec-stop-p :keyed t :step-pos t
            :chain ,(not (rec-i386-p)) :probe ,(rec-links-host-p)
-           :link-ctx isa.a64::link-ctx))
+           :link-ctx isa.a64::link-ctx :entry-guard (rec-a57-fp-insn-p isa.a64::fp-trapped)))
       (let ((weak-call (and (find-package :os.horizon.kernel)
                             (find-symbol "OS-WEAK-CALL" :os.horizon.kernel)))
             (use-stack (and (macro-function 'define-rec-stack-subspace)
@@ -383,9 +390,6 @@
   (if (isa.a64::a64-has :el3)
       (let* ((n (ash 1 (rec-slot-bits)))
              (chain-ok (not (rec-i386-p)))
-             (fp-indices (loop for i in (isa-insn-list 'a64)
-                               when (a64-canon-uses-fp-p i)
-                                 collect (insn-index i)))
              (cc-pkg (find-package :sys.nx.ccplex))
              (touch (and cc-pkg (find-symbol "*SOC-TOUCH-GEN*" cc-pkg)))
              (gic (and cc-pkg (find-symbol "*GIC*" cc-pkg)))
@@ -394,13 +398,6 @@
              (cc-ok (and touch gic gic-irq gic-fiq)))
         `(progn
            (define-rec-switch)
-
-           (defun rec-a57-fp-insn-p (insn)
-             "1 when decoded INSN reads or writes VREG (derived from DEFINSN canonical semantics; no encoding masks)"
-             (declare (type u32 insn))
-             (case (a64-decode insn)
-               (,fp-indices 1)
-               (t 0)))
 
            (defhost host-code-run-wide ((entry u32) (cpu a64)) u32
              (rec-a57-reference-run entry cpu))
@@ -664,13 +661,13 @@
                    (return-from rec-a57-ctx-stands-p 0))))
              1)
 
-           (defun rec-a57-space-ctx (cpu high fp-ok)
+           (defun rec-a57-space-ctx (cpu high)
              "the link context of CPU's address space, its upper half with HIGH 1: the same one each time that the
               translation's registers have these values, on any core. When a TLBI may have changed the space (its
               generation), it stands only if the pages that its links go to are mapped as they were: a process that maps
               and unmaps its data keeps its code's links. The kernel's half at EL1 is that of every process,
               TTBR0 no part of it, while all its pages are global (*A64-UPPER-NG*)"
-             (declare (type a64 cpu) (type u32 high fp-ok))
+             (declare (type a64 cpu) (type u32 high))
              (let* ((el (a64-el cpu)) (sr (a64-sr cpu))
                     (kernel (and (= el 1) (= high 1) (= *a64-upper-ng* 0)))
                     (gen (if (or kernel (>= el 2)) *a64-map-gen*
@@ -685,7 +682,7 @@
                     (scr (aref sr isa.a64::+sr-scr-el3+)) (hcr (aref sr isa.a64::+sr-hcr-el2+))
                     (mair (case el (2 (aref sr isa.a64::+sr-mair-el2+)) (3 (aref sr isa.a64::+sr-mair-el3+))
                             (t (aref sr isa.a64::+sr-mair-el1+))))
-                    (how (logior (if kernel 16 0) (ash el 2) (ash high 1) fp-ok))
+                    (how (logior (if kernel 8 0) (ash el 1) high))
                     (at (* 10 (logand (logxor (ash t0 -12) (ash t0 -20) (ash t0 -48) (ash how 4)) 255))))
                (declare (type u64 gen t0 t1 tcr sctlr scr hcr mair) (type u32 el how at))
                (macrolet ((same (a)
@@ -722,16 +719,16 @@
                (aref *rec-a57-spaces* at)))
 
            (defun rec-a57-link-ctx (cpu high)
-             "the link context of CPU's address space (REC-A57-SPACE-CTX), asked again when its core's TLB emptied, its EL or its
-              FP trap is another, or the upper half is no longer every process's (*A64-UPPER-NG*)"
+             "the link context of CPU's address space (REC-A57-SPACE-CTX), asked again when its core's TLB emptied, its EL is
+              another, or the upper half is no longer every process's (*A64-UPPER-NG*). Whether SIMD&FP instructions trap
+              is no part of it: the blocks that have one ask (REC-ENTRY-GUARD), and the others' links serve both"
              (declare (type a64 cpu) (type u32 high))
              (let* ((el (a64-el cpu))
                     (idx (rec-a57-ctx-idx cpu high))
-                    (fp-ok (if (= (a64-fp-trap cpu) 0) 1 0))
-                    (tag (logior (ash (logand (a64-mmu-gen cpu) #x3FFFFFFFFFFFFFFF) 2) (ash *a64-upper-ng* 1) fp-ok)))
-               (declare (type u32 el idx fp-ok) (type u64 tag))
+                    (tag (logior (ash (logand (a64-mmu-gen cpu) #x3FFFFFFFFFFFFFFF) 2) (ash *a64-upper-ng* 1) 1)))
+               (declare (type u32 el idx) (type u64 tag))
                (unless (= (aref *rec-a57-ctx-tag* idx) tag)
-                 (let ((ctx (rec-a57-space-ctx cpu high fp-ok)))
+                 (let ((ctx (rec-a57-space-ctx cpu high)))
                    (declare (type u64 ctx))
                    (setf (aref *rec-a57-ctx-tag* idx) tag (aref *rec-a57-ctx-val* idx) ctx)))
                (aref *rec-a57-ctx-val* idx)))
@@ -892,6 +889,9 @@
                (unless (= (aref *rec-entry* slot) entry)
                  (error "no a57 block at ~X has entry ~D" (a64-pc cpu) entry))
                (loop
+                 ;; the block's entry test (REC-ENTRY-GUARD)
+                 (when (and (/= (aref *rec-a57-has-fp* slot) 0) (/= (a64-fp-trapped cpu) 0))
+                   (return *ref-chain-total*))
                  (let* ((mask (aref *rec-mask* slot))
                         (n (rec-a57-reference-block slot cpu))
                         (native (logcount (if (>= n 64) mask (logand mask (- (ash 1 n) 1))))))
@@ -1005,12 +1005,12 @@
                              ,@(when (rec-links-host-p) '((rec-links-put lkey slot)))
                              (rec-link-fill pcell slot lkey len))
                            (setf (aref *rec-a57-pend-cell* k) +code-full+
-                                 (a64-link-ctx cpu) ctx)
+                                 (a64-link-ctx cpu) ctx
+                                 (a64-fp-trapped cpu) fp-trap)
                            (let* ((el0 (a64-el cpu))
                                   (mg0 (a64-mmu-gen cpu))
-                                  (fp0 (if (= fp-trap 0) 1 0))
                                   (ran (host-code-run-chain-wide entry cpu budget)))
-                             (declare (type u32 el0 fp0 ran) (type u64 mg0))
+                             (declare (type u32 el0 ran) (type u64 mg0))
                              (isa.a64::a64-excl-note cpu k)
                              (host-rec-count-add +rec-count-entered+ 1)
                              (when (> ran len) (host-rec-count-add +rec-count-linked+ 1))
@@ -1026,7 +1026,6 @@
                                           (= *rec-a57-code-dirty* 0)
                                           (= (a64-interrupt-due-p cpu) 0)
                                           (= (a64-el cpu) el0) (= (a64-mmu-gen cpu) mg0)
-                                          (= (if (= (a64-fp-trap cpu) 0) 1 0) fp0)
                                           ,@(when cc-ok
                                               `((= ,touch *rec-a57-touch0*)
                                                 (= (,gic-irq ,gic) *rec-a57-irq0*)

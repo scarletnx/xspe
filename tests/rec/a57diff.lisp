@@ -12,7 +12,8 @@
 ;;;;   5. Self-modifying code: direct guest store over code page, IC IVAU, and IC IALLU; and by another core
 ;;;;      (store, IC IVAU, DSB, a flag; the reader's ISB), the cores in turns of several lengths;
 ;;;;      and a block's links refreshed in another address space.
-;;;;   6. FP trapped by CPACR_EL1.FPEN and CPTR_EL3.TFP at block entry, then enabled by ERET.
+;;;;   6. FP trapped by CPACR_EL1.FPEN and CPTR_EL3.TFP at block entry, then enabled by ERET; and met by a link that was
+;;;;      made while it was not.
 ;;;;   7. Plan-covered Advanced SIMD block asserted to compile with zero *REC-FALLBACK*; loads and stores of pages the
 ;;;;      MMU found, which no step of the interpreter runs, and what makes such a page go.
 ;;;;   8. Deterministic randomized programs (ALU, branches, SIMD, loads/stores, LDTR/STTR) under
@@ -1060,6 +1061,37 @@
         (report-diff "fp-trap cptr_el3" na nb (cpu-hash *a*) (cpu-hash *b*) da db))))
   nil)
 
+(defun test-fp-trap-at-a-link ()
+  ;; two blocks that go round for ever, the second with a SIMD instruction, linked while none traps. With CPACR_EL1.FPEN 0
+  ;; the link stands, and the second block lets nothing of it run; with it on again the same link leads in
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+        (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4)  (a64w isa.a64::b-uncond :imm26 3))
+  (put-word (+ +org+ 16) (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0))
+  (put-word (+ +org+ 20) (a64w isa.a64::add-advsimd-single-simd :q 1 :size 2 :rm 2 :rn 1 :rd 0))
+  (put-word (+ +org+ 24) (a64w isa.a64::b-uncond :imm26 (wrap 26 -6)))
+  (init-el1-mmu *b* +org+ 1)
+  (dotimes (i 6) (isa.a64::a64-rec-burst *b* 65))
+  (setf (a64-pc *b*) +org+ (a64-npc *b*) +org+)
+  (let* ((with (isa.a64::a64-rec-burst *b* 65)) (ctx (rec-a57-link-ctx *b* 0)) (x2 0) (off 0) (at 0) (kept 0) (same 0) (then 0))
+    (declare (type u32 with off kept same then) (type u64 ctx x2 at))
+    (setf (aref (a64-sr *b*) isa.a64::+sr-cpacr-el1+) 0
+          (a64-pc *b*) +org+ (a64-npc *b*) +org+
+          x2 (aref (a64-x *b*) 2)
+          off (isa.a64::a64-rec-burst *b* 65)
+          at (a64-pc *b*)
+          kept (if (and (= x2 (aref (a64-x *b*) 2)) (= (a64-npc *b*) at)) 1 0)
+          same (if (= ctx (rec-a57-link-ctx *b* 0)) 1 0))
+    (setf (aref (a64-sr *b*) isa.a64::+sr-cpacr-el1+) (ash 3 20)
+          (a64-pc *b*) +org+ (a64-npc *b*) +org+
+          then (isa.a64::a64-rec-burst *b* 65))
+    (let ((ok (and (= with 65) (= off 2) (= at (+ +org+ 16)) (= kept 1) (= same 1) (= then 65))))
+      (unless ok (setq *fail-count* (+ *fail-count* 1)))
+      (format t "a link to a block with a SIMD instruction: a burst of ~D, ~D while it traps, ~D after; one context ~D ~A~%"
+              with off then same (if ok "ok" "WRONG"))))
+  nil)
+
 ;;; ---- 7. Plan-covered SIMD must NEVER use *REC-FALLBACK* ------------------------------------
 (defun test-simd-zero-fallback ()
   (setup-pt +org+)
@@ -1977,6 +2009,7 @@
   (test-space-given-away)
   (test-upper-half-not-global)
   (test-fp-trap)
+  (test-fp-trap-at-a-link)
   (test-simd-zero-fallback)
   (test-data-pages)
   (test-spaces)

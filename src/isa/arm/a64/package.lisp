@@ -24,7 +24,7 @@
     #:a64-bus-fetch-direct-p #:a64-fetch-flush-all
     #:a64-bus-data-direct-p #:a64-data-flush-all #:a64-store-pages-forget #:a64-code-page-p #:*a64-pages-gen* #:a64-data-write-flush-all #:a64-excl-set #:a64-excl-clear #:*a64-excl-mask*
     #:a64-tlb-flush #:a64-tlb-switch #:a64-tlb-flush-others #:*a64-map-gen* #:a64-tlb-flush-asid #:a64-tlb-flush-asid-others #:a64-asid #:*a64-asid-gen* #:*a64-upper-ng* #:a64-upper-ng-note
-    #:a64-link-ctx #:a64-mmu-gen #:a64-fetch-pa #:a64-fp-trap #:+xl-fault+
+    #:a64-link-ctx #:a64-fp-trapped #:a64-mmu-gen #:a64-fetch-pa #:a64-fp-trap #:+xl-fault+
     #:a64-interrupt-due-p #:a64-code-changed #:a64-code-recheck #:a64-code-written #:a64-rec-burst #:*a64-code-watch*
     #:*a64-watch-va* #:*a64-watch-pa* #:*a64-watch-n* #:*a64-watch*
     ;; the host role + GCC AArch64 -mcpu= fallback models (cost.lisp)

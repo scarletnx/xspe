@@ -89,6 +89,8 @@
       (pmint 0 :type (unsigned-byte 32))
       ;; recompiler per-address-space link context tag (src/rec/a64.lisp) and MMU generation (mmu.lisp)
       (link-ctx 0 :type (unsigned-byte 64))
+      ;; A64-FP-TRAP as the recompiler's code was entered, which a block with a SIMD&FP instruction asks (src/rec/a64.lisp)
+      (fp-trapped 0 :type (unsigned-byte 32))
       (mmu-gen 0 :type (unsigned-byte 64))
       ;; where the wide space holds the pages that a load and a store of now find at once (mmu.lisp, "The data pages")
       (load-pages 0 :type (unsigned-byte 64))

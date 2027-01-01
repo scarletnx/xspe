@@ -836,6 +836,9 @@
 (defparameter *rec-no-sync* 0
   "1: the next interpreter call's npc and nnpc are already the guest's (a
    delay slot after its branch, which set them): no rec-npc-sync")
+(declaim (type u32 *rec-entry-guard-jmp*))
+(define-tls *rec-entry-guard-jmp*)
+(defparameter *rec-entry-guard-jmp* 0 "the jump of the block's entry test (REC-ENTRY-GUARD), 0: it has none")
 (defparameter *rec-slot-exit* 0
   "1: rec-seed-join's slow path runs a delay-slot fallback and exits the block
    directly instead of falling through to the branch's fast-path epilogue")
@@ -2225,7 +2228,7 @@
         *rec-store-end* 0 *rec-store-dead* 0
         *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0
         *rec-sl-reg* 0 *rec-sl-max-cost* 0
-        *rec-blk-loop-dirty* 0 *rec-blk-loop-vdirty* 0 *rec-seed-ok-n* 0)
+        *rec-blk-loop-dirty* 0 *rec-blk-loop-vdirty* 0 *rec-seed-ok-n* 0 *rec-entry-guard-jmp* 0)
   (rec-fm-begin)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
@@ -2696,8 +2699,28 @@
           (rec-patch-rel32 skip))
         nil)
 
+      (defun rec-entry-guard (off)
+        "the block runs only while the state's dword at OFF is 0: tested where its links come in, before anything of it
+         ran. Where it is not, the block is left with nothing run (REC-ENTRY-GUARD-FLUSH), and its guest says what
+         is next. A loop inside the block goes back behind the test: nothing in a block may write the dword"
+        (declare (type u32 off))
+        (setq *rec-entry-guard-jmp* (rec-seed-check off #xFFFFFFFF 0)
+              *rec-loop-body* *rec-pos* *rec-store-end* 0)
+        nil)
+
+      (defun rec-entry-guard-flush ()
+        "the way out of REC-ENTRY-GUARD's test, behind the block: pc and npc are the block's start"
+        (when (/= *rec-entry-guard-jmp* 0)
+          (rec-patch-rel32 *rec-entry-guard-jmp*)
+          (setq *rec-entry-guard-jmp* 0 *rec-dirty* 0 *rec-vdirty* 0 *rec-fp-cur-word* *rec-fp-chain-word*)
+          (rec-store-pc (rec-pc-off) *rec-blk-start-pc*)
+          (rec-store-pc (rec-npc-off) *rec-blk-start-pc*)
+          (rec-exit-with 0))
+        nil)
+
       (defun rec-emit-end-tail ()
         "flush remaining trap cold stubs, space-store cold stubs, and the block's constant pool"
+        (rec-entry-guard-flush)
         (rec-trap-flush-cold)
         (rec-space-flush-cold)
         (rec-pool-flush)
