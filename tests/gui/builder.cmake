@@ -84,7 +84,7 @@ while [ $n -gt 0 ]; do
     n=$((n - 1))
     case $word in
     --libc-dir) libc=$1; shift; n=$((n - 1)); continue ;;
-    -static) continue ;;
+    -static|--syslib) continue ;;
     -c|-E|-S) link=0 ;;
     esac
     set -- \"$@\" \"$word\"

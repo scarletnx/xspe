@@ -71,6 +71,7 @@ IMPLEMENTS = {
     ('tools/gui/cmk.c', 'expand_ref'): 'CMake\'s $ENV{NAME} in the scripts cmk runs',
     ('tools/gui/cmk.c', 'c_prim'): 'CMake\'s if(DEFINED ENV{NAME}) in the scripts cmk runs',
     ('tools/gui/win/winport.c', 'setenv'): 'POSIX setenv on Windows: whether NAME is set already',
+    ('src/os/unix/libc/io.c', 'setenv'): 'POSIX setenv in xcc\'s Unix syslib: whether NAME is set already',
 }
 
 LEFT = 'tools/ci/getenv-left.txt'

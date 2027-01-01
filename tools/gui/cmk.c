@@ -3408,6 +3408,9 @@ static int cm_try(Cmk *m, Strs *a, int run)
 	Strs argv = {0}, srcs = {0};
 	strs_push(&argv, "COMMAND");
 	strs_push(&argv, cc);
+	const char *cid = lookup(m, "CMAKE_C_COMPILER_ID");
+	if (cid && !strcmp(cid, "XCC"))
+		strs_push(&argv, "--syslib");
 	char *t = xstrdup(flags ? flags : "");
 	for (char *s = strtok(t, " \t\n"); s; s = strtok(NULL, " \t\n"))
 		strs_push(&argv, s);

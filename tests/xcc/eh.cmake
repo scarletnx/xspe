@@ -75,7 +75,7 @@ if(rc EQUAL 0 OR NOT "${err}" MATCHES "terminate called")
 endif()
 
 set(flag "-fexceptions goes with --native")
-execute_process(COMMAND ${XCC} -fexceptions -c -o ${OUT}.obj ${SRC}/eh.c
+execute_process(COMMAND ${XCC} --syslib -fexceptions -c -o ${OUT}.obj ${SRC}/eh.c
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0 OR NOT EXISTS "${OUT}.obj")
     message(FATAL_ERROR "xcc -fexceptions -c failed (${rc}):\n${out}${err}")

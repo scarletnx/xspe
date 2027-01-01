@@ -7,7 +7,7 @@ file(MAKE_DIRECTORY ${OUT})
 include(${SRC}/cmake/hostos.cmake)
 
 execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-    ${XCC} -DXSPE_PROBE_MAIN -o ${OUT}/waitprobe ${SRC}/cmake/hostos_waitprobe.c
+    ${XCC} --syslib -DXSPE_PROBE_MAIN -o ${OUT}/waitprobe ${SRC}/cmake/hostos_waitprobe.c
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc -DXSPE_PROBE_MAIN hostos_waitprobe.c failed (${rc}):\n${o}${e}")
@@ -41,7 +41,7 @@ endif()
 
 if(A64)
     execute_process(COMMAND ${CMAKE_COMMAND} -E env PATH=/nonexistent
-        ${XCC} -t aarch64-aapcs -DXSPE_PROBE_MAIN -o ${OUT}/waitprobe_a64 ${SRC}/cmake/hostos_waitprobe.c
+        ${XCC} -t aarch64-aapcs --syslib -DXSPE_PROBE_MAIN -o ${OUT}/waitprobe_a64 ${SRC}/cmake/hostos_waitprobe.c
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc -t aarch64-aapcs -DXSPE_PROBE_MAIN hostos_waitprobe.c failed (${rc}):\n${o}${e}")
