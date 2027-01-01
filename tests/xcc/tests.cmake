@@ -1311,14 +1311,21 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             VERBATIM)
         list(APPEND cc_images ${cc_ctil_aot})
         # a run cache of its own (ctilkit.cmake), none of the build's (-DRUN_CACHE=OFF)
+        set(cc_ctil_kit_args "-R;${xspe_resolutes};--prefix;${XSPE_PREFIX};@${kit_rsp}")
         add_test(NAME xcc_ctil_kit
             COMMAND ${CMAKE_COMMAND} -DCTIL=${cc_ctil_aot} -DRUN_CACHE=OFF -DKITC=${kit_c} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctil_kit
                 -DSEARCH=${xspe_search_cache} -DWORKERS=${XSPE_CTIL_WORKERS}
-                "-DARGS=-R;${xspe_resolutes};--prefix;${XSPE_PREFIX};${kit_lisp};${XSPE_MAIN}"
+                "-DARGS=${cc_ctil_kit_args}"
                 -P ${cc_t}/ctilkit.cmake)
         # ctil by xcc is slow yet (#967 item 4): ten times clang's on the ps1 kit, its search cache warm or not
         set_tests_properties(xcc_ctil_kit PROPERTIES TIMEOUT 14400)
         set_property(GLOBAL PROPERTY xspe_input_xcc_ctil_kit "${kit_lisp}")
+        # #6776: xcc_ctil_kit passes @${kit_rsp}, and xcc-built ctil handles @rsp + --package-alias identically to ctil
+        add_test(NAME xcc_ctil_pkg_alias
+            COMMAND ${CMAKE_COMMAND} -DCC_CTIL=$<TARGET_FILE:ctil> -DXCC_CTIL=${cc_ctil_aot}
+                -DKIT_RSP=${kit_rsp} "-DKIT_ARGS=${cc_ctil_kit_args}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctil_pkg_alias
+                -P ${cc_t}/ctil_pkg_alias.cmake)
+        set_tests_properties(xcc_ctil_pkg_alias PROPERTIES TIMEOUT 60)
         # its workers end with it when it is killed (tools/ctil/c/worker.c), as clang's ctil's (core_workkill)
         if(UNIX)
             add_test(NAME xcc_ctil_workkill
