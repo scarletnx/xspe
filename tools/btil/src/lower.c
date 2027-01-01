@@ -5636,22 +5636,25 @@ static void emit_struct_init(sbuf *b, L v, L sname, L form)
 	L s;
 	if (KIND(v) != K_STRUCT)
 		ctil_error(form, "struct value expected in global initialiser");
-	sb_add(b, "{");
+	if (b)
+		sb_add(b, "{");
 	if (parent != NIL) {
 		/* the parent's part, from the first np slots: SNAME, not V's type, says the layout */
 		emit_struct_init(b, v, parent, form);
-		sb_add(b, ", ");
+		if (b)
+			sb_add(b, ", ");
 	}
 	for (i = 0, s = slots; CONSP(s); s = CDR(s), i++) {
 		if (i < np)
 			continue;
-		if (i > np)
+		if (b && i > np)
 			sb_add(b, ", ");
 		emit_init(b, STRUCT_SLOTS(v)[i], lt_parse(car(CDR(CDR(CAR(s)))), CAR(s)), form);
 	}
-	if (i == 0 && parent == NIL)
+	if (b && i == 0 && parent == NIL)
 		sb_add(b, "0");
-	sb_add(b, "}");
+	if (b)
+		sb_add(b, "}");
 }
 
 void emit_init(sbuf *b, L v, lt *t, L form)
@@ -5660,39 +5663,49 @@ void emit_init(sbuf *b, L v, lt *t, L form)
 	case LT_KW:
 		if (!SYMBOLP(v) || !is_keyword(v))
 			ctil_error(form, "keyword expected in initialiser, got %s", print_to_string(v, 1));
-		sb_printf(b, "%d", kw_id(v));
+		if (b)
+			sb_printf(b, "%d", kw_id(v));
 		break;
 	case LT_INT:
 		if (!INTP(v))
 			ctil_error(form, "integer expected in initialiser, got %s", print_to_string(v, 1));
 		if (wcls_t(t) == 512) {
-			const iv wide = INT_IV(v);
-			const uint64_t *w = wide.w;
-			sb_printf(b,
-				  "{.lo = {.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}, "
-				  ".hi = {.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}}",
-				  u_lit(w[0]), u_lit(w[1]), u_lit(w[2]), u_lit(w[3]),
-				  u_lit(w[4]), u_lit(w[5]), u_lit(w[6]), u_lit(w[7]));
-		} else if (wcls_t(t) == 256)
-			sb_printf(b,
-				  "{.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}",
-				  u_lit(INT_IV(v).w[0]), u_lit(INT_IV(v).w[1]),
-				  u_lit(INT_IV(v).w[2]), u_lit(INT_IV(v).w[3]));
-		else if (is_wide_t(t))
-			sb_printf(b, "{.lo = %s, .hi = %s}", u_lit(INT_IV(v).w[0]), u_lit(INT_IV(v).w[1]));
-		else {
+			if (b) {
+				const iv wide = INT_IV(v);
+				const uint64_t *w = wide.w;
+				sb_printf(b,
+					  "{.lo = {.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}, "
+					  ".hi = {.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}}",
+					  u_lit(w[0]), u_lit(w[1]), u_lit(w[2]), u_lit(w[3]),
+					  u_lit(w[4]), u_lit(w[5]), u_lit(w[6]), u_lit(w[7]));
+			}
+		} else if (wcls_t(t) == 256) {
+			if (b)
+				sb_printf(b,
+					  "{.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}",
+					  u_lit(INT_IV(v).w[0]), u_lit(INT_IV(v).w[1]),
+					  u_lit(INT_IV(v).w[2]), u_lit(INT_IV(v).w[3]));
+		} else if (is_wide_t(t)) {
+			if (b)
+				sb_printf(b, "{.lo = %s, .hi = %s}", u_lit(INT_IV(v).w[0]), u_lit(INT_IV(v).w[1]));
+		} else {
 			cv lit = int_lit(INT_IV(v));
 			if (!lit.e)
 				ctil_error(form, "initial value exceeds 64 bits");
-			sb_add(b, lit.e);
+			if (b)
+				sb_add(b, lit.e);
 		}
 		break;
 	case LT_BOOL:
-		sb_add(b, v == NIL ? "0" : "1");
+		if (b)
+			sb_add(b, v == NIL ? "0" : "1");
 		break;
 	case LT_F32:
 	case LT_F64:
-		sb_add(b, flt_lit(KIND(v) == K_FLT ? FLT_V(v) : iv_to_double(INT_IV(v)), t->k == LT_F64));
+		if (KIND(v) != K_FLT && !INTP(v))
+			ctil_error(form, "number expected in initialiser, got %s", print_to_string(v, 1));
+		if (b)
+			sb_add(b, flt_lit(KIND(v) == K_FLT ? FLT_V(v) : iv_to_double(INT_IV(v)), t->k == LT_F64));
 		break;
 	case LT_STRUCT:
 		emit_struct_init(b, v, t->sname, form);
@@ -5716,6 +5729,13 @@ void emit_init(sbuf *b, L v, lt *t, L form)
 			else
 				while (n > 0 && pv_zero_at(v, n - 1))
 					n--;
+		}
+		if (!b) {
+			if (KIND(v) == K_STR || (KIND(v) == K_PVEC && pv_raw(v, t->elem)))
+				break;
+			for (i = 0; i < n; i++)
+				emit_init(NULL, arr_ref(v, i), t->elem, form);
+			break;
 		}
 		sb_add(b, "{");
 		for (i = 0; i < n; i++) {
@@ -5907,6 +5927,17 @@ int value_zero(L v, lt *t)
 }
 
 /* ---- program ------------------------------------------------------------------------ */
+
+/* validate every global's save-state membership and initialiser: shared by --check and --emit */
+void check_globals(void)
+{
+	gvar *g;
+	for (g = gvars; g; g = g->next) {
+		(void)pass_in_state(g);
+		if (!value_zero(SYM_VALUE(g->sym), g->t))
+			emit_init(NULL, SYM_VALUE(g->sym), g->t, g->sym);
+	}
+}
 
 /* the globals of the description's state (DEFINE-STATE), as <prefix>_state[], ended by a null name, for a
  * resolute's save states; only the end when there is none */

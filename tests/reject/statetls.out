@@ -1,0 +1,2 @@
+ctil: thread-local global *TLS-IN-STATE* cannot be in define-state: STATETLS-TEST::*TLS-IN-STATE*
+[exit 1]

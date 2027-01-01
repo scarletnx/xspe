@@ -1486,6 +1486,7 @@ int pass_program(FILE *out, lowered *p)
 	refuse_shared_places();
 	if (!p->engine)
 		refuse_lock_nevers(p->syms, p->n);
+	check_globals();
 	if (!out) {
 		addr_entries = NIL;
 		return 1;

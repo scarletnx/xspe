@@ -287,6 +287,7 @@ int pv_raw(L v, lt *t);
 int elt_zero(L v, size_t i, lt *t);
 slayout *get_slayout(L sname);
 int value_zero(L v, lt *t);
+void check_globals(void);
 void emit_state(FILE *out);
 FILE *ctil_tmpfile(void);
 void emit_pfx_copy(FILE *src, FILE *dst);

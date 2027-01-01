@@ -173,6 +173,10 @@ if(CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32)
     add_test(NAME ctil_bulksections COMMAND ${CMAKE_COMMAND}
         -DISPLANS=${PROJECT_SOURCE_DIR}/cmake/isplans.cmake -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bulksections
         -P ${xspe_tests}/ctil/bulksections.cmake)
+    # ctil --check global save-state and initialiser refusals (#5973)
+    add_test(NAME ctil_check_reject COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+        "-DCORE=${XSPE_CORE}" -DREJECT=${xspe_tests}/reject -DOUT=${CMAKE_CURRENT_BINARY_DIR}/check_reject
+        -P ${xspe_tests}/ctil/check_reject.cmake)
     # ctil --mux (tools/ctil/c/mux.c): shared-prefix multiplexing, --workers, --set, --prefix, --cache, errors
     add_test(NAME ctil_mux COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
         "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/mux -P ${xspe_tests}/ctil/mux.cmake)

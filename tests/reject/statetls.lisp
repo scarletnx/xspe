@@ -1,0 +1,13 @@
+;; SPDX-License-Identifier: GPL-3.0-or-later
+;; a thread-local global in a package named by define-state: refused by both --emit and --check (#5973)
+(defpackage :statetls-test (:use :common-lisp :core))
+(in-package :statetls-test)
+(declaim (type (unsigned-byte 32) *tls-in-state*))
+(defvar *tls-in-state* 0)
+(define-tls *tls-in-state*)
+(in-package :core)
+(define-state :packages (:statetls-test))
+(define-entry main "main" ()
+  (host-write-udec statetls-test::*tls-in-state*)
+  (host-newline)
+  nil)
