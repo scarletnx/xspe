@@ -611,6 +611,46 @@
 (defparameter *mx-pb-reads* 0)
 (defparameter *mx-pb-storage-hits* 0)
 
+;; Remember one address in each observed intersection. Eviction or a stale
+;; prediction only changes submission timing. The read still checks coherence.
+(defmacro define-mx-pb-history ()
+  (let ((n (present:+gfx-win-wb-cap+)))
+    `(progn
+       (declaim (type (simple-array (unsigned-byte 64) (,n)) *mx-pb-history*))
+       (defparameter *mx-pb-history*
+         (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)))))
+(define-mx-pb-history)
+(declaim (type (unsigned-byte 32) *mx-pb-next* *mx-pb-history-count*)
+         (type (unsigned-byte 64) *mx-pb-producer* *mx-pb-submits*))
+(defparameter *mx-pb-next* 0)
+(defparameter *mx-pb-history-count* 0)
+(defparameter *mx-pb-producer* 0)
+(defparameter *mx-pb-submits* 0)
+
+(defun mx-pb-known-p (addr bytes)
+  (declare (type (unsigned-byte 64) addr bytes))
+  (dotimes (i *mx-pb-history-count*)
+    (let ((a (aref *mx-pb-history* i)))
+      (declare (type (unsigned-byte 64) a))
+      (when (and (>= a addr) (< (- a addr) bytes))
+        (return-from mx-pb-known-p 1))))
+  0)
+
+(defun mx-pb-learn (addr bytes)
+  (declare (type (unsigned-byte 64) addr bytes))
+  (dotimes (i (present:gfx-win-wb-count))
+    (let* ((base (present:gfx-win-wb-addr i))
+           (size (present:gfx-win-wb-size i))
+           (a (max addr base)))
+      (declare (type (unsigned-byte 64) base a) (type (unsigned-byte 32) size))
+      (when (and (< (- a addr) bytes) (< (- a base) size)
+                 (= (mx-pb-known-p a 1) 0))
+        (setf (aref *mx-pb-history* *mx-pb-next*) a)
+        (setq *mx-pb-next* (+ *mx-pb-next* 1)
+              *mx-pb-history-count* (max *mx-pb-history-count* *mx-pb-next*))
+        (when (= *mx-pb-next* (present:+gfx-win-wb-cap+)) (setq *mx-pb-next* 0)))))
+  nil)
+
 (defun mx-before-pb-read (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (setq *mx-pb-reads* (+ *mx-pb-reads* 1)
@@ -624,6 +664,7 @@
   (host-write-string ", storage hits ") (host-write-udec *mx-pb-storage-hits*)
   (host-write-string ", storage waits ") (host-write-udec present::*vk-wb-waits*)
   (host-write-string ", wait ms ") (lib:prof-write-ms present::*vk-wb-wait-ns*)
+  (host-write-string ", early submits ") (host-write-udec *mx-pb-submits*)
   (host-newline))
 
 (defun mx-before-read (gva bytes)
@@ -638,6 +679,8 @@
        (mx-vk-flush-comp-wb present:*present* present:+pconc-wait-site-comp-wb-sel+))
       ((and (> bytes 0) (= (present:gfx-win-wb-dirty-overlaps-p gva bytes) 1))
        (when (/= present::*vk-count-wb-waits* 0)
+         (mx-pb-learn gva bytes)
+         (setq *mx-pb-producer* 0)
          (setq *mx-pb-storage-hits* (+ *mx-pb-storage-hits* 1)))
        (mx-vk-flush-comp-wb-range present:*present* gva bytes present:+pconc-wait-site-comp-wb-sel+))))
   (mx-vk-sync-rt-before-read gva bytes)
@@ -1867,6 +1910,27 @@
 (declaim (type (unsigned-byte 8) *mx-vk-win-written*))
 (defparameter *mx-vk-win-written* 0)
 
+(defun mx-pb-after-draw (p)
+  "Batch consecutive producers. Submit at the first unrelated draw if the
+   same buffer is still recording and all windows can stay GPU resident."
+  (declare (type present:present p))
+  (when (and (/= *mx-vk-win-written* 0) (> *mx-pb-history-count* 0))
+    (dotimes (k present::*present-win-count*)
+      (when (/= (mx-pb-known-p (aref present::*present-win-addr* k)
+                               (aref present::*present-win-size* k)) 0)
+        (setq *mx-pb-producer* (present:pr-cb p))
+        (return-from mx-pb-after-draw nil))))
+  (when (/= *mx-pb-producer* 0)
+    (let ((cb *mx-pb-producer*))
+      (declare (type (unsigned-byte 64) cb))
+      (setq *mx-pb-producer* 0)
+      (when (and (= cb (present:pr-cb p)) (> (present:gfx-win-wb-count) 0))
+        (present:present-end-pass p)
+        (when (/= (present::present-vk-persist-win-wb p) 0)
+          (present:present-flush p)
+          (setq *mx-pb-submits* (+ *mx-pb-submits* 1))))))
+  nil)
+
 (defun mx-vk-data (p)
   "the draw's data block: the table of the constant banks of *MX-GFX* (90 entries), the banks the programs read
    (*MX-VK-MASK*: VS group 0, TCS group 1, TES group 2, GS group 3, FS group 4), and any bound storage buffers when
@@ -2553,16 +2617,18 @@
                               (present:gfx-win-wb-note-dispatch 1)
                               (mx-sem-shadow-invalidate-wb-windows)
                               (mx-bump-cb-mem-gen)
-                              (mx-bump-tex-barrier-gen)
-                              (setq *mx-vk-win-written* 0))
+                              (mx-bump-tex-barrier-gen))
                             (when (= zpass 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
                             (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
-                            (mx-vk-note-target-writes p 0))))))))))))))
+                            (mx-vk-note-target-writes p 0)
+                            (mx-pb-after-draw p)
+                            (setq *mx-vk-win-written* 0))))))))))))))
   nil)
 
 (defun present::present-gpu-open (p)
   "the program cache starts empty"
   (declare (type present:present p) (ignorable p))
+  (setq *mx-pb-history-count* 0 *mx-pb-next* 0 *mx-pb-producer* 0 *mx-pb-submits* 0)
   (setq *mx-pb-reads* 0 *mx-pb-storage-hits* 0
         present::*vk-count-wb-waits* 0 present::*vk-wb-waits* 0 present::*vk-wb-wait-ns* 0)
   (mx-uma-open)
