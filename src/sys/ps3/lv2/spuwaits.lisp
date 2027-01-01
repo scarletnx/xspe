@@ -20,8 +20,10 @@
 ;;;;   - Deterministic scheduler: remaining whole turns in the slice are counted bit-exact.
 ;;;;   - Host threads: the slot compares its watched 128-byte lines directly for concplan's
 ;;;;     sched-conc-sync-spin-budget, then enters a bounded sleep on *spu-line-watch* woken immediately
-;;;;     by line-stored / bytes-stored / spu-shared-line / spu-far-wrote / external LS writes /
-;;;;     spu-wake / kernel stop / decrementer deadline, with bounded recheck for plain PPU/RSX stores.
+;;;;     by line-stored / bytes-stored / spu-shared-line / spu-far-wrote / spu-ls-external-wrote /
+;;;;     spu-wake / kernel stop / decrementer deadline; direct local-store helpers (spu-ls-put*,
+;;;;     spu-ls-from-mem) note the generation bump and plain PPU/RSX stores are picked up on the
+;;;;     next <= 1 ms bounded recheck.
 
 (in-package :sys.ps3.lv2)
 
@@ -143,12 +145,16 @@
                        ((and (symbolp (car x)) (string= (symbol-name (car x)) "REG")
                              (symbolp (second x)) (string= (symbol-name (second x)) "GPR"))
                         (let ((s (spu-wait-field-slot insn (third x))))
-                          (when s (setq read-mask (logior read-mask (ash 1 s)))))
+                          (unless s
+                            (error "spu-wait-classify-insn: ~A reads non-7-bit-field GPR ~S" name (third x)))
+                          (setq read-mask (logior read-mask (ash 1 s))))
                         (mapc #'walk (cdddr x)))
                        ((and (symbolp (car x)) (string= (symbol-name (car x)) "SET-REG")
                              (symbolp (second x)) (string= (symbol-name (second x)) "GPR"))
                         (let ((s (spu-wait-field-slot insn (third x))))
-                          (when s (setq write-slot s)))
+                          (unless s
+                            (error "spu-wait-classify-insn: ~A writes non-7-bit-field GPR ~S" name (third x)))
+                          (setq write-slot s))
                         (mapc #'walk (cdddr x)))
                        (t (mapc #'walk (cdr x))))))
         (mapc #'walk body))
@@ -267,6 +273,13 @@
   *spu-wait-insn-info*)
 
 ;;; ---- Reset & per-slot place backoff (per-slot wait-place-worth-p) ----------------------------
+
+(defun spu-wait-clear-pending (slot)
+  "Clear pending post-sleep decrementer refresh and active wait-turn flags for SLOT on park, restart or stop."
+  (declare (type (unsigned-byte 32) slot))
+  (setf (aref *spu-wait-dec-pending* slot) 0
+        (aref *spu-wait-active* slot) 0)
+  nil)
 
 (defun spu-wait-slot-clear (slot)
   "Reset per-slot wait-turn sleep/place state when SLOT is allocated, parked, released or reset."
@@ -647,7 +660,7 @@
          (let ((elapsed (wrap 64 (- (ppu-timebase) (aref *spu-wait-dec-tb* slot))))
                (val (aref *spu-wait-dec-val* slot)))
            (declare (type (unsigned-byte 64) elapsed) (type (unsigned-byte 32) val))
-           (if (>= elapsed val) 0 (- val elapsed))))
+           (if (>= elapsed val) 0 (wrap 32 (- val elapsed)))))
         ((and (= (isa.spu:spu-ie cpu) 1)
               (logtest (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-tm+)
               (= (isa.spu:spu-dec-frozen cpu) 0))
@@ -677,7 +690,8 @@
 
 (defun spu-wait-dec-usec (slot cpu)
   "Max sleep duration in microseconds for SLOT's proved wait-turn sleep: bounded by SPU-LR-RECHECK-USEC (the look for
-   plain PPU/RSX stores, which wake nobody) and strictly before the decrementer passes 0."
+   plain PPU/RSX stores, which wake nobody) and strictly before the decrementer passes 0, or UNIT-RECHECK-READY
+   when the decrementer is already due."
   (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu))
   (if (not (spu-wait-dec-tracked-p slot cpu))
       spu-lr-recheck-usec
@@ -686,7 +700,7 @@
              (rem-us (floor (* (wrap 64 rem) 1000000) +ppu-timebase-hz+)))
         (declare (type (unsigned-byte 64) rem late-us rem-us))
         (if (or (<= rem 80) (<= rem-us late-us))
-            1
+            unit-recheck-ready
             (min spu-lr-recheck-usec (max 1 (- rem-us late-us)))))))
 
 (defun spu-wait-wake-needed-p (slot cpu)
@@ -726,10 +740,12 @@
              (hi (aref *spu-wait-dec-hi* slot))
              (wlo (aref *spu-wait-wrap-lo* slot))
              (whi (aref *spu-wait-wrap-hi* slot))
-             (rem (spu-wait-dec-rem-ticks slot cpu))
-             (cur (isa.spu::spu-dec-value cpu))
+             (val (aref *spu-wait-dec-val* slot))
+             (elapsed (wrap 64 (- (ppu-timebase) (aref *spu-wait-dec-tb* slot))))
+             (rem (if (>= elapsed val) 0 (wrap 32 (- val elapsed))))
+             (cur (wrap 32 (- val elapsed)))
              (gpr (isa.spu:spu-gpr cpu)))
-        (declare (type (unsigned-byte 64) lo hi wlo whi) (type (unsigned-byte 32) rem cur))
+        (declare (type (unsigned-byte 64) lo hi wlo whi elapsed) (type (unsigned-byte 32) val rem cur))
         (when (/= (logior lo hi) 0)
           (dotimes (i 128)
             (when (sw-bit-p lo hi i)
@@ -836,11 +852,12 @@
              (insn (logior (ash (aref ls pc) 24) (ash (aref ls (+ pc 1)) 16)
                            (ash (aref ls (+ pc 2)) 8) (aref ls (+ pc 3))))
              (idx (isa.spu:spu-decode insn))
-             (info (if (< idx +spu-wait-insn-n+) (aref *spu-wait-insn-info* idx) 0))
+             (info (if (and (>= idx 0) (< idx +spu-wait-insn-n+)) (aref *spu-wait-insn-info* idx) 0))
              (kind (logand info #xF))
              (rmask (logand (ash info -4) #xF))
              (wslot (logand (ash info -8) #x7)))
-        (declare (type (unsigned-byte 32) pc insn idx)
+        (declare (type (unsigned-byte 32) pc insn)
+                 (type (signed-byte 32) idx)
                  (type (unsigned-byte 16) info)
                  (type (unsigned-byte 8) kind rmask wslot))
         ;; Hard-refused instruction classes before stepping

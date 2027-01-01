@@ -7,4 +7,5 @@ ok wake-far-ls
 ok wake-mbox-irq
 ok wake-dec-wrap
 ok wake-terminate
+ok wake-dec-join
 ok baseline-vs-skip

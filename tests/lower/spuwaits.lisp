@@ -11,7 +11,8 @@
 ;;   7. Inbound mailbox / signal (sys_spu_thread_write_spu_mb -> spu-wake + interrupt)
 ;;   8. Decrementer passing 0 (bounded sleep deadline wakes before 0)
 ;;   9. Kernel stop/terminate (sys_spu_thread_group_terminate while sleeping)
-;;  10. Latency comparison (*spu-idle-skip* = 1 vs 0)
+;;  10. Untimed sys_spu_thread_group_join while SPU sleeps on decrementer wrap (no false deadlock)
+;;  11. Latency comparison (*spu-idle-skip* = 1 vs 0)
 
 (in-package :sys.ps3.lv2)
 
@@ -112,8 +113,9 @@
     `(swl-main
       (lis 30 4)
       (lwz 28 0 30)
-      ;; Wait 30 ms so SPU A proves its wait-turn and enters sleep (except mode 8 dec where we wait immediately)
+      ;; Wait 30 ms so SPU A proves its wait-turn and enters sleep (except mode 8 dec and mode 10 untimed join)
       (cmpwi 28 8) (beq do-wait)
+      (cmpwi 28 10) (beq do-join)
       (li 3 30000) ,@(syscall 141)
       (cmpwi 28 1) (beq do-stwcx)
       (cmpwi 28 2) (beq do-spub)
@@ -162,6 +164,11 @@
       do-term
       (lwz 3 8 30) (li 4 0)
       ,@(syscall 177)
+      (b do-exit)
+
+      do-join
+      (lwz 3 8 30) (addi 4 30 #x220) (addi 5 30 #x224)
+      ,@(syscall 178)
       (b do-exit)
 
       do-wait
@@ -226,7 +233,7 @@
     (spu-set-reg-word a 6 #x2000)
     (spu-set-reg-word a 7 (+ prog-data #x200))
     (let ((ca (spu-cpu a)))
-      (setf (isa.spu:spu-dec ca) (if (= mode 8) 2500000 #x40000000)
+      (setf (isa.spu:spu-dec ca) (if (or (= mode 8) (= mode 10)) 2500000 #x40000000)
             (isa.spu:spu-dec-tb ca) (ppu-timebase)
             (isa.spu:spu-dec-frozen ca) 0)
       (when (= mode 7)
@@ -268,6 +275,20 @@
   (swl-report "wake-mbox-irq"   (swl-run-case 7 1) 5 1 1)
   (swl-report "wake-dec-wrap"   (swl-run-case 8 1) 4 1 0)
   (swl-report "wake-terminate"  (swl-run-case 9 1) 0 1 0)
+  ;; Untimed sys_spu_thread_group_join while SPU sleeps on decrementer wrap must not false-deadlock
+  (let* ((ack (swl-run-case 10 1))
+         (cause (mem-read 32 (+ prog-data #x220)))
+         (ok (and (= ack 4)
+                  (= *sched-stop* sched-stop-exit)
+                  (= cause sys_spu_thread_group_join_all_threads_exit)
+                  (> *spu-wait-sleeps* 0))))
+    (host-write-string (if ok "ok wake-dec-join" "FAIL wake-dec-join"))
+    (unless ok
+      (host-write-string " ack=") (host-write-udec ack)
+      (host-write-string " stop=") (host-write-udec *sched-stop*)
+      (host-write-string " cause=") (host-write-udec cause)
+      (host-write-string " sleeps=") (host-write-udec *spu-wait-sleeps*))
+    (host-newline))
   ;; Baseline comparison without wait-turn skip (*spu-idle-skip* = 0)
   (let ((t0 (host-sched-usec))
         (a0 (swl-run-case 1 0))

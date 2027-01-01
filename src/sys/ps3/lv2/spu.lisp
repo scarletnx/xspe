@@ -145,11 +145,12 @@
 (defparameter *spu-line-late-most* 0 "the longest that one of them can have been late, microseconds")
 
 ;; Hooks defined in spuwaits.lisp (loaded right after this file)
-(declaim (notinline spu-wait-reset spu-wait-slot-clear spu-wait-try-det spu-wait-try-host
-                    spu-wait-wake-needed-p spu-wait-watch-fill spu-wait-dec-usec
+(declaim (notinline spu-wait-reset spu-wait-slot-clear spu-wait-clear-pending spu-wait-try-det spu-wait-try-host
+                    spu-wait-wake-needed-p spu-wait-watch-fill spu-wait-dec-tracked-p spu-wait-dec-usec
                     spu-wait-wake-external spu-wait-fold-stats spu-wait-refresh-dec))
 (defun spu-wait-reset () nil)
 (defun spu-wait-slot-clear (slot) (declare (type (unsigned-byte 32) slot) (ignore slot)) nil)
+(defun spu-wait-clear-pending (slot) (declare (type (unsigned-byte 32) slot) (ignore slot)) nil)
 (defun spu-wait-try-det (slot cpu budget)
   (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu) (type (unsigned-byte 64) budget)
            (ignore slot cpu budget))
@@ -162,6 +163,9 @@
   (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu) (ignore slot cpu))
   t)
 (defun spu-wait-watch-fill (slot) (declare (type (unsigned-byte 32) slot) (ignore slot)) 0)
+(defun spu-wait-dec-tracked-p (slot cpu)
+  (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu) (ignore slot cpu))
+  nil)
 (defun spu-wait-dec-usec (slot cpu)
   (declare (type (unsigned-byte 32) slot) (type isa.spu:spu cpu) (ignore slot cpu))
   1000)
@@ -270,6 +274,7 @@
 (defun spu-go (slot pc)
   "start or resume SLOT at LS address PC"
   (declare (type (unsigned-byte 32) slot pc))
+  (spu-wait-clear-pending slot)
   (isa.spu:spu-start (spu-cpu slot) pc)
   (setf (aref *spu-state* slot) spu-running)
   (spu-wake slot))
@@ -278,6 +283,7 @@
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *spu-wait-sleeping* slot) 0
         (aref *spu-wait-want-sleep* slot) 0)
+  (spu-wait-clear-pending slot)
   (spu-line-unwatch slot)
   (setf (aref *spu-state* slot) spu-parked))
 
@@ -540,8 +546,7 @@
                  (sched-conc-observe-wait (sched-conc-unit-wait-kind slot) (* 1000 (min dt #xFFFFFFFF)) 1)))
              (setf (aref *spu-wait-sleeping* slot) 0)
              (spu-line-unwatch slot)
-             (setq *spu-line-wakes* (wrap 64 (+ *spu-line-wakes* 1))
-                   *spu-wait-wakes* (wrap 64 (+ *spu-wait-wakes* 1)))
+             (setq *spu-wait-wakes* (wrap 64 (+ *spu-wait-wakes* 1)))
              (sched-unit-wake slot)))))
   nil)
 
@@ -645,8 +650,7 @@
   (declare (type (unsigned-byte 32) slot at size))
   (spu-shared-stripe (* slot 128)
     (setf (aref *spu-far-lo* slot) (if (= (aref *spu-far-hi* slot) 0) at (min at (aref *spu-far-lo* slot)))
-          (aref *spu-far-hi* slot) (max (+ at size) (aref *spu-far-hi* slot))
-          (aref *spu-ls-gen* slot) (wrap 64 (+ (aref *spu-ls-gen* slot) 1)))
+          (aref *spu-far-hi* slot) (max (+ at size) (aref *spu-far-hi* slot)))
     0)
   (order-accesses :sl)
   (spu-wait-wake-external slot)
@@ -794,6 +798,8 @@
       (setf (aref *spu-wait-want-sleep* slot) 0)
       (when (= (aref *spu-state* slot) spu-running)
         (setf (aref *spu-wait-sleeping* slot) 1)))
+    (unless (= (aref *spu-state* slot) spu-running)
+      (spu-wait-clear-pending slot))
     (when (= owner spu-owner-thread) (spt-turn-done slot tag))
     n))
 
@@ -916,6 +922,21 @@
                 (lr-on spu-lr-recheck-usec)
                 (t 0)))
         0)))
+
+(defun spu-next-deadline ()
+  "Earliest clock-now deadline for a sleeping SPU with a tracked decrementer, or NO-DEADLINE."
+  (let ((best no-deadline)
+        (now (clock-now)))
+    (declare (type (unsigned-byte 64) best now))
+    (dotimes (slot spu-max best)
+      (when (and (= (aref *spu-state* slot) spu-running)
+                 (= (aref *spu-wait-sleeping* slot) 1))
+        (let ((cpu (spu-cpu slot)))
+          (when (spu-wait-dec-tracked-p slot cpu)
+            (let* ((us (spu-wait-dec-usec slot cpu))
+                   (dl (if (= us unit-recheck-ready) now (wrap 64 (+ now us)))))
+              (declare (type (unsigned-byte 64) us dl))
+              (when (< dl best) (setq best dl)))))))))
 
 (defun spu-run-watched (slot budget)
   "run SLOT an instruction at a time for at most BUDGET, checking the watch

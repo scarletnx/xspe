@@ -361,4 +361,48 @@
     (check "reg-dec-wrap-r80-zero" (spu-reg-word slot 80) 0)
     (check "reg-dec-wrap-r14-wrapped" (> (spu-reg-word slot 14) #x80000000) t)))
 
+(progn
+  ;; Park / restart / non-running stop clear stale *spu-wait-dec-pending* and *spu-wait-active*
+  (hle-reset)
+  (setq *spu-idle-skip* 1)
+  (let* ((slot (spu-alloc spu-owner-none 0))
+         (cpu (spu-cpu slot)))
+    (swt-load-poll slot 5000)
+    (spu-run-slot slot 4000)
+    (spu-run-slot slot 4000)
+    (setf (aref *spu-wait-dec-pending* slot) 1
+          (aref *spu-wait-active* slot) 1)
+    (spu-park slot)
+    (check "reg-park-clears-dec-pending" (aref *spu-wait-dec-pending* slot) 0)
+    (check "reg-park-clears-active" (aref *spu-wait-active* slot) 0)
+    ;; Restart via spu-go with stale flags set must clear them so spu-line-begin does not overwrite GPRs
+    (setf (aref *spu-wait-dec-pending* slot) 1
+          (aref *spu-wait-active* slot) 1)
+    (spu-set-reg-word slot 14 #xDEADBEEF)
+    (spu-go slot #x100)
+    (check "reg-go-clears-dec-pending" (aref *spu-wait-dec-pending* slot) 0)
+    (check "reg-go-clears-active" (aref *spu-wait-active* slot) 0)
+    (spu-line-begin slot)
+    (check "reg-go-preserves-r14" (spu-reg-word slot 14) #xDEADBEEF)
+    ;; Non-running path of spu-slot-after also clears both flags
+    (setf (aref *spu-wait-dec-pending* slot) 1
+          (aref *spu-wait-active* slot) 1
+          (isa.spu:spu-status cpu) isa.spu:+spu-stopped+)
+    (spu-slot-after slot 1)
+    (check "reg-stop-clears-dec-pending" (aref *spu-wait-dec-pending* slot) 0)
+    (check "reg-stop-clears-active" (aref *spu-wait-active* slot) 0)))
+
+(progn
+  ;; Illegal SPU instruction word (spu-decode returns -1): refused cleanly without OOB crash
+  (hle-reset)
+  (setq *spu-idle-skip* 1)
+  (check "refuse-illegal decode" (isa.spu:spu-decode #x00600000) -1)
+  (let* ((slot (spu-alloc spu-owner-none 0))
+         (cpu (spu-cpu slot)))
+    (spu-ls-put32 slot #x100 #x00600000)
+    (spu-go slot #x100)
+    (spu-wait-prove slot cpu 200)
+    (check "refuse-illegal zero-turn" (aref *spu-wait-prove-turn* slot) 0)
+    (check "refuse-illegal last-why" (spu-wait-last-why slot) +spu-wait-why-stop+)))
+
 (format t "ok spu-wait-summary~%")

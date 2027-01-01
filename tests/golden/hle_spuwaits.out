@@ -84,5 +84,15 @@ ok reg-dec-refresh-r80
 ok reg-dec-refresh-cleared
 ok reg-dec-wrap-r80-zero
 ok reg-dec-wrap-r14-wrapped
+ok reg-park-clears-dec-pending
+ok reg-park-clears-active
+ok reg-go-clears-dec-pending
+ok reg-go-clears-active
+ok reg-go-preserves-r14
+ok reg-stop-clears-dec-pending
+ok reg-stop-clears-active
+ok refuse-illegal decode
+ok refuse-illegal zero-turn
+ok refuse-illegal last-why
 ok spu-wait-summary
 [exit 0]

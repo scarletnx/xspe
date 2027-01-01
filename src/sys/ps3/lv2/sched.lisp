@@ -90,8 +90,8 @@
   (timer-expire now))
 
 (defun os-next-deadline ()
-  "the earliest deadline of a timer or the platform (plat.lisp), or NO-DEADLINE"
-  (min (timer-next-deadline) (plat-next-deadline)))
+  "the earliest deadline of a timer, the platform (plat.lisp), or a sleeping SPU, or NO-DEADLINE"
+  (min (min (timer-next-deadline) (plat-next-deadline)) (spu-next-deadline)))
 
 ;;; ---- choosing and running ------------------------------------------------------------------------
 
