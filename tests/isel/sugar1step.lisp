@@ -136,4 +136,17 @@
         (assert (find-if (lambda (a) (mentions-p a '(dpb))) alts))
         (assert (find-if (lambda (a) (mentions-p a '(bit-at))) alts))
         (dolist (a alts) (assert (eq (car (prove-same e a)) :proved))))))
-  (format t "lost-bits: ok~%"))
+  (format t "lost-bits: ok~%")
+
+  ;; 10. core dtree linear & cbuf matchers handle 1+ / 1-
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(1+ (:reg ra)) '(ra))) '(ra 0 1)))
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(1- (:reg ra)) '(ra))) '(ra 0 -1)))
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(wrap 32 (1+ (ash (:reg ra) 2))) '(ra))) '(ra 2 1)))
+  (assert (equal (multiple-value-list (core::dtree-match-linear '(wrap 32 (1- (ash (:reg ra) 2))) '(ra))) '(ra 2 -1)))
+  (assert (equal (multiple-value-list (core::dtree-match-cbuf '(aref cb (+ (* bank 16) (ash (1+ (:reg ra)) -2)))
+                                                              '(ra bank) '((cb . 16))))
+                 '(ra bank 1 0)))
+  (assert (equal (multiple-value-list (core::dtree-match-cbuf '(aref cb (+ (* bank 16) (ash (1- (:reg ra)) -2)))
+                                                              '(ra bank) '((cb . 16))))
+                 '(ra bank -1 0)))
+  (format t "dtree: ok~%"))
