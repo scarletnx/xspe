@@ -30,7 +30,7 @@
   (declare (type (simple-array u32 (4096)) buf) (type u32 count))
   (cond ((= count 0) 0)
         ((> *fail-lists* 0) (setq *fail-lists* (- *fail-lists* 1)) -2)
-        (t (rsxr-ref-exec-buf buf count))))
+        (t (rsxr-ref-give buf count))))
 (in-package :pixel-fail-test)
 
 (declaim (type u32 *picture* *line*))
