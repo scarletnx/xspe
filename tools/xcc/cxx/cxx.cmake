@@ -48,6 +48,11 @@ function(xcc_cxx_program name)
     set_target_properties(${name} PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_compile_options(${name} PRIVATE -ffp-contract=off -w)
     target_compile_definitions(${name} PRIVATE CTIL_PREFIX=cxx "CTIL_ENV_PREFIX=\"CXX_\"")
+    # only the tests run cxxparse and cxxcheck standalone (xcc itself embeds the C++ front end);
+    # a build without tests leaves them out of all while keeping explicit `ninja cxxparse` / `cxxcheck`
+    if(NOT XSPE_ENABLE_TESTING)
+        set_target_properties(${name} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
 endfunction()
 xcc_cxx_program(cxxparse ${cxx_lisp})
 xcc_cxx_program(cxxcheck ${cxxck_lisp})

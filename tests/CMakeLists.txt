@@ -1607,6 +1607,12 @@ add_test(NAME cmake_area_vars COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_D
 # XSPE_ENABLE_TESTING itself (cmake/testing.cmake): a new tree OFF, a tree given ON, a tree from before the option
 add_test(NAME cmake_enable_testing COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -DBIN=${CMAKE_CURRENT_BINARY_DIR}/enable_testing -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/enable_testing.cmake)
+# XSPE_ENABLE_TESTING=OFF leaves standalone C++ test drivers and foreign-arch cbcaot translators out of ALL
+add_test(NAME cmake_xcc_all_targets COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+         -DBIN=${CMAKE_CURRENT_BINARY_DIR}/xcc_all_targets "-DGEN=${CMAKE_GENERATOR}"
+         "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+         "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/xcc_all_targets.cmake)
 # the ctil a step of the build runs, native and in a cross build (tools/ctil/host.cmake)
 add_test(NAME cmake_host_ctil COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -DBIN=${CMAKE_CURRENT_BINARY_DIR}/host_ctil -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/host_ctil.cmake)
