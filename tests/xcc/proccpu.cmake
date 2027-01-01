@@ -14,7 +14,7 @@ set(srcs
     ${SRC}/src/lib/package.lisp ${SRC}/src/lib/hosts.lisp
     ${SRC}/src/run/package.lisp ${SRC}/src/run/hosts.lisp
     ${SRC}/tools/xcc/ebnf/package.lisp
-    ${SRC}/tools/xcc/src/package.lisp ${SRC}/tools/xcc/src/text.lisp ${SRC}/tools/xcc/src/str.lisp
+    ${SRC}/tools/xcc/src/package.lisp ${SRC}/tools/xcc/src/base.lisp ${SRC}/tools/xcc/src/text.lisp ${SRC}/tools/xcc/src/str.lisp
     ${GEN}/targets.lisp ${SRC}/tools/xcc/src/target.lisp
     ${GEN}/cpumodel.lisp ${SRC}/tools/xcc/src/cpu.lisp
     ${SRC}/tests/xcc/proccpu.lisp)

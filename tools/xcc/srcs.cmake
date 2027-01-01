@@ -10,7 +10,8 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         src/lib/package.lisp src/lib/hosts.lisp
         src/run/package.lisp src/run/hosts.lisp
         tools/xcc/ebnf/package.lisp tools/xcc/ebnf/read.lisp tools/xcc/ebnf/first.lisp tools/xcc/ebnf/emit.lisp
-        tools/xcc/src/package.lisp tools/xcc/src/text.lisp tools/xcc/src/str.lisp gen_targets tools/xcc/src/target.lisp
+        tools/xcc/src/package.lisp tools/xcc/src/base.lisp tools/xcc/src/text.lisp tools/xcc/src/str.lisp gen_targets
+        tools/xcc/src/target.lisp
         gen_cpumodel tools/xcc/src/cpu.lisp
         src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
         src/lib/libc/strsys.lisp src/os/unix/string.lisp src/os/horizon/string.lisp src/os/lv2/string.lisp
@@ -27,7 +28,7 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/src/ppmath.lisp tools/xcc/src/ppdata.lisp tools/xcc/src/pp.lisp tools/xcc/src/ppexpr.lisp
         tools/xcc/src/ppdir.lisp tools/xcc/src/ar.lisp tools/xcc/src/ctype.lisp tools/xcc/src/ast.lisp
         tools/xcc/src/parse.lisp tools/xcc/src/pdecl.lisp tools/xcc/src/clex.lisp
-        tools/xcc/src/cgram.lisp tools/xcc/src/pwarn.lisp tools/xcc/src/ir.lisp
+        tools/xcc/src/cgram.lisp tools/xcc/src/pwarn.lisp tools/xcc/src/ir.lisp tools/xcc/src/optwords.lisp
         tools/xcc/src/lower.lisp tools/xcc/src/irconv.lisp tools/xcc/src/irmem.lisp
         tools/xcc/src/irflow.lisp tools/xcc/src/irint.lisp
         tools/xcc/src/iratom.lisp tools/xcc/src/ircall.lisp tools/xcc/src/irreg.lisp

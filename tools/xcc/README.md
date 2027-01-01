@@ -34,7 +34,7 @@ lines.
 | `src/ir.lisp`, `src/irconv.lisp`, `src/irmem.lisp`, `src/irflow.lisp`, `src/irint.lisp`, `src/iratom.lisp`, `src/ircall.lisp`, `src/irreg.lisp`, `src/irdata.lisp`, `src/irunwind.lisp` | The shared IR of the front ends: each operation declared once, with its typing and its lowering ([ir.md](ir.md)) |
 | `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/lbitf.lisp`, `src/linl.lisp`, `src/lstmt.lisp` | The C front end: the tree to the IR's operations, and the C data |
 | `src/lower.lisp`, `src/lout.lisp` | The words of `src/isa/cbc`, their listings and `--exe` images |
-| `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
+| `src/base.lisp`, `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Capacities, static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
 | `ebnf/` | The EBNF parser generator of the front ends, in Lisp ([ebnf/README.md](ebnf/README.md)): the C parser in Lisp, and later Rust and C++, are built on it |
 | `rust/`, `src/rsfront.lisp` | The Rust front end: parser, checker, borrow checker and the lowering of a part to the IR; the link takes one `.rs` file ([rust/README.md](rust/README.md#programs)) |

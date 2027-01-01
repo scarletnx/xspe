@@ -35,13 +35,6 @@
 (defconstant +lower-gc+ 32)
 (defconstant +lower-no-opt+ 64)
 (defconstant +lower-rel+ 128)
-(defconstant +of-addr+ 1 "li emitted by (address ...): value differs pass 1 vs pass 2, keep opaque")
-(defconstant +of-save+ 2 "call-temp save/restore slot: never forward or alias local slots")
-(defconstant +of-vol+  4 "volatile load/store: never forward, CSE, or eliminate")
-(defconstant +of-dead+ 8 "instruction marked dead for compaction")
-(defconstant +of-keep+ 16 "keep-one object-reg call-save/reload: distinct from temp +of-save+")
-(defconstant +of-result+ 32 "a call's: times 1 + the width code (0 to 2) that its result is extended from; 0 not said")
-(defconstant +of-rel+ 128 "li emitted by (address ...): relocatable image address for CBCREL01")
 
 (defconstant +full-lower+ 15 "the lowering's tables (lower.lisp)")
 
@@ -245,6 +238,28 @@
        (scr-parts ,parts)
        (refused mark))))
 
+;; a function larger than one of the optimizer's tables (optwords.lisp)
+(defun opt-say-name ()
+  "the function being lowered, in a message: a front end other than C's gives no name, and then it is its number"
+  (if (/= (lw fname) 0)
+      (msg-name (- (lw fname) 1))
+      (progn (msg-lit "function ") (msg-udec (lw fi))))
+  0)
+
+(defmacro opt-say-limit (n what limit setting loss)
+  "a note that the function has N of WHAT, more than the LIMIT of xcc's own build setting SETTING, and what is lost by it.
+   Once: both passes lower it, and the second has the last word"
+  `(when (and (= (lw pass) 2) (= (cw inhibit) 0))
+     (msg-lit "xcc: note: ")
+     (opt-say-name)
+     (msg-lit " has ")
+     (msg-udec ,n)
+     (msg-lit ,(format nil " ~A, and this xcc's optimizer has room for " what))
+     (msg-udec ,limit)
+     (msg-lit ,(format nil " (its build's --set xcc-~A=N): ~A" setting loss))
+     (msg-byte 10)
+     (write-msg)))
+
 ;;; ---- words ----------------------------------------------------------------------------------------------
 
 (defun word (op w d a b)
@@ -262,13 +277,6 @@
 (defun imm32 (op d v)
   (declare (type (unsigned-byte 32) op) (type (signed-byte 64) d v))
   (word op 0 d (logand (ash v -16) #xFFFF) (logand v #xFFFF)))
-
-(defun sext32 (v)
-  "the low 32 bits of V, sign-extended to 64"
-  (declare (type (unsigned-byte 64) v))
-  (let ((lo (logand v #xFFFFFFFF)))
-    (declare (type (unsigned-byte 64) lo))
-    (if (>= lo #x80000000) (logior lo #xFFFFFFFF00000000) lo)))
 
 (defun konst (r v)
   "a 64-bit value: li, and lih where the sign of the low half is not the rest"

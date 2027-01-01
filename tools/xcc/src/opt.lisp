@@ -283,29 +283,6 @@
             do (setq x (ash x -1) k (+ k 1)))
       (if (< k lim) k 0))))
 
-;;; ---- a function larger than a table ---------------------------------------------------------------------
-
-(defun opt-say-name ()
-  "the function being lowered, in a message: a front end other than C's gives no name, and then it is its number"
-  (if (/= (lw fname) 0)
-      (msg-name (- (lw fname) 1))
-      (progn (msg-lit "function ") (msg-udec (lw fi))))
-  0)
-
-(defmacro opt-say-limit (n what limit setting loss)
-  "a note that the function has N of WHAT, more than the LIMIT of xcc's own build setting SETTING, and what is lost by it.
-   Once: both passes lower it, and the second has the last word"
-  `(when (and (= (lw pass) 2) (= (cw inhibit) 0))
-     (msg-lit "xcc: note: ")
-     (opt-say-name)
-     (msg-lit " has ")
-     (msg-udec ,n)
-     (msg-lit ,(format nil " ~A, and this xcc's optimizer has room for " what))
-     (msg-udec ,limit)
-     (msg-lit ,(format nil " (its build's --set xcc-~A=N): ~A" setting loss))
-     (msg-byte 10)
-     (write-msg)))
-
 ;;; ---- hooks called during lowering -----------------------------------------------------------------------
 
 (defun opt-fn-begin ()
