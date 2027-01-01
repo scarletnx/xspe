@@ -11,6 +11,29 @@ if((CMAKE_HOST_UNIX OR CMAKE_HOST_WIN32) AND NOT CMAKE_CROSSCOMPILING)
     add_executable(gui_status_text ${CMAKE_CURRENT_LIST_DIR}/status_text.c ${PROJECT_SOURCE_DIR}/tools/gui/proc.c)
     target_include_directories(gui_status_text PRIVATE ${PROJECT_SOURCE_DIR}/tools/gui)
     add_test(NAME gui_builder_status_text COMMAND gui_status_text)
+    add_executable(gui_front_conf ${CMAKE_CURRENT_LIST_DIR}/front_conf.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/build.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/cmk.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/tarxz.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/gscreen.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/mach.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/rx.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/sexp.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/mopts.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/proc.c
+        ${PROJECT_SOURCE_DIR}/tools/gui/sync.c
+        ${PROJECT_SOURCE_DIR}/tools/state/state.c)
+    target_include_directories(gui_front_conf PRIVATE ${PROJECT_SOURCE_DIR}/tools/gui)
+    target_compile_definitions(gui_front_conf PRIVATE GUI_SRC="${PROJECT_SOURCE_DIR}" GUI_VERSION="test")
+    set_target_properties(gui_front_conf PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
+    if(XSPE_ON_WINDOWS)
+        target_sources(gui_front_conf PRIVATE ${PROJECT_SOURCE_DIR}/tools/gui/win/winport.c)
+        target_include_directories(gui_front_conf PRIVATE ${PROJECT_SOURCE_DIR}/tools/gui/win)
+        target_link_libraries(gui_front_conf PRIVATE ws2_32)
+    else()
+        target_link_libraries(gui_front_conf PRIVATE m)
+    endif()
+    add_test(NAME gui_front_conf COMMAND gui_front_conf)
     add_test(NAME gui_builder_winstack
         COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/winstack.cmake)
     add_test(NAME gui_builder_hostinfo

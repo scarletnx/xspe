@@ -238,13 +238,14 @@
       ;; (a byte is asked for where there is none: an empty folder has the size 0 on btrfs, and only the read refuses it)
       (declare (type s64 size got))
       (host-file-close fd)
-      (cond ((= got size) (sext 32 (wrap 32 size))) ((>= size config-limit) read-long) (t host-file-eio)))))
+      (cond ((and (>= size 0) (= got size)) (sext 32 (wrap 32 size))) ((>= size config-limit) read-long) (t host-file-eio)))))
 
 ;;; why the settings were not written the last time (lists.lisp says it), SAVE-FINE when they were
 (defconstant save-fine 0) (defconstant save-unread 1) (defconstant save-no-beside 2) (defconstant save-no-room 3)
 (defconstant save-no-file 4) (defconstant save-long 5)
 ;; what another program put into the file is more than there is room for here, or is no setting: it stays as it is
 (defconstant save-theirs-long 6) (defconstant save-theirs-many 7) (defconstant save-theirs-odd 8)
+(defconstant save-read-err 9)
 (declaim (type u32 *save-end* *save-said* *save-over*))
 (defparameter *save-end* 0)
 (defparameter *save-over* 0 "how many bytes or settings those are")
@@ -341,7 +342,11 @@
          (size 0) (sum 0) (new 0) (i 0))
     (declare (type u32 name buf size new i) (type s32 got) (type u64 sum))
     (when (= got read-long) (return-from config-merge save-long))
-    (when (< got 0) (return-from config-merge save-fine))
+    (when (= got host-file-enoent) (return-from config-merge save-fine))
+    (when (< got 0)
+      (when (= save 1)
+        (setq *save-end* save-read-err *unsaved-say* 1))
+      (return-from config-merge save-read-err))
     (setq size (wrap 32 got) sum (bytes-sum buf size))
     (when (and (= size *file-size*) (= sum *file-sum*)) (return-from config-merge save-fine))
     (when (= 1 (file-cut ui size))
@@ -431,7 +436,7 @@
                       (t save-no-room))))
       (declare (type s32 r) (type u32 end))
       (when (= end save-fine)
-        (setq *file-size* n *file-sum* (bytes-sum buf n) *cut* 0 *save-said* 0)
+        (setq *file-size* n *file-sum* (bytes-sum buf n) *cut* 0 *save-said* 0 *unsaved-say* 0)
         (base-take ui))
       end)))
 

@@ -334,6 +334,7 @@
          (line-more "as it would have ") (add-number *save-over*)
          (line-more " settings with those of another program, and there is room for ") (add-number max-entries))
         ((= *save-end* save-theirs-odd) (line-more "as another program put a line into it that is no setting"))
+        ((= *save-end* save-read-err) (line-more "as it could not be read"))
         (t (line-more "as it would be too long")))
   nil)
 
@@ -368,7 +369,13 @@
    file could not be written"
   (declare (type xmb ui) (type u32 n))
   ;; what others changed comes in first: then what a failed save puts back is what the file has
-  (when (= 1 (ui-writable ui)) (config-merge ui 1))
+  (when (= 1 (ui-writable ui))
+    (let ((end (config-merge ui 1)))
+      (declare (type u32 end))
+      (when (= end save-read-err)
+        (setq *unsaved-say* 0)
+        (say-unsaved ui "Not kept")
+        (return-from setting-keep 0))))
   (let* ((was (config-get ui (slot-address ui 3))) (was-n (if (= was 0) 0 (cstr-len was slot-size))))
     (declare (type u32 was was-n))
     (when (/= was 0) (copy-text (slot-address ui 12) was was-n))
@@ -382,6 +389,7 @@
     (when (= 0 (config-save ui))
       (copy-text (slot-address ui 11) (slot-address ui 12) was-n)
       (setting-put ui was-n)
+      (setq *unsaved-say* 0)
       (say-unsaved ui "Not kept")
       (return-from setting-keep 0)))
   1)

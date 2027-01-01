@@ -1151,21 +1151,48 @@ const char *fe_conf_get(const Fe *a, const char *key)
 /* the reason of a failure, which is one also where the C library gives none (a short write on MS-DOS) */
 #define CONF_ERR (errno ? errno : EIO)
 
-/* the text of the file P and, when SIZE is given, its bytes (more than the text has when a zero is in it), or NULL */
-static char *conf_text(const char *p, size_t *size)
+/* the text of the file P and, when SIZE is given, its bytes (more than the text has when a zero is in it), or NULL.
+   When ERR is given: 0 on a whole read, ENOENT when the file is not there, else errno (EIO when the C library gives none) */
+static char *conf_text(const char *p, size_t *size, int *err)
 {
+	errno = 0;
 	FILE *f = fopen(p, "r");
 	size_t n = 0, cap = 4096, got;
-	char *s = f ? xmalloc(cap) : NULL;
-	while (f && (got = fread(s + n, 1, cap - n - 1, f)) > 0)
+	int e = 0;
+	if (!f) {
+		e = CONF_ERR;
+		if (size)
+			*size = 0;
+		if (err)
+			*err = e;
+		return NULL;
+	}
+	char *s = xmalloc(cap);
+	for (;;) {
+		errno = 0;
+		got = fread(s + n, 1, cap - n - 1, f);
+		if (ferror(f)) {
+			e = CONF_ERR;
+			break;
+		}
+		if (got == 0)
+			break;
 		if ((n += got) + 1 == cap)
 			s = xrealloc(s, cap *= 2);
-	if (s)
+	}
+	if (fclose(f) && !e)
+		e = CONF_ERR;
+	if (e) {
+		free(s);
+		s = NULL;
+		n = 0;
+	} else {
 		s[n] = 0;
+	}
 	if (size)
 		*size = n;
-	if (f)
-		fclose(f);
+	if (err)
+		*err = e;
 	return s;
 }
 
@@ -1255,11 +1282,15 @@ static int conf_write(const char *p, const char *text, size_t n)
    editor) is taken over, but for what was changed here too: each writes the whole file, and the last one would undo the other.
    A program that writes the file in place empties it first, and may stop there. So a file of less than half of what it was,
    or with a zero in it, is nobody's change: nothing of it is taken over, and what is held here is written again.
-   What it had is kept beside it, as .was: once for each cut, for what is in .was may be all that somebody has of it */
-static void conf_merge(Fe *a, const char *p)
+   What it had is kept beside it, as .was: once for each cut, for what is in .was may be all that somebody has of it.
+   Returns 0 on success or missing file (ENOENT), or errno when the file could not be read (nothing merged or cut) */
+static int conf_merge(Fe *a, const char *p)
 {
 	size_t n = 0;
-	char *now = conf_text(p, &n), was_file[PATH_MAX + 32], s[2 * PATH_MAX + 300];
+	int err = 0;
+	char *now = conf_text(p, &n, &err), was_file[PATH_MAX + 32], s[2 * PATH_MAX + 300];
+	if (!now && err && err != ENOENT && err != ENOTDIR)
+		return err;
 	/* (no file at the start: all that is in one now is new) */
 	const char *base = a->conf_base ? a->conf_base : "";
 	int save = a->saveconf;
@@ -1280,11 +1311,11 @@ static void conf_merge(Fe *a, const char *p)
 		}
 		a->conf_cut = 1;
 		free(now);
-		return;
+		return 0;
 	}
 	if (!now || !strcmp(now, base)) {
 		free(now);
-		return;
+		return 0;
 	}
 	a->saveconf = 0;
 	for (char *l = now, *e; *l; l = e) {
@@ -1319,6 +1350,7 @@ static void conf_merge(Fe *a, const char *p)
 	a->saveconf = save;
 	free(a->conf_base);
 	a->conf_base = now;
+	return 0;
 }
 
 /* -> 1, or 0: the settings have a file and it could not be written. That is said, once in the messages until a save
@@ -1328,6 +1360,21 @@ static int fe_conf_save(Fe *a)
 	char p[PATH_MAX + 16], s[PATH_MAX + 200];
 	if (!a->saveconf)
 		return 1;
+	if (a->conf_unread) {
+		if (!fe_conf_path(a, p, sizeof p, 0))
+			snprintf(p, sizeof p, "%s.cfg", a->prog);
+		snprintf(s, sizeof s,
+			 "The settings are not saved: could not read the settings file at the start (%s). They hold until the menu closes.",
+			 strerror(a->conf_unread));
+		a->say(a->ui, s, FE_SAY);
+		snprintf(s, sizeof s,
+			 "== %s could not be read at the start (%s): it is as it was, and what is chosen now holds until the menu closes",
+			 p, strerror(a->conf_unread));
+		if (!a->conf_bad)
+			fe_log_add(a, s);
+		a->conf_bad = 1;
+		return 0;
+	}
 	/* a folder that cannot be made still has its path, and the write to it fails; no path at all is a failure too when
 	   one was named (XDG_CONFIG_HOME is a file), and none without a home folder (errno 0) */
 	errno = 0;
@@ -1341,8 +1388,22 @@ static int fe_conf_save(Fe *a)
 	}
 	if (!have)
 		snprintf(p, sizeof p, "%s.cfg", a->prog);
-	else if (!a->conf_hold)
-		conf_merge(a, p);
+	else if (!a->conf_hold) {
+		int re = conf_merge(a, p);
+		if (re) {
+			snprintf(s, sizeof s,
+				 "The settings are not saved: could not read the settings file (%s). They hold until the menu closes.",
+				 strerror(re));
+			a->say(a->ui, s, FE_SAY);
+			snprintf(s, sizeof s,
+				 "== %s could not be read (%s): it is as it was, and what is chosen now holds until the menu closes",
+				 p, strerror(re));
+			if (!a->conf_bad)
+				fe_log_add(a, s);
+			a->conf_bad = 1;
+			return 0;
+		}
+	}
 	char *text = conf_compose(a);
 	if (have)
 		e = conf_write(p, text, strlen(text));
@@ -1475,10 +1536,19 @@ static void gdirs_load(Fe *a)
 /* what others changed in the file, before something here goes by the whole of a list in it */
 static void fe_conf_again(Fe *a)
 {
-	char p[PATH_MAX + 16];
-	if (!a->saveconf || !fe_conf_path(a, p, sizeof p, 0))
+	char p[PATH_MAX + 16], s[PATH_MAX + 200];
+	if (!a->saveconf || a->conf_unread || !fe_conf_path(a, p, sizeof p, 0))
 		return;
-	conf_merge(a, p);
+	int re = conf_merge(a, p);
+	if (re) {
+		snprintf(s, sizeof s, "Could not read the settings file: %s.", strerror(re));
+		a->say(a->ui, s, FE_SAY);
+		snprintf(s, sizeof s, "== %s could not be read (%s): it is as it was", p, strerror(re));
+		if (!a->conf_bad)
+			fe_log_add(a, s);
+		a->conf_bad = 1;
+		return;
+	}
 	/* (what is said to be kept is in the file too, though nothing is changed here) */
 	if (a->conf_cut) {
 		a->conf_hold = 1; /* (the file was read just now) */
@@ -1508,22 +1578,33 @@ static int gdir_index(Fe *a, int i)
 
 static void fe_conf_load(Fe *a)
 {
-	char p[PATH_MAX + 16], l[PATH_MAX + 300];
-	FILE *f = fe_conf_path(a, p, sizeof p, 0) ? fopen(p, "r") : NULL;
+	char p[PATH_MAX + 16];
+	int have = fe_conf_path(a, p, sizeof p, 0), err = 0;
 	int save = a->saveconf;
 	a->saveconf = 0;
+	a->conf_unread = 0;
 	free(a->conf_base);
-	a->conf_base = f ? conf_text(p, NULL) : NULL;
-	while (f && fgets(l, sizeof l, f)) {
-		l[strcspn(l, "\n")] = 0;
-		char *eq = strchr(l, '=');
-		if (!eq)
-			continue;
-		*eq = 0;
-		fe_conf_put(a, l, eq + 1);
+	a->conf_base = have ? conf_text(p, NULL, &err) : NULL;
+	if (have && !a->conf_base && err && err != ENOENT && err != ENOTDIR) {
+		char s[PATH_MAX + 200];
+		a->conf_unread = err;
+		snprintf(s, sizeof s, "Could not read the settings file: %s.", strerror(err));
+		a->say(a->ui, s, FE_SAY);
+		snprintf(s, sizeof s, "== %s could not be read (%s): it will not be overwritten", p, strerror(err));
+		fe_log_add(a, s);
 	}
-	if (f)
-		fclose(f);
+	for (char *l = a->conf_base, *e; l && *l; l = e) {
+		e = l + strcspn(l, "\n");
+		char *eq = memchr(l, '=', (size_t)(e - l)), end = *e;
+		*e = 0;
+		if (eq) {
+			*eq = 0;
+			fe_conf_put(a, l, eq + 1);
+			*eq = '=';
+		}
+		*e = end;
+		e += end != 0;
+	}
 	a->saveconf = save;
 	gdirs_load(a);
 	/* the build's settings that a front end keeps: jobs=N, vk=device, cc=cc|xcc */
