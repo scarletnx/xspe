@@ -29,6 +29,21 @@ foreach(c "v.c||0" "v.c|-fgnuc-version=4.2.1|4.2.1" "v.c|-fgnuc-version=14.2|14.
         string(APPEND bad "${file} ${flags} gave ${rc}, '${o}', not '${want}'\n${e}\n")
     endif()
 endforeach()
+# the meaning of inline, which GNU code asks for beside the version
+file(WRITE ${OUT}/i.c "#if defined __GNUC_STDC_INLINE__ && !defined __GNUC_GNU_INLINE__\nstdc\n#elif defined __GNUC_GNU_INLINE__\ngnu\n\
+#else\nnone\n#endif\n")
+foreach(c "|none" "-fgnuc-version=4.2.1|stdc" "-fgnuc-version=4.2.1 -fgnu89-inline|gnu" "-fgnuc-version=4.2.1 -std=gnu89|gnu"
+        "-fgnuc-version=4.2.1 -std=c11|stdc" "-fgnuc-version=0|none")
+    string(REPLACE "|" ";" c "${c}")
+    list(GET c 0 flags)
+    list(GET c 1 want)
+    separate_arguments(flags)
+    execute_process(COMMAND ${XCC} ${flags} -E -P ${OUT}/i.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    string(STRIP "${o}" o)
+    if(NOT rc EQUAL 0 OR NOT o STREQUAL want)
+        string(APPEND bad "i.c ${flags} gave ${rc}, '${o}', not '${want}'\n${e}\n")
+    endif()
+endforeach()
 foreach(v "" "4." ".4" "a" "1.2.3.4" "1234567")
     execute_process(COMMAND ${XCC} -fgnuc-version=${v} -E v.c WORKING_DIRECTORY ${OUT} OUTPUT_QUIET ERROR_VARIABLE e
         RESULT_VARIABLE rc)

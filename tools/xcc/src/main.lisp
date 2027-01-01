@@ -2747,6 +2747,8 @@ Target: ")
 #undef __GNUC_MINOR__
 #undef __GNUC_PATCHLEVEL__
 #undef __GNUG__
+#undef __GNUC_GNU_INLINE__
+#undef __GNUC_STDC_INLINE__
 ")
     (when (/= (logior (mn gnuc 0) (mn gnuc 1) (mn gnuc 2)) 0)
       (cd-lit "#define __GNUC__ ") (cd-udec (mn gnuc 0))
@@ -2759,7 +2761,17 @@ Target: ")
 #define __GNUG__ ") (cd-udec (mn gnuc 0))
       (cd-lit "
 #endif
-"))))
+")
+      ;; what an inline function means: GNU C90's rules or the C standard's ([GCC16-CPP], "Common Predefined Macros")
+      (if (= (mn ginl) 1)
+          (cd-lit "#define __GNUC_GNU_INLINE__ 1
+")
+          (cd-lit "#if defined __cplusplus || !defined __STDC_VERSION__
+#define __GNUC_GNU_INLINE__ 1
+#else
+#define __GNUC_STDC_INLINE__ 1
+#endif
+")))))
 
 (defun main-cpu ()
   "main.c's main: the CPU, -Q --help=target and -### -> #xFFFFFFFF to go on, or the exit status"

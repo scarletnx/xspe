@@ -313,7 +313,9 @@ struct's member; both are refused.
 xcc says it is no GNU compiler: C has no `__GNUC__`, unless the target's
 system asks for it (Windows, for MinGW's headers) or the command line does.
 `-fgnuc-version=A[.B[.C]]`, Clang's option ([CLANG-CLREF]), defines
-`__GNUC__`, `__GNUC_MINOR__` and `__GNUC_PATCHLEVEL__`, and `__GNUG__` in C++;
+`__GNUC__`, `__GNUC_MINOR__` and `__GNUC_PATCHLEVEL__`, `__GNUG__` in C++, and
+`__GNUC_STDC_INLINE__` or `__GNUC_GNU_INLINE__`, as `inline` has C's or GNU
+C90's meaning;
 with 0 there is none of them, whatever the system asks. The last one counts.
 Code that believes it then asks for what it would ask of GCC. xcc has the
 attributes, the statement expressions, `__typeof__`, the atomic and the
