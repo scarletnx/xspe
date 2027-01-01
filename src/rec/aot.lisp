@@ -44,10 +44,15 @@
 (defconstant +aot-strtab+ #xA0000000)
 (defconstant +aot-inner+ #xA4000000)     ; a 32-bit inner-entry .text offset + 1 per code word (intra-function kind 5)
 (defconstant +aot-tblbuf+ #xAA000000)    ; scratch buffer for cbc_aot_table in --tu-obj mode (96 MiB = 24M code words)
-(defconstant +aot-mark+ #xB0000000)      ; a byte per code word: bit 0 block start, bit 1 address-taken,
-                                        ; bit 2 function entry, bit 3 emptied by aotopt,
-                                        ; bit 4 external entry, bit 5 loop header (backward branch target),
-                                        ; bit 6 clean split point, bit 7 CBCDISP1 dispatch target
+(defconstant +aot-mark+ #xB0000000)      ; a byte per code word (flags below)
+(defconstant +aot-mark-start+ 1)         ; bit 0: block start
+(defconstant +aot-mark-taken+ 2)         ; bit 1: address-taken
+(defconstant +aot-mark-fn+    4)         ; bit 2: function entry
+(defconstant +aot-mark-empty+ 8)         ; bit 3: emptied by aotopt
+(defconstant +aot-mark-ext+   16)        ; bit 4: external entry
+(defconstant +aot-mark-loop+  32)        ; bit 5: loop header (backward branch target)
+(defconstant +aot-mark-split+ 64)        ; bit 6: clean split point
+(defconstant +aot-mark-disp+  128)       ; bit 7: CBCDISP1 dispatch target
 (defconstant +aot-live+ #xB8000000)     ; the live-in registers of each code word of one function (aot-live-fn),
                                         ; 32 bytes a word: past the marks of the most code words an image holds
 (defconstant +aot-out+ #xC0000000)      ; the object, up to the top of the 4 GiB
@@ -598,63 +603,57 @@
 
 ;;; ---- where blocks start ----------------------------------------------------------------------------
 
-(defun aot-mark (addr)
-  (declare (type u64 addr))
+(defun aot-mark-bits (addr bits)
+  "set mark BITS on code word at ADDR when ADDR lies in code"
+  (declare (type u64 addr) (type u8 bits))
   (when (aot-code-p addr)
     (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
       (declare (type u64 m))
-      (mem-write 8 m (logior (mem-read 8 m) 1))))
+      (mem-write 8 m (logior (mem-read 8 m) bits))))
   nil)
+
+(defun aot-mark-p (addr bits)
+  "true when ADDR lies in code and any mark bit in BITS is set"
+  (declare (type u64 addr) (type u8 bits))
+  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) bits) 0)))
+
+(defun aot-mark (addr)
+  (declare (type u64 addr))
+  (aot-mark-bits addr +aot-mark-start+))
 
 (defun aot-mark-ext (addr)
   "a block starts at ADDR and may be entered from outside its function's frame (bit 0 | bit 4)"
   (declare (type u64 addr))
-  (when (aot-code-p addr)
-    (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
-      (declare (type u64 m))
-      (mem-write 8 m (logior (mem-read 8 m) 17))))
-  nil)
+  (aot-mark-bits addr (logior +aot-mark-start+ +aot-mark-ext+)))
 
 (defun aot-mark-loop (addr)
   "a block starts at ADDR and is a backward-branch loop header (bit 0 | bit 5)"
   (declare (type u64 addr))
-  (when (aot-code-p addr)
-    (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
-      (declare (type u64 m))
-      (mem-write 8 m (logior (mem-read 8 m) 33))))
-  nil)
+  (aot-mark-bits addr (logior +aot-mark-start+ +aot-mark-loop+)))
 
 (defun aot-mark-taken (addr)
   "a block starts at ADDR, an address the code or the data holds: a host may be given it (aot-fns; bit 0 | 1 | 4)"
   (declare (type u64 addr))
-  (when (aot-code-p addr)
-    (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
-      (declare (type u64 m))
-      (mem-write 8 m (logior (mem-read 8 m) 19))))
-  nil)
+  (aot-mark-bits addr (logior +aot-mark-start+ +aot-mark-taken+ +aot-mark-ext+)))
 
 (defun aot-taken-p (addr)
   (declare (type u64 addr))
-  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 2) 0)))
+  (aot-mark-p addr +aot-mark-taken+))
 
 (defun aot-mark-dispatched (addr)
   "a block at ADDR is target_fn of a CBCDISP1 dispatch descriptor, patched at ext+0 at startup (bit 0|1|4|7)"
   (declare (type u64 addr))
-  (when (aot-code-p addr)
-    (let ((m (+ +aot-mark+ (floor (- addr *aot-base*) 8))))
-      (declare (type u64 m))
-      (mem-write 8 m (logior (mem-read 8 m) 147))))
-  nil)
+  (aot-mark-bits addr (logior +aot-mark-start+ +aot-mark-taken+ +aot-mark-ext+ +aot-mark-disp+)))
 
 (defun aot-dispatched-p (addr)
   "true if ADDR is a CBCDISP1 dispatch target whose ext+0 entry may be patched at load time (bit 7)"
   (declare (type u64 addr))
-  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 128) 0)))
+  (aot-mark-p addr +aot-mark-disp+))
 
 (defun rec-aot-split-p (addr)
   "true if ADDR is a clean zero-temp AOT block split point (bit 6 of +aot-mark+)"
   (declare (type u64 addr))
-  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 64) 0)))
+  (aot-mark-p addr +aot-mark-split+))
 
 (defun aot-sym-next (at)
   "the symbol table's entry after the one at AT: its value, flags, name length, signature length, then the
@@ -676,11 +675,7 @@
     (declare (type u64 at))
     (dotimes (k *aot-nsyms*)
       (when (= (logand (aot-word (+ at 8)) 1) 1)
-        (aot-mark-ext (aot-word at))
-        (when (aot-code-p (aot-word at))
-          (let ((m (+ +aot-mark+ (floor (- (aot-word at) *aot-base*) 8))))
-            (declare (type u64 m))
-            (mem-write 8 m (logior (mem-read 8 m) 4)))))
+        (aot-mark-bits (aot-word at) (logior +aot-mark-start+ +aot-mark-ext+ +aot-mark-fn+)))
       (setq at (aot-sym-next at))))
   (let ((fn-lo 0) (fn-hi 0))
     (declare (type u64 fn-lo fn-hi))
@@ -758,7 +753,7 @@
 (defun aot-fn-start-p (addr)
   "true when ADDR is a function's first word"
   (declare (type u64 addr))
-  (and (aot-code-p addr) (/= (logand (mem-read 8 (+ +aot-mark+ (floor (- addr *aot-base*) 8))) 4) 0)))
+  (aot-mark-p addr +aot-mark-fn+))
 
 ;; what the calls know of the function whose first word is at ADDR: bit 0 kept, bit 1 its first two words are
 ;; the frame's, bit 2 control may come back into it (it makes calls, or bit 3) or it ends in a tail, bit 3 its code holds
@@ -781,7 +776,7 @@
     (host-write-string " has ") (host-write-udec n) (host-write-string " bytes before its entry, past 255")
     (host-newline))
   (aot-put-word (+ +aot-fn+ (- addr *aot-base*))
-                (logior (logandc2 (aot-fn-word addr) (ash #xFF 24)) (ash (logand n #xFF) 24)))
+                (dpb n (byte 8 24) (aot-fn-word addr)))
   nil)
 
 (defun aot-fn-slot (word)
@@ -952,7 +947,7 @@
                        (cond ((= s 1)
                               (aot-put-word at (logandc2 word 1)) (setq again 1))
                              ((/= s (aot-fn-slot word))
-                              (aot-put-word at (logior (logandc2 word #xFFF00) (ash s 5))) (setq again 1))))))))))
+                              (aot-put-word at (dpb (ash s -3) (byte 12 8) word)) (setq again 1))))))))))
   nil)
 
 (defun aot-fn-entered-inside (to)
@@ -1150,7 +1145,7 @@
                                  (fw (aot-word at)))
                              (declare (type u64 need fw))
                              (when (> need (ldb (byte 10 32) fw))
-                               (aot-put-word at (logior (logandc2 fw (ash #x3FF 32)) (ash need 32)))))))))))
+                               (aot-put-word at (dpb need (byte 10 32) fw))))))))))
             (when (= go 1)
               (if (and (< (+ i 1) *aot-ncode*) (= (logand (mem-read 8 (+ +aot-mark+ i 1)) 4) 0))
                   (aot-put-word (+ e 8) (+ i 1))
@@ -1176,7 +1171,7 @@
             (declare (type u64 word n))
             ;; two names of one address: the more of the two
             (when (> n (ldb (byte 2 20) word))
-              (aot-put-word (+ +aot-fn+ (- pc *aot-base*)) (logior (logandc2 word (ash 3 20)) (ash n 20)))))))
+              (aot-put-word (+ +aot-fn+ (- pc *aot-base*)) (dpb n (byte 2 20) word))))))
       (setq at (aot-sym-next at))))
   nil)
 
