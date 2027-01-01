@@ -43,6 +43,7 @@
     #:pr-open #:pr-quit #:pr-device #:pr-queue #:pr-residency-set #:pr-arg-table #:pr-arg-table-vs #:pr-cb #:pr-enc
     #:pr-vs-lib #:pr-fs-lib #:pr-vs-fn #:pr-fs-fn #:pr-vs-len #:pr-fs-len
     #:pr-upload #:pr-upload-buffer #:pr-upload-size
+    #:present-input-buffer-of #:present-input-local
     #:present-upload-buffer-of #:present-upload-local #:present-upload-room
     #:pr-pass-color #:pr-pass-read #:pr-want-read #:pr-pass-depth #:pr-pass-width #:pr-pass-height
     #:pr-pipeline #:pr-depth-stencil #:pr-sampled #:pr-retired-released #:pr-images-released

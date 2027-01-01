@@ -348,6 +348,7 @@
 (defhost host-vkp-copy-up-to-ssbo ((ssbo-off u32) (up-off u32) (bytes u32)) s32
   (present-ref-trace "copy-up-to-ssbo" ssbo-off up-off bytes)
   1)
+(defhost host-vkp-ssbo-buffer () u64 #xB20)
 (defhost host-vkp-ssbo-size () u32
   (* 16 1024 1024))
 

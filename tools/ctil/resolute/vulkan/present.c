@@ -3907,7 +3907,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	if (P.cap.ssbo > 0 && P.cap.ssbo < 0x80000000u &&
 	    make_buffer_in(P.cap.ssbo,
 		    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
+		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+		    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
 		    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.ssbo_buf, &P.ssbo_mem, NULL, NULL) == 0)
 		P.ssbo_size = P.cap.ssbo;
 	P.depth_copy_buf = VK_NULL_HANDLE;
@@ -5062,7 +5063,8 @@ void CTIL_N(host_vkp_pass_barrier)(void)
 		| VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
 		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
 		| VK_PIPELINE_STAGE_TRANSFER_BIT;
-	dst_stage = src_stage | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+	dst_stage = src_stage | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT
+		| VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
@@ -5072,7 +5074,8 @@ void CTIL_N(host_vkp_pass_barrier)(void)
 		| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
 		| VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
 		| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
-		| VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT;
+		| VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_UNIFORM_READ_BIT
+		| VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
 	vkCmdPipelineBarrier(P.cb[P.slot], src_stage, dst_stage, 0, 1, &mb, 0, NULL, 0, NULL);
 }
 
@@ -5107,7 +5110,9 @@ void CTIL_N(host_vkp_pass_barrier_domains)(uint32_t domains)
 		src_stage |= VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 		mb.srcAccessMask |= VK_ACCESS_SHADER_WRITE_BIT;
 		dst_stage |= VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-		mb.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+		mb.dstAccessMask |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT
+			| VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT
+			| VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
 	}
 	if (src_stage == 0) {
 		CTIL_N(host_vkp_pass_barrier)();
@@ -8474,6 +8479,13 @@ void CTIL_N(host_vkp_get_span)(uint32_t offset, uint32_t *words, uint32_t from, 
 	    (uint64_t)offset + bytes > WRITEBACK_SIZE)
 		return;
 	memcpy(words + from, P.wb_ptr + offset, (size_t)bytes);
+}
+
+/* The allocation lives until presenter teardown. Reusing an offset is ordered
+   on the same queue by the pre-copy barrier (ALL_GRAPHICS before TRANSFER). */
+uint64_t CTIL_N(host_vkp_ssbo_buffer)(void)
+{
+	return P.open ? (uint64_t)(uintptr_t)P.ssbo_buf : 0;
 }
 
 uint32_t CTIL_N(host_vkp_ssbo_size)(void)

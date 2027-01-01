@@ -1306,6 +1306,9 @@
                        (= (host-vkp-copy-ssbo d-off src-off ov-sz) 0))
               (return-from present-vk-merge-wb-overlaps 0))))))))
 
+(defun present-storage-input-buffer ()
+  (host-vkp-ssbo-buffer))
+
 (defun present-stage-merge-wb (p dst-off address bytes)
   "Vulkan GPU-to-GPU merge of overlapping compute writeback windows into staged upload block DST-OFF -> 1/0."
   (declare (type present p) (type u32 dst-off bytes) (type u64 address))

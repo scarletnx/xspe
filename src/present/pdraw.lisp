@@ -657,7 +657,7 @@
                     (if (/= ph 0)
                         (setq ibuf ph ioff po)
                         (progn
-                          (setq at (present-stage p gaddr ibytes isz))
+                          (setq at (present-stage p gaddr ibytes isz 1))
                           (when (and (/= at #xFFFFFFFF)
                                      (/= *present-last-stage-wseen* 0)
                                      (= (logand *present-last-stage-wseen* (+present-wseen-intrajob+)) 0))
@@ -665,7 +665,7 @@
                               (declare (type u64 ph2))
                               (when (/= ph2 0)
                                 (setq ibuf ph2 ioff 0)))))))
-                  (setq at (present-stage p gaddr ibytes isz)))
+                  (setq at (present-stage p gaddr ibytes isz 1)))
               (unless (= at #xFFFFFFFF)
                 (setq *present-draw-idx-count* count
                       *present-draw-idx-type* type
@@ -1323,7 +1323,8 @@
                 (return-from present-draw (present-draw-skip p 2)))
               (let* ((ibytes (wrap 32 isize))
                      (goff (gfx-win-wb-locate iaddr ibytes))
-                     (direct (and (/= goff #xFFFFFFFF) (= (logand goff #x80000000) 0)))
+                     (direct (and (/= goff #xFFFFFFFF) (= (mod goff isz) 0)
+                                  (or (not (logbitp 31 goff)) (/= (present-storage-input-buffer) 0))))
                      (ibuf 0)
                      (ioff 0))
                 (declare (type u32 ibytes goff) (type u64 ibuf ioff))
@@ -1337,7 +1338,7 @@
                           (if (/= ph 0)
                               (setq at 0 ibuf ph ioff po)
                               (progn
-                                (setq at (present-stage p iaddr ibytes isz))
+                                (setq at (present-stage p iaddr ibytes isz 1))
                                 (when (and (/= at #xFFFFFFFF)
                                            (/= *present-last-stage-wseen* 0)
                                            (= (logand *present-last-stage-wseen* (+present-wseen-intrajob+)) 0))
@@ -1345,7 +1346,7 @@
                                     (declare (type u64 ph2))
                                     (when (/= ph2 0)
                                       (setq ibuf ph2 ioff 0)))))))
-                        (setq at (present-stage p iaddr ibytes isz))))
+                        (setq at (present-stage p iaddr ibytes isz 1))))
                 (when (= at #xFFFFFFFF) (return-from present-draw (present-draw-skip p 2)))
                 (setq *present-draw-idx-type* itype
                       *present-draw-idx-count* (wrap 32 (floor isize isz))
@@ -1514,8 +1515,8 @@
                       0))
           (return-from present-draw (present-draw-skip p 3)))
         (if (= *present-draw-idx-used* 1)
-            (let* ((ibuf (if (/= *present-draw-idx-buf* 0) *present-draw-idx-buf* (present-upload-buffer-of p at)))
-                   (ioff (if (/= *present-draw-idx-buf* 0) *present-draw-idx-off* (present-upload-local p at)))
+            (let* ((ibuf (if (/= *present-draw-idx-buf* 0) *present-draw-idx-buf* (present-input-buffer-of p at)))
+                   (ioff (if (/= *present-draw-idx-buf* 0) *present-draw-idx-off* (present-input-local p at)))
                    (itype *present-draw-idx-type*)
                    (isz (if (= itype (gfx-code index-type uint16)) 2 4))
                    (voff (if (= indexed 1) (gfx-ref gfx draw vertex-offset) 0))

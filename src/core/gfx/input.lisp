@@ -68,17 +68,32 @@
   (declare (type present p) (type u32 dst-off bytes) (type u64 address) (ignorable p dst-off address bytes))
   0)
 
-(defun present-stage (p address bytes &optional (align 1))
-  "BYTES at guest ADDRESS into the upload space -> its offset, or #xFFFFFFFF when not staged.
+(declaim (notinline present-storage-input-buffer))
+(defun present-storage-input-buffer ()
+  "Resident storage usable as draw input, or zero if this presenter needs a staged copy."
+  0)
+
+(defun present-input-buffer-of (p at)
+  (declare (type present p) (type u32 at))
+  (if (logbitp 31 at) (present-storage-input-buffer) (present-upload-buffer-of p at)))
+
+(defun present-input-local (p at)
+  (declare (type present p) (type u32 at))
+  (if (logbitp 31 at) (logand at #x7FFFFFFF) (present-upload-local p at)))
+
+(defun present-stage (p address bytes &optional (align 1) (draw-input 0))
+  "Stage BYTES at guest ADDRESS -> offset or #xFFFFFFFF on failure. Only DRAW-INPUT callers
+   decode bit 31 as persistent storage. Recheck the newest overlapping window at each draw.
    Directly binds GPU-resident compute writeback windows when covered and aligned to ALIGN (power of two);
    overlays partial compute-writeback overlaps on the GPU when PRESENT-STAGE-MERGE-WB is supported;
    otherwise reuses a previously staged upload offset in the same upload epoch when valid and not invalidated."
-  (declare (type present p) (type u64 address) (type u32 bytes align))
+  (declare (type present p) (type u64 address) (type u32 bytes align) (type u8 draw-input))
   (setq *present-last-stage-wseen* 0)
   (let ((goff (gfx-win-wb-locate address bytes)))
     (declare (type u32 goff))
     (when (and (/= goff #xFFFFFFFF)
-               (= (logand goff #x80000000) 0)
+               (or (not (logbitp 31 goff))
+                   (and (= draw-input 1) (/= (present-storage-input-buffer) 0)))
                (or (<= align 1) (= (logand goff (- align 1)) 0)))
       (gfx-win-wb-note-direct-bind bytes)
       (return-from present-stage goff)))
@@ -323,7 +338,7 @@
                             (if (/= ph 0)
                                 (setq buf ph poff po)
                                 (progn
-                                  (setq at (present-stage p address bytes 4))
+                                  (setq at (present-stage p address bytes 4 1))
                                   (when (and (/= at #xFFFFFFFF)
                                              (/= *present-last-stage-wseen* 0)
                                              (= (logand *present-last-stage-wseen* (+present-wseen-intrajob+)) 0))
@@ -331,10 +346,10 @@
                                       (declare (type u64 ph2))
                                       (when (/= ph2 0)
                                         (setq buf ph2 poff 0)))))))
-                          (setq at (present-stage p address bytes 4))))
+                          (setq at (present-stage p address bytes 4 1))))
                     (unless (= at #xFFFFFFFF)
-                      (setq new-buf (if (= buf 0) (present-upload-buffer-of p at) buf)
-                            new-off (if (= buf 0) (present-upload-local p at) poff)
+                      (setq new-buf (if (= buf 0) (present-input-buffer-of p at) buf)
+                            new-off (if (= buf 0) (present-input-local p at) poff)
                             new-bytes bytes
                             n (+ n 1))))))))
         (setf (gfx-ref gfx vertex-buffer b buffer) new-buf

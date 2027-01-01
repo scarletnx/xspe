@@ -185,6 +185,7 @@ int32_t CTIL_N(host_vkp_copy_ssbo_to_upload)(uint32_t up_off, uint32_t ssbo_off,
 int32_t CTIL_N(host_vkp_copy_image_to_upload)(uint32_t image, uint32_t width, uint32_t height, uint32_t dst_off,
 	uint32_t texel_bytes, uint32_t aspect);
 int32_t CTIL_N(host_vkp_copy_up_to_ssbo)(uint32_t ssbo_off, uint32_t up_off, uint32_t bytes);
+uint64_t CTIL_N(host_vkp_ssbo_buffer)(void);
 uint32_t CTIL_N(host_vkp_ssbo_size)(void);
 void CTIL_N(host_vkp_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes);
 void CTIL_N(host_vkp_zero)(uint32_t offset, uint32_t bytes);
