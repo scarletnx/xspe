@@ -119,10 +119,16 @@ uint32_t lv2win_open(uint32_t *bytes)
 	/* sys_rsx_memory_allocate's 15 is libgcm_sys 4.93's; [RPCS3] notes 16 there (lv2/sys_rsx.cpp) */
 	if (LV2_CALL(0, "the RSX", sys_rsx_device_map, lv2_ptr(&device), lv2_ptr(&unused), DEVICE) != 0 ||
 	    LV2_CALL(0, "the RSX's memory", sys_rsx_memory_allocate, lv2_ptr(&memory), lv2_ptr(&local), LOCAL_BYTES, 0x80000,
-		     0x300000, 15, 8) != 0 ||
-	    LV2_CALL(0, "the RSX's context", sys_rsx_context_allocate, lv2_ptr(&context), lv2_ptr(&dma), lv2_ptr(&driver),
-		     lv2_ptr(&report), memory, SYSTEM_MODE) != 0)
+		     0x300000, 15, 8) != 0)
 		return 0;
+	if (LV2_CALL(0, "the RSX's context", sys_rsx_context_allocate, lv2_ptr(&context), lv2_ptr(&dma), lv2_ptr(&driver),
+		     lv2_ptr(&report), memory, SYSTEM_MODE) != 0) {
+		/* no context, so LV2RSX_CLOSE has nothing to do: the memory alone goes back */
+		LV2_CALL(0, "the RSX's memory back", sys_rsx_memory_free, memory);
+		memory = 0;
+		context = 0;
+		return 0;
+	}
 	info = (uint32_t)driver;
 	control = (uint32_t)dma + 0x40; /* put, get, the reference */
 	local_base = (uint32_t)local;

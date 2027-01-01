@@ -1,7 +1,8 @@
 /* menu.c - a menu and the program that it starts (menu.cmake): bar.self starts kit.gba.self of its folder with three
  * arguments, by the host function that a front end calls (src/os/lv2/host.lisp, HOST-EXEC-RUN); with SECOND it is that
  * program, whose end starts bar.self again (lv2.c). Each has options and a log of its own name. With HANG a part of the
- * host never closes, and the program must end all the same.
+ * host never closes, and the program must end all the same. Two more builds of it have a watching thread that does not
+ * end (refuse.h), and bar.self is not started over it.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "check.h"
 

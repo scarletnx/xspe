@@ -1,4 +1,5 @@
-/* rsxexit.c - clean RSX teardown (bounded idle wait, then all that was taken given back) on normal and fatal/exit-70 paths.
+/* rsxexit.c - clean RSX teardown (bounded idle wait, then all that was taken given back) on normal and fatal/exit-70 paths,
+ * and when LV2 gives the local memory but no context (refuse.h).
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "check.h"
 #include "winlv2.h"
@@ -32,6 +33,11 @@ void CTIL_N(main)(void)
 	int32_t rc;
 	lv2_closer(verify_rsx_closed);
 	local = lv2win_open(&vram_bytes);
+#ifdef LV2_REFUSED
+	CHECK(local == 0, local);
+	check_end("rsxexit");
+	return;
+#endif
 	CHECK(local != 0, local);
 	CHECK(vram_bytes != 0, vram_bytes);
 	CHECK(lv2rsx_host_vram(&off, &len) != 0, off);

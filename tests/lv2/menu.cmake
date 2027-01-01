@@ -13,13 +13,17 @@ execute_process(COMMAND ${CTIL} ${CTIL_OPTS} --emit ${OUT}/lisp.c -R lv2 ${LISP}
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "ctil --emit of the host functions failed (${rc}): ${err}")
 endif()
-foreach(which menu kit hang)
+foreach(which menu kit hang deaf stays)
     set(defs "-DLV2_PROGRAM=\"/app_home/bar.self\"")
     if(NOT which STREQUAL "menu")
         set(defs -DSECOND "-DLV2_PROGRAM=\"/app_home/kit.gba.self\"")
     endif()
     if(which STREQUAL "hang")
         list(APPEND defs -DHANG)
+    elseif(which STREQUAL "deaf")
+        list(APPEND defs -DLV2_REFUSED=LV2_NR_sys_event_port_send -include refuse.h)
+    elseif(which STREQUAL "stays")
+        list(APPEND defs -DLV2_REFUSED=LV2_NR_sys_ppu_thread_join -include refuse.h)
     endif()
     xspe_lv2_program(${OUT}/${which}.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
         -I${rt}/unix -I${rt}/console -I${rt}/common -I${CMAKE_CURRENT_LIST_DIR} -fno-builtin
@@ -55,12 +59,17 @@ function(run which status asks log says)
     endif()
 endfunction()
 run(menu 0 "exitspawn of /app_home/kit.gba.self \\[games/a game.gba\\] \\[--scale\\] \\[2\\]:" bar.log
-    "the menu: PASS\nkit: the watching threads are over\nkit: starts /app_home/kit.gba.self\n$")
+    "the menu: PASS\nkit: ends the watching threads\nkit: the watching threads are over\nkit: starts /app_home/kit.gba.self\n$")
 run(kit 0 "exitspawn of /app_home/bar.self:" kit.gba.log
-    "an option: --saves\nan option: here\nthe kit: PASS\nkit: the run is over, status 0\nkit: the watching threads are over\nkit: starts /app_home/bar.self\n$")
+    "an option: --saves\nan option: here\nthe kit: PASS\nkit: the run is over, status 0\nkit: ends the watching threads\nkit: the watching threads are over\nkit: starts /app_home/bar.self\n$")
 # a part that never closes: after 5 seconds the program ends, and the system's menu is there
 run(hang 70 "process exit 70\n" kit.gba.log
     "kit: closes what never closes\nkit: the next program did not come in 5 seconds: this one ends\n$")
+# a watching thread that cannot be told to end, or whose end LV2 does not confirm: no other program is started over it
+run(deaf 70 "process exit 70\n" kit.gba.log
+    "kit: ends the watching threads\nkit: sys_event_port_send \\(138\\) answered 80010004: [^\n]+\nkit: the watch on guest memory could not be told to end: this program ends, and starts no other\n$")
+run(stays 70 "process exit 70\n" kit.gba.log
+    "kit: ends the watching threads\nkit: sys_ppu_thread_join \\(44\\) answered 80010004: [^\n]+\nkit: the watch on guest memory did not end: this program ends, and starts no other\n$")
 # the kit left the menu's log alone
 file(READ ${OUT}/fs/app_home/bar.log text)
 if(NOT text MATCHES "the menu: PASS")

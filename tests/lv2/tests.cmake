@@ -104,7 +104,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         # an mle kit runs the firmware's own liblv2
         xspe_test_input(XSPE_TEST_PS3_FLASH PATH "a PS3's dev_flash folder, of the user's own firmware" lv2_first
             lv2_memory lv2_clock lv2_math lv2_threads lv2_sched_pingpong lv2_files lv2_args lv2_args_kept lv2_trap lv2_pads lv2_pads_lisp lv2_port lv2_sound lv2_blocks
-            lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_code_mt lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal
+            lv2_ahead lv2_round lv2_rename lv2_rename_cut lv2_spus lv2_fault lv2_fault_turns lv2_newcode lv2_code lv2_code_mt lv2_rsxio lv2_rsxexit lv2_rsxexit_fatal lv2_rsxexit_refused
             lv2_spuexit lv2_spuexit_fatal
             lv2_watchdog lv2_watchdog_fire lv2_still_spin lv2_still_wait lv2_still_spu lv2_still_beater lv2_still_last lv2_still_slow lv2_still_off
             lv2_still_refused lv2_show lv2_xmb_rsx lv2_draw lv2_whole lv2_texture lv2_screen lv2_path)
@@ -130,7 +130,7 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
         set(lv2_core_args ${lv2_ctil} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
             -DSRC=${PROJECT_SOURCE_DIR} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DFLASH=${XSPE_TEST_PS3_FLASH})
         foreach(t memory clock math round threads sched_pingpong files args args_kept trap pads port sound blocks ahead rename rename_cut fault fault_turns
-                newcode code code_mt rsxio rsxexit rsxexit_fatal spuexit spuexit_fatal watchdog watchdog_fire)
+                newcode code code_mt rsxio rsxexit rsxexit_fatal rsxexit_refused spuexit spuexit_fatal watchdog watchdog_fire)
             set(name ${t})
             set(want "${t}: PASS")
             set(status 0)
@@ -195,6 +195,12 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                 set(more -DMORE=window/lv2rsx.c)
                 set(want "kit: simulated fatal error at rsxexit\nkit: called from( [0-9A-F]+)+\nkit: after [0-9]+ ms\nrsx: refused: no memory is mapped for the RSX\nrsxexit: closed ok")
                 set(status 70)
+            elseif(t STREQUAL "rsxexit_refused")
+                set(name rsxexit)
+                set(defs -I${PROJECT_SOURCE_DIR}/tools/ctil/resolute/window
+                    -DLV2_REFUSED=LV2_NR_sys_rsx_context_allocate -include refuse.h)
+                set(more -DMORE=window/lv2rsx.c)
+                set(want "kit: sys_rsx_context_allocate \\(670\\) answered 80010004: the RSX's context\nrsxexit: PASS\nrsx: refused: no memory is mapped for the RSX\nrsxexit: closed ok")
             elseif(t STREQUAL "spuexit")
                 # one argument in ${more}: a list as it stands would pass its first file alone
                 string(REPLACE ";" "$<SEMICOLON>" spuexit_files "${XSPE_CORE};${XSPE_SPU}")

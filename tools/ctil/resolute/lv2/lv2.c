@@ -475,7 +475,6 @@ static uint32_t guard_secs = GUARD_SECS;
 static int guard_given;
 static int watchdog_running;
 static uint64_t watch_tid;
-static uint32_t watch_over; /* its last act */
 static struct still watched;
 
 /* --profile: opt-in ~2 ms sampling profiler riding on the watch thread + mem_watch page-fault context (default OFF) */
@@ -485,7 +484,7 @@ static volatile uint32_t prof_active;
 static int mem_watched;
 static uint64_t mem_watch_tid;
 static uint32_t watch_queue; /* where its events come */
-static uint32_t mem_watch_stop, mem_watch_over;
+static uint32_t mem_watch_stop;
 static volatile uint32_t prof_state;
 static volatile uint32_t prof_io_busy;
 static volatile uint32_t prof_stalled;
@@ -780,20 +779,26 @@ int64_t lv2_thread_join(uint64_t id)
 	return LV2_CALL(0, "a thread's end", sys_ppu_thread_join, id, lv2_ptr(&status));
 }
 
+/* this program ends here for the reason WHY, and the system's menu comes back */
+static __attribute__((noreturn)) void leave_ends(const char *why)
+{
+	spu_group_emergency_close();
+	if (lv2rsx_emergency_close)
+		lv2rsx_emergency_close();
+	step_verbose = 1;
+	lv2_step(why);
+	last_start();
+	lv2_exit(70);
+}
+
 /* the way out: a program that is still there LEAVE_US after it was to go ends, and the system's menu comes back */
 static void leave_watch(void *start)
 {
 	LV2_SC(sys_timer_usleep, LEAVE_US);
 	if (leaving != (uint32_t)(uintptr_t)start)
 		return;
-	spu_group_emergency_close();
-	if (lv2rsx_emergency_close)
-		lv2rsx_emergency_close();
-	step_verbose = 1;
-	lv2_step(leave_dying ? "teardown did not finish in 5 seconds: this one ends"
-			     : "the next program did not come in 5 seconds: this one ends");
-	last_start();
-	lv2_exit(70);
+	leave_ends(leave_dying ? "teardown did not finish in 5 seconds: this one ends"
+			       : "the next program did not come in 5 seconds: this one ends");
 }
 
 /* the thread that looks for a sign of life every 50 ms, before the main thread in LV2's order. It has two limits
@@ -834,8 +839,9 @@ static void prof_say_armed(void);
 static void prof_arm_tick(void);
 static void prof_finish_and_dump(void);
 
-static void watch_loop(void)
+static void watch(void *arg)
 {
+	(void)arg;
 	still_begin(&watched, life_sign(), lv2_usec());
 	for (;;) {
 		LV2_SC(sys_timer_usleep, __atomic_load_n(&prof_active, __ATOMIC_ACQUIRE) ? prof_period_us : WATCHDOG_POLL_US);
@@ -862,13 +868,6 @@ static void watch_loop(void)
 		if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE))
 			prof_arm_tick();
 	}
-}
-
-static void watch(void *arg)
-{
-	(void)arg;
-	watch_loop();
-	__atomic_store_n(&watch_over, 1u, __ATOMIC_RELEASE);
 }
 
 static void watchdog_start(void)
@@ -928,8 +927,8 @@ static void watchdog_stop(void)
 	__atomic_store_n(&watchdog_stop_req, 1u, __ATOMIC_RELEASE);
 	watchdog_running = 0;
 	if (__atomic_load_n(&prof_active, __ATOMIC_ACQUIRE)) {
-		lv2_thread_join(watch_tid);
-		watch_tid = 0;
+		if (!lv2_thread_join(watch_tid))
+			watch_tid = 0;
 		prof_finish_and_dump();
 	}
 	if (guard_given) { /* what a limit is chosen by */
@@ -939,40 +938,30 @@ static void watchdog_stop(void)
 	}
 }
 
-/* the thread *TID, told to end already, is waited for -> 0, or 1 when OVER did not come in THREAD_END_US */
-enum { THREAD_END_US = 200000, THREAD_LOOK_US = 1000 };
-static int thread_ends(uint64_t *tid, const uint32_t *over)
-{
-	uint32_t us;
-	if (!*tid)
-		return 0;
-	for (us = 0; !__atomic_load_n(over, __ATOMIC_ACQUIRE); us += THREAD_LOOK_US) {
-		if (us >= THREAD_END_US)
-			return 1;
-		LV2_SC(sys_timer_usleep, THREAD_LOOK_US);
-	}
-	lv2_thread_join(*tid);
-	*tid = 0;
-	return 0;
-}
-
 /* the watching threads end before LV2 puts another program in this one's place: one asleep in a call of LV2, or that
  * wakes in the middle, is one thing more that it must undo there. The sound is closed by then (WATCHDOG_STOP), and the
- * one on guest memory sleeps on its queue until an event of another source than a fault comes. LEAVE_WATCH alone stays:
- * it is there for the call itself */
-static void watches_end(void)
+ * one on guest memory sleeps on its queue until an event of another source than a fault comes. Each is waited for as
+ * long as it takes: LEAVE_WATCH, which stays, ends the program when one never ends -> NULL, or what went wrong, and
+ * then a thread may be there still */
+static const char *watches_end(void)
 {
-	uint32_t port = 0, left;
+	uint32_t port = 0;
+	lv2_step("ends the watching threads");
 	__atomic_store_n(&mem_watch_stop, 1u, __ATOMIC_RELEASE);
-	if (mem_watch_tid && !LV2_CALL(0, "a port to the watch on guest memory", sys_event_port_create, lv2_ptr(&port), 1 /* local */, 0) &&
-	    !LV2_CALL(0, "a port to the watch on guest memory", sys_event_port_connect_local, port, watch_queue))
-		LV2_CALL(0, "the end of the watch on guest memory", sys_event_port_send, port, 0, 0, 0);
-	left = (uint32_t)thread_ends(&watch_tid, &watch_over);
-	left |= (uint32_t)thread_ends(&mem_watch_tid, &mem_watch_over) << 1;
-	lv2_step(left == 0 ? "the watching threads are over" :
-		 left == 1 ? "the watch on the run did not end in 200 ms" :
-		 left == 2 ? "the watch on guest memory did not end in 200 ms" :
-			     "neither watching thread ended in 200 ms");
+	if (mem_watch_tid) {
+		if (LV2_CALL(0, "a port to the watch on guest memory", sys_event_port_create, lv2_ptr(&port), 1 /* local */, 0) ||
+		    LV2_CALL(0, "a port to the watch on guest memory", sys_event_port_connect_local, port, watch_queue) ||
+		    LV2_CALL(0, "the end of the watch on guest memory", sys_event_port_send, port, 0, 0, 0))
+			return "the watch on guest memory could not be told to end: this program ends, and starts no other";
+		if (lv2_thread_join(mem_watch_tid))
+			return "the watch on guest memory did not end: this program ends, and starts no other";
+		mem_watch_tid = 0;
+	}
+	if (watch_tid && lv2_thread_join(watch_tid))
+		return "the watch on the run did not end: this program ends, and starts no other";
+	watch_tid = 0;
+	lv2_step("the watching threads are over");
+	return NULL;
 }
 
 /* the program at PATH in the place of this one, with ARGV (sys_game_process_exitspawn2's); it comes back when that did
@@ -982,13 +971,16 @@ static void start_other(const char *path, uint32_t argv)
 {
 	uint64_t id = 0;
 	uint32_t seq;
+	const char *left;
 	watchdog_stop();
 	seq = __atomic_add_fetch(&leave_seq, 1u, __ATOMIC_ACQ_REL);
 	leave_dying = 0;
 	leaving = seq;
 	lv2_thread_start(&id, leave_watch, (void *)(uintptr_t)seq, 500, 0x4000, "leave");
 	close_all(1);
-	watches_end();
+	left = watches_end();
+	if (left)
+		leave_ends(left);
 	lv2_puts(CTIL_NAME ": starts ");
 	lv2_puts(path);
 	lv2_putc('\n');
@@ -1961,10 +1953,11 @@ static void prof_finish_and_dump(void)
 	lv2_putc('\n');
 }
 
-static void mem_watch_loop(void)
+static void mem_watch(void *arg)
 {
 	static struct fault_context ctx;
 	struct lv2_regs e;
+	(void)arg;
 	for (;;) {
 		do {
 			e = (struct lv2_regs){ .r3 = watch_queue };
@@ -2088,13 +2081,6 @@ static void mem_watch_loop(void)
 	}
 	say_when();
 	die();
-}
-
-static void mem_watch(void *arg)
-{
-	(void)arg;
-	mem_watch_loop();
-	__atomic_store_n(&mem_watch_over, 1u, __ATOMIC_RELEASE);
 }
 
 static void mem_watch_start(uint32_t area)
