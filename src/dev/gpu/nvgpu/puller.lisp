@@ -432,6 +432,12 @@
   (declare (type (unsigned-byte 64) cpu-va bytes) (ignorable cpu-va bytes))
   nil)
 
+(declaim (notinline mx-before-pb-read))
+(defun mx-before-pb-read (gva bytes)
+  "A live command span is read now. A presenter can account for its writebacks separately."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (mx-before-read gva bytes))
+
 (defun mx-before-read (gva bytes)
   "Publish pending reports before a guest memory read. Presenters also resolve overlapping
    storage writes and render targets here."
@@ -1345,7 +1351,7 @@
         ;; A deferred entry can supply a method parameter written by an earlier draw.
         ;; Resolve the unread span before either the burst or scalar path loads it.
         (when (and (= off 0) (< wi len))
-          (mx-before-read (+ at (* 4 (the (unsigned-byte 64) wi)))
+          (mx-before-pb-read (+ at (* 4 (the (unsigned-byte 64) wi)))
                           (* 4 (the (unsigned-byte 64) (- len wi)))))
         (macrolet ((sync-puller ()
                      `(progn
