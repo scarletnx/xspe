@@ -614,9 +614,10 @@
             (declare (type u32 base))
             (dotimes (c 4)
               (setf (aref (sh-in sh) (+ (* 4 a) c))
-                    (if (< c size)
-                        (rsxr-io-read32 (wrap 32 (+ base (* 4 c))))
-                        (if (= c 3) #x3F800000 0))))))))
+                    (cond
+                      ((< c size) (rsxr-io-read32 (wrap 32 (+ base (* 4 c)))))
+                      ((= c 3) #x3F800000)
+                      (t 0))))))))
     (isa.rsx:vp-run sh *rsxr-ref-vp* *rsxr-ref-vp-start* 1024)
     (let ((dst (* 64 out-slot)))
       (declare (type u32 dst))
@@ -920,12 +921,13 @@
   (let ((i (the s32 (floor (* c (float dim 1.0)))))
         (d (the s32 dim)))
     (declare (type s32 i d))
-    (cond ((= mode 1) (wrap 32 (mod i d)))
-          ((= mode 2)
-           (let ((m (mod i (* 2 d))))
-             (declare (type s32 m))
-             (wrap 32 (if (< m d) m (- (* 2 d) 1 m)))))
-          (t (wrap 32 (max 0 (min (1- d) i)))))))
+    (case mode
+      (1 (wrap 32 (mod i d)))
+      (2
+        (let ((m (mod i (* 2 d))))
+          (declare (type s32 m))
+          (wrap 32 (if (< m d) m (- (* 2 d) 1 m)))))
+      (t (wrap 32 (max 0 (min (1- d) i)))))))
 
 (defun rsxr-ref-byte (n)
   "a texel's byte as the texture unit gives it: the half nearest to N / 255 (SHADE-TEXEL)"
@@ -1551,11 +1553,11 @@
     (declare (type u32 w h base voff npix d dbits dfloat))
     (dotimes (i npix)
       (let* ((raw (aref *sw-depth* (+ base i)))
-             (z24 (if (= dfloat 1)
-                      (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-clamp01 (bits-f32 raw)) 16777215.0) 0.5))))
-                      (if (= dbits 16)
-                          (logior (ash (ldb (byte 16 0) raw) 8) (ldb (byte 8 8) raw))
-                          (ldb (byte 24 0) raw)))))
+             (z24 (cond
+                    ((= dfloat 1)
+                      (min #xFFFFFF (the u32 (truncate (+ (* (rsxr-clamp01 (bits-f32 raw)) 16777215.0) 0.5)))))
+                    ((= dbits 16) (logior (ash (ldb (byte 16 0) raw) 8) (ldb (byte 8 8) raw)))
+                    (t (ldb (byte 24 0) raw)))))
         (declare (type u32 raw z24))
         (rsxr-vram-write32 (+ voff (* 4 i)) (ash z24 8)))))
   (setf (aref *rsxr-df-gpu* slot) 1 (aref *rsxr-df-cpu* slot) 1)
@@ -1608,9 +1610,10 @@
                     (let ((z24 (ldb (byte 24 8) (rsxr-io-read32 (+ +rsxr-rb-io+ (* 4 k))))))
                       (declare (type u32 z24))
                       (setf (aref *sw-depth* (+ base p0 k))
-                            (if (= dfloat 1)
-                                (f32-bits (/ (float z24 1.0) 16777215.0))
-                                (if (= dbits 16) (ash z24 -8) z24)))))
+                            (cond
+                              ((= dfloat 1) (f32-bits (/ (float z24 1.0) 16777215.0)))
+                              ((= dbits 16) (ash z24 -8))
+                              (t z24)))))
                   (incf row rh)))))
         (when (= ok 1) (setq did-dma 1))))
     (when (= *rsxr-inited* 0)
@@ -1621,9 +1624,10 @@
         (let ((z24 (ldb (byte 24 8) (rsxr-vram-read32 (+ voff (* 4 i))))))
           (declare (type u32 z24))
           (setf (aref *sw-depth* (+ base i))
-                (if (= dfloat 1)
-                    (f32-bits (/ (float z24 1.0) 16777215.0))
-                    (if (= dbits 16) (ash z24 -8) z24))))))
+                (cond
+                  ((= dfloat 1) (f32-bits (/ (float z24 1.0) 16777215.0)))
+                  ((= dbits 16) (ash z24 -8))
+                  (t z24))))))
     (setq *rsxr-readbacks* (wrap 32 (+ *rsxr-readbacks* 1))
           *rsxr-readback-bytes* (wrap 64 (+ *rsxr-readback-bytes* (ash (the u64 npix) 2)))))
   (setf (aref *rsxr-df-cpu* slot) 1)
@@ -1886,8 +1890,10 @@
                    (member (symbol-name (third fl)) '("UNORM" "SRGB") :test #'string=))
           (push (cons (symbol-name (first fl)) (floor hi 8)) at)))
       (loop for c in (core::texfmt-meaning-channels f) for k from 0
-            do (let ((from (cond ((eql c 0) 4) ((eql c 1) 5)
-                                 (t (cdr (assoc (symbol-name c) at :test #'string=))))))
+            do (let ((from (case c
+                             (0 4)
+                             (1 5)
+                             (t (cdr (assoc (symbol-name c) at :test #'string=))))))
                  (unless from (return-from rsxr-word-plan 0))
                  (setq plan (logior plan (ash from (* 3 k))))))
       (if (eq (getf (tf-props f) :endian (if (tf-host f) :little :big)) :little)
@@ -1992,9 +1998,10 @@
           (declare (type u32 from))
           (loop for x from x0 below x1 do
             (let* ((ea (wrap 32 (+ from (* bytes x))))
-                   (v (cond ((= bytes 4) (if (= little 1) (mem-read 32 ea :le) (mem-read 32 ea :be)))
-                            ((= bytes 2) (if (= little 1) (mem-read 16 ea :le) (mem-read 16 ea :be)))
-                            (t (mem-read 8 ea)))))
+                   (v (case bytes
+                        (4 (if (= little 1) (mem-read 32 ea :le) (mem-read 32 ea :be)))
+                        (2 (if (= little 1) (mem-read 16 ea :le) (mem-read 16 ea :be)))
+                        (t (mem-read 8 ea)))))
               (declare (type u32 ea v))
               (rsxr-vram-write32 (+ voff (* 4 (+ (* y w) x)))
                                  (logior ones (ash (logand (ldb (byte 8 as) v) am) 24)
@@ -2821,9 +2828,9 @@
                                   (grv "fmax2" (rsxr-pr-fconst 0.0)
                                        (grv "ffloor" (grv "fmul" c8d (rsxr-pr-fconst 0.125))))))))
                    (base-c (grv "fmul" c5 k-out))
-                   (scaled-c (cond
-                               ((= bscale 2) (grv "fmul" (grv "ffloor" (grv "fmul" c5 k-scale)) k-out))
-                               ((= bscale 1) (grv "fmul" base-c k-scale))
+                   (scaled-c (case bscale
+                               (2 (grv "fmul" (grv "ffloor" (grv "fmul" c5 k-scale)) k-out))
+                               (1 (grv "fmul" base-c k-scale))
                                (t base-c)))
                    (out-c (cond
                             ((or (= stp-mode 2) (= bscale 0)) base-c)
@@ -3105,8 +3112,12 @@
     ;; 6 clip-space vertices (2 triangles covering [rx0, rx1) x [ry0, ry1))
     (dotimes (v 6)
       (let ((at (+ voff (* v 16)))
-            (px (if (or (= v 1) (= v 3) (= v 4)) cx1 cx0))
-            (py (if (or (= v 2) (= v 4) (= v 5)) cy1 cy0)))
+            (px (case v
+                  ((1 3 4) cx1)
+                  (t cx0)))
+            (py (case v
+                  ((2 4 5) cy1)
+                  (t cy0))))
         (declare (type u32 at) (type single-float px py))
         (rsxr-io-write32 at (f32-bits px))
         (rsxr-io-write32 (+ at 4) (f32-bits py))
@@ -3226,14 +3237,14 @@
             (oy1 (min (+ y h) *rsxr-pr-rdy1*)))
         (declare (type u32 ox0 oy0 ox1 oy1))
         (when (and (< ox0 ox1) (< oy0 oy1))
-          (if (= (rsxr-pr-emit-pack-raw-rect ox0 oy0 ox1 oy1) 0)
+          (cond
+            ((= (rsxr-pr-emit-pack-raw-rect ox0 oy0 ox1 oy1) 0)
               (when (and (<= x *rsxr-pr-rdx0*) (<= y *rsxr-pr-rdy0*)
                          (>= (+ x w) *rsxr-pr-rdx1*) (>= (+ y h) *rsxr-pr-rdy1*))
                 (setq *rsxr-pr-raw-dirty* 0
-                      *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0))
-              (if (= *rsxr-pr-open* 0)
-                  (return-from rsxr-pr-read-vram16 -1)
-                  (setq used-pack 0))))))
+                      *rsxr-pr-rdx0* 1024 *rsxr-pr-rdy0* 512 *rsxr-pr-rdx1* 0 *rsxr-pr-rdy1* 0)))
+            ((= *rsxr-pr-open* 0) (return-from rsxr-pr-read-vram16 -1))
+            (t (setq used-pack 0))))))
     (when (/= (rsxr-pr-submit-fifo) 0) (return-from rsxr-pr-read-vram16 -1))
     (if (= used-pack 1)
         (let* ((xe (logand x #xFFFFFFFE))
@@ -3625,9 +3636,10 @@
   (declare (type gfx g) (type u8 kind tri-mask flat)
            (type u32 fp nvary tmask sx sy sw sh ben bsf bdf beq)
            (type single-float force page-x page-y clut-x clut-y u-off v-off u-per u-inv v-per v-inv))
-  (let* ((nverts (cond ((= kind 1) 3)
-                       ((= kind 2) (if (= tri-mask 3) 6 3))
-                       (t 6)))
+  (let* ((nverts (case kind
+                   (1 3)
+                   (2 (if (= tri-mask 3) 6 3))
+                   (t 6)))
          (vbytes (* nverts 16 (1+ nvary))))
     (declare (type u32 nverts vbytes))
     ;; Flush active batch when pipeline/state changes or DRAW_ARRAYS packet (255 verts) fills
@@ -3744,14 +3756,12 @@
           (when (= tri-mask 0)
             (setq *rsxr-pr-want-x* 0 *rsxr-pr-want-y* 0 *rsxr-pr-want-w* 0 *rsxr-pr-want-h* 0)
             (return-from present-raster-draw 1))
-          (cond
-            ((= tri-mask 3)
-             (setq xmin (min a-xmin b-xmin) xmax (max a-xmax b-xmax)
-                   ymin (min a-ymin b-ymin) ymax (max a-ymax b-ymax)))
-            ((= tri-mask 1)
-             (setq xmin a-xmin xmax a-xmax ymin a-ymin ymax a-ymax))
-            (t
-             (setq xmin b-xmin xmax b-xmax ymin b-ymin ymax b-ymax))))
+          (case tri-mask
+            (3
+              (setq xmin (min a-xmin b-xmin) xmax (max a-xmax b-xmax)
+                    ymin (min a-ymin b-ymin) ymax (max a-ymax b-ymax)))
+            (1 (setq xmin a-xmin xmax a-xmax ymin a-ymin ymax a-ymax))
+            (t (setq xmin b-xmin xmax b-xmax ymin b-ymin ymax b-ymax))))
         (progn
           (setq xmin (rsxr-pr-imm g 0 x) xmax xmin ymin (rsxr-pr-imm g 0 y) ymax ymin)
           (dotimes (i used)

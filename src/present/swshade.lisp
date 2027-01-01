@@ -528,7 +528,10 @@
 (defun sw-unorm8 (f)
   "F in [0, 1] as 8 bits, rounded to nearest"
   (declare (type single-float f))
-  (if (not (> f 0.0)) 0 (if (>= f 1.0) 255 (floor (+ (* f 255.0) 0.5)))))
+  (cond
+    ((not (> f 0.0)) 0)
+    ((>= f 1.0) 255)
+    (t (floor (+ (* f 255.0) 0.5)))))
 
 ;;; ---- sampling ([VKSPEC] "Wrapping Operation", "Texel Filtering") -------------------------------------------------------------------
 
@@ -693,7 +696,10 @@
                  (row-bytes (if (and (= (aref *sw-bc-layout* i) (gfx-code texture-layout linear)) (> tp 0))
                                 tp (* bw bbytes)))
                  (dk (aref *sw-bc-cube* i))
-                 (nslices (if (= dk 1) 6 (if (= dk 2) (max 1 (aref *sw-bc-d* i)) 1)))
+                 (nslices (case dk
+                            (1 6)
+                            (2 (max 1 (aref *sw-bc-d* i)))
+                            (t 1)))
                  (ts (wrap 64 (* (wrap 64 row-bytes) (wrap 64 (* bh nslices))))))
             (declare (type u64 ta ts) (type u32 bw bh tp bbytes row-bytes nslices) (type u8 dk))
             (when (and (< ta ea) (> (wrap 64 (+ ta ts)) sa))
@@ -819,23 +825,31 @@
                                             (if (= codec 0) x (ash x -2)) (if (= codec 0) y (ash y -2)) z face))
            (ea (wrap 32 (+ (aref *sw-tx-address* u) (if (= off +sw-no-offset+) 0 off)))))
       (declare (type u32 fmt ea) (type u64 off))
-      (cond ((= codec 0) (texfmt-texel fmt ea))
-            ((= codec 1) (sw-rgba8 (bc1-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
-            ((= codec 2) (sw-rgba8 (bc2-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
-                                                    (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3))))
-            ((= codec 3) (sw-rgba8 (bc3-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
-                                                    (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3))))
-            ((= codec 4) (sw-bc-word-to-vec4 4 (bc4-unorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
-            ((= codec 5) (sw-bc-word-to-vec4 5 (bc4-snorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
-            ((= codec 6) (sw-bc-word-to-vec4 6 (bc5-unorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4)))
-                                                                (sw-le32 (wrap 32 (+ ea 8))) (sw-le32 (wrap 32 (+ ea 12)))
-                                                                (logand x 3) (logand y 3))))
-            ((= codec 7) (sw-bc-word-to-vec4 7 (bc5-snorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4)))
-                                                                (sw-le32 (wrap 32 (+ ea 8))) (sw-le32 (wrap 32 (+ ea 12)))
-                                                                (logand x 3) (logand y 3))))
-            (t (sw-rgba8 (bc7-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4)))
-                                    (sw-le32 (wrap 32 (+ ea 8))) (sw-le32 (wrap 32 (+ ea 12)))
-                                    (logand x 3) (logand y 3))))))))
+      (case codec
+        (0 (texfmt-texel fmt ea))
+        (1 (sw-rgba8 (bc1-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
+        (2
+          (sw-rgba8 (bc2-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
+                                     (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3))))
+        (3
+          (sw-rgba8 (bc3-texel-words (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (sw-le32 (wrap 32 (+ ea 8)))
+                                     (sw-le32 (wrap 32 (+ ea 12))) (logand x 3) (logand y 3))))
+        (4
+          (sw-bc-word-to-vec4 4 (bc4-unorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
+        (5
+          (sw-bc-word-to-vec4 5 (bc4-snorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4))) (logand x 3) (logand y 3))))
+        (6
+          (sw-bc-word-to-vec4 6 (bc5-unorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4)))
+                                                 (sw-le32 (wrap 32 (+ ea 8))) (sw-le32 (wrap 32 (+ ea 12)))
+                                                 (logand x 3) (logand y 3))))
+        (7
+          (sw-bc-word-to-vec4 7 (bc5-snorm-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4)))
+                                                 (sw-le32 (wrap 32 (+ ea 8))) (sw-le32 (wrap 32 (+ ea 12)))
+                                                 (logand x 3) (logand y 3))))
+        (t
+          (sw-rgba8 (bc7-texel (sw-le32 ea) (sw-le32 (wrap 32 (+ ea 4)))
+                               (sw-le32 (wrap 32 (+ ea 8))) (sw-le32 (wrap 32 (+ ea 12)))
+                               (logand x 3) (logand y 3))))))))
 
 (defun sw-texel-3d (u level lw lh ld x y z face)
   "unit U's texel (X, Y, Z) on FACE of LEVEL, LW x LH x LD texels (wrapped already; >= limit for border):
@@ -850,7 +864,10 @@
       (declare (type u16 s) (type (unsigned-byte 128) r))
       (dotimes (k 4)
         (let ((c (ldb (byte 3 (* 3 k)) s)))
-          (setq r (logior (ash r 32) (cond ((= c 4) 0) ((= c 5) #x3F800000) (t (ldb (byte 32 (* 32 (- 3 c))) v)))))))
+          (setq r (logior (ash r 32) (case c
+                                       (4 0)
+                                       (5 #x3F800000)
+                                       (t (ldb (byte 32 (* 32 (- 3 c))) v)))))))
       r)))
 
 (defun sw-texel (u level lw lh x y)
@@ -1150,8 +1167,14 @@
            (edge (aref *sw-tx-edge* u))
            (levels (max 1 (aref *sw-tx-levels* u)))
            (cube (if (or (= kind (gfx-code texture-kind cube)) (= kind (gfx-code texture-kind cube-shadow))) 1 0))
-           (dim-kind (if (= cube 1) 1 (if (= kind (gfx-code texture-kind d3)) 2 0)))
-           (nslices (if (= cube 1) 6 (if (= dim-kind 2) ld 1)))
+           (dim-kind (cond
+                       ((= cube 1) 1)
+                       ((= kind (gfx-code texture-kind d3)) 2)
+                       (t 0)))
+           (nslices (cond
+                      ((= cube 1) 6)
+                      ((= dim-kind 2) ld)
+                      (t 1)))
            (bw (ash (+ w 3) -2))
            (bh (ash (+ h 3) -2))
            (stride (* bw 4))

@@ -317,7 +317,10 @@
                             (progn
                               (setf (aref present::*sw-tx-hbank* u) bank
                                     (aref present::*sw-tx-hoff* u) (wrap 16 (* 4 tid))
-                                    (aref present::*sw-tx-hstage* u) (cond ((= group 0) 0) ((= group 3) 2) (t 1))
+                                    (aref present::*sw-tx-hstage* u) (case group
+                                                                       (0 0)
+                                                                       (3 2)
+                                                                       (t 1))
                                     (aref present::*sw-tx-hvalid* u) (if (< (* 4 tid) #x10000) 1 0))
                               (present::sw-texture-take gfx u)
                               (nxsw-unit-places gfx u))
@@ -394,8 +397,14 @@
            (edge (logior (aref *nxsw-tx-bh* u) (ash (aref *nxsw-tx-bd* u) 4)))
            (levels (max 1 (aref present::*sw-tx-levels* u)))
            (cube (if (or (= kind (gfx-code texture-kind cube)) (= kind (gfx-code texture-kind cube-shadow))) 1 0))
-           (dim-kind (if (= cube 1) 1 (if (= kind (gfx-code texture-kind d3)) 2 0)))
-           (nslices (if (= cube 1) 6 (if (= dim-kind 2) ld 1)))
+           (dim-kind (cond
+                       ((= cube 1) 1)
+                       ((= kind (gfx-code texture-kind d3)) 2)
+                       (t 0)))
+           (nslices (cond
+                      ((= cube 1) 6)
+                      ((= dim-kind 2) ld)
+                      (t 1)))
            (bw (ash (+ w 3) -2))
            (bh (ash (+ h 3) -2))
            (stride (* bw 4))
@@ -489,23 +498,32 @@
                                         (mx-mip-bd (aref *nxsw-tx-bd* u) ld level))
                           (+ (* (+ (* z rows) by) (aref present::*sw-tx-pitch* u)) (* bx bytes))))))
           (declare (type u32 comps bx by lh ld wb rows bytes) (type u64 ea))
-          (setq v (cond ((= codec 0) (nxsw-depth-channels comps ea (nxsw-texel (aref present::*sw-tx-format* u) ea)))
-                        ((= codec 1) (present::sw-rgba8 (bc1-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
-                        ((= codec 2) (present::sw-rgba8 (bc2-texel-words (mx-read32 ea) (mx-read32 (+ ea 4)) (mx-read32 (+ ea 8))
-                                                                         (mx-read32 (+ ea 12)) (logand x 3) (logand y 3))))
-                        ((= codec 3) (present::sw-rgba8 (bc3-texel-words (mx-read32 ea) (mx-read32 (+ ea 4)) (mx-read32 (+ ea 8))
-                                                                         (mx-read32 (+ ea 12)) (logand x 3) (logand y 3))))
-                        ((= codec 4) (present::sw-bc-word-to-vec4 4 (bc4-unorm-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
-                        ((= codec 5) (present::sw-bc-word-to-vec4 5 (bc4-snorm-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
-                        ((= codec 6) (present::sw-bc-word-to-vec4 6 (bc5-unorm-texel (mx-read32 ea) (mx-read32 (+ ea 4))
-                                                                                     (mx-read32 (+ ea 8)) (mx-read32 (+ ea 12))
-                                                                                     (logand x 3) (logand y 3))))
-                        ((= codec 7) (present::sw-bc-word-to-vec4 7 (bc5-snorm-texel (mx-read32 ea) (mx-read32 (+ ea 4))
-                                                                                     (mx-read32 (+ ea 8)) (mx-read32 (+ ea 12))
-                                                                                     (logand x 3) (logand y 3))))
-                        (t (present::sw-rgba8 (bc7-texel (mx-read32 ea) (mx-read32 (+ ea 4))
-                                                         (mx-read32 (+ ea 8)) (mx-read32 (+ ea 12))
-                                                         (logand x 3) (logand y 3))))))))
+          (setq v (case codec
+                    (0 (nxsw-depth-channels comps ea (nxsw-texel (aref present::*sw-tx-format* u) ea)))
+                    (1
+                      (present::sw-rgba8 (bc1-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
+                    (2
+                      (present::sw-rgba8 (bc2-texel-words (mx-read32 ea) (mx-read32 (+ ea 4)) (mx-read32 (+ ea 8))
+                                                          (mx-read32 (+ ea 12)) (logand x 3) (logand y 3))))
+                    (3
+                      (present::sw-rgba8 (bc3-texel-words (mx-read32 ea) (mx-read32 (+ ea 4)) (mx-read32 (+ ea 8))
+                                                          (mx-read32 (+ ea 12)) (logand x 3) (logand y 3))))
+                    (4
+                      (present::sw-bc-word-to-vec4 4 (bc4-unorm-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
+                    (5
+                      (present::sw-bc-word-to-vec4 5 (bc4-snorm-texel (mx-read32 ea) (mx-read32 (+ ea 4)) (logand x 3) (logand y 3))))
+                    (6
+                      (present::sw-bc-word-to-vec4 6 (bc5-unorm-texel (mx-read32 ea) (mx-read32 (+ ea 4))
+                                                                      (mx-read32 (+ ea 8)) (mx-read32 (+ ea 12))
+                                                                      (logand x 3) (logand y 3))))
+                    (7
+                      (present::sw-bc-word-to-vec4 7 (bc5-snorm-texel (mx-read32 ea) (mx-read32 (+ ea 4))
+                                                                      (mx-read32 (+ ea 8)) (mx-read32 (+ ea 12))
+                                                                      (logand x 3) (logand y 3))))
+                    (t
+                      (present::sw-rgba8 (bc7-texel (mx-read32 ea) (mx-read32 (+ ea 4))
+                                                    (mx-read32 (+ ea 8)) (mx-read32 (+ ea 12))
+                                                    (logand x 3) (logand y 3))))))))
     (let ((srgb (aref *nxsw-tx-srgb* u)))
       (declare (type u8 srgb))
       (macrolet ((channel (k) `(if (logbitp ,k srgb) (shade-srgb-decode (vec4-ref v ,k)) (vec4-ref v ,k))))
