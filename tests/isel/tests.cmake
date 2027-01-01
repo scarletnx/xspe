@@ -174,6 +174,8 @@ xspe_eval_test(isel_hostnames ${XSPE_CORE} ${XSPE_PRU} ${XSPE_FT32} ${XSPE_MEP} 
     ${CMAKE_CURRENT_LIST_DIR}/hostnames.lisp)
 # the generic part of G10 (RV32I on the UNIVAC 1219): a sign extension and a MIN that ranges make no-ops fold
 # (SIMP), and a shift by a register count refused with its name (GUEST-SEARCH-ENTRY)
+# fail-safe pure-by-declaration (core:pure-op-p / effect-op-p): undeclared ops and all runtime shade-* primitives never fold
+xspe_eval_test(isel_shade_purity ${XSPE_CORE} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${CMAKE_CURRENT_LIST_DIR}/shade_purity.lisp)
 xspe_eval_test(isel_shiftrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/shiftrange.lisp)
 # a double built from a single's fields is known finite however much its single shares (FEXACT-RANGE)
 xspe_eval_test(isel_exactrange ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/exactrange.lisp)
@@ -1225,7 +1227,7 @@ xspe_eval_test(isel_lanevalues ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 xspe_eval_test(isel_celltiles ${XSPE_CORE} ${isel_ppc_cell} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC}
     ${CMAKE_CURRENT_LIST_DIR}/celltiles.lisp)
 # Arbitrary cross-ISA automatic isel matrix with zero pair files and zero hand-written host tiles,
-# plus neutral host-core hook checks (*never-static*, register-host-space-memory, :call-cost)
+# plus neutral host-core hook checks (pure-op-p, register-host-space-memory, :call-cost)
 xspe_sh_files(isel_cross_sh4 "sh4" OFF)
 xspe_eval_test(isel_cross_matrix ${XSPE_CORE} ${isel_r3k} ${XSPE_RV64} ${XSPE_OR1K} ${XSPE_MICROBLAZE}
     ${XSPE_LOONGARCH} ${isel_cross_sh4} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64} ${XSPE_ISEL_SH}

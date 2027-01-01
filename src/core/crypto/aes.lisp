@@ -101,3 +101,7 @@
   "RotWord of a 32-bit WORD ([FIPS197] 5.2): [a0 a1 a2 a3] to [a1 a2 a3 a0], byte 0 the low 8 bits"
   (let ((w (gensym "W")))
     `(let ((,w ,word)) (logior (ash ,w -8) (ash (wrap 8 ,w) 24)))))
+
+(declare-pure aes-shift-byte aes-mix-byte aes-shift-rows aes-inv-shift-rows
+              aes-sub-bytes aes-inv-sub-bytes aes-mix-columns aes-inv-mix-columns
+              aes-sub-word aes-rot-word)

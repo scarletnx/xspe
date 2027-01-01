@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Verifies two properties:
-;;;;   1. Generic src/isel/ core has zero hardcoded x86 symbols (*NEVER-STATIC*,
+;;;;   1. Generic src/isel/ core has zero hardcoded x86 symbols (*PURE-OPS*,
 ;;;;      REGISTER-HOST-SPACE-MEMORY, DEFINE-ISEL-HOST-ENTRY / :call-cost).
 ;;;;   2. Arbitrary cross-architecture DEFINSN pairs (with zero per-pair files
 ;;;;      and zero hand-written host tiles) derive coverings via INSN-HOST /
@@ -13,16 +13,20 @@
 
 (let ((*print-pretty* nil))
   ;; 1. Neutral generic core invariants (no x86 loaded in this test)
-  (let ((x86-leaks (remove-if-not (lambda (s) (search "X86" (symbol-name s))) *never-static*)))
+  (let ((x86-leaks nil))
+    (maphash (lambda (s v) (declare (ignore v))
+               (when (and (symbolp s) (search "X86" (symbol-name s))) (push s x86-leaks)))
+             *pure-ops*)
     (when x86-leaks
-      (error "generic *never-static* leaked x86 symbols: ~S" x86-leaks))
+      (error "generic *pure-ops* leaked x86 symbols: ~S" x86-leaks))
     (format t "core-neutral: never-static-x86-leaks=0~%"))
 
   ;; Custom host secondary-space memory registration works without any host-specific core code
   (register-host-space-memory 'custom-smem 'custom-sstore :address-width 64)
   (let* ((rb (host-space-read-bits "CUSTOM-SMEM"))
          (wb (host-space-write-bits "CUSTOM-SSTORE"))
-         (in-ns (and (member 'custom-smem *never-static*) (member 'custom-sstore *never-static*) t))
+         (in-ns (and (not (pure-op-p 'custom-smem)) (not (pure-op-p 'custom-sstore))
+                     (effect-op-p 'custom-sstore) t))
          (in-sz (and (member 'custom-smem *sized-forms*) t))
          (reg-r (region-of-access '(custom-smem 32 (:reg a) :wide)))
          (reg-w (region-of-access '(custom-sstore 64 (:reg a) 0 18)))

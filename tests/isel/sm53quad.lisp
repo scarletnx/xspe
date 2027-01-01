@@ -52,7 +52,7 @@
       :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
       :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
       :names (isa.nvsass::exit isa.nvsass::kil isa.nvsass::ipa isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd
-              isa.nvsass::s2r isa.nvsass::isetp-r isa.nvsass::bar isa.nvsass::stg))
+              isa.nvsass::s2r isa.nvsass::isetp-r isa.nvsass::flo-r isa.nvsass::popc-r atom isa.nvsass::bar isa.nvsass::stg))
 
     (flet ((scan-spv (words n)
              (let ((cap-sg 0) (cap-q 0) (cap-shfl 0) (cap-dem 0)
@@ -205,6 +205,53 @@
         (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
         (let ((n (sm53q-translate x (length prog) 0 0)))
           (check "pred vote refused" (and (= n 0) (= (sm53q-why x) +gpuxl-why-guard+)))))
+      ;; 6b. VOTE.ALL Rd, PT (constant predicate!) + FLO + POPC + @P0 ATOM.E.ADD must emit
+      ;;     OpGroupNonUniformBallot, OpBitCount, and OpAtomicIAdd (never fold (shade-warp-ballot 1) to 1).
+      (let* ((x (make-sm53q-xl))
+             (f (sm53q-iface x))
+             (prog (isa.nvsass::sm53-program
+                    '((isa.nvsass::s2r :rd 1 :sr #x00)
+                      (isa.nvsass::vote :rd 8 :f48w2 0 :f45w3 7 :b42 0 :f39w3 7)
+                      (isa.nvsass::flo-r :rd 11 :rb 8 :signed 0 :sh 0 :inv 0)
+                      (isa.nvsass::popc-r :rd 9 :rb 8 :inv 0)
+                      (isa.nvsass::isetp-r :pred-d 0 :pred-dn 7 :ra 11 :rb 1 :cmp 2 :signed 0 :bop 0 :pred-s 7 :pred-s-not 0)
+                      (atom :pred 0 :rd 0 :ra 12 :rb 9 :f52w4 0 :f49w3 0 :e 1 :offset 0)
+                      (isa.nvsass::exit)))))
+        (shade-iface-reset f (gfx-code shade-stage compute))
+        (setf (sm53q-stage x) (gfx-code shade-stage compute) (sm53q-cs-x x) 64 (sm53q-cs-y x) 1 (sm53q-cs-z x) 1)
+        (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
+        (let* ((n (sm53q-translate x (length prog) 0 0))
+               (cap-bal 0) (op-bal 0) (op-popc 0) (op-atom 0) (i 5))
+          (loop while (< i n) do
+            (let* ((w0 (aref (sm53q-words x) i)) (wc (ash w0 -16)) (op (logand w0 #xFFFF)))
+              (when (and (= op (isa.spirv::spv-opcode OpCapability)) (>= wc 2)
+                         (= (aref (sm53q-words x) (+ i 1)) (isa.spirv::spv-enum Capability GroupNonUniformBallot)))
+                (incf cap-bal))
+              (when (= op (isa.spirv::spv-opcode OpGroupNonUniformBallot)) (incf op-bal))
+              (when (= op (isa.spirv::spv-opcode OpBitCount)) (incf op-popc))
+              (when (= op (isa.spirv::spv-opcode OpAtomicIAdd)) (incf op-atom))
+              (incf i (max 1 wc))))
+          (check "warp vote PT ballot+popc+atom"
+                 (and (> n 0) (= (sm53q-why x) 0) (>= cap-bal 1) (>= op-bal 1) (>= op-popc 1) (>= op-atom 1)))))
+      ;; 6c. VOTE.ALL P1, R1, P0 with live P1 must emit 2 OpGroupNonUniformBallot ops (mask + active),
+      ;;     never folding (shade-warp-active) to 1.
+      (let* ((x (make-sm53q-xl))
+             (f (sm53q-iface x))
+             (prog (isa.nvsass::sm53-program
+                    '((isa.nvsass::vote :rd 1 :f48w2 0 :f45w3 1 :b42 0 :f39w3 0)
+                      (isa.nvsass::stg :pred 1 :rd 1 :ra 12 :offset 0 :size 4 :e 1)
+                      (isa.nvsass::exit)))))
+        (shade-iface-reset f (gfx-code shade-stage compute))
+        (setf (sm53q-stage x) (gfx-code shade-stage compute) (sm53q-cs-x x) 64 (sm53q-cs-y x) 1 (sm53q-cs-z x) 1)
+        (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
+        (let* ((n (sm53q-translate x (length prog) 0 0))
+               (op-bal 0) (i 5))
+          (loop while (< i n) do
+            (let* ((w0 (aref (sm53q-words x) i)) (wc (ash w0 -16)) (op (logand w0 #xFFFF)))
+              (when (= op (isa.spirv::spv-opcode OpGroupNonUniformBallot)) (incf op-bal))
+              (incf i (max 1 wc))))
+          (check "warp vote active-mask two ballots"
+                 (and (> n 0) (= (sm53q-why x) 0) (>= op-bal 2)))))
       ;; 7. S2R lane masks (#x38..#x3c) + BAR.RED.{POPC,AND,OR} in compute stage -> SPIR-V 1.3
       (let* ((x (make-sm53q-xl)) (f (sm53q-iface x))
              (prog (isa.nvsass::sm53-program

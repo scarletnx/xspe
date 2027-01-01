@@ -1024,21 +1024,21 @@
           ((member (symbol-name (car x)) '("%STRUCT-REF" "AREF" "SVREF" "ELT" "SCHAR" "CHAR" "BIT" "SBIT")
                    :test #'string=)
            nil)
-          ;; a call: its arguments, and a function that is CL's or the vocabulary's without effect, or one whose
+          ;; a call: its arguments, and a declared pure operator (no effect, no state read), or a non-CL/CORE function whose
           ;; own definition is pure
           (t (and (pure-forms-p (cdr x) locals)
-                  (not (member (symbol-name (car x)) *effectful-vocabulary* :test #'string=))
+                  (not (effect-op-p (car x)))
                   (let ((p (symbol-package (car x))))
                     (if (and p (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=))
-                        (not (host-function-p (car x)))
+                        (and (pure-op-p (car x)) (not (host-function-p (car x))))
                         (pure-definition-p (car x))))))))
 
   (defun effectful-by-name-p (f)
-    "may a call of F have an effect, from what F is (a host function, the effectful vocabulary, any
+    "may a call of F have an effect, from what F is (a host function, an effectful core primitive, or any
      function outside CL and the core vocabulary), its definition not read"
     (and (symbolp f) (not (keywordp f)) (not (member f *pure-fns*))
          (or (core:find-call f)
-             (member (symbol-name f) *effectful-vocabulary* :test #'string=)
+             (effect-op-p f)
              (let ((p (symbol-package f)))
                (not (and p (member (package-name p) '("COMMON-LISP" "CORE") :test #'string=)
                          (not (host-function-p f))))))))
@@ -1049,7 +1049,7 @@
      whose definition is pure (PURE-DEFINITION-P)"
     (and (effectful-by-name-p f)
          (not (and *sx-state-view* (not (core:find-call f))
-                   (not (member (symbol-name f) *effectful-vocabulary* :test #'string=))
+                   (not (effect-op-p f))
                    (not (eq (symbol-package f) (find-package :isel)))
                    (pure-definition-p f)))))
 

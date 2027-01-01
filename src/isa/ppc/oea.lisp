@@ -125,6 +125,7 @@
         (feature-case (:espresso (or (and (>= n +spr-ugqr0+) (<= n +spr-udmal+))
                                      (= n +spr-hid5+) (= n +spr-upir+) (= n +spr-pir+)))
                       (t nil)))))
+(declare-pure oea-spr-p)
 
 ;;; the time base and the decrementer
 

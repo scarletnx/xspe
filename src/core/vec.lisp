@@ -485,3 +485,6 @@
 
 ;; (vext kind v w x h): widen the 128/W lanes of width V from slice H of X to width W (:z or :s)
 (defmacro vext (kind v w x h) (vext-form kind v w x h))
+
+(declare-pure lane set-lane vlanes vmap vsplat lane-le set-lane-le vlanes-le
+              lane-be set-lane-be vlanes-be gather-bits vext)

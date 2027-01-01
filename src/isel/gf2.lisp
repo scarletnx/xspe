@@ -287,8 +287,8 @@
      integer of any size")
 
   (defun gf2-walk (expr env)
-    "the operands of EXPR (its register and memory reads: a form whose head is a keyword or one of
-     *NEVER-STATIC*, each once, EQUAL), when EXPR, its variables bound as ENV says ((var . read-from-an-operand)
+    "the operands of EXPR (its register and memory reads: a form whose head is a keyword or a non-pure,
+     non-effectful call, each once, EQUAL), when EXPR, its variables bound as ENV says ((var . read-from-an-operand)
      ...), is made of operations with a value for every operand value that can be affine over GF(2) in it
      (*GF2-FREE-OPS*, *GF2-STATIC-ARGS*, *GF2-ARITH-OPS* on what no operand gives, a division by a nonzero
      constant, LET, LET*, VMAP, VLANES, VLANES-LE, THE); :NONE when not, or when it reads a field or a free
@@ -306,7 +306,7 @@
                                 ((or (keywordp x) (and (boundp x) (constantp x))) nil)
                                 (t (no)))))
                        ((not (consp x)) (no))
-                       ((or (keywordp (car x)) (member (car x) *never-static*))
+                       ((keywordp (car x))
                         (unless (member x ops :test #'equal) (push x ops))
                         t)
                        ((not (symbolp (car x))) (no))
@@ -352,6 +352,11 @@
                                             do (if (member k (cdr st)) (static a env) (when (walk a env) (setq r t))))
                                       r))
                                 ((member op *gf2-free-ops* :test #'string=) (all args env))
+                                ((and (not (pure-op-p (car x))) (not (effect-op-p (car x)))
+                                      (not (special-operator-p (car x)))
+                                      (not (and (macro-function (car x))
+                                                (eq (symbol-package (car x)) (find-package :cl)))))
+                                 (unless (member x ops :test #'equal) (push x ops)) t)
                                 (t (no))))))))
         (walk expr env))
       (nreverse ops)))

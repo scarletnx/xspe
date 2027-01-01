@@ -231,8 +231,10 @@
 
 (defmacro defieee (name params &body body)
   "the reference function NAME and its wide twin NAME/W (*ieee-family*)"
-  `(progn (defun ,name ,params ,@(ieee-resolve body nil))
-          (defun ,(ieee-wide-name name) ,params ,@(ieee-resolve body t))))
+  (let ((wname (ieee-wide-name name)))
+    `(progn (declare-pure ,name ,wname)
+            (defun ,name ,params ,@(ieee-resolve body nil))
+            (defun ,wname ,params ,@(ieee-resolve body t)))))
 
 ;;; ---- the reference: fields, classes, constants ------------------------------------------
 
@@ -752,10 +754,12 @@
 (defmacro define-ieee-primitive (name args doc ref &rest ref-args)
   "NAME, a primitive whose FMT and RM arguments resolve when it expands, as a
    call of the reference function REF on (FLOAT-DESC FMT) [RM] REF-ARGS (OUT 0)"
-  `(defmacro ,name ,args
-     ,doc
-     (list* (ieee-ref (float-wide-p fmt) ',ref) (float-desc fmt) ,@(if (member 'rm args) '((rounding-form rm)))
-            (list ,@ref-args 0))))
+  `(progn
+     (declare-pure ,name)
+     (defmacro ,name ,args
+       ,doc
+       (list* (ieee-ref (float-wide-p fmt) ',ref) (float-desc fmt) ,@(if (member 'rm args) '((rounding-form rm)))
+              (list ,@ref-args 0)))))
 
 (define-ieee-primitive fadd (fmt rm a b) "A + B, correctly rounded" ieee-add a b)
 (define-ieee-primitive fsub (fmt rm a b) "A - B, correctly rounded" ieee-sub a b)
@@ -1766,3 +1770,10 @@
   "min(max(X, LO), HI) as FMAX2 and FMIN2 (a NaN X stays a NaN)"
   (declare (type u32 x lo hi))
   (fmin2 (fmax2 x lo) hi))
+
+(declare-pure f32-bits bits-f32 f64-bits bits-f64 f32-round-half-up f16-bits bits16-f32
+              ieee-inc ieee-quotient ieee-quotient-wide
+              fconst ffma ffma-scale fcvt feq flt fle funord fcmp-signals
+              fneg fabs fcopysign fnan-p fsnan-p finf-p fzero-p fsubnormal-p
+              fsign fsig funit-exp fcanon fquiet fdefault-nan finfinity fdaz fftz fflags
+              fexp2 fexp flog2 fsin fcos fapprox fpow fsat fmax2 fmin2 fclamp)

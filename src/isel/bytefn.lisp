@@ -102,9 +102,8 @@
                      ((member (car x) '(:reg :slot :rf :fpr :mem :smem :unknown setq psetq setf
                                         / floor ceiling truncate round mod rem))
                       nil)
-                     ((member (car x) *never-static*) nil)
                      ((symbolp (car x))
-                      (and (or (fboundp (car x)) (macro-function (car x)))
+                      (and (or (pure-op-p (car x)) (member (car x) '(if cond case aref svref elt)))
                            (every (lambda (a) (walk a bound)) (cdr x))))
                      (t nil))))
       (walk expr (list param))))

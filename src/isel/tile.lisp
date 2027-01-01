@@ -401,11 +401,6 @@
     "a function (fn) -> what calling helper FN costs (a host table's :call-cost);
      nil: 1000")
 
-  (defvar *never-static*
-    '(mem-read mem-write wmem-read wmem-write smem-read smem-write le-mem le-store word-mem word-store undefined undefined-behavior core:host-tsc shade-bar-red)
-    "forms whose value is not known when an instruction is translated; host
-     layers add their own secondary-space memory forms via REGISTER-HOST-SPACE-MEMORY")
-
   (defvar *host-space-reads* nil
     "((op-name . address-width) ...): host linear secondary-space load forms
      registered by host layers (REGISTER-HOST-SPACE-MEMORY)")
@@ -416,16 +411,15 @@
 
   (defun register-host-space-memory (read-op write-op &key (address-width 64))
     "register READ-OP and WRITE-OP as a host's linear secondary-space memory
-     access forms: marks READ-OP sized (*SIZED-FORMS*), both non-static
-     (*NEVER-STATIC*), and records their address width for prove.lisp and region.lisp"
+     access forms: marks READ-OP sized (*SIZED-FORMS*), WRITE-OP effectful,
+     and records their address width for prove.lisp and region.lisp"
     (when read-op
       (pushnew read-op *sized-forms*)
-      (pushnew read-op *never-static*)
       (let ((n (symbol-name read-op)))
         (setq *host-space-reads* (cons (cons n address-width)
                                        (remove-if (lambda (e) (string= (car e) n)) *host-space-reads*)))))
     (when write-op
-      (pushnew write-op *never-static*)
+      (core::register-effect-op write-op)
       (let ((n (symbol-name write-op)))
         (setq *host-space-writes* (cons (cons n address-width)
                                         (remove-if (lambda (e) (string= (car e) n)) *host-space-writes*)))))
@@ -1898,13 +1892,13 @@
      operand's type, which the word alone gives): STATIC-P counts each one (EQUAL) as static")
 
   (defun static-p (x)
-    "is X known at translation time: built of fields (*FIELD-WIDTHS*, PC), constants and pure functions?"
+    "is X known at translation time: built of fields (*FIELD-WIDTHS*, PC), constants and declared pure functions?"
     (if (and *static-memo* (consp x))
         (let ((ctx (gethash :ctx *static-memo*)))
           (unless (and ctx (eq (first ctx) *field-widths*) (eq (second ctx) *pure-fns*)
-                       (eq (third ctx) *never-static*) (eq (fourth ctx) *static-leaves*))
+                       (eq (third ctx) *static-leaves*))
             (clrhash *static-memo*)
-            (setq ctx (setf (gethash :ctx *static-memo*) (list *field-widths* *pure-fns* *never-static* *static-leaves*))))
+            (setq ctx (setf (gethash :ctx *static-memo*) (list *field-widths* *pure-fns* *static-leaves*))))
           (multiple-value-bind (v found) (gethash x *static-memo*)
             (if found v
                 (let ((v (static-p-1 x)))
@@ -1923,12 +1917,11 @@
           ((eq (car x) 'quote) t)
           ((and *static-leaves* (member x *static-leaves* :test #'equal)) t)
           ((or (not (symbolp (car x))) (keywordp (car x))) nil)
-          ((member (car x) *never-static*) nil)
           ((member (car x) *pure-fns*) nil)
           ((and (eq (car x) 'byte) (= (length x) 3)) (and (static-p (second x)) (static-p (third x))))
           ;; a choice of static values on a static test (CL's OR and AND expand to it)
           ((and (eq (car x) 'if) (<= 3 (length x) 4)) (every #'static-p (cdr x)))
-          (t (and (fboundp (car x)) (every #'static-p (cdr x))))))
+          (t (and (pure-op-p (car x)) (every #'static-p (cdr x))))))
 
   ;; ---- decisions made at translation ----------------------------------------
   ;; A guest instruction's fields are known when it is translated, so every
@@ -2129,7 +2122,7 @@
     (cond ((atom x) t)
           ((eq (car x) 'quote) t)
           ((member (car x) '(if and or)) (every #'eval-safe-p (cdr x)))
-          (t (and (symbolp (car x)) (not (keywordp (car x))) (fboundp (car x))
+          (t (and (pure-op-p (car x)) (fboundp (car x))
                   (or (not (macro-function (car x))) (core-macro-p (car x)))
                   (not (special-operator-p (car x)))
                   (every #'eval-safe-p (cdr x))))))
@@ -3014,7 +3007,7 @@
          (when (and (eq (car expr) 'rotl) (= (length expr) 4) (integerp (second expr)) (<= (second expr) 128))
            (push `(wrap ,(second expr) ,expr) out))
          (when (and (member (car expr) '(logand logior logxor)) (= (length expr) 3)
-                    (commute-pair-needed-p (second expr) (third expr) #'static-p *never-static*
+                    (commute-pair-needed-p (second expr) (third expr) #'static-p
                                            '(core:aes-sub-bytes core:aes-inv-sub-bytes core:aes-mix-columns core:aes-inv-mix-columns)))
            (push (list (car expr) (third expr) (second expr)) out))
          ;; an operation of 3 or more operands regrouped as pairs (SHA1SU1's four words, PADSBH's eight

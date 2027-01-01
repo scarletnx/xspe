@@ -196,6 +196,7 @@
 (defmacro deflane (name params &body body)
   (let* ((doc (and (stringp (car body)) (cdr body) (car body))) (forms (if doc (cdr body) body)))
     `(progn
+       (declare-pure ,name)
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *shade-lanes* (cons (list ',name ',params ',(if (cdr forms) `(progn ,@forms) (car forms)))
                                    (remove ',name *shade-lanes* :key #'first))))
@@ -218,6 +219,7 @@
 (defmacro defvec (name params &body body)
   (let* ((doc (and (stringp (car body)) (cdr body) (car body))) (forms (if doc (cdr body) body)))
     `(progn
+       (declare-pure ,name)
        (eval-when (:compile-toplevel :load-toplevel :execute)
          (setq *shade-vecs* (cons (list ',name ',params ',(if (cdr forms) `(progn ,@forms) (car forms)))
                                   (remove ',name *shade-vecs* :key #'first))))
@@ -588,10 +590,30 @@
   nil)
 
 ;;; Hooks: a harness that has textures or neighbouring fragments defines
-;;; them again.
-(declaim (notinline shade-sample shade-derivative))
+;;; them again. DEFSHADE-OP defines every runtime shading primitive as
+;;; NOTINLINE and unregistered from *PURE-OPS* (so isel never folds it to
+;;; its single-lane stub on static arguments); :EFFECT T marks primitives
+;;; with memory/sync/mesh side effects (never folded, CSE'd, or DCE'd).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(*shade-runtime-ops*))
+  (defvar *shade-runtime-ops* nil
+    "((name . effect-p) ...): every runtime shading primitive defined by DEFSHADE-OP (never pure)."))
 
-(defun shade-sample (sh unit dim coords lod-kind lod dx dy flags)
+(defmacro defshade-op (name params &body body)
+  (let* ((eff (and (eq (car body) :effect) (second body)))
+         (forms (if (eq (car body) :effect) (cddr body) body)))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (remhash ',name *pure-ops*)
+         (setq *shade-runtime-ops*
+               (cons (cons ',name ,(and eff t))
+                     (remove ',name *shade-runtime-ops* :key #'car)))
+         ,@(when eff `((register-effect-op ',name)
+                       (pushnew (symbol-name ',name) *effectful-vocabulary* :test #'string=))))
+       (declaim (notinline ,name))
+       (defun ,name ,params ,@forms))))
+
+(defshade-op shade-sample (sh unit dim coords lod-kind lod dx dy flags)
   "texture UNIT (of dimensionality DIM, a shade-dim code) sampled at COORDS
    (a vec4) with LOD-KIND (shade-lod) and LOD (a float's bits: bias or level) or
    the gradients DX DY (vec4s), FLAGS +shade-sample-...+ -> a vec4. Here: (0 0 0 0)."
@@ -613,20 +635,16 @@
 ;;; are pure: the same arguments give the same bits, so a translator takes
 ;;; the four components of one sample from one host sample. Here each is 0;
 ;;; a harness with textures defines them again.
-(declaim (notinline shade-tex-sample shade-tex-sample4 shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad shade-tex-lod shade-surf-load shade-surf-store shade-surf-atom
-                    shade-mesh-set-counts shade-mesh-emit-prim shade-mesh-out-store shade-mesh-prim-store shade-task-emit-mesh
-                    shade-atomic-global shade-atomic-global-cas shade-atomic-shared shade-atomic-shared-cas
-                    shade-atomic-global-void shade-atomic-global-cas-void shade-atomic-shared-void shade-atomic-shared-cas-void))
-(defun shade-atomic-global-void (op lo hi off val)
+(defshade-op shade-atomic-global-void (op lo hi off val) :effect t
   "Effect-only 32-bit global integer atomic (RED or RZ-discarded ATOM/ATOMG)."
   (shade-atomic-global op lo hi off val) nil)
-(defun shade-atomic-global-cas-void (lo hi off cmp val)
+(defshade-op shade-atomic-global-cas-void (lo hi off cmp val) :effect t
   "Effect-only 32-bit global atomic CAS (RZ-discarded ATOM.CAS)."
   (shade-atomic-global-cas lo hi off cmp val) nil)
-(defun shade-atomic-shared-void (op addr val)
+(defshade-op shade-atomic-shared-void (op addr val) :effect t
   "Effect-only 32-bit shared-memory integer atomic (RZ-discarded ATOMS)."
   (shade-atomic-shared op addr val) nil)
-(defun shade-atomic-shared-cas-void (addr cmp val)
+(defshade-op shade-atomic-shared-cas-void (addr cmp val) :effect t
   "Effect-only 32-bit shared-memory atomic CAS (RZ-discarded ATOMS.CAS)."
   (shade-atomic-shared-cas addr cmp val) nil)
 
@@ -670,7 +688,7 @@
               (t '(host-ea-r4o28 ea))))))
 (define-shade-global-ea)
 
-(defun shade-atomic-global (op lo hi off val)
+(defshade-op shade-atomic-global (op lo hi off val)
   "32-bit global atomic RMW OP (0..10: ADD/AND/OR/XOR/SMIN/SMAX/UMIN/UMAX/EXCH/INC/DEC) at 64-bit byte address (LO + (HI<<32) + sext32(OFF)) -> old u32."
   (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) lo hi off val))
   (let* ((ea (logand (wrap 64 (+ (logior lo (ash (the (unsigned-byte 64) hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC))
@@ -681,7 +699,7 @@
     (unless *shade-atomic-readonly* (mem-write 32 ha new :le))
     old))
 
-(defun shade-atomic-global-cas (lo hi off cmp val)
+(defshade-op shade-atomic-global-cas (lo hi off cmp val)
   "32-bit global atomic CAS at 64-bit byte address (LO + (HI<<32) + sext32(OFF)) -> old u32."
   (declare (type (unsigned-byte 32) lo hi off cmp val))
   (let* ((ea (logand (wrap 64 (+ (logior lo (ash (the (unsigned-byte 64) hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC))
@@ -691,7 +709,7 @@
     (when (and (not *shade-atomic-readonly*) (= old cmp)) (mem-write 32 ha val :le))
     old))
 
-(defun shade-atomic-shared (op addr val)
+(defshade-op shade-atomic-shared (op addr val)
   "32-bit workgroup shared atomic RMW OP (0..10: ADD/AND/OR/XOR/SMIN/SMAX/UMIN/UMAX/EXCH/INC/DEC) at byte address ADDR -> old u32."
   (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) addr val))
   (let* ((i (mod (ash addr -2) *shade-shared-words*))
@@ -701,7 +719,7 @@
     (unless *shade-atomic-readonly* (setf (aref *shade-shared* i) new))
     old))
 
-(defun shade-atomic-shared-cas (addr cmp val)
+(defshade-op shade-atomic-shared-cas (addr cmp val)
   "32-bit workgroup shared atomic CAS at byte address ADDR -> old u32."
   (declare (type (unsigned-byte 32) addr cmp val))
   (let* ((i (mod (ash addr -2) *shade-shared-words*))
@@ -710,42 +728,42 @@
     (when (and (not *shade-atomic-readonly*) (= old cmp)) (setf (aref *shade-shared* i) val))
     old))
 
-(defun shade-surf-load (k handle dim raw x y z)
+(defshade-op shade-surf-load (k handle dim raw x y z)
   "component K of surface HANDLE at integer X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits. Here 0"
   (declare (type u8 k dim raw) (type u32 handle x y z) (ignorable k handle dim raw x y z))
   0)
 
-(defun shade-surf-store (handle dim mask x y z c0 c1 c2 c3)
+(defshade-op shade-surf-store (handle dim mask x y z c0 c1 c2 c3) :effect t
   "store components C0..C3 masked by MASK into surface HANDLE at integer X Y Z (DIM: 1 1d, 3 2d, 4 2d-array, 5 3d) -> nil"
   (declare (type u8 dim mask) (type u32 handle x y z c0 c1 c2 c3) (ignorable handle dim mask x y z c0 c1 c2 c3))
   nil)
 
-(defun shade-surf-atom (handle dim op dtype x y z val)
+(defshade-op shade-surf-atom (handle dim op dtype x y z val) :effect t
   "atomic OP (0..8) of DTYPE (0/6 u32, 1 s32) with VAL on surface HANDLE at integer X Y Z (DIM: 1/3/4/5) -> old u32. Here 0"
   (declare (type u8 dim op dtype) (type u32 handle x y z val) (ignorable handle dim op dtype x y z val))
   0)
 
-(defun shade-mesh-set-counts (verts prims)
+(defshade-op shade-mesh-set-counts (verts prims) :effect t
   "declare active output vertex and primitive counts VERTS, PRIMS for a mesh workgroup -> nil"
   (declare (type u32 verts prims) (ignorable verts prims))
   nil)
 
-(defun shade-mesh-emit-prim (pidx v0 v1 v2 n flags)
+(defshade-op shade-mesh-emit-prim (pidx v0 v1 v2 n flags) :effect t
   "emit primitive PIDX with N (1..3) vertex indices V0..V2 and FLAGS in a mesh workgroup -> nil"
   (declare (type u32 pidx v0 v1 v2 n flags) (ignorable pidx v0 v1 v2 n flags))
   nil)
 
-(defun shade-mesh-out-store (attr vidx val)
+(defshade-op shade-mesh-out-store (attr vidx val) :effect t
   "store word VAL to per-vertex output attribute word ATTR at vertex index VIDX -> nil"
   (declare (type u32 attr vidx val) (ignorable attr vidx val))
   nil)
 
-(defun shade-mesh-prim-store (attr pidx val)
+(defshade-op shade-mesh-prim-store (attr pidx val) :effect t
   "store word VAL to per-primitive output attribute word ATTR at primitive index PIDX -> nil"
   (declare (type u32 attr pidx val) (ignorable attr pidx val))
   nil)
 
-(defun shade-task-emit-mesh (gx gy gz payload-bytes)
+(defshade-op shade-task-emit-mesh (gx gy gz payload-bytes) :effect t
   "dispatch (GX, GY, GZ) mesh workgroups with PAYLOAD-BYTES of task payload -> nil"
   (declare (type u32 gx gy gz payload-bytes) (ignorable gx gy gz payload-bytes))
   nil)
@@ -784,49 +802,49 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(shade-task-header-ok-p shade-mesh-slot-ok-p) :core))
 
-(defun shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
+(defshade-op shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
   "component K of texture HANDLE sampled at X Y Z (REF, LOD: above) -> its bits. Here 0"
   (declare (type u8 k dim lod-kind flags) (type u32 handle x y z ref lod)
            (ignorable k handle dim lod-kind flags x y z ref lod))
   0)
 
-(defun shade-tex-sample4 (k handle dim lod-kind flags x y z w ref lod)
+(defshade-op shade-tex-sample4 (k handle dim lod-kind flags x y z w ref lod)
   "component K of cube-array / 4-coordinate texture HANDLE sampled at X Y Z W (REF, LOD: above) -> its bits. Here 0"
   (declare (type u8 k dim lod-kind flags) (type u32 handle x y z w ref lod)
            (ignorable k handle dim lod-kind flags x y z w ref lod))
   0)
 
-(defun shade-tex-fetch (k handle dim flags x y z lod)
+(defshade-op shade-tex-fetch (k handle dim flags x y z lod)
   "component K of the texel of HANDLE at the integer X Y Z of level LOD (integers) -> its bits. Here 0"
   (declare (type u8 k dim flags) (type u32 handle x y z lod) (ignorable k handle dim flags x y z lod))
   0)
 
-(defun shade-tex-gather (k handle dim flags comp x y z ref)
+(defshade-op shade-tex-gather (k handle dim flags comp x y z ref)
   "component COMP of texel K (of the four a bilinear sample at X Y Z reads, in OpImageGather's order) of HANDLE
    -> its bits (a shadow compare's result with +shade-sample-shadow+). Here 0"
   (declare (type u8 k dim flags comp) (type u32 handle x y z ref) (ignorable k handle dim flags comp x y z ref))
   0)
 
-(defun shade-tex-query (k handle lod)
+(defshade-op shade-tex-query (k handle lod)
   "component K (0 width, 1 height, 2 depth/layers, 3 mipmap levels) of texture HANDLE at integer level LOD -> its
    uint bits. Here 0"
   (declare (type u8 k) (type u32 handle lod) (ignorable k handle lod))
   0)
 
-(defun shade-tex-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
+(defshade-op shade-tex-grad (k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2)
   "component K of texture HANDLE sampled at float coords X Y Z with explicit derivatives DX0..DX2 along X
    and DY0..DY2 along Y -> its bits. Here 0 (UNVERIFIED)"
   (declare (type u8 k dim flags) (type u32 handle x y z dx0 dx1 dx2 dy0 dy1 dy2)
            (ignorable k handle dim flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
   0)
 
-(defun shade-tex-lod (k handle dim flags x y z)
+(defshade-op shade-tex-lod (k handle dim flags x y z)
   "component K (0 unclamped lambda 8.8, 1 clamped mip 8.8, 2..3 zero) of texture HANDLE LOD query at
    float coords X Y Z -> its uint bits. Here 0 (UNVERIFIED)"
   (declare (type u8 k dim flags) (type u32 handle x y z) (ignorable k handle dim flags x y z))
   0)
 
-(defun shade-derivative (sh v axis)
+(defshade-op shade-derivative (sh v axis)
   "the screen-space derivative of V along AXIS (0 x, 1 y) -> a vec4. One
    invocation alone has no neighbours: here 0."
   (declare (type shade sh) (type vec4 v) (type u1 axis) (ignorable sh v axis))
@@ -843,35 +861,33 @@
 (defvar *shade-warp-vals* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
   "per-lane 32-bit operand values for the current warp exchange")
 
-(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl shade-input-v shade-warp-ballot shade-warp-active shade-bar-red))
-
-(defun shade-quad-swap (x dir)
+(defshade-op shade-quad-swap (x dir)
   "32-bit value X exchanged with the 2x2 quad neighbour in direction DIR (0 horiz ^1, 1 vert ^2, 2 diag ^3)"
   (declare (type u32 x) (type u8 dir))
   (let ((src (logxor *shade-lane* (+ (logand dir 3) 1))))
     (declare (type (unsigned-byte 5) src))
     (if (= (bit-at *shade-warp-lanes* src) 1) (aref *shade-warp-vals* src) x)))
 
-(defun shade-quad-bcast (x idx)
+(defshade-op shade-quad-bcast (x idx)
   "32-bit value X broadcast from quad lane IDX (0..3) of the current 2x2 quad"
   (declare (type u32 x) (type u8 idx))
   (let ((src (logior (logand *shade-lane* #x1C) (logand idx 3))))
     (declare (type (unsigned-byte 5) src))
     (if (= (bit-at *shade-warp-lanes* src) 1) (aref *shade-warp-vals* src) x)))
 
-(defun shade-warp-shfl (x src)
+(defshade-op shade-warp-shfl (x src)
   "32-bit value X read from lane (SRC & 31) of the 32-lane warp; returns X when that lane is inactive"
   (declare (type u32 x src))
   (let ((s (logand src 31)))
     (declare (type (unsigned-byte 5) s))
     (if (= (bit-at *shade-warp-lanes* s) 1) (aref *shade-warp-vals* s) x)))
 
-(defun shade-input-v (word vertex)
+(defshade-op shade-input-v (word vertex)
   "32-bit input attribute WORD (0..255) at input VERTEX index (geometry stage; 0 in single-lane interpreter)"
   (declare (type u32 word vertex) (ignore word vertex))
   0)
 
-(defun shade-warp-ballot (pred)
+(defshade-op shade-warp-ballot (pred)
   "32-bit mask of active lanes in the 32-lane warp where PRED is non-zero"
   (declare (type u32 pred))
   (if (= *shade-warp-lanes* 0)
@@ -883,11 +899,11 @@
             (setq m (logior m (ash 1 i)))))
         m)))
 
-(defun shade-warp-active ()
+(defshade-op shade-warp-active ()
   "32-bit mask of active lanes in the 32-lane warp"
   (if (= *shade-warp-lanes* 0) (ash 1 *shade-lane*) *shade-warp-lanes*))
 
-(defun shade-bar-red (op pred)
+(defshade-op shade-bar-red (op pred)
   "Workgroup barrier + predicate reduction (OP: 0 POPC, 1 AND, 2 OR) on PRED (non-zero = true); single-lane reference returns 1 or 0"
   (declare (type u32 op pred) (ignore op))
   (if (/= pred 0) 1 0))
@@ -988,6 +1004,12 @@
   (if (= (fle :f32 c (fconst :f32 0.04045)) 1)
       (fdiv :f32 :rne c (fconst :f32 12.92))
       (fpow :f32 (fdiv :f32 :rne (fadd :f32 :rne c (fconst :f32 0.055)) (fconst :f32 1.055)) (fconst :f32 2.4))))
+
+(declare-pure fmap vec4-bits vec4 vec4-splat vec4-ref vec4-float vec4-swizzle vec4-merge vec4-dot
+              f32-floor f32-fract f32-sign f32-round-even shade-cond-mask shade-atomic-step
+              shade-pack-unorm8 shade-pack-snorm8 shade-pack-unorm16 shade-pack-half
+              shade-unpack-unorm8 shade-unpack-snorm8 shade-unpack-unorm16 shade-unpack-half
+              shade-srgb-encode shade-srgb-decode)
 
 ;; What a texture unit that works in bytes makes of a texel (gfx.lisp's TEXEL says for which channels), as a console's RSX
 ;; gave it bit by bit: the field becomes a code of 8 bits, a blend the nearest code; the code becomes a number, as HOW

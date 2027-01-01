@@ -808,7 +808,7 @@
 ;;;;   [16..19]   corner         (u32)
 ;;;;   [20..23]   nunits         (u32, 0..32)
 ;;;;   [24..27]   blob-len       (u32, payload byte length > 0)
-;;;;   [28..31]   hdr-version    (u32, = 3)
+;;;;   [28..31]   hdr-version    (u32, = 4)
 ;;;;   [32..159]  units[0..31]   (32 x u32)
 ;;;;   [160..415] unit-bindless[0..31] (32 x u64)
 ;;;;   [416..419] cbfold-n       (u32, 0..64 static cbank loads)
@@ -820,7 +820,7 @@
 (defmacro +progs-disk-cap+ () 1052672)
 (defmacro +progs-disk-payload-cap+ () 1048576)
 (defmacro +progs-disk-hdr-bytes+ () 808)
-(defmacro +progs-disk-hdr-version+ () 3)
+(defmacro +progs-disk-hdr-version+ () 4)
 
 (define-host-setting "SHADER_CACHE" "DIR"
   "persistent on-disk shader cache directory, or 0/off/false/none to disable (default <fs-root>/shader-cache)"

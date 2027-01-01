@@ -123,6 +123,10 @@
           (ash (logand (ash d -32) #xFFFF) 16)
           (logand (ash d -48) #xFFFF)))
 
+(declare-pure oct-mask64 oct-clz64 oct-popcnt oct-rotr32 oct-rotr64
+              oct-mul64-lo oct-mul64-hi oct-mul64s-hi oct-add64-carry
+              oct-s64-hi32 oct-wsbh oct-dsbh oct-dshd)
+
 ;;; ---- MIPS I/III/IV core instructions omitted from generic bodies for vr4300 ----
 
 (defmips mult (:only :octeon) (:asm "mult" rs rt) (:doc "Multiply Word")

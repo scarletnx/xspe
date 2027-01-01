@@ -1,0 +1,27 @@
+undeclared not pure-op-p: ok
+undeclared not static-p: ok
+undeclared not plain-calls-p: ok
+undeclared static-fold keeps call: ok
+declared pure static-p: ok
+declared pure plain-calls-p: ok
+eval-safe-p rejects shade-* and undeclared: ok
+gf2-walk descends WHEN/UNLESS and rejects CL macros/effects: ok
+runtime shade-* count >= 32: ok
+runtime shade-* effectful count >= 11: ok
+runtime shade-* value-op count >= 21: ok
+runtime shade-* none pure-op-p: ok
+runtime shade-* none static-p: ok
+runtime shade-* none plain-calls-p: ok
+runtime shade-* none static-fold: ok
+runtime shade-* none pure-form-p: ok
+runtime shade-* effect flags exact: ok
+runtime shade-* effectful kept by symexec DCE: ok
+pure shade-* helpers declared pure: ok
+egraph shade-warp-ballot non-static: ok
+egraph shade-warp-active non-static: ok
+egraph undeclared stub non-static: ok
+egraph pure (+ 1 2) static: ok
+grv effectful kinds marked :effect t :fold nil: ok
+grv subgroup/atomic kinds marked :cse nil :fold nil: ok
+shade_purity: ok
+[exit 0]

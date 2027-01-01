@@ -850,6 +850,7 @@
 ;; a swizzle field of lanes A B C D, and the negations of lanes A B C D
 (defun vfpu-swz (a b c d) (logior a (ash b 2) (ash c 4) (ash d 6)))
 (defun vfpu-neg (a b c d) (ash (logior a (ash b 1) (ash c 2) (ash d 3)) 16))
+(declare-pure vfpu-swz vfpu-neg)
 
 ;; VOCP: 1 - x (the S prefix's negations forced, T the constant one, its abs giving 1/3) [PPSSPP]
 ;; Int_Vocp, a sum: a NaN 7F800001h (header)

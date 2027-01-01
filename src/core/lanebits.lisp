@@ -15,10 +15,9 @@
 
   ;; ---- what a form reads -----------------------------------------------------------------------------------
 
+  ;; Runtime shading primitives with side effects register themselves here via DEFSHADE-OP (:effect t) in shade.lisp.
   (defparameter *effectful-vocabulary*
-    '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE" "SHADE-SURF-STORE" "SHADE-SURF-ATOM"
-      "SHADE-MESH-SET-COUNTS" "SHADE-MESH-EMIT-PRIM" "SHADE-MESH-OUT-STORE" "SHADE-MESH-PRIM-STORE" "SHADE-TASK-EMIT-MESH"
-      "SHADE-ATOMIC-GLOBAL-VOID" "SHADE-ATOMIC-GLOBAL-CAS-VOID" "SHADE-ATOMIC-SHARED-VOID" "SHADE-ATOMIC-SHARED-CAS-VOID"
+    '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE"
       "SET-MEM" "CAS-MEM" "CAS-MEM128" "MEM-CAS" "WMEM-CAS" "WMEM-CAS128" "RMW-MEM" "RAISE" "BRANCH-TO" "BRANCH-NOW" "NULLIFY" "SET-REG-LOAD"
       "END-BLOCK" "PUSH-TOKEN" "POP-TOKEN" "UNSOURCED" "NO-CORE-BODY")
     "core vocabulary forms that have an effect (guest memory writes, plain,
@@ -43,19 +42,15 @@
         (walk x))))
 
   (defun core-macro-p (f)
-    "is F a macro of the core vocabulary with no effect (BIT-AT, BIT-FIELD,
-     B2I ...), whose value on constants is a constant?"
-    (and (symbolp f) (macro-function f) (symbol-package f)
-         (string= (package-name (symbol-package f)) "CORE")
-         (not (member (symbol-name f) *effectful-vocabulary* :test #'string=))))
+    "is F a declared pure macro of the core vocabulary (BIT-AT, BIT-FIELD, B2I ...), whose value on constants is a constant?"
+    (and (pure-op-p f) (macro-function f) (symbol-package f)
+         (string= (package-name (symbol-package f)) "CORE") t))
 
   (defun plain-calls-p (x)
-    "is X built only of calls to ordinary functions (or the core
-     vocabulary's pure macros: a field's bit of a constant is one), numbers
-     and quoted data?"
+    "is X built only of calls to declared pure operators (CORE:PURE-OP-P), numbers and quoted data?"
     (cond ((atom x) t)
           ((eq (car x) 'quote) t)
-          (t (and (symbolp (car x)) (not (keywordp (car x))) (fboundp (car x))
+          (t (and (pure-op-p (car x)) (fboundp (car x))
                   (or (not (macro-function (car x))) (core-macro-p (car x)))
                   (not (special-operator-p (car x)))
                   (every #'plain-calls-p (cdr x))))))

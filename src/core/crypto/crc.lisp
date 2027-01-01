@@ -25,6 +25,8 @@
            (setq ,c (logxor (ash ,c -1) (if (= ,b 1) ,p 0))
                  ,v (ash ,v -1)))))))
 
+(declare-pure clmul crc32-le)
+
 ;;; ---- Pure GF(2) CRC-32 folding & slicing-by-8 constant derivation (compile-time) ----------
 ;;; The constants that a CRC is folded with come from the 33-bit normal generator polynomial POLY33
 ;;; (#x104C11DB7 for IEEE CRC-32, #x11EDC6F41 for CRC-32C); none is written down.

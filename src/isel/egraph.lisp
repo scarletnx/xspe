@@ -122,6 +122,7 @@
         (let ((n (1+ (hash-table-count *eg-op-ids*))))
           (setf (gethash n *eg-op-syms*) op (gethash op *eg-op-ids*) n)
           (eg-op-tell op n)
+          (when (and (/= *eg-serial* 0) (not (or (pure-op-p op) (eq op 'if)))) (egc-never-static n))
           n)))
 
   (defun eg-op-sym (n) (if (= n 0) :leaf (gethash n *eg-op-syms*)))
@@ -217,7 +218,7 @@
     "an empty e-graph; the store holds one at a time, so the one before is of no use from now on"
     (eg-store)
     (let ((generation (egc-reset)))
-      (dolist (op *never-static*) (egc-never-static (eg-op op)))
+      (maphash (lambda (op n) (unless (or (pure-op-p op) (eq op 'if)) (egc-never-static n))) *eg-op-ids*)
       (dolist (op *pure-fns*) (egc-never-static (eg-op op)))
       (eg-ok)
       (make-egraph :serial *eg-serial* :generation generation :fields fields :reg-width reg-width)))

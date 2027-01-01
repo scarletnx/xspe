@@ -317,6 +317,9 @@
          #xFFFFFFFF)
         (t #xFFFFFFFFFFFFFFFF)))
 
+(declare-pure spr64-known-p spr64-hyp-p spr64-read-only-p
+              spr64-write-only-p spr64-shared-p spr64-mask)
+
 ;; the value an mfspr reads, for a readable SPR of the table: the time base and the decrementers computed,
 ;; CTRL's CT bits for the reading thread (12.1.1), TSRR from the other thread (12.1.7), SPRG3 at 259 (the
 ;; alias of 275), the rest as stored under the mask. TSRL's FWDP and the TLB hint (946) are stored as 0

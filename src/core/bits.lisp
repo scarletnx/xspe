@@ -1480,11 +1480,11 @@
          (or (eq (car x) 'lognot)
              (and (eq (car x) 'wrap) (consp (third x)) (eq (car (third x)) 'lognot)))))
 
-  (defun commute-pair-needed-p (a b static-fn never-static asym-ops)
+  (defun commute-pair-needed-p (a b static-fn asym-ops)
     "True when commuting a binary associative-commutative form (op A B) can expose an asymmetric operand."
     (or (lognot-expr-p a static-fn)
         (lognot-expr-p b static-fn)
-        (and (consp a) (member (car a) never-static))
+        (and (consp a) (not (pure-op-p (car a))))
         (and (funcall static-fn a) (not (funcall static-fn b)))
         (and (consp b) (member (car b) asym-ops))))
 
@@ -1608,3 +1608,8 @@
                  (if (= k 0)
                      (if (>= val 65536) #xFFFFFFFF (wrap 32 (ash val 16)))
                      (wrap 32 (ash (wrap 32 (ash val 15)) (- (- k 1)))))))))))
+
+(declare-pure wrap sext bit-field bit-at b2i rotl rotr bswap clz ctz popcnt ones
+              carry-out add-overflow saturate borrow-out sub-overflow even-parity
+              sats satu sats-p satu-p as-int avgr absdiff cls bitrev mulh lut3 lut3-bits
+              width-mask64 exp-neg-q16)

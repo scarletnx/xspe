@@ -23,6 +23,8 @@ warp vote ok: ok
 warp vote no deriv: ok
 warp vote ballot limit refused: ok
 pred vote refused: ok
+warp vote PT ballot+popc+atom: ok
+warp vote active-mask two ballots: ok
 cs s2r-masks+bar-red ok: ok
 cs s2r-masks+bar-red spv1.3: ok
 cs pred bar-red refused: ok
