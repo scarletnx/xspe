@@ -71,3 +71,85 @@ function(xspe_gui_program out)
         BYPRODUCTS ${files} VERBATIM)
     set(${out} ${files} PARENT_SCOPE)
 endfunction()
+
+# xspe_gui_gpu_spec(GPU OUT_BACKEND OUT_RESOLUTE OUT_SOURCES OUT_LISP OUT_DEPS):
+# One declarative GPU presenter specification shared by tools/gui/src/CMakeLists.txt
+# (all platforms, including unix, win32, android and lv2) and release.cmake.
+function(xspe_gui_gpu_spec gpu out_backend out_resolute out_sources out_lisp out_deps)
+    set(src ${PROJECT_SOURCE_DIR})
+    set(_backend)
+    set(_resolute)
+    set(_sources)
+    set(_lisp)
+    set(_deps)
+    if(gpu STREQUAL "vk" AND XSPE_WITH_VULKAN)
+        set(_backend vulkan)
+        set(_resolute vulkan)
+        set(_sources vulkan/vulkan.c vulkan/present.c)
+        set(_lisp ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT_VK})
+        set(_deps vk_limits texdec_grvspv_plans texdec_spv)
+    elseif(gpu STREQUAL "rsx")
+        set(_backend screen)
+        set(_resolute "screen,rsx")
+        set(_sources rsx/rsx.c screen/screen.c)
+        set(_lisp ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+            ${src}/src/isel/rsxgrv.lisp ${src}/src/isel/rsxfp.lisp
+            ${src}/src/isel/grvrsx.lisp ${XSPE_GEN_DIR}/grvrsxpl.lisp
+            ${XSPE_RSX_HOST} ${XSPE_PRESENT_RSX})
+        set(_deps ${XSPE_PREFIX})
+    elseif(gpu STREQUAL "dx12")
+        set(_backend dx12)
+        set(_resolute dx12)
+        set(_sources dx12/dx12.c dx12/present.c)
+        set(_lisp ${XSPE_SPIRV} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
+            ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${src}/src/isel/grvdxil.lisp
+            ${XSPE_GEN_DIR}/grvdxilpl.lisp ${XSPE_PRESENT_DX12_GRV})
+        set(_deps ${XSPE_PREFIX})
+    elseif(gpu STREQUAL "mtl" AND XSPE_WITH_METAL)
+        set(_backend metal)
+        set(_resolute metal)
+        set(_sources metal/metal.m metal/present.m metal/guest.c)
+        set(_lisp ${XSPE_AIR} ${XSPE_MTL} ${XSPE_PRESENT_MTL} ${XSPE_PRESENT_MTL_GRV})
+    elseif(gpu STREQUAL "amdgpu")
+        set(_backend screen)
+        set(_resolute "screen,amdgpu")
+        set(_sources amdgpu/amdgpu.c screen/screen.c)
+        set(_lisp ${XSPE_RDNA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+            ${src}/src/isel/rdnaforms.lisp ${src}/src/isel/rdna.lisp
+            ${src}/src/isel/grvrdna.lisp ${XSPE_GEN_DIR}/grvrdnapl.lisp
+            ${XSPE_PRESENT_AM} ${src}/src/present/am3d.lisp)
+        set(_deps ${XSPE_PREFIX})
+    elseif(gpu STREQUAL "adreno")
+        set(_backend adreno)
+        set(_resolute adreno)
+        set(_sources adreno/adreno.c)
+        set(_a8 ${XSPE_PRESENT_A8})
+        list(FILTER _a8 EXCLUDE REGEX "/a8raster[.]lisp$")
+        set(_lisp ${XSPE_ADRENO} ${_a8})
+    elseif(gpu STREQUAL "sw")
+        set(_backend screen)
+        set(_resolute screen)
+        set(_sources screen/screen.c)
+        set(_lisp ${XSPE_PRESENT_SW})
+    else()
+        message(FATAL_ERROR "Select XSPE_GPU=vk, rsx, dx12, mtl, amdgpu, adreno or sw for the Lisp frontend (got ${gpu})")
+    endif()
+    set(${out_backend} "${_backend}" PARENT_SCOPE)
+    set(${out_resolute} "${_resolute}" PARENT_SCOPE)
+    set(${out_sources} "${_sources}" PARENT_SCOPE)
+    set(${out_lisp} "${_lisp}" PARENT_SCOPE)
+    set(${out_deps} "${_deps}" PARENT_SCOPE)
+endfunction()
+
+# xspe_gui_lisp_list(OUT [EXTRA_CORE ...] [GPU_LISP ...] [PROGRAM ...] [SCREEN_LISP ...] [HOST_LAYER ...]):
+# Assemble the canonical Lisp source list for any GUI platform or release build.
+function(xspe_gui_lisp_list out)
+    cmake_parse_arguments(PARSE_ARGV 1 p "" "" "EXTRA_CORE;GPU_LISP;PROGRAM;SCREEN_LISP;HOST_LAYER")
+    set(gdir ${PROJECT_SOURCE_DIR}/tools/gui/src)
+    set(${out}
+        ${XSPE_CORE} ${p_EXTRA_CORE} ${XSPE_LIB} ${gdir}/guifmt.lisp
+        ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
+        ${p_GPU_LISP} ${XSPE_GUI} ${p_PROGRAM} ${p_SCREEN_LISP}
+        ${gdir}/guigfx.lisp ${gdir}/present.lisp ${p_HOST_LAYER}
+        PARENT_SCOPE)
+endfunction()

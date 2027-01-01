@@ -92,14 +92,15 @@ function(xspe_xmb_release_add system)
     endif()
     set(dir ${CMAKE_BINARY_DIR}/xmb-${system})
     file(MAKE_DIRECTORY ${dir})
+    xspe_gui_gpu_spec(sw _rel_backend _rel_resolute_gpu _rel_gpu_sources _rel_gpu_lisp _rel_gpu_deps)
     xspe_gui_program(program SYSTEM ${gui_system} WINDOW ${window} PRESENTER sw DIR ${dir} TARGET xspe_xmb_program_${system})
-    set(lisp ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/tools/gui/src/guifmt.lisp
-        ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
-        ${XSPE_PRESENT_SW} ${XSPE_GUI} ${program} ${PROJECT_SOURCE_DIR}/tools/gui/src/mscr.lisp
-        ${PROJECT_SOURCE_DIR}/tools/gui/src/guigfx.lisp ${PROJECT_SOURCE_DIR}/tools/gui/src/present.lisp)
+    xspe_gui_lisp_list(lisp
+        GPU_LISP ${_rel_gpu_lisp}
+        PROGRAM ${program}
+        SCREEN_LISP ${PROJECT_SOURCE_DIR}/tools/gui/src/mscr.lisp)
     xspe_write_rsp(${dir}/lisp.rsp ${lisp})
     add_custom_command(OUTPUT ${dir}/xmb.c
-        COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${dir}/xmb.c ${xspe_ctil_cache_args} -R ${resolute},screen --prefix xmb
+        COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${dir}/xmb.c ${xspe_ctil_cache_args} -R ${resolute},${_rel_resolute_gpu} --prefix xmb
             @${dir}/lisp.rsp
         DEPENDS ctil ${dir}/lisp.rsp ${xspe_ctilw_rsp} ${lisp} VERBATIM)
     set(rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)

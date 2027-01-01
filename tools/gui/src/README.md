@@ -102,7 +102,7 @@ or access failure appears in a note above the last line. The extension
 memberships, the kinds of games and the 5 by 8 bitmap glyphs come from the
 existing frontend at configure time.
 
-On the PS3 (`XSPE_PLATFORM=lv2`, `lv2.cmake`) the bar is the menu of a folder with
+On the PS3 (`XSPE_PLATFORM=lv2`, `CMakeLists.txt`) the bar is the menu of a folder with
 kits: `bar.self`, which a small `EBOOT.BIN` starts (`tools/lv2/launch.c`). Cross
 opens a row and circle returns. A game starts its kit (`kit.gba`) in the place of
 the bar, and the kit's end, or L3 and R3 held for a second in it, starts the bar
@@ -224,7 +224,7 @@ It is drawn again when something of it changes, and 30 times a second while the
 ground moves.
 
 Select `XSPE_GPU=vk`, `rsx`, `dx12`, `mtl`, `amdgpu`, `adreno` or `sw` for the
-Lisp frontend (`CMakeLists.txt`, `lv2.cmake`). GPU presenters (`vk`, `dx12`,
+Lisp frontend (`CMakeLists.txt`). GPU presenters (`vk`, `dx12`,
 `mtl`, `rsx`, `amdgpu`) render the 2D display list directly through `core:gfx`
 and `core:grv` shaders (`guilist.lisp`, `guigfx.lisp`), while `XSPE_GPU=sw` and
 headless unit tests keep direct software canvas rasterisation (`canvas.lisp`).

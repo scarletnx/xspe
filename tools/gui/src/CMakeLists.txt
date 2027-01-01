@@ -1,94 +1,115 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Native Lisp Console OS GUI (tools/gui/src/): one declarative build description for all
+# platforms (unix, win32, android, lv2) and all GPU presenters (vk, rsx, dx12, mtl, amdgpu,
+# adreno, sw).
 include(${CMAKE_CURRENT_LIST_DIR}/files.cmake)
+
+# Declarative per-system table: resolute, host C sources (comma-separated under resolute/),
+# screen Lisp file, target rule (exe, android_shared, lv2), and companion target.
+set(gui_sys_unix    "unix|unix/unix.c,unix/media.c|mscr.lisp|exe|builder")
+set(gui_sys_win32   "win32|win32/win32.c,unix/media.c|mscr.lisp|exe|builder")
+set(gui_sys_android "unix|unix/unix.c,unix/media.c|mscr.lisp|android_shared|apk")
+set(gui_sys_lv2     "lv2||mscrnone.lisp|lv2|ps3_launch")
+
 if(XSPE_PLATFORM STREQUAL "lv2")
-    include(${CMAKE_CURRENT_LIST_DIR}/lv2.cmake)
-    return()
+    if(NOT TARGET ${XSPE_PREFIX} OR NOT XSPE_WINDOW_HOST_IS MATCHES "^lv2_" OR NOT XSPE_INPUT_HOST_IS STREQUAL "lv2_pad")
+        message(FATAL_ERROR "The bar on LV2 needs the kit's window (${XSPE_WINDOW_HOST_IS}) and pads (${XSPE_INPUT_HOST_IS})")
+    endif()
+    set(gui_sys_key lv2)
+elseif(XSPE_PLATFORM STREQUAL "android")
+    if(NOT TARGET ${XSPE_PREFIX} OR XSPE_WINDOW_HOST_IS STREQUAL "sdl3" OR XSPE_INPUT_HOST_IS STREQUAL "sdl3")
+        message(FATAL_ERROR "The Lisp frontend needs a native window and input host, not SDL 3")
+    endif()
+    if(XSPE_ANDROID_ROOTED)
+        set(gui_sys_key unix)
+    else()
+        set(gui_sys_key android)
+    endif()
+elseif(XSPE_PLATFORM STREQUAL "unix")
+    if(NOT TARGET ${XSPE_PREFIX} OR XSPE_WINDOW_HOST_IS STREQUAL "sdl3" OR XSPE_INPUT_HOST_IS STREQUAL "sdl3")
+        message(FATAL_ERROR "The Lisp frontend needs a window and an input host of the system's own (Unix, Android, Windows), not SDL 3")
+    endif()
+    if(XSPE_ON_WINDOWS)
+        set(gui_sys_key win32)
+    else()
+        set(gui_sys_key unix)
+    endif()
+else()
+    message(FATAL_ERROR "Unsupported XSPE_PLATFORM=${XSPE_PLATFORM} for the Lisp frontend")
 endif()
-if(NOT TARGET ${XSPE_PREFIX} OR NOT XSPE_PLATFORM MATCHES "^(unix|android)$"
-   OR XSPE_WINDOW_HOST_IS STREQUAL "sdl3" OR XSPE_INPUT_HOST_IS STREQUAL "sdl3")
-    message(FATAL_ERROR "The Lisp frontend needs a window and an input host of the system's own (Unix, Android, Windows), not SDL 3")
-endif()
+
+string(REPLACE "|" ";" gui_sys_row "${gui_sys_${gui_sys_key}}")
+list(GET gui_sys_row 0 system)
+list(GET gui_sys_row 1 sys_sources_csv)
+string(REPLACE "," ";" sys_sources "${sys_sources_csv}")
+list(GET gui_sys_row 2 screen_lisp)
+list(GET gui_sys_row 3 target_kind)
+list(GET gui_sys_row 4 companion)
+
 set(rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
-# the system's resolute: XSPE_PLATFORM is unix for a kit that is built on Windows too (cmake/switch.cmake)
-if(XSPE_ON_WINDOWS)
-    set(system win32)
-    set(sources ${rt}/win32/win32.c ${rt}/unix/media.c)
-else()
-    set(system unix)
-    set(sources ${rt}/unix/unix.c ${rt}/unix/media.c)
-endif()
-set(lisp ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/guifmt.lisp
-    ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp)
-set(resolute_gpu)
-set(extra_deps)
-if(XSPE_GPU STREQUAL "vk" AND XSPE_WITH_VULKAN)
-    set(backend vulkan)
-    set(resolute_gpu vulkan)
-    list(APPEND sources ${rt}/vulkan/vulkan.c ${rt}/vulkan/present.c)
-    list(APPEND lisp ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT_VK})
-elseif(XSPE_GPU STREQUAL "rsx")
-    set(backend screen)
-    set(resolute_gpu "screen,rsx")
-    list(APPEND sources ${rt}/rsx/rsx.c ${rt}/screen/screen.c)
-    list(APPEND lisp ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-        ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
-        ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
-        ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp
-        ${XSPE_GEN_DIR}/grvrsxpl.lisp
-        ${XSPE_RSX_HOST} ${XSPE_PRESENT_RSX})
-    list(APPEND extra_deps ${XSPE_PREFIX})
-elseif(XSPE_GPU STREQUAL "dx12")
-    set(backend dx12)
-    set(resolute_gpu dx12)
-    list(APPEND sources ${rt}/dx12/dx12.c ${rt}/dx12/present.c)
-    list(APPEND lisp ${XSPE_SPIRV} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12}
-        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
-        ${XSPE_GEN_DIR}/grvdxilpl.lisp ${XSPE_PRESENT_DX12_GRV})
-    list(APPEND extra_deps ${XSPE_PREFIX})
-elseif(XSPE_GPU STREQUAL "mtl" AND XSPE_WITH_METAL)
-    set(backend metal)
-    set(resolute_gpu metal)
-    list(APPEND sources ${rt}/metal/metal.m ${rt}/metal/present.m ${rt}/metal/guest.c)
-    set_source_files_properties(${rt}/metal/metal.m ${rt}/metal/present.m PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
-    list(APPEND lisp ${XSPE_AIR} ${XSPE_MTL} ${XSPE_PRESENT_MTL} ${XSPE_PRESENT_MTL_GRV})
-elseif(XSPE_GPU STREQUAL "amdgpu")
-    set(backend screen)
-    set(resolute_gpu "screen,amdgpu")
-    list(APPEND sources ${rt}/amdgpu/amdgpu.c ${rt}/screen/screen.c)
-    list(APPEND lisp ${XSPE_RDNA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-        ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
-        ${PROJECT_SOURCE_DIR}/src/isel/rdna.lisp
-        ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp
-        ${XSPE_GEN_DIR}/grvrdnapl.lisp
-        ${XSPE_PRESENT_AM} ${PROJECT_SOURCE_DIR}/src/present/am3d.lisp)
-    list(APPEND extra_deps ${XSPE_PREFIX})
-elseif(XSPE_GPU STREQUAL "adreno")
-    set(backend adreno)
-    set(resolute_gpu adreno)
-    list(APPEND sources ${rt}/adreno/adreno.c)
-    # KGSL scanout takes RGBA pictures without the guest 3D shader translator.
-    list(FILTER XSPE_PRESENT_A8 EXCLUDE REGEX "/a8raster[.]lisp$")
-    list(APPEND lisp ${XSPE_ADRENO} ${XSPE_PRESENT_A8})
-elseif(XSPE_GPU STREQUAL "sw")
-    set(backend screen)
-    set(resolute_gpu screen)
-    list(APPEND sources ${rt}/screen/screen.c)
-    list(APPEND lisp ${XSPE_PRESENT_SW})
-else()
-    message(FATAL_ERROR "Select XSPE_GPU=vk, rsx, dx12, mtl, amdgpu, adreno or sw for the Lisp frontend")
-endif()
+xspe_gui_gpu_spec(${XSPE_GPU} backend resolute_gpu gpu_sources gpu_lisp gpu_deps)
 xspe_gui_program(program)
-list(APPEND sources ${CMAKE_CURRENT_LIST_DIR}/mscr.c ${PROJECT_SOURCE_DIR}/tools/gui/gscreen.c)
-list(APPEND lisp ${XSPE_GUI} ${program} ${CMAKE_CURRENT_LIST_DIR}/mscr.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/guigfx.lisp ${CMAKE_CURRENT_LIST_DIR}/present.lisp)
+
+set(extra_core)
+set(host_layer)
+set(ctil_deps ${gpu_deps})
+if(target_kind STREQUAL "lv2")
+    # LV2 keeps the build's description behind core (window size and 16 MiB staging) and
+    # supplies its host functions in Lisp (src/os/lv2/host.lisp).
+    set(extra_core ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP})
+    xspe_lv2_lisp_host(host_layer ${PROJECT_SOURCE_DIR})
+    if(XSPE_GPU STREQUAL "rsx")
+        list(APPEND ctil_deps ${XSPE_PREFIX})
+    endif()
+endif()
+
+xspe_gui_lisp_list(lisp
+    EXTRA_CORE ${extra_core}
+    GPU_LISP ${gpu_lisp}
+    PROGRAM ${program}
+    SCREEN_LISP ${CMAKE_CURRENT_LIST_DIR}/${screen_lisp}
+    HOST_LAYER ${host_layer})
+
 set(out ${CMAKE_CURRENT_BINARY_DIR}/xmb.c)
 xspe_write_rsp(${out}.rsp ${lisp})
 add_custom_command(OUTPUT ${out}
     COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${out} ${xspe_ctil_cache_args}
             -R ${system},${resolute_gpu} --prefix xmb @${out}.rsp
-    DEPENDS ctil ${out}.rsp ${xspe_ctilw_rsp} ${lisp} ${extra_deps} VERBATIM)
+    DEPENDS ctil ${out}.rsp ${xspe_ctilw_rsp} ${lisp} ${ctil_deps} VERBATIM)
+
 set(app xspe_xmb_lisp)
-if(XSPE_PLATFORM STREQUAL "android" AND NOT XSPE_ANDROID_ROOTED)
+if(target_kind STREQUAL "lv2")
+    # Staging is the window's top sixteenth (src/lib/util.lisp).
+    math(EXPR at "${XSPE_HOST_MEM_WINDOW} - ${XSPE_HOST_MEM_WINDOW} / 16" OUTPUT_FORMAT HEXADECIMAL)
+    file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lv2parts.h CONTENT "#define CTIL_LV2_PARTS {0u,1u},{${at}u,16u}\n")
+    lv2_program_target(${app} xmb ${app} ${out} ON ${CMAKE_CURRENT_BINARY_DIR})
+    add_dependencies(${app} ${XSPE_PREFIX})
+    # EBOOT.BIN launcher that starts the menu on the PS3 (tools/lv2/launch.c).
+    set(launch ${CMAKE_CURRENT_BINARY_DIR}/launch/launch.elf)
+    xspe_lv2_nums(launch_in ${PROJECT_SOURCE_DIR})
+    xspe_lv2_imports(launch_imp ${PROJECT_SOURCE_DIR})
+    add_custom_command(OUTPUT ${launch}
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_rsp} -DCC=${CMAKE_C_COMPILER} -DLLD=${XSPE_LLD}
+            -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${launch} -P ${PROJECT_SOURCE_DIR}/tools/lv2/launch.cmake
+        DEPENDS ctil ${xspe_ctil_rsp} ${launch_in} ${launch_imp} ${PROJECT_SOURCE_DIR}/tools/lv2/launch.c
+            ${PROJECT_SOURCE_DIR}/tools/lv2/launch.cmake ${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake
+            ${rt}/lv2/start.c ${rt}/lv2/lv2.ld
+        COMMENT "tools/lv2: the program that starts the menu"
+        VERBATIM)
+    add_custom_target(xspe_ps3_launch DEPENDS ${launch})
+    return()
+endif()
+
+set(sources)
+foreach(s IN LISTS sys_sources gpu_sources)
+    list(APPEND sources ${rt}/${s})
+endforeach()
+if(backend STREQUAL "metal")
+    set_source_files_properties(${rt}/metal/metal.m ${rt}/metal/present.m PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
+endif()
+list(APPEND sources ${CMAKE_CURRENT_LIST_DIR}/mscr.c ${PROJECT_SOURCE_DIR}/tools/gui/gscreen.c)
+
+if(target_kind STREQUAL "android_shared")
     add_library(${app} SHARED ${out} ${sources} ${rt}/android/app.c ${rt}/android/state.c)
     target_compile_definitions(${app} PRIVATE CTIL_ANDROID_MENU_APP)
     target_link_libraries(${app} PRIVATE android log)
@@ -98,25 +119,25 @@ endif()
 if(XSPE_PLATFORM STREQUAL "android")
     xspe_android_kit(${app})
 endif()
-# what makes emulators from the menu, where this computer can
-if(XSPE_PLATFORM STREQUAL "unix" AND NOT CMAKE_CROSSCOMPILING)
+
+if(companion STREQUAL "builder" AND NOT CMAKE_CROSSCOMPILING)
     include(${CMAKE_CURRENT_LIST_DIR}/builder.cmake)
     xspe_gui_builder(xspe_xmb_builder)
     add_dependencies(${app} xspe_xmb_builder)
-endif()
-if(XSPE_PLATFORM STREQUAL "android" AND NOT XSPE_ANDROID_ROOTED)
+elseif(companion STREQUAL "apk")
     add_custom_target(xspe_xmb_lisp_apk
         COMMAND ${PROJECT_SOURCE_DIR}/tools/android/apk.sh
                 $<TARGET_FILE:${app}> xmb ${CMAKE_CURRENT_BINARY_DIR}
         DEPENDS ${app} ${PROJECT_SOURCE_DIR}/tools/android/apk.sh
         COMMENT "Packaging dev.xspe.xmb Android APK (libxspe_xmb_lisp.so)")
 endif()
+
 # Keep input on the same window connection as the configured kit.
 get_target_property(inputs ${XSPE_PREFIX} SOURCES)
 list(FILTER inputs INCLUDE REGEX "/(hid/hid[^/]+|unix/(evdev|hidraw)|android/ainput|win32/hid[a-z]+)\\.c$")
 get_target_property(defs ${XSPE_PREFIX} COMPILE_DEFINITIONS)
 list(FILTER defs INCLUDE REGEX "^CTIL_(INPUT_|XCB_|XRAW_|WLRAW_|EVDEV_|HIDRAW_|XINPUT|RAWINPUT_|WINRAW_|MEM_)")
-# xspe_xmb_lisp does not load ${XSPE_BUILD_LISP} (:mem-wide), so never inherit the kit's CTIL_MEM_IN_WMEM
+# xspe_xmb_lisp does not load ${XSPE_BUILD_LISP} (:mem-wide), so never inherit the kit's CTIL_MEM_IN_WMEM.
 list(FILTER defs EXCLUDE REGEX "^CTIL_MEM_IN_WMEM(=|$)")
 target_sources(${app} PRIVATE ${inputs})
 target_compile_definitions(${app} PRIVATE CTIL_PREFIX=xmb CTIL_AUDIO_NONE ${defs})
@@ -145,8 +166,10 @@ else()
     target_link_libraries(${app} PRIVATE m Threads::Threads)
 endif()
 xspe_window_target(${app} ${rt} ${rt} OFF)
+if(gpu_deps)
+    add_dependencies(${app} ${gpu_deps})
+endif()
 if(backend STREQUAL "vulkan")
-    add_dependencies(${app} vk_limits texdec_grvspv_plans texdec_spv)
     target_include_directories(${app} PRIVATE ${XSPE_VULKAN_INCLUDE})
     target_link_libraries(${app} PRIVATE ${XSPE_VULKAN_LIB})
 elseif(backend STREQUAL "dx12")
