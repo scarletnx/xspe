@@ -165,7 +165,9 @@
 (defun nvn-sync-wait (sync timeout-ns)
   "wait for SYNC's Maxwell syncpoint up to TIMEOUT-NS nanoseconds -> NVNsyncWaitResult"
   (declare (type (unsigned-byte 64) sync timeout-ns))
-  (nv-gpu-wait-idle)
+  ;; a run under way ends first, and what is queued does not run yet: it could free a waiter whose time is up (below).
+  ;; NVN-SYNC-GPU-RUN drains it
+  (nv-gpu-wait-busy)
   (when (or (= sync 0)
             (/= (nr32 (+ sync +snc-magic+)) +nvn-magic-snc+)
             (= (nr32 (+ sync +snc-fenced+)) 0))

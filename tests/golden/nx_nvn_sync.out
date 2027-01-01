@@ -3,9 +3,10 @@ ok SyncWait fails with timeout before anything fences it: 3
 ok syncpoint not channel number: T
 ok syncpoint in nvdrv range: T
 ok second sync gets distinct syncpoint: T
-ok SyncWait satisfies after FenceSync: 1
+ok SyncWait after the next FenceSync is signaled already: 0
 ok SyncWait already signaled on 2nd call: 0
-ok SyncWait satisfies snc2: 0
+ok SyncWait of 0 runs what is queued: 1
+ok SyncWait already signaled on snc2's 2nd call: 0
 ok SyncWait fails after FinalizeSync: 3
 ok event initial value: 0
 ok q2 parked waiting for event: 1
@@ -63,7 +64,7 @@ ok EventSignal synced maxwell-ticks to clock: 307200
 ok QueueFlush synced *nvn-now* to clock: T
 ok QueueFlush synced maxwell-ticks to clock: 430080
 ok SyncWait max timeout outside kcpu expires: 2
-ok resumed SyncWait at exact 2s boundary expires without unparking: (2 0)
+ok a resumed SyncWait whose time is up expires before the queue runs: (2 0)
 ok SyncWait satisfied after signal: 0
 ok event negative offset refused: 0
 ok failed event init clears stale magic: 0

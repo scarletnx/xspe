@@ -14,7 +14,7 @@
     ;; the system's settings (set.lisp)
     #:*set-language*
     ;; nvdrv syncpoint allocator & unlocked GPU execution gate (nvdrv.lisp)
-    #:nv-syncpt-alloc #:nv-syncpt-free #:nv-gpu-wait-idle #:nv-gpu-run-unlocked
+    #:nv-syncpt-alloc #:nv-syncpt-free #:nv-gpu-wait-idle #:nv-gpu-wait-busy #:nv-gpu-run-unlocked
     #:nv-gpu-stage-begin #:nv-gpu-stage-entry #:nv-gpu-stage-room-p
     #:nv-gpu-kick #:nv-gpu-staged-count #:nv-syncpt-wake-hook
     ;; nvmap direct handle lifecycle for NVN surfaces (nvmem.lisp)

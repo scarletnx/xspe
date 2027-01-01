@@ -45,9 +45,12 @@
     (t-check "syncpoint not channel number" (/= sp1 ch1) t)
     (t-check "syncpoint in nvdrv range" (and (>= sp1 +syncpt-first+) (< sp1 +channels+)) t)
     (t-check "second sync gets distinct syncpoint" (and (/= sp2 sp1) (/= sp2 ch1)) t))
-  (t-check "SyncWait satisfies after FenceSync" (nvn-sync-wait snc 0) +nvn-sync-condition-satisfied+)
+  ;; the second fence waited for an idle GPU, which ran the first one's increment; its own is still queued, and a
+  ;; wait of no time runs it
+  (t-check "SyncWait after the next FenceSync is signaled already" (nvn-sync-wait snc 0) +nvn-sync-already-signaled+)
   (t-check "SyncWait already signaled on 2nd call" (nvn-sync-wait snc 0) +nvn-sync-already-signaled+)
-  (t-check "SyncWait satisfies snc2" (nvn-sync-wait snc2 0) +nvn-sync-already-signaled+)
+  (t-check "SyncWait of 0 runs what is queued" (nvn-sync-wait snc2 0) +nvn-sync-condition-satisfied+)
+  (t-check "SyncWait already signaled on snc2's 2nd call" (nvn-sync-wait snc2 0) +nvn-sync-already-signaled+)
   (nvn-sync-finalize snc2)
   (t-check "SyncWait fails after FinalizeSync" (nvn-sync-wait snc2 0) +nvn-sync-failed+)
 
@@ -250,7 +253,7 @@
     (nvn-sync-wait-set-armed slot 1)
     (let ((res (nvn-sync-wait snc 2000000000)))
       (setf os.horizon.nn::*hook-resumed* 0)
-      (t-check "resumed SyncWait at exact 2s boundary expires without unparking"
+      (t-check "a resumed SyncWait whose time is up expires before the queue runs"
                (list res *mx-timeouts*)
                (list +nvn-sync-timeout-expired+ 0))))
   (nvn-event-signal ev +nvn-event-signal-write+ 9)
