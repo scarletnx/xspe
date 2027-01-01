@@ -991,7 +991,7 @@
          (defhost host-code-run-chain ((entry u32) (cpu ppu) (left u32)) u32
            (rec-reference-chain entry cpu left))
          (define-rec-run-loops :ppu :step ppu-step :step-pos ,(and hw t))
-         ,@(unless hw
+         ,@(when (and (not hw) (macro-function 'define-rec-discover))
              `((define-rec-discover rec-ppu-disc :isa ppu :abi core::ppc64-elf
                  :decode ppu-decode :fetch rec-fetch :lookup rec-lookup
                  :max-funcs :auto :max-blocks :auto)))))))
