@@ -9,6 +9,7 @@ the positive errno (`unix-result-word`, `unix-result-flag`).
 | `gen/tables.lisp` | numbers, argument counts and constants, by `tools/osgen/osgen.py` [OSGEN-FREEBSD]: do not edit |
 | `freebsd.lisp` | the conventions [FREEBSDTRAP] and the systems |
 | `struct.lisp` | `struct stat` and `timespec` |
+| `cc.lisp` | what FreeBSD is to a C compiler (src/os/README.md) |
 
 The build compares each declared call's argument count with the count in `syscalls.master`.
 

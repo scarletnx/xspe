@@ -16,6 +16,7 @@ guest address layout. Nothing here tests the machine at run time
 | File | What |
 |---|---|
 | `files.cmake`, `package.lisp` | the area, `OS.ORBIS` |
+| `cc.lisp` | what Orbis is to a C compiler: a FreeBSD of version 9 with `__ORBIS__` or `__PROSPERO__` (src/os/README.md) |
 | `<machine>/params.lisp` | the machine's constants (not in this directory) |
 | `nid.lisp` | NIDs (`orbis-nid`, SHA-1 of the name and a salt, as a 64-bit number), their eleven-character spelling, library and module ids, library name hashes |
 | `self.lisp` | SELF (fake SELF: decrypted dumps) and ELF headers, where a program header's bytes are in the file |

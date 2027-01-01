@@ -35,6 +35,14 @@ Each OS layer lives in a single folder `src/os/<os>/` and follows these rules (c
 4. **No host-backend specifics:** no `XSPE_GPU`/`XSPE_HOST` CMake conditionals, no host-backend-named `.lisp` files,
    and no references to host graphics/compute API packages (`isa.vk`, `isa.spirv`, etc.).
 
+## A system to a C compiler
+
+`src/os/<os>/cc.lisp` says what xcc ([tools/xcc](../../tools/xcc/README.md)) defines for a program of the system:
+`defcc-os` (`ccos.lisp`) names the system, its words in `--os=` and `--target=`, its macros, its version and the bytes
+of its `wchar_t`. A system derives from another: `freebsd` from `unix`, and `orbis` from `freebsd` with a version
+and macros of its own. xcc has no list of systems beside these; a new one is a `cc.lisp` and its line in
+`tools/xcc/srcs.cmake`. The macros of FreeBSD and of the PlayStations are those of [CLANG23-OSMACROS].
+
 ## Composing from a machine
 
 `cmake/machine.cmake` exports `XSPE_OS_DIR` (`${PROJECT_SOURCE_DIR}/src/os`) and the helper `xspe_os_dir(<out> <os>)`

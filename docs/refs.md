@@ -10956,6 +10956,11 @@ code is never translated or copied. Cite the file and the commit.
   in xspe's own form; no text of the kernel is in the tree), and the layouts of `struct stat` (`arch/x86` and
   `asm-generic` `stat.h`, src/os/linux/struct.lisp). Each file's URL and SHA-512 are in cpmfile.json
   (`osgen-linux:*`).
+- **[CLANG23-OSMACROS]** LLVM Project. Clang 23.1.2, run on 2027-01-01 as
+  `clang -target T -dM -E -` with T x86_64-unknown-freebsd15,
+  x86_64-scei-ps4 and x86_64-sie-ps5: the names and values of the macros that
+  it printed (`__FreeBSD__` 9, `__SCE__`, `__ORBIS__`, `__PROSPERO__`, a
+  `wchar_t` of 2 bytes). src/os/freebsd/cc.lisp, src/os/orbis/cc.lisp.
 - **[OSGEN-FREEBSD]** The FreeBSD Project. freebsd-src, release/15.0.0 (commit
   7aedc8de6446ad5a10d553b926423c689f0a3363), read 2026-12-24. BSD-3-Clause (the headers, whose notices are in
   src/os/freebsd/gen) and the tree's BSD licence (`sys/kern/syscalls.master`): the numbers, names, argument counts

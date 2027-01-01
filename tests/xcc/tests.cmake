@@ -452,6 +452,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_gnuc
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_gnuc
             -P ${cc_t}/gnuc.cmake)
+    # the systems of src/os to the compiler: their macros, wchar_t and version, by --os= and --target=
+    add_test(NAME xcc_osmacro
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DHOST=${CMAKE_SYSTEM_NAME}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_osmacro -P ${cc_t}/osmacro.cmake)
     # deep nesting is taken or refused by a stated limit, never a crash
     add_test(NAME xcc_deep
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep

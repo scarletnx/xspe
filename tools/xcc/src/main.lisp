@@ -37,7 +37,7 @@
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64)) (min-base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
-  (cbcaot) (cbcaot-a64) (cbcaot-mop) (libc-given) (nuser) (self-dir) (host-os) (os-given) (target-given)
+  (cbcaot) (cbcaot-a64) (cbcaot-mop) (libc-given) (nuser) (self-dir) (host-os) (os-given) (os-version) (target-given)
   (want-c) (tu-obj) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (lang-cxx) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link) (aot-shared) (stack-flag)
   (own-libc)
@@ -575,14 +575,51 @@
              (setq k (+ k 1)))
     (cond ((= over 1) +u64-max+) ((= neg 1) (ldb (byte 64 0) (- 0 v))) (t v))))
 
+;;; ---- the systems that src/os describes ----------------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; a system is its place here (MN HOST-OS); the first, 0, is none
+  (defparameter *oses* (os.cc:cc-os-names))
+  (unless (eq (first *oses*) 'os.cc::none) (error "src/os/ccos.lisp: the first system is not none"))
+  (defun os-machine (o) (os.cc:cc-os-field o :machine))
+  ;; the texts of a system, one after the other
+  (defparameter *os-texts*
+    (list (list "machine" #'os-machine)
+          (list "link" (lambda (o) (or (os.cc:cc-os-field o :link) "")))
+          (list "macros" (lambda (o) (os.cc:cc-os-macros o :macros)))
+          (list "macros-64" (lambda (o) (os.cc:cc-os-macros o :macros-64)))
+          (list "macros-c++" (lambda (o) (os.cc:cc-os-macros o :macros-c++)))))
+  (defparameter *os-blob*
+    (opt-blob (loop for o in *oses* append (loop for (nil fn) in *os-texts* collect (funcall fn o)))))
+  (defun os-place (word)
+    (or (position-if (lambda (o) (member word (os.cc:cc-os-field o :names) :test #'string=)) *oses*)
+        (error "src/os: no system ~A" word))))
+
+(def-opt-array *ox-bytes* 8 #.(first *os-blob*))
+(def-opt-array *ox-off* 32 #.(second *os-blob*))
+(def-opt-array *os-elf* 8 #.(mapcar (lambda (o) (if (os.cc:cc-os-field o :elf) 1 0)) *oses*))
+(def-opt-array *os-vers* 32 #.(mapcar (lambda (o) (or (os.cc:cc-os-field o :version) 0)) *oses*))
+(def-opt-array *os-wchar* 8 #.(mapcar (lambda (o) (or (os.cc:cc-os-field o :wchar) 0)) *oses*))
+
+(defmacro os-index (word) "the system that --os= calls WORD" (os-place word))
+(defmacro os-is (word) "is WORD the system named, or the host's" `(= (mn host-os) (os-index ,word)))
+(defmacro os-text (os kind)
+  "the place of the text KIND of the system OS in *ox-off*"
+  `(+ (* ,os ,(length *os-texts*)) ,(position kind *os-texts* :key #'first :test #'string=)))
+(defmacro os-text-len (os kind)
+  `(let ((k (os-text ,os ,kind)))
+     (declare (type (unsigned-byte 32) k))
+     (- (aref *ox-off* (+ k 1)) (aref *ox-off* k))))
+(defmacro os-why (os) "is there a reason that xcc links nothing for OS: its length" `(os-text-len ,os "link"))
+
 ;;; ---- an object of xcc -c ----------------------------------------------------------------------------------
 
 (defstore oh *oh*
   ;; main.c's struct objhead: the target, march and mtune (strings, 0 for none), native, debug
   (tg) (march) (mtune) (native) (debug) (gnu89) (ginl) (perm)
   ;; the plain char's sign (0 the target's, 1 signed, 2 unsigned), and the features that -mno-NAME took away,
-  ;; and -fshort-enums
-  (csign) (shorte) (feat-off nil (unsigned-byte 64)))
+  ;; -fshort-enums, and the system that xcc does not link for (its index, 0: none)
+  (csign) (shorte) (os) (feat-off nil (unsigned-byte 64)))
 (defaccess oh *oh*)
 
 (defun obj-byte (start off)
@@ -613,6 +650,12 @@
           ((is "signed-char") (setf (oh csign) 1) 1)
           ((is "unsigned-char") (setf (oh csign) 2) 1)
           ((is "short-enums") (setf (oh shorte) 1) 1)
+          ((starts "os=")
+           (macrolet ((each ()
+                        `(cond ,@(loop for o in *oses* for k from 0
+                                       collect `((is ,(concatenate 'string "os=" (os-machine o))) (setf (oh os) ,k) 1))
+                               (t 0))))
+             (each)))
           ((starts "no-feature=")
            (macrolet ((each ()
                         `(cond ,@(loop for f in *feats* for k from 0
@@ -630,7 +673,7 @@
    0 for C; #xFFFFFFFF for the head of an object that xcc cannot read (main.c's cc_object)"
   (declare (type (unsigned-byte 32) start))
   (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0 (oh gnu89) 0 (oh ginl) 0 (oh perm) 0
-        (oh csign) 0 (oh shorte) 0 (oh feat-off) 0)
+        (oh csign) 0 (oh shorte) 0 (oh os) 0 (oh feat-off) 0)
   (macrolet ((starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (obj-byte start ,k) ,(char-code c))))))
     (cond ((not (starts "#pragma xcc object ")) 0)
           ((not (starts "#pragma xcc object 1 ")) #xFFFFFFFF)
@@ -710,6 +753,7 @@
     (if (= (mn permissive) 1) (out-lit " permissive") nil)
     (case (mn char-sign) (1 (out-lit " signed-char")) (2 (out-lit " unsigned-char")))
     (when (= (mn short-enums) 1) (out-lit " short-enums"))
+    (when (/= (os-why (cc-os)) 0) (out-lit " os=") (out-os-machine (cc-os)))
     (when (/= (mn feat-off) 0)
       (macrolet ((each ()
                    `(progn ,@(loop for f in *feats* for k from 0
@@ -1568,8 +1612,65 @@
 (defun windows-profile-p ()
   "The target ABI or an explicit OS selects Windows, including cross builds."
   (or (tg-win-p (mn tg))
-      (and (= (mn host-os) 3)
+      (and (os-is "windows")
            (or (= (mn os-given) 1) (= (mn target-given) 0)))))
+
+;;; ---- the systems (src/os/<os>/cc.lisp) ------------------------------------------------------------------------
+
+(defun cd-udec (n)
+  "the number N in the macros that stand before a unit"
+  (declare (type (unsigned-byte 32) n))
+  (let ((p 1))
+    (declare (type (unsigned-byte 32) p))
+    (loop while (>= (floor n p) 10) do (setq p (* p 10)))
+    (loop while (> p 0) do (cd-byte (+ 48 (mod (floor n p) 10))) (setq p (floor p 10)))))
+
+(defun cc-os ()
+  "the system that the program is for, by the target and by the one named, else the host's -> its index, 0 for none"
+  (cond ((windows-profile-p) (os-index "windows"))
+        ((os-is "windows") 0)
+        ((and (tg-darwin-p (mn tg)) (/= (mn host-os) 0)) (os-index "darwin"))
+        ((and (= (aref *os-elf* (mn host-os)) 1) (= (tg-elf (mn tg)) 0)) 0)
+        (t (mn host-os))))
+
+(defmacro os-text-bytes ((c text) &body body)
+  "BODY for each byte C of the text TEXT of *os-text*"
+  `(let ((k ,text))
+     (declare (type (unsigned-byte 32) k))
+     (loop for i from (aref *ox-off* k) below (aref *ox-off* (+ k 1))
+           do (let ((,c (aref *ox-bytes* i))) (declare (type (unsigned-byte 32) ,c)) ,@body))))
+
+(defun out-os-machine (os)
+  (declare (type (unsigned-byte 32) os))
+  (os-text-bytes (c (os-text os "machine")) (out-byte c)))
+
+(defun msg-os (os)
+  (declare (type (unsigned-byte 32) os))
+  (os-text-bytes (c (os-text os "machine")) (msg-byte c)))
+
+(defun msg-os-why (os)
+  "why xcc links no program for the system OS"
+  (declare (type (unsigned-byte 32) os))
+  (os-text-bytes (c (os-text os "link")) (msg-byte c)))
+
+(defun os-macro-text (os text)
+  (declare (type (unsigned-byte 32) os text))
+  (os-text-bytes (c text)
+    (if (= c os.cc:+cc-version-mark+)
+        (cd-udec (if (> (mn os-version) 0) (mn os-version) (aref *os-vers* os)))
+        (cd-byte c))))
+
+(defun os-macros (os)
+  "the macros of the system OS into those that stand before each unit; -D and -U follow them"
+  (declare (type (unsigned-byte 32) os))
+  (os-macro-text os (os-text os "macros"))
+  (when (= (tg-size-ptr (mn tg)) 8) (os-macro-text os (os-text os "macros-64")))
+  (when (> (os-text-len os "macros-c++") 0)
+    (cd-lit "#ifdef __cplusplus
+")
+    (os-macro-text os (os-text os "macros-c++"))
+    (cd-lit "#endif
+")))
 
 (defun sdk-dir (path)
   "Return a nonempty directory beside xcc. Opening a directory as a file fails on Windows."
@@ -1618,7 +1719,7 @@
 (defun pe-out-p (a64)
   "1 when the link of this target writes a PE executable"
   (declare (type (unsigned-byte 32) a64))
-  (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (= (mn host-os) 3) (not (tg-darwin-p (mn tg))))) 1 0))
+  (if (or (= (mn tg) +tg-x86-64-win64+) (and (= a64 1) (os-is "windows") (not (tg-darwin-p (mn tg))))) 1 0))
 
 (defun st-hex64 (v)
   "format unsigned 64-bit V as 0x... string handle"
@@ -1945,14 +2046,14 @@
   (or (= tg +tg-x86-64+) (= tg +tg-x86-64-win64+) (= tg +tg-x86-64-darwin+)
       (= tg +tg-aarch64+) (= tg +tg-aarch64-darwin+)))
 
-(defun parse-os-name (h from)
-  "OS name in string H from byte FROM -> 0 (none), 1 (linux), 2 (apple), 3 (win32), or #xFFFFFFFF"
-  (declare (type (unsigned-byte 32) h from))
-  (cond ((st-word-at h from "none") 0)
-        ((st-word-at h from "linux") 1)
-        ((or (st-word-at h from "macos") (st-word-at h from "darwin") (st-word-at h from "apple")) 2)
-        ((or (st-word-at h from "windows") (st-word-at h from "win32")) 3)
-        (t #xFFFFFFFF)))
+(defun os-named (h)
+  "the system whose name for --os= is the string H -> its index, or #xFFFFFFFF"
+  (declare (type (unsigned-byte 32) h))
+  (macrolet ((each ()
+               `(cond ,@(loop for o in *oses* for k from 0
+                              append (loop for w in (os.cc:cc-os-field o :names) collect `((st-word-at h 0 ,w) ,k)))
+                      (t #xFFFFFFFF))))
+    (each)))
 
 (defun incdir-add (h sys)
   "string H as a directory of #include \"...\" and non-builtin <...> (pp.lisp); SYS 0 -I, 1 -isystem, 2 -iquote"
@@ -2050,16 +2151,37 @@
         (opt-fail "xcc: no target " (:st v))
         (setf (mn tg) tg (mn target-given) 1))))
 
-(defun st-has (h from word)
-  "does the string H hold the string WORD at byte FROM or after"
+(defun st-find (h from word)
+  "the byte after the first place of the string WORD in H at byte FROM or after, 0 for none"
   (declare (type (unsigned-byte 32) h from word))
-  (let ((r nil))
+  (let ((r 0))
+    (declare (type (unsigned-byte 32) r))
     (loop for i from from below (st-length h)
           do (let ((k 0))
                (declare (type (unsigned-byte 32) k))
                (loop while (and (< k (st-length word)) (= (st-at h (+ i k)) (st-at word k))) do (setq k (+ k 1)))
-               (when (= k (st-length word)) (setq r t))))
+               (when (and (= r 0) (= k (st-length word))) (setq r (+ i k)))))
     r))
+
+(defun os-of-triple (v n)
+  "the system that the triple V names from byte N on, with the version after its word -> its index, or #xFFFFFFFF"
+  (declare (type (unsigned-byte 32) v n))
+  (let ((os #xFFFFFFFF) (at 0) (version 0))
+    (declare (type (unsigned-byte 32) os at version))
+    (macrolet ((each ()
+                 ;; "none" and "elf" last: another system's triple may end in them
+                 `(progn
+                    ,@(loop for o in (append (rest *oses*) (list (first *oses*)))
+                            append (loop for w in (os.cc:cc-os-field o :triples)
+                                         collect `(when (= at 0)
+                                                    (setq at (st-find v n (st-lit ,w)))
+                                                    (when (> at 0) (setq os ,(position o *oses*)))))))))
+      (each))
+    (when (> at 0)
+      (loop while (and (< at (st-length v)) (<= 48 (st-at v at) 57) (< version 1000))
+            do (setq version (+ (* version 10) (- (st-at v at) 48)) at (+ at 1)))
+      (setf (mn os-version) version))
+    os))
 
 (defun set-triple (v)
   "Clang's --target=: xcc's own name of a target, or a machine, and the system that the rest names"
@@ -2077,20 +2199,20 @@
             (opt-fail "xcc: --target=" (:st v) " is not taken: xcc knows no such machine (--targets has its names) " :doc)
             (progn
               (set-target name)
-              (let ((os (cond ((st-has v n (st-lit "linux")) 1)
-                              ((or (st-has v n (st-lit "darwin")) (st-has v n (st-lit "macos")) (st-has v n (st-lit "apple"))) 2)
-                              ((or (st-has v n (st-lit "windows")) (st-has v n (st-lit "mingw"))) 3)
-                              ((or (st-has v n (st-lit "none")) (st-has v n (st-lit "elf"))) 0)
-                              (t #xFFFFFFFF))))
+              (let ((os (os-of-triple v n)))
                 (declare (type (unsigned-byte 32) os))
                 (when (/= os #xFFFFFFFF) (setf (mn host-os) os (mn os-given) 1))))))))
 
 (defun set-os (v)
   (declare (type (unsigned-byte 32) v))
-  (let ((os (parse-os-name v 0)))
+  (let ((os (os-named v)))
     (declare (type (unsigned-byte 32) os))
     (if (= os #xFFFFFFFF)
-        (opt-fail "xcc: unknown OS " (:st v) ": expected linux, macos, darwin, apple, windows, win32, or none")
+        (macrolet ((fail ()
+                     `(opt-fail "xcc: unknown OS " (:st v)
+                                ,(format nil ": expected one of~{ ~A~}"
+                                         (loop for o in *oses* append (os.cc:cc-os-field o :names))))))
+          (fail))
         (setf (mn host-os) os (mn os-given) 1))))
 
 (defun say-host-cpu ()
@@ -2118,7 +2240,7 @@
 (defun prefix-map (v)
   "-fmacro-prefix-map=OLD=NEW"
   (declare (type (unsigned-byte 32) v))
-  (if (and (st-has v 0 (st-lit "=")) (< (pp nfmap) +fmap-cap+))
+  (if (and (> (st-find v 0 (st-lit "=")) 0) (< (pp nfmap) +fmap-cap+))
       (setf (pp fmap (pp nfmap)) v (pp nfmap) (+ (pp nfmap) 1))
       (opt-fail "xcc: -fmacro-prefix-map=" (:st v) " is not taken: it is OLD=NEW, at most 64 of them")))
 
@@ -2352,8 +2474,8 @@
     (setq k n)
     (loop while (and (< k (tx nout)) (/= (tx out k) 45)) do (setq k (+ k 1)))
     (setf (tx nout) k)
-    (case (mn host-os)
-      (1 (out-lit "-xspe-linux")) (2 (out-lit "-xspe-darwin")) (3 (out-lit "-xspe-windows")) (t (out-lit "-xspe-elf")))
+    (out-lit "-xspe-")
+    (out-os-machine (mn host-os))
     (when (= out-p 0)
       (loop for i from n below (tx nout) do (msg-byte (tx out i)))
       (setf (tx nout) n))))
@@ -2482,6 +2604,7 @@
       (declare (type (unsigned-byte 32) r))
       (when (/= r #xFFFFFFFF) (return-from run r)))
     (when (/= (tx full) 0) (return-from run (say-full)))
+    (setq *wchar-bytes* (aref *os-wchar* (cc-os)))
     (setf (mn to-given) (mn to))
     (when (/= (mn say) 0) (return-from run (say-answer)))
     (when (= (mn verbose) 1)
@@ -2534,7 +2657,7 @@ Target: ")
         (say "xcc: a shared input conflicts with -static") (return-from run 2))
       (dotimes (k (ag nlib))
         (let* ((l (ag lib k))
-               (dynamic (if (and (= (mn host-os) 1) (or (= (mn static-link) 0) (= (mn own-libc) 1))
+               (dynamic (if (and (os-is "linux") (or (= (mn static-link) 0) (= (mn own-libc) 1))
                                  (or (= (mn tg) +tg-x86-64+) (= (mn tg) +tg-aarch64+))
                                  (or (not (libc-part-p l))
                                      (and (= (mn own-libc) 0) (or (st-is l "c") (st-is l "m"))))) 1 0))
@@ -2556,14 +2679,6 @@ Target: ")
               (return-from run 1))))
       (when (/= (tx full) 0) (return-from run (say-full))))
     #xFFFFFFFF))
-
-(defun cd-udec (n)
-  "the number N in the macros that stand before a unit"
-  (declare (type (unsigned-byte 32) n))
-  (let ((p 1))
-    (declare (type (unsigned-byte 32) p))
-    (loop while (>= (floor n p) 10) do (setq p (* p 10)))
-    (loop while (> p 0) do (cd-byte (+ 48 (mod (floor n p) 10))) (setq p (floor p 10)))))
 
 (defun gnuc-macros ()
   "-fgnuc-version='s macros, in the place of those that the target's system says"
@@ -2622,46 +2737,10 @@ Target: ")
     (when (and (= (tg-x86 (mn tg)) 0) (/= (mn feat-on) 0))
       (say "xcc: -msse, -mavx and their like are not taken: features of an x86 CPU, and the target is " (:tg (mn tg)) " " :doc)
       (return-from run 1))
-    ;; a C compiler's command line OS macros (C3): Linux (__linux__, __unix__, __ELF__), Apple (__APPLE__,
-    ;; __MACH__, __unix__), and Windows (_WIN32, and _WIN64 on 64-bit targets); not __gnu_linux__ (no glibc)
+    ;; the macros of the target's system (C3), as src/os describes it
     (when (and (or (= (mn link-mode) 1) (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1))
                (or (windows-profile-p) (/= (tg-x86 (mn tg)) 0) (link-target-p (mn tg))))
-      (cond ((windows-profile-p)
-             ;; MinGW-w64's vadefs.h needs the GNU va_list branch. User -D/-U follow these defaults.
-             (cd-lit "#define _WIN32 1
-#define __GNUC__ 13
-#define __GNUC_MINOR__ 0
-#define __USE_MINGW_ANSI_STDIO 0
-")
-             (when (= (tg-size-ptr (mn tg)) 8)
-               (cd-lit "#define _WIN64 1
-")))
-            ((and (tg-darwin-p (mn tg)) (/= (mn host-os) 0))
-             (cd-lit "#define __unix__ 1
-#define __unix 1
-"))
-            ((and (= (mn host-os) 1) (= (tg-elf (mn tg)) 1))
-             (cd-lit "#define __linux__ 1
-#define __linux 1
-#define __unix__ 1
-#define __unix 1
-#define __ELF__ 1
-")
-             ;; a C++ unit says it is GNU C++: libstdc++, Qt and Boost take no compiler they do not know
-             (cd-lit "#ifdef __cplusplus
-#define __GNUC__ 13
-#define __GNUC_MINOR__ 0
-#define __GNUC_PATCHLEVEL__ 0
-#define __GNUG__ 13
-#define _GNU_SOURCE 1
-#endif
-"))
-            ((= (mn host-os) 2)
-             (cd-lit "#define __APPLE__ 1
-#define __MACH__ 1
-#define __unix__ 1
-#define __unix 1
-"))))
+      (os-macros (cc-os)))
     (gnuc-macros)
     (when (or (= (mn has-cpu) 1) (/= (mn mtune-given) 0))
       (msg-lit "xcc: ")
@@ -2708,6 +2787,10 @@ Target: ")
                 (or (= (mn want-tree) 1) (/= (mn want-code) 0) (/= (mn image-file) 0)))
            (say "xcc: -MD, -MMD, -MF, -MT, -MQ and -MP go with -c, -E, -M, -MM or the link")
            (return-from run (usage)))
+          ((and (= (mn link-mode) 1) (/= (os-why (cc-os)) 0))
+           (msg-lit "xcc: the link of a program for ") (msg-os (cc-os)) (msg-lit ": ") (msg-os-why (cc-os))
+           (say ": -c compiles for it")
+           (return-from run 2))
           ((= (mn link-mode) 1)
            ;; Lower one native-memory image. Shared inputs use the host table for unresolved names.
            (let ((dir (cc-libc-dir)))
@@ -2733,7 +2816,7 @@ Target: ")
                (return-from run 2))
              (when (and (> (ag nso) 0)
                         (not (tg-win-p (mn tg)))
-                        (or (/= (mn host-os) 1)
+                        (or (not (os-is "linux"))
                             (and (/= (mn tg) +tg-x86-64+) (/= (mn tg) +tg-aarch64+))))
                (say "xcc: shared inputs require a Linux ELF64 or Windows target") (return-from run 2))
              (when (and (= (mn own-libc) 1) (tg-win-p (mn tg)))
@@ -2994,6 +3077,12 @@ Target: ")
                 (if (= (mn native-memory) 1) (msg-lit "with") (msg-lit "without"))
                 (say " it")
                 (return-from run 1)))
+            (when (and (= obj 1) (/= (oh os) (if (/= (os-why (cc-os)) 0) (cc-os) 0)))
+              (stream-close)
+              (msg-lit "xcc: ") (msg-st pn) (msg-lit " is an object for ")
+              (if (/= (oh os) 0) (msg-os (oh os)) (msg-lit "another system"))
+              (say ", and this run is not")
+              (return-from run 1))
             (setf (pp object) obj (pp defs-len) 0 (pp imac-len) 0 (pp incl-len) 0)
             (unit-dialect obj (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1))
             (when (and (= obj 0) (> (bf nall) 0))
@@ -3163,7 +3252,7 @@ Target: ")
         (when (= (provide-libc) 1) (return-from run 1))
         (when (/= (tx full) 0) (return-from run (say-full)))
         (setf (lw eh-native) 0)
-        (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
+        (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (os-is "windows")) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run
           (if (and (= (code) 0) (= (shared-check) 1)
                    (= (if (link-target-p (mn tg))
@@ -3176,7 +3265,7 @@ Target: ")
         (when (= (provide-libc) 1) (return-from run 1))
         (when (/= (tx full) 0) (return-from run (say-full)))
         (setf (lw eh-native) (mn exceptions))
-        (setf (lw tg) (mn tg) (lw base) (if (and (= (mn native-memory) 1) (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
+        (setf (lw tg) (mn tg) (lw base) (if (and (= (mn native-memory) 1) (or (= (mn tg) +tg-x86-64-win64+) (os-is "windows")) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run (code))))
     ;; not what the built-in headers declare: the first unit's
     (let ((k 0))
@@ -3196,7 +3285,9 @@ Target: ")
   "main.c's main -> the exit status"
   (setf (mn tg) +host-target+ (mn base) #x10000 (mn min-base) 0 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
-        (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
+        (mn host-os) (cond ((= +host-linux+ 1) (os-index "linux")) ((= +host-apple+ 1) (os-index "darwin"))
+                           ((= +host-win32+ 1) (os-index "windows")) (t 0))
+        (mn os-version) 0
         (mn os-given) 0 (mn target-given) 0 (mn lang-cxx) 0 (mn tu-obj) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (mn exceptions) 0)

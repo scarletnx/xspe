@@ -1041,16 +1041,23 @@ The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
   `src/tools/xcc/libc/`) and `cbcaot` beside itself (its own folder from
   `/proc/self/exe` on Linux, else `argv[0]` and the `PATH`), and gives
   cbcaot `--runtime` with the `cbcaot_exe` beside it.
-- A C compiler's command line (`-c`, `-E`, `-M`/`-MM`, the link) defines host
-  OS macros from the build host (`XCC_HOST_LINUX`, `XCC_HOST_APPLE`,
-  `XCC_HOST_WIN32` in `CMakeLists.txt` and `dist.sh`, or `--os=linux|macos|windows|none`):
-  - Linux (`XCC_HOST_LINUX`): `__linux__`, `__linux`, `__unix__`, `__unix`,
-    and `__ELF__` on ELF targets (not `__gnu_linux__`, as the library is not
-    glibc).
-  - macOS/iOS (`XCC_HOST_APPLE`): `__APPLE__`, `__MACH__`, `__unix__`,
-    `__unix`.
-  - Windows (`XCC_HOST_WIN32`): `_WIN32`, and `_WIN64` when the target pointer
-    size is 8 bytes.
+- A C compiler's command line (`-c`, `-E`, `-M`/`-MM`, the link) defines the
+  macros of the target's system, which `src/os/<os>/cc.lisp` describes
+  ([src/os/README.md](../../src/os/README.md), "A system to a C compiler"):
+  `--os=NAME` or the triple of `--target=` names it. With neither it is the
+  host's where xcc runs on Linux, macOS or Windows (`XCC_HOST_*` in
+  `CMakeLists.txt` and `dist.sh`), and none elsewhere: an xcc on FreeBSD
+  defines no `__unix__` and no `__FreeBSD__` unless asked to.
+  - `linux`: `__linux__`, `__linux`, `__unix__`, `__unix` and `__ELF__`, on
+    ELF targets (not `__gnu_linux__`, as the library is not glibc).
+  - `macos`: `__APPLE__`, `__MACH__`, `__unix__`, `__unix`.
+  - `windows`: `_WIN32`, and `_WIN64` when a pointer has 8 bytes.
+  - `freebsd`: `__FreeBSD__` and `__FreeBSD_cc_version`, of 15 or of the
+    triple's version, `__unix__`, `__unix`, `__ELF__`.
+  - `orbis` (`ps4`) and `prospero` (`ps5`): FreeBSD's, of version 9,
+    `__SCE__`, and `__ORBIS__` or `__PROSPERO__`; `wchar_t` has 2 bytes. xcc
+    compiles for them and refuses the link. Their objects name the system in
+    the first line, and a run for another one refuses them.
   `--tree`, `--bitcode` and `--exe` define none of them, so the images of the
   tests stay the same.
 - When `CMAKE_C_COMPILER_ID` is `XCC` (standalone builds linked by `xcc`

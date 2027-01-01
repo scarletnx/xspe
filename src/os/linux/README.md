@@ -14,6 +14,7 @@ A machine composes it with `set(XSPE_MACHINE_OS linux)` and writes
 | `gen/*.lisp` | numbers and constants, by `tools/osgen/osgen.py` [OSGEN-LINUX]: do not edit |
 | `linux.lisp` | the conventions [MANSYSCALL] and the systems, with their declared differences |
 | `struct.lisp` | `struct stat` and `timespec` (64-bit, little-endian) |
+| `cc.lisp` | what Linux is to a C compiler (src/os/README.md) |
 
 Android's own HLE (`src/os/android`) has a Linux AArch64 dispatch of its own. It does not use these tables yet.
 

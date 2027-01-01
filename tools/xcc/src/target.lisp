@@ -49,15 +49,18 @@
   (declare (type (unsigned-byte 32) tg))
   (or (= tg +tg-aarch64+) (= tg +tg-arm+)))
 
+(defvar *wchar-bytes* 0 "the bytes of wchar_t where the system says them (src/os/<os>/cc.lisp), 0: the target's")
+(declaim (type (unsigned-byte 32) *wchar-bytes*))
+
 (defun tg-size-wchar (tg)
-  "bytes of wchar_t (2 on Windows, 4 elsewhere)"
+  "bytes of wchar_t (2 on Windows, 4 elsewhere, or as the system says)"
   (declare (type (unsigned-byte 32) tg))
-  (if (tg-win-p tg) 2 4))
+  (cond ((/= *wchar-bytes* 0) *wchar-bytes*) ((tg-win-p tg) 2) (t 4)))
 
 (defun tg-wchar-unsigned-p (tg)
-  "T when wchar_t is unsigned (Windows unsigned short, ARM/AArch64 AAPCS Linux unsigned int)"
+  "T when wchar_t is unsigned (Windows unsigned short, ARM/AArch64 AAPCS Linux unsigned int, a system's own)"
   (declare (type (unsigned-byte 32) tg))
-  (or (= tg +tg-x86-64-win64+) (= tg +tg-aarch64+) (= tg +tg-arm+)))
+  (or (/= *wchar-bytes* 0) (= tg +tg-x86-64-win64+) (= tg +tg-aarch64+) (= tg +tg-arm+)))
 
 (macrolet ((field (fn k doc)
              (let ((tab (intern (format nil "*~A-TAB*" fn) :xcc)))

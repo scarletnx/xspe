@@ -249,7 +249,7 @@ tools/xcc/README.md, "The options of GCC and Clang", says what the classes mean.
 | `-t ARG` | done | the target (--targets) |
 | `--target=ARG`, `-target ARG`, `--target ARG` | done | the target, by Clang's triple or xcc's name |
 | `--targets`, `-print-targets`, `--print-targets` | done | the names of the targets |
-| `--os=ARG` | done | linux, macos, darwin, apple, windows, win32 or none |
+| `--os=ARG` | done | the system that the program is for, as src/os describes it: none, linux, macos, windows, freebsd, orbis, ... |
 | `--host-cpu` | done | this machine's CPU |
 | `--tree` | done | the syntax tree |
 | `--bitcode` | done | the bitcode, as text |
