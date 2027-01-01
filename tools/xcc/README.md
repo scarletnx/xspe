@@ -549,20 +549,20 @@ To build and use it as a cross-compiler: [docs/guides/cross-compiler.md](../../d
 [cross-compiling.md](../../docs/guides/cross-compiling.md) and [canadian-cross.md](../../docs/guides/canadian-cross.md).
 
 The aim: xcc is the C compiler of a kit's build, so that a user needs no
-toolchain to make a kit. The maintainer chose a `cc` driver in xcc (`-c`,
+toolchain to make a kit (#6851). The maintainer chose a `cc` driver in xcc (`-c`,
 `-o`, the link) that runs cbcaot, and a linker that xspe owns. This section
 is the design; "What is there" says what xcc does now.
 
 ### What the build asks of a C compiler
 
 Each flag, and where it comes from. CMake's Ninja generator and
-`tools/gui/build.c` (the kit built without the cmake binary, `CC` else
-`cc` on the PATH) give the same compile line, but CMake adds `-MT`:
+`tools/gui/build.c` (the kit built without the cmake binary, by xcc) give
+the same compile line, but CMake adds `-MT`:
 
 ```
-cc -D... -I... <the configuration's flags> -std=gnu99 <the target's options> <the file's options>
+$XCC -D... -I... <the configuration's flags> -std=gnu99 <the target's options> <the file's options>
    -MD [-MT OBJ] -MF DEP -o OBJ -c SRC
-cc <the configuration's flags> <the link's options> OBJ... -o OUT <the libraries>
+$XCC <the configuration's flags> <the link's options> OBJ... -o OUT <the libraries>
 ```
 
 | Flag | From |
@@ -1067,11 +1067,14 @@ then L1.
 The aim: a dist (`tools/dist/dist.sh`) makes a kit where no `cc`, `gcc` or
 `clang` is, with xcc alone. What is there:
 
-- The GUI's build (`tools/gui/build.c`) takes the compiler of
-  `-D CMAKE_C_COMPILER=...`, else `cc`, `gcc` or `clang` on the `PATH`, else
-  the xcc beside the program, else one on the `PATH` (`tools/gui/prog.h`).
-  A compiler of the `PATH` that makes no program is named and passed over.
-  With xcc it links with `-static`, xcc's own C library. A kit by xcc is made
+- The GUI's build (`tools/gui/build.c`) takes the xcc beside the program,
+  else one on the `PATH` (`tools/gui/prog.h`), and the whole kit is by it, linked
+  with `-static`, xcc's own C library. With no xcc there, the system's `cc`,
+  `gcc` or `clang` makes the tree's xcc, that xcc compiles `kit.c`, and the
+  system's compiler makes the host's C files and the link
+  (`docs/run.md`, "The kit's compiler"). With none of them it stops and says
+  what is missing. `kit.c` by the system's compiler too is the choice
+  "System cc" in its settings, or `-D XSPE_KIT_CC=cc`. A kit by xcc is made
   and run on x86-64 Linux and x86-64 Windows (using the bundled `sdk/`
   headers and import libraries); on arm64 Linux it stops at btil (#4436), and
   macOS has not been tried. The build knows

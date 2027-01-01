@@ -209,18 +209,19 @@ runs the RSP by itself for a while; the log's end says how often.
 
 ## Build configuration
 
-`XSPE_HOST` resolves automatically to `ppc` from `XSPE_PLATFORM=lv2`:
+`XSPE_HOST` resolves automatically to `ppc` from `XSPE_PLATFORM=lv2`. xcc writes no kit for this system yet (#6851,
+[the kit's compiler](run.md#the-kits-compiler)), so the kit is by clang and `ld.lld`:
 
 ```sh
-# clang and ld.lld; run on FreeBSD/amd64 with clang 23 (the kit was not run on a console there)
+# run on FreeBSD/amd64 with clang 23 (the kit was not run on a console there)
 cmake -S . -B build-lv2 -G Ninja -DCMAKE_C_COMPILER=clang \
   -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=cc -DXSPE_GPU=sw -DXSPE_MACHINE_INTERP=ON \
   -DXSPE_MACHINE=ps1 -DXSPE_MODE=hle
 cmake --build build-lv2 --target kit
 
-# planned, refused today: xcc and cbcaot_ppc64, no clang
+# planned, refused today: xcc (the default) and cbcaot_ppc64, no clang
 cmake -S . -B build-lv2-xcc -G Ninja \
-  -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=xcc -DXSPE_GPU=sw \
+  -DXSPE_PLATFORM=lv2 -DXSPE_GPU=sw \
   -DXSPE_MACHINE=gc -DXSPE_MODE=hle
 cmake --build build-lv2-xcc --target kit
 ```
@@ -231,7 +232,7 @@ The `subleq` machine does not build for this platform: it declares no `(OWN-STAG
 |---|---|---|
 | `XSPE_PLATFORM` | `unix` | Set to `lv2` for PS3 GameOS (`cmake/lv2plat.cmake`, `tools/ctil/resolute/lv2/`); use `unix` on OtherOS Linux `ppc64be` |
 | `XSPE_HOST` | auto (`ppc` on `lv2`) | Derived automatically from `src/isa/ppc/cpuhost.cmake` |
-| `XSPE_KIT_CC` | `cc` (`xcc` in Phase 2+) | Freestanding Clang + `ld.lld` in Phase 1; self-contained `xcc` + `cbcaot_ppc64` in Phase 2+ |
+| `XSPE_KIT_CC` | `xcc`, which the configure refuses here until Phase 2 has `cbcaot_ppc64`: give `cc` | Freestanding Clang + `ld.lld` in Phase 1; self-contained `xcc` + `cbcaot_ppc64` in Phase 2+ |
 | `XSPE_GPU` | `sw` (`rsx` in Phase 3) | Phase 1 software rasterizer into RSX framebuffer; Phase 3 adds raw `rsx` |
 
 ## Back ends

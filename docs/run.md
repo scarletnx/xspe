@@ -156,10 +156,25 @@ binary only to a system with the same CPU and GPU.
 
 ### The kit's compiler
 
-`XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`). The default is `xcc`, on every system, and no build takes
-another compiler by itself: where xcc cannot write the program yet (macOS, the PS3, MS-DOS, Windows 98 and other 32-bit kits, the Switch and cross builds, #6851) the
-configure stops, says so, and wants `-DXSPE_KIT_CC=cc` by name. A build folder from before xcc was the default keeps the `cc` of its cache and
-says that; `-UXSPE_KIT_CC` takes the default. On macOS the menu and the release give that option themselves, and the menu's log says so.
+`XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`). The default is `xcc`, on every system, so a recipe names
+no compiler:
+
+```sh
+cmake -S . -B build -G Ninja && cmake --build build --target kit
+```
+
+No build takes another compiler by itself. Where xcc cannot write the kit yet the configure stops, says so, and wants
+`-DXSPE_KIT_CC=cc` by name. This is the one list of those systems (#6851), and the recipe of each has the option:
+
+| The kit is for | Why not by xcc yet |
+|---|---|
+| macOS | the program would lie in the first 4 GiB, which macOS gives no program |
+| MS-DOS, the PS3, Android and the Switch as hosts | `tools/cbcaot`, which makes the kit's object, is built for Unix and Windows alone |
+| Windows 98 and every other 32-bit x86 system | `tools/cbcaot` writes for the CPU of the machine that builds |
+| every other cross build | it makes no xcc (`XSPE_BUILD_XCC` is off there) |
+
+A build folder from before xcc was the default keeps the `cc` of its cache and says that; `-UXSPE_KIT_CC` takes the default.
+On macOS the menu and the release give the option themselves, and the menu's log says so.
 
 | Value | What compiles kit.c |
 |---|---|
@@ -172,10 +187,6 @@ xcc built. The sound, the window, the input, the media and the GPU are the ones 
 `XSPE_BUILD_XCC=ON`, the default of a build for the machine it runs on, and runs where `tools/cbcaot`
 builds: x86-64, AArch64 or RISC-V 64 with the unix resolute, and x86-64 or AArch64 on Windows. The configure refuses the
 rest, naming the value given and what takes its place (`xspe_cc_check`; `kit_cc_*` in `tests/xcc/kitcc.cmake`).
-
-```sh
-cmake -S . -B build-cc -G Ninja -DXSPE_KIT_CC=cc && cmake --build build-cc --target kit    # the build's C compiler
-```
 
 A build with the tests (`-DXSPE_ENABLE_TESTING=ON`) and `-DXSPE_BUILD_XCC=ON`, where `tools/cbcaot` builds, also has the
 target `kit_twin`. It makes the kit's twin beside the binary, with kit.c by the other of the two compilers and all else the
@@ -1880,7 +1891,8 @@ keeps long names gives a short name of its own, `KITN64~1.HLE`). This
 assumes that a DOS build is HLE, as most are, and that no two builds on one
 disk have the same short name: `kit.ps3.cell.hle` and `kit.ps3.cell.mle`
 are both `KIT.PS3`. clang and ld.lld are
-necessary. The build has no Vulkan, SDL 3, FFmpeg or host threads. Guest
+necessary, for xcc writes no kit for MS-DOS yet (#6851, [the kit's
+compiler](#the-kits-compiler)). The build has no Vulkan, SDL 3, FFmpeg or host threads. Guest
 memory is one window of at most 1 GiB. Measure the speed with an
 `XSPE_MODE=hle` build.
 
@@ -1907,7 +1919,7 @@ resolving on DOS to `pcm`: a Gravis UltraSound by `ULTRASND`, else a Sound Blast
 `speaker` (the PC speaker plays one voice) or `none`. The cards and chips are
 DOS builds only, and only the chosen one's code is in the binary. A run on a
 PC without the chip the build is for says so and has no audio
-(docs/audio.md, "Synth hosts").
+(docs/audio.md, "Synth hosts"). By clang too (#6851):
 
 ```sh
 cmake -S . -B build-dos-opl -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos -DXSPE_KIT_CC=cc \
@@ -1947,7 +1959,7 @@ a 32-bit host"): the machine sets it, nothing to give. On DOS a guest
 address is the host address: the loader keeps the low half of the linear
 space free for it (tools/dosload/README.md), and a guest access to a
 region that is not memory ends the run with the loader's reason 7 and
-the address as `cr2=`.
+the address as `cr2=`. By clang, as every kit for MS-DOS (#6851):
 
 ```sh
 cmake -S . -B build-dos-ps3 -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos -DXSPE_KIT_CC=cc \
@@ -2026,7 +2038,8 @@ section copied by StretchBlt, with no wait for a vblank (Windows 98 has no
 compositor, and the frame's schedule paces). The input is `winmm`
 (docs/hid.md): the window's keystroke and mouse button messages, and
 winmm's joysticks. The audio host is `none` until its Windows 98 host is
-there.
+there. xcc writes no kit for Windows 98 yet (#6851, [the kit's
+compiler](#the-kits-compiler)), so MinGW compiles it:
 
 ```sh
 cmake -S . -B build-w98 -G Ninja -DXSPE_PLATFORM=win32 -DXSPE_KIT_CC=cc -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i686 \
@@ -2062,7 +2075,7 @@ frames in 50 to 81 ms, and a paced run keeps up with real time.
 
 The PS3 on Windows 98 is interpreted (`XSPE_MACHINE_INTERP=ON`), its
 regions placed where a Windows 98 process can have them (docs/design.md,
-"The PS3 on 32-bit Windows"):
+"The PS3 on 32-bit Windows"), by MinGW too (#6851):
 
 ```sh
 cmake -S . -B build-w98ps3 -G Ninja -DXSPE_PLATFORM=win32 -DXSPE_KIT_CC=cc -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i686 \

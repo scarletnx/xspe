@@ -1457,7 +1457,8 @@ them are interpreted.
 ## The VR4300 on IA-32 (the N64)
 
 Status: not complete. The N64's build for an IA-32 host has this
-recompiler by default (on x86-64: the next section):
+recompiler by default (on x86-64: the next section). xcc writes no IA-32
+kit yet (#6851, [the kit's compiler](run.md#the-kits-compiler)):
 
 ```
 cmake -B build-n64r -DXSPE_MACHINE=n64 -DXSPE_KIT_CC=cc -DXSPE_HOST=i386 -DXSPE_I386_MODEL=i486 \

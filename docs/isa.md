@@ -597,7 +597,8 @@ machine's CPU, because the default `XSPE_KIT_CC=xcc` emits ahead-of-time objects
 for the building CPU). One is its declaration, `src/isa/<isa>/cpuhost.cmake`.
 `src/files.cmake` checks for them and lists the ones
 missing in a configure warning (`XSPE_HOST_MISSING`); the emulator binary is
-then not built, while the descriptions and all their tests still are:
+then not built, while the descriptions and all their tests still are (by `cc`,
+for xcc writes no kit for another CPU yet, #6851):
 
 ```
 $ cmake -S . -B build-mips -G Ninja -DXSPE_KIT_CC=cc -DXSPE_HOST=mips

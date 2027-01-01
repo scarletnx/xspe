@@ -28,7 +28,8 @@ level, the ABI, rooted or not, and the window, audio and input back ends. Nothin
 The DOS pattern (cmake/android.cmake): the build is a native build, and only the kit target is compiled by the
 NDK's clang. The generator tools and ctil run on the build host. cmake/android.cmake writes
 `<build>/android-cc.sh`, which is the kit's C compiler and linker launcher. The native `-march` flags are removed
-from the kit.
+from the kit. xcc writes no kit for Android yet (#6851, [the kit's compiler](run.md#the-kits-compiler)), so the recipes
+name `cc`:
 
 ```
 cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android -DXSPE_KIT_CC=cc \
@@ -84,7 +85,7 @@ kit's own memory.
 
 `XSPE_HOST` follows the ABI, but a cross build cannot run the target's probe: the kit's CPU features are the ABI's
 baseline unless the device's are given. `tools/android/hostfacts.sh` builds `cmake/hostcpu.c` for the device with
-the NDK, runs it there, and prints the arguments:
+the NDK, runs it there, and prints the arguments (by the NDK's clang, #6851):
 
 ```sh
 cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android -DXSPE_KIT_CC=cc -DXSPE_ANDROID_NDK=... \
@@ -297,6 +298,8 @@ Two GPU hosts:
 |---|---|---|
 | `sw` | the window's own CPU buffer (`ANativeWindow_lock`), a buffer of the window's aspect with the picture centred | 721 cases passed, 0 failed, in the first minutes |
 | `adreno` | a KGSL buffer the CPU writes, copied by the 2D engine into the window's UBWC scanout buffers (src/present/a8hosts.lisp), the composer scaling them in their aspect | the start, running and results screens; its window lost behind an overlay and taken again |
+
+By the NDK's clang (#6851):
 
 ```
 cmake -S . -B build-android-ps3 -G Ninja -DXSPE_PLATFORM=android -DXSPE_KIT_CC=cc -DXSPE_ANDROID_NDK=$HOME/Android/Sdk/ndk/<version> \

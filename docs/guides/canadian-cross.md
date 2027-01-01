@@ -54,7 +54,8 @@ cmake --build canadian --target cbcaot_a64 cbcaot_a64_runtime         # 27 s: th
 
 ## A folder for the host
 
-Link `xcc` again with no build paths, by the host's compiler, and put the parts beside it:
+Link `xcc` again with no build paths, and put the parts beside it. Its objects are the ones of the host's compiler, and xcc
+links its own objects alone, so the host's compiler links them (#6851):
 
 ```sh
 mkdir -p stage/libc
