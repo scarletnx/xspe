@@ -54,15 +54,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         set_tests_properties(xcc_kitc PROPERTIES TIMEOUT 1500)
     endif()
     # the kit's twin (kit.c by xcc and cbcaot, cmake/kit.cmake) answers as the kit does (kittwin.cmake)
-    if(TARGET ${XSPE_PREFIX}_xcc)
+    if(TARGET ${XSPE_PREFIX}_twin)
         add_test(NAME xcc_kit_twin
-            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DTWIN=$<TARGET_FILE:${XSPE_PREFIX}_xcc>
+            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DTWIN=$<TARGET_FILE:${XSPE_PREFIX}_twin>
                 -DCASES=${PROJECT_SOURCE_DIR}/tests/sys/${XSPE_MACHINE}/kitopts.txt -P ${cc_t}/kittwin.cmake)
         set_tests_properties(xcc_kit_twin PROPERTIES TIMEOUT 900)
         # the twin's save states, and each kit's loaded by the other (tests/run/state.cmake), where kit_state is
         if(TEST kit_state)
             add_test(NAME xcc_kit_state
-                COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DTWIN=$<TARGET_FILE:${XSPE_PREFIX}_xcc>
+                COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> -DTWIN=$<TARGET_FILE:${XSPE_PREFIX}_twin>
                     -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/xcc_kit_state.rsp "-DINPUT=${kit_state_input}" -DPYTHON=${XSPE_PYTHON3}
                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_state -P ${PROJECT_SOURCE_DIR}/tests/run/state.cmake)
             set_tests_properties(xcc_kit_state PROPERTIES TIMEOUT 900)

@@ -738,7 +738,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         list(APPEND xspe_gpu_rt ${xspe_rt}/hsa/hsa.c)
     endif()
     # whose states the kit saves and loads (tools/ctil/resolute/common/statefile.h): no prefix and no compiler in it, for
-    # a state of kit_xcc loads in kit and the other way round. The platform's file alone has it, so the kit's own C
+    # a state of kit_twin loads in kit and the other way round. The platform's file alone has it, so the kit's own C
     # compiles the same
     string(TOLOWER "${XSPE_MACHINE_ID}.${xspe_kit_model}.${XSPE_MODE}" xspe_state_kit)
     set_source_files_properties(${xspe_rt}/win32/win32.c ${xspe_rt}/unix/unix.c PROPERTIES
@@ -763,9 +763,10 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             list(APPEND xspe_os_rt ${xspe_rt}/android/app.c ${xspe_rt}/android/state.c)
         endif()
     endif()
-    # a cc build with the tests and tools/xcc, where tools/cbcaot builds: the kit's twin, kit.c by xcc (below)
+    # a build with the tests and tools/xcc, where tools/cbcaot builds: the kit's twin, kit.c by the other of the two
+    # compilers (below)
     set(kit_twin OFF)
-    if(XSPE_ENABLE_TESTING AND XSPE_KIT_CC STREQUAL "cc" AND XSPE_BUILD_XCC AND xspe_kit_cc_aot_here AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+    if(XSPE_ENABLE_TESTING AND XSPE_BUILD_XCC AND xspe_kit_cc_aot_here AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
         set(kit_twin ON)
     endif()
     if(XSPE_KIT_CC STREQUAL "xcc" OR kit_twin)
@@ -1257,29 +1258,38 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_sources(${XSPE_PREFIX} PRIVATE ${XSPE_GEN_DIR}/xspe_icon.h)
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_SDL3_ICON)
     endif()
-    # The twin (docs/run.md, "The kit's compiler"): ${XSPE_PREFIX}_xcc, <binary>.xcc, the kit with kit.c's
-    # object made by xcc and cbcaot, every other source, definition, include directory, option, library and
-    # dependency the kit's own; xcc_kit_twin runs both and wants the same answers. Only the tests want it, so it is no part
+    # The twin (docs/run.md, "The kit's compiler"): ${XSPE_PREFIX}_twin, the kit with kit.c by the other compiler, <binary>.cc
+    # by the build's C compiler or <binary>.xcc by xcc and cbcaot, every other source, definition, include directory, option,
+    # library and dependency the kit's own; xcc_kit_twin runs both and wants the same answers. Only the tests want it, so it is no part
     # of all
     if(kit_twin)
         get_target_property(kit_srcs ${XSPE_PREFIX} SOURCES)
-        foreach(_kp IN LISTS kit_c_srcs)
-            list(REMOVE_ITEM kit_srcs ${_kp})
-        endforeach()
-        add_executable(${XSPE_PREFIX}_xcc EXCLUDE_FROM_ALL ${kit_aot} ${kit_srcs} ${xspe_rt}/common/hosttls.c)
-        set_target_properties(${XSPE_PREFIX}_xcc PROPERTIES OUTPUT_NAME ${XSPE_KIT_NAME}.xcc)
+        if(XSPE_KIT_CC STREQUAL "xcc")
+            set(kit_twin_by cc)
+            list(REMOVE_ITEM kit_srcs ${kit_aot} ${xspe_rt}/common/hosttls.c)
+            add_executable(${XSPE_PREFIX}_twin EXCLUDE_FROM_ALL ${kit_c} ${kit_srcs})
+        else()
+            set(kit_twin_by xcc)
+            foreach(_kp IN LISTS kit_c_srcs)
+                list(REMOVE_ITEM kit_srcs ${_kp})
+            endforeach()
+            add_executable(${XSPE_PREFIX}_twin EXCLUDE_FROM_ALL ${kit_aot} ${kit_srcs} ${xspe_rt}/common/hosttls.c)
+        endif()
+        set_target_properties(${XSPE_PREFIX}_twin PROPERTIES OUTPUT_NAME ${XSPE_KIT_NAME}.${kit_twin_by})
         foreach(p COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_OPTIONS LINK_LIBRARIES
                 MANUALLY_ADDED_DEPENDENCIES)
             get_target_property(v ${XSPE_PREFIX} ${p})
             if(NOT v)
                 continue()
             elseif(p STREQUAL "MANUALLY_ADDED_DEPENDENCIES")
-                add_dependencies(${XSPE_PREFIX}_xcc ${v})
+                add_dependencies(${XSPE_PREFIX}_twin ${v})
             else()
-                set_property(TARGET ${XSPE_PREFIX}_xcc PROPERTY ${p} "${v}")
+                set_property(TARGET ${XSPE_PREFIX}_twin PROPERTY ${p} "${v}")
             endif()
         endforeach()
-        target_link_libraries(${XSPE_PREFIX}_xcc PRIVATE cbcaot_lib)
+        if(kit_twin_by STREQUAL "xcc")
+            target_link_libraries(${XSPE_PREFIX}_twin PRIVATE cbcaot_lib)
+        endif()
     endif()
     if(kit_thinlto)
         target_link_options(${XSPE_PREFIX} PRIVATE ${kit_thinlto_link_opts})

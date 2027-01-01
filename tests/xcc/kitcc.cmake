@@ -42,9 +42,17 @@ add_test(NAME kit_cc_format_coff
 add_test(NAME kit_cc_format_macho
     COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DAPPLE=1 -DWIN32=0 -DCHECK_OBJ_FORMAT=macho -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 # K1: xspe_kit_cc_hosts_check refuses hosts requiring the system C library with standalone CMAKE_C_COMPILER_ID=XCC,
-# accepts self-contained / raw hosts, and allows hybrid XSPE_KIT_CC=xcc + host cc linker builds (as kit_xcc does)
+# accepts self-contained / raw hosts, and allows hybrid XSPE_KIT_CC=xcc + host cc linker builds (as kit_twin does)
 # to link against system C libraries.
 set(kitcc_raw "-DCHECK_HOSTS=1|-DXSPE_GPU=sw|-DXSPE_AUDIO_HOST=tinyalsa|-DXSPE_WINDOW_HOST=x11_raw|-DXSPE_INPUT_HOST=evdev|-DXSPE_MEDIA_HOST=none")
+foreach(kitcc_d "Clang|xcc" "GNU|xcc" "MSVC|xcc" "XCC|cc")
+    string(REPLACE "|" ";" kitcc_d "${kitcc_d}")
+    list(GET kitcc_d 0 kitcc_id)
+    list(GET kitcc_d 1 kitcc_is)
+    string(TOLOWER ${kitcc_id} kitcc_n)
+    add_test(NAME kit_cc_default_${kitcc_n}
+        COMMAND ${CMAKE_COMMAND} -DCOMPILER_ID=${kitcc_id} -DCHECK_DEFAULT=${kitcc_is} -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
+endforeach()
 add_test(NAME kit_cc_hosts_raw_ok
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|${kitcc_raw}" ${kitcc_check})
 add_test(NAME kit_cc_hosts_xcc_id_raw_ok

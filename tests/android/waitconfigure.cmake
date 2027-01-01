@@ -26,7 +26,7 @@ foreach(c "auto|epoll" "io_uring|io_uring")
     list(GET f 1 want)
     set(b ${OUT}/${given})
     execute_process(COMMAND ${CMAKE_COMMAND} -S ${SRC} -B ${b} -G ${GEN} -DCMAKE_C_COMPILER=${CC} ${extra}
-            -DXSPE_PLATFORM=android -DXSPE_ANDROID_NDK=${NDK} -DXSPE_ANDROID_API=${api} -DXSPE_MACHINE=n64
+            -DXSPE_PLATFORM=android -DXSPE_KIT_CC=cc -DXSPE_ANDROID_NDK=${NDK} -DXSPE_ANDROID_API=${api} -DXSPE_MACHINE=n64
             -DXSPE_GPU=sw -DXSPE_WAIT_HOST=${given}
         RESULT_VARIABLE rc OUTPUT_VARIABLE o ERROR_VARIABLE o)
     string(REGEX REPLACE "[ \t\r\n]+" " " o1 "${o}")

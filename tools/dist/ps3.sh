@@ -21,7 +21,7 @@ for m in $PS3_KITS; do
 	if [ -z "$ps3_menu" ]; then menu=ON goals="kit xspe_xmb_lisp xspe_ps3_launch"; fi
 	echo "dist.sh: $target: the kit of $m, menu $menu"
 	# shellcheck disable=SC2086
-	cmake -S "$tree" -B "$b" $gen -DCMAKE_C_COMPILER="$PS3_CC" -DCMAKE_BUILD_TYPE=Release -DXSPE_PLATFORM=lv2 \
+	cmake -S "$tree" -B "$b" $gen -DCMAKE_C_COMPILER="$PS3_CC" -DCMAKE_BUILD_TYPE=Release -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=cc \
 		-DXSPE_MACHINE="$m" -DXSPE_GPU=sw -DXSPE_ENABLE_TESTING=OFF -DXSPE_BUILD_XMB_LISP=$menu \
 		-DXSPE_LLD="$(command -v "$PS3_LLD")" >"$b.log" 2>&1 || {
 		tail -n 20 "$b.log" >&2

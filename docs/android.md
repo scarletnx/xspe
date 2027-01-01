@@ -31,7 +31,7 @@ NDK's clang. The generator tools and ctil run on the build host. cmake/android.c
 from the kit.
 
 ```
-cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android \
+cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android -DXSPE_KIT_CC=cc \
   -DXSPE_ANDROID_NDK=$HOME/.cache/android/ndk-r30 -DXSPE_ANDROID_API=30 -DXSPE_ANDROID_ROOTED=OFF \
   -DXSPE_MACHINE=<machine>
 ~/.cache/xspe-kitgate.sh ninja -C build-android kit
@@ -87,7 +87,7 @@ baseline unless the device's are given. `tools/android/hostfacts.sh` builds `cma
 the NDK, runs it there, and prints the arguments:
 
 ```sh
-cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android -DXSPE_ANDROID_NDK=... \
+cmake -S . -B build-android -G Ninja -DXSPE_PLATFORM=android -DXSPE_KIT_CC=cc -DXSPE_ANDROID_NDK=... \
   -DXSPE_MACHINE=<machine> $(tools/android/hostfacts.sh)
 ```
 
@@ -299,7 +299,7 @@ Two GPU hosts:
 | `adreno` | a KGSL buffer the CPU writes, copied by the 2D engine into the window's UBWC scanout buffers (src/present/a8hosts.lisp), the composer scaling them in their aspect | the start, running and results screens; its window lost behind an overlay and taken again |
 
 ```
-cmake -S . -B build-android-ps3 -G Ninja -DXSPE_PLATFORM=android -DXSPE_ANDROID_NDK=$HOME/Android/Sdk/ndk/<version> \
+cmake -S . -B build-android-ps3 -G Ninja -DXSPE_PLATFORM=android -DXSPE_KIT_CC=cc -DXSPE_ANDROID_NDK=$HOME/Android/Sdk/ndk/<version> \
   -DXSPE_ANDROID_API=33 -DXSPE_ANDROID_ROOTED=OFF -DXSPE_MACHINE=ps3 -DXSPE_GPU=adreno -DXSPE_ADRENO_MODEL=a830
 ninja -C build-android-ps3 kit
 tools/android/apk.sh build-android-ps3/libkit.ps3.cell.hle.so ps3adreno out

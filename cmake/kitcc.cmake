@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# XSPE_KIT_CC: the compiler of the kit's C (kit.c), docs/run.md "The kit's compiler". cc is the build's own
+# XSPE_KIT_CC: the compiler of the kit's C (kit.c), docs/run.md "The kit's compiler". xcc is the default, on every system: where it
+# cannot write the program yet the configure stops and says so, and takes no other compiler by itself. cc is the build's own
 # C compiler (CMAKE_C_COMPILER). xcc is tools/xcc --native --exe, the kit's C to an image of the C bitcode, then
 # tools/cbcaot, the image to an ELF object of its blocks, which links in kit.c's place with the runtime's
 # library (cbcaot_lib) and the resolutes, which the build's C compiler still compiles (cmake/kitcc-aot.cmake).
@@ -59,7 +60,7 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         else()
             set(given "given ${build_xcc}")
         endif()
-        message(FATAL_ERROR "${option}=xcc needs -DXSPE_BUILD_XCC=ON (${given})")
+        message(FATAL_ERROR "${option}=xcc needs -DXSPE_BUILD_XCC=ON (${given}); -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
     xspe_kit_cc_aot(aot "${processor}" "${platform}" "${win32}")
     if(NOT aot)
@@ -68,7 +69,17 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
             set(on ", on Windows")
         endif()
         message(FATAL_ERROR "${option}=xcc needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
-            "this build is ${processor}, XSPE_PLATFORM=${platform}${on}")
+            "this build is ${processor}, XSPE_PLATFORM=${platform}${on}. -D${option}=cc takes the build's C compiler, ${compiler}")
+    endif()
+endfunction()
+
+# xspe_kit_cc_default(OUT COMPILER_ID): the kit's compiler where the user names none. A build by xcc itself has one C
+# compiler, which is the kit's too: cc
+function(xspe_kit_cc_default out compiler_id)
+    if(compiler_id STREQUAL "XCC")
+        set(${out} cc PARENT_SCOPE)
+    else()
+        set(${out} xcc PARENT_SCOPE)
     endif()
 endfunction()
 
@@ -77,7 +88,7 @@ endfunction()
 # self-contained libc or bundled Windows SDK (Vulkan/ROCm/CUDA loader, SDL 3, FFmpeg, PipeWire, PulseAudio,
 # alsa-lib, Xlib/XCB) when building/linking with CMAKE_C_COMPILER_ID=XCC, naming each refused host and its
 # supported alternatives. Hybrid XSPE_KIT_CC=xcc builds compile kit.c with xcc+cbcaot into kit.aot.o and
-# link against the host toolchain's system libraries (as kit_xcc does), so they may use any host back end.
+# link against the host toolchain's system libraries (as kit_twin does), so they may use any host back end.
 # SHARED_KIT (XSPE_XCC_SHARED_KIT): the kit is a shared library that a loader runs (--run-kit), which takes the
 # system's Vulkan loader beside xcc's own C library (xcc --own-libc).
 function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media win32 shared_kit)
@@ -143,6 +154,13 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
         endif()
         message(STATUS "obj_format=${fmt}: ok")
     endif()
+    if(DEFINED CHECK_DEFAULT)
+        xspe_kit_cc_default(usual "${COMPILER_ID}")
+        if(NOT usual STREQUAL CHECK_DEFAULT)
+            message(FATAL_ERROR "the kit's compiler is ${usual} where none is named (COMPILER_ID=${COMPILER_ID}), not ${CHECK_DEFAULT}")
+        endif()
+        message(STATUS "default=${usual}: ok")
+    endif()
     if(DEFINED CHECK_HOSTS)
         xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST}"
             "${XSPE_WINDOW_HOST}" "${XSPE_INPUT_HOST}" "${XSPE_MEDIA_HOST}" "${_script_win32}" "${XSPE_XCC_SHARED_KIT}")
@@ -159,7 +177,16 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     return()
 endif()
 
-set(XSPE_KIT_CC cc CACHE STRING "the compiler of the kit's C: cc (the build's C compiler) or xcc (tools/xcc and tools/cbcaot)")
+xspe_kit_cc_default(xspe_kit_cc_usual "${CMAKE_C_COMPILER_ID}")
+set(XSPE_KIT_CC ${xspe_kit_cc_usual} CACHE STRING
+    "the compiler of the kit's C: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler)")
+if(XSPE_KIT_CC STREQUAL xspe_kit_cc_usual)
+    message(STATUS "The kit's compiler: ${XSPE_KIT_CC}")
+else()
+    # a build folder from before xcc was the default has cc in its cache, as one where the user gave it
+    message(STATUS "The kit's compiler: ${XSPE_KIT_CC}, as given or as this build folder had it; the default is "
+        "${xspe_kit_cc_usual} (-UXSPE_KIT_CC takes it)")
+endif()
 set_property(CACHE XSPE_KIT_CC PROPERTY STRINGS cc xcc)
 option(XSPE_XCC_SHARED_KIT "xcc links the kit as a shared library that a loader runs (--run-kit, the Android app's form)" OFF)
 xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"

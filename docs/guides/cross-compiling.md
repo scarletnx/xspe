@@ -144,10 +144,10 @@ platform's file compiles the kit alone.
 | `win32` | Windows 98 SE | `i686-w64-mingw32-gcc` | `XSPE_HOST=i386`, `XSPE_WIN32_CC` | not run. [run.md](../run.md#windows-98) |
 
 ```sh
-cmake -S . -B build-dos -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos -DXSPE_HOST=i386 \
+cmake -S . -B build-dos -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos -DXSPE_KIT_CC=cc -DXSPE_HOST=i386 \
     -DXSPE_I386_MODELS=i686 -DXSPE_GPU=sw -DXSPE_MACHINE=subleq -DXSPE_DOS_LIBDIR=/usr/lib32     # FreeBSD's path
 cmake --build build-dos --target kit dosload
-cmake -S . -B build-lv2 -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=lv2 -DXSPE_GPU=sw \
+cmake -S . -B build-lv2 -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=cc -DXSPE_GPU=sw \
     -DXSPE_MACHINE=ps1 -DXSPE_MODE=hle -DXSPE_MACHINE_INTERP=ON
 cmake --build build-lv2 --target kit                                  # 5 min with 3 jobs
 ```

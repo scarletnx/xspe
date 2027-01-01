@@ -214,7 +214,7 @@ runs the RSP by itself for a while; the log's end says how often.
 ```sh
 # clang and ld.lld; run on FreeBSD/amd64 with clang 23 (the kit was not run on a console there)
 cmake -S . -B build-lv2 -G Ninja -DCMAKE_C_COMPILER=clang \
-  -DXSPE_PLATFORM=lv2 -DXSPE_GPU=sw -DXSPE_MACHINE_INTERP=ON \
+  -DXSPE_PLATFORM=lv2 -DXSPE_KIT_CC=cc -DXSPE_GPU=sw -DXSPE_MACHINE_INTERP=ON \
   -DXSPE_MACHINE=ps1 -DXSPE_MODE=hle
 cmake --build build-lv2 --target kit
 

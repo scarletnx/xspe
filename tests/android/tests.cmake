@@ -108,7 +108,7 @@ if(XSPE_TEST_ANDROID_NDKS)
             COMMAND ${CMAKE_COMMAND} -E env --unset=CMAKE_GENERATOR
                 ${CMAKE_COMMAND} -S ${PROJECT_SOURCE_DIR} -B ${dir} -G Ninja -DXSPE_PLATFORM=android
                 -DXSPE_ANDROID_NDK=${XSPE_TEST_ANDROID_NDKS}/ndk-r30 -DXSPE_MACHINE=subleq -DXSPE_WITH_VULKAN=OFF
-                ${args} -DCTIL_OPTS=@${xspe_ctil_optdir}/android_refuse_${name}.rsp)
+                -DXSPE_KIT_CC=cc ${args} -DCTIL_OPTS=@${xspe_ctil_optdir}/android_refuse_${name}.rsp)
         set_tests_properties(android_refuse_${name} PROPERTIES LABELS android PASS_REGULAR_EXPRESSION "${words}")
     endforeach()
 endif()

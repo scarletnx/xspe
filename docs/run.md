@@ -141,7 +141,7 @@ two modes can be in one folder. The CMake target is always `kit`
 An option that changes the model (`-DXSPE_PPC_MODEL`, `-DXSPE_A32_MODELS`)
 changes the name too. On MS-DOS the binary has the same name and no `.elf`
 ([MS-DOS](#ms-dos)). A build with the tests can make the kit's twin
-beside it, `<name>.xcc` (`kit.ps3.cell.hle.xcc`, target `kit_xcc`; [The
+beside it, `<name>.cc` (`kit.ps3.cell.hle.cc`, target `kit_twin`; [The
 kit's compiler](#the-kits-compiler)).
 
 A build is specific to the system that makes it (README, "Builds are
@@ -156,31 +156,31 @@ binary only to a system with the same CPU and GPU.
 
 ### The kit's compiler
 
-`XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`):
+`XSPE_KIT_CC` chooses what compiles `kit.c` (`cmake/kitcc.cmake`). The default is `xcc`, on every system, and no build takes
+another compiler by itself: where xcc cannot write the program yet (the PS3, MS-DOS, the Switch and cross builds, #6851) the
+configure stops, says so, and wants `-DXSPE_KIT_CC=cc` by name. A build folder from before xcc was the default keeps the `cc` of its cache and
+says that; `-UXSPE_KIT_CC` takes the default.
 
 | Value | What compiles kit.c |
 |---|---|
-| `cc` (the default) | the build's C compiler (`CMAKE_C_COMPILER`) |
-| `xcc` | `tools/xcc --native --exe` into an image of the C bitcode, then `tools/cbcaot` into an object of its blocks, linked in kit.c's place with the runtime's library (`cbcaot_lib`) |
+| `cc` | the build's C compiler (`CMAKE_C_COMPILER`) |
+| `xcc` (the default) | `tools/xcc --native --exe` into an image of the C bitcode, then `tools/cbcaot` into an object of its blocks, linked in kit.c's place with the runtime's library (`cbcaot_lib`) |
 
 With `xcc` the resolutes are still compiled by the build's C compiler, and
 the binary keeps its name, so every test of the tree runs on the kit that
-xcc built. It needs `-DXSPE_BUILD_XCC=ON`, and runs where `tools/cbcaot`
-builds: x86-64 with the unix resolute. The configure refuses the rest,
-naming the value given: `XSPE_KIT_CC=gcc is not one of: cc (the build's C
-compiler, ...), xcc (tools/xcc and tools/cbcaot)`, `XSPE_KIT_CC=xcc needs
--DXSPE_BUILD_XCC=ON (given OFF)`, and `XSPE_KIT_CC=xcc needs tools/cbcaot,
-which builds on x86-64 with the unix resolute; this build is aarch64,
-XSPE_PLATFORM=unix` (`kit_cc_*` in `tests/xcc/kitcc.cmake`).
+xcc built. The sound, the window, the input, the media and the GPU are the ones a build by `cc` has. It needs
+`XSPE_BUILD_XCC=ON`, the default of a build for the machine it runs on, and runs where `tools/cbcaot`
+builds: x86-64, AArch64 or RISC-V 64 with the unix resolute, and x86-64 or AArch64 on Windows. The configure refuses the
+rest, naming the value given and what takes its place (`xspe_cc_check`; `kit_cc_*` in `tests/xcc/kitcc.cmake`).
 
 ```sh
-cmake -S . -B build-xcc -G Ninja -DXSPE_BUILD_XCC=ON -DXSPE_KIT_CC=xcc && cmake --build build-xcc --target kit
+cmake -S . -B build-cc -G Ninja -DXSPE_KIT_CC=cc && cmake --build build-cc --target kit    # the build's C compiler
 ```
 
-A build with the tests (`-DXSPE_ENABLE_TESTING=ON`), `-DXSPE_BUILD_XCC=ON`
-and `cc`, where `tools/cbcaot` builds, also has the target `kit_xcc`. It
-makes the kit's twin, `<name>.xcc` beside the binary: the same binary but for kit.c's object, which xcc and cbcaot
-make. `xcc_kit_twin` runs both on the command lines `kit_options` and the
+A build with the tests (`-DXSPE_ENABLE_TESTING=ON`) and `-DXSPE_BUILD_XCC=ON`, where `tools/cbcaot` builds, also has the
+target `kit_twin`. It makes the kit's twin beside the binary, with kit.c by the other of the two compilers and all else the
+same: `<name>.cc`, or `<name>.xcc` in a build by `cc`.
+`xcc_kit_twin` runs both on the command lines `kit_options` and the
 network refusals use, and wants the same exit status and output, so a
 machine whose kit no longer builds or answers with xcc shows in its own
 tree; in a JVM build `xcc_kit_state` also saves a state on each and loads
@@ -1885,7 +1885,7 @@ memory is one window of at most 1 GiB. Measure the speed with an
 `XSPE_MODE=hle` build.
 
 ```sh
-cmake -S . -B build-dos -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos \
+cmake -S . -B build-dos -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos -DXSPE_KIT_CC=cc \
     -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i486 -DXSPE_MACHINE=n64 -DXSPE_MODE=hle -DXSPE_MACHINE_INTERP=ON
 cmake --build build-dos --target kit dosload
 ```
@@ -1910,7 +1910,7 @@ PC without the chip the build is for says so and has no audio
 (docs/audio.md, "Synth hosts").
 
 ```sh
-cmake -S . -B build-dos-opl -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos \
+cmake -S . -B build-dos-opl -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos -DXSPE_KIT_CC=cc \
     -DXSPE_HOST=i386 -DXSPE_I386_MODELS=i486 -DXSPE_MACHINE=n64 -DXSPE_MODE=hle -DXSPE_MACHINE_INTERP=ON \
     -DXSPE_AUDIO_HOST=opl2
 ``` In 86Box (tools/dosload/dos86.py, bench.py), on the
@@ -1950,7 +1950,7 @@ region that is not memory ends the run with the loader's reason 7 and
 the address as `cr2=`.
 
 ```sh
-cmake -S . -B build-dos-ps3 -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos \
+cmake -S . -B build-dos-ps3 -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=dos -DXSPE_KIT_CC=cc \
     -DXSPE_HOST=i386 -DXSPE_I386_MODEL=i686 -DXSPE_I386_FEATURES="mmx;sep;fxsr" \
     -DXSPE_MACHINE=ps3 -DXSPE_MODE=hle -DXSPE_GPU=sw -DXSPE_MACHINE_INTERP=ON
 cmake --build build-dos-ps3 --target kit dosload
