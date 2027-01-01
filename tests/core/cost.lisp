@@ -128,3 +128,22 @@
   (when (or (cost-sem-var-static-p ref nil names)
             (not (cost-sem-var-static-p ref (list (cons ref :static)) names)))
     (error "runtime register lookup or local shadowing failed")))
+
+;; DEFCOSTKINDS :profiles merges retroactively into models registered before DEFCOSTKINDS
+;; (costm-name is an uppercase string from cost-key, whereas :profiles keys are symbols).
+(let ((*cost-models* *cost-models*)
+      (*cost-kinds* *cost-kinds*)
+      (*cost-gpu* *cost-gpu*)
+      (*models* *models*))
+  (register-cost-model 'costt-retro-m :costt-retro :gpu :fadd "retroactive profile test"
+                       '(:keep 1) '((:fadd (:x 1 1.0 1 "" :manual))))
+  (register-cost-model 'costt-retro-other :costt-retro :gpu :fadd "unrelated model"
+                       nil '((:fadd (:x 1 1.0 1 "" :manual))))
+  (register-cost-kinds :costt-retro nil '((:fadd :fadd nil)) nil
+                       '((costt-retro-m :keep 99 :bar-upload-cap-bytes 33554432)))
+  (let ((m1 (find-cost-model 'costt-retro-m))
+        (m2 (find-cost-model 'costt-retro-other)))
+    (unless (and (eql (getf (costm-props m1) :keep) 1)
+                 (eql (getf (costm-props m1) :bar-upload-cap-bytes) 33554432)
+                 (null (getf (costm-props m2) :bar-upload-cap-bytes)))
+      (error "defcostkinds retroactive :profiles merge failed"))))

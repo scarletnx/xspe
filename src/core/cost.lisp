@@ -91,6 +91,10 @@
   (defun cost-key (name)
     (string-upcase (if (symbolp name) (symbol-name name) name)))
 
+  (defun cost-profile (name profiles)
+    (let ((key (cost-key name)))
+      (find-if (lambda (p) (string= key (cost-key (car p)))) profiles)))
+
   (defvar *cost-model-cache* (cons nil (make-hash-table :test 'eq))
     "(models-list . eq-table) caching symbol -> cost-model for FIND-COST-MODEL")
 
@@ -242,7 +246,7 @@
            (eff-isa (or isa (and base-m (costm-isa base-m))))
            (eff-unit (or unit (and base-m (costm-unit base-m)) :cycle))
            (eff-props (if base-m (merge-cost-props (costm-props base-m) props) (copy-list props)))
-           (profile (assoc name (getf (cdr (assoc eff-isa *cost-kinds*)) :profiles) :test #'same-name-p)))
+           (profile (cost-profile name (getf (cdr (assoc eff-isa *cost-kinds*)) :profiles))))
       (when profile (setq eff-props (append eff-props (cdr profile))))
       (let* ((eff-prio (or (cost-priority-rank priority)
                            (cost-priority-rank (getf props :priority))
@@ -365,7 +369,7 @@
     (when profiles
       (dolist (m *cost-models*)
         (when (eq (costm-isa m) isa)
-          (let ((profile (assoc (costm-name m) profiles :test #'same-name-p)))
+          (let ((profile (cost-profile (costm-name m) profiles)))
             (when profile
               (let ((props (costm-props m)))
                 (loop for (k v) on (cdr profile) by #'cddr
