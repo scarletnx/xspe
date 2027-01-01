@@ -48,7 +48,8 @@
       (if (= *mmio-sel* 0)
           (setf (isa.a64::a64-irq *a*) (logand v 1))
           (setf (isa.a64::a64-irq *b*) (logand v 1)))
-      (wmem-write 32 pa v :le))
+      ;; the register after it stands for one that tells the time in a go (sys.nx.ccplex's SOC-CLOCK-READ)
+      (if (= pa (+ +mmio+ 4)) (isa.a64::a64-timer-changed) (wmem-write 32 pa v :le)))
   nil)
 
 ;; every page but +MMIO+'s is plain memory
@@ -612,6 +613,27 @@
           (let ((nb (rec-run *b* stop 200)) (db (data-hash)))
             (report-diff (case mode (0 "code inv store") (1 "code inv ic-ivau") (t "code inv ic-iallu"))
                          na nb (cpu-hash *a*) (cpu-hash *b*) da db))))))
+  nil)
+
+(defun test-clock-leaves-a-run ()
+  ;; a loop round an access that changes A64-TIMER-GEN, as a device's clock does while the time stands still: the run ends
+  ;; with that access each time, whatever its budget, though the loop was linked while the access was of memory
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+        (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4)  (a64w isa.a64::str-32-uimm :rt 3 :rn 2 :imm12 1))
+  (put-word (+ +org+ 8)  (a64w isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 1 :sh 0))
+  (put-word (+ +org+ 12) (a64w isa.a64::b-uncond :imm26 (wrap 26 -3)))
+  (init-el1-mmu *b* +org+ 1)
+  (setf (aref (a64-x *b*) 2) (+ +data+ #x100))
+  (let ((linked 0) (most 0))
+    (declare (type u32 linked most))
+    (dotimes (i 6) (setq linked (isa.a64::a64-rec-burst *b* 400)))
+    (setf (aref (a64-x *b*) 2) +mmio+)
+    (dotimes (i 12) (setq most (max most (isa.a64::a64-rec-burst *b* 400))))
+    (let ((ok (and (>= linked 397) (> most 0) (<= most 4))))
+      (unless ok (setq *fail-count* (+ *fail-count* 1)))
+      (format t "a loop that asks memory: ~D instructions a run of 400; a device's clock: at most ~D ~A~%" linked most (if ok "ok" "WRONG"))))
   nil)
 
 (defun test-sys-inside-a-block ()
@@ -1972,6 +1994,7 @@
   (test-code-recheck)
   (test-code-of-another-core)
   (test-sys-inside-a-block)
+  (test-clock-leaves-a-run)
   (test-returns)
   (test-link-of-another-space)
   (test-space-given-away)

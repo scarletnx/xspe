@@ -254,7 +254,7 @@
              (gic-fiq (and cc-pkg (find-symbol "GIC-FIQ-OUT" cc-pkg)))
              (cc-ok (and touch gic gic-irq gic-fiq)))
         `(progn
-           (declaim (type u64 *rec-a57-pa-page* *rec-a57-touch0* *rec-a57-watch0* *rec-a57-prefix-end*)
+           (declaim (type u64 *rec-a57-pa-page* *rec-a57-touch0* *rec-a57-watch0* *rec-a57-tgen0* *rec-a57-prefix-end*)
                     (type u32 *rec-a57-dirty-pgn* *rec-a57-irq0* *rec-a57-fiq0*)
                     (type (simple-array u32 (512)) *rec-a57-dirty-pgs*)
                     (type u8 *rec-a57-ns* *rec-a57-direct* *rec-a57-code-dirty* *rec-a57-dirty-all* *rec-a57-recheck*))
@@ -270,6 +270,7 @@
            (defparameter *rec-a57-dirty-pgs* (make-array 512 :element-type 'u32 :initial-element 0))
            (defparameter *rec-a57-touch0* 0)
            (defparameter *rec-a57-watch0* 0)
+           (defparameter *rec-a57-tgen0* 0)
            (defparameter *rec-a57-irq0* 0)
            (defparameter *rec-a57-fiq0* 0)
 
@@ -279,6 +280,8 @@
              (or (/= *rec-a57-code-dirty* 0)
                  (/= (a64-interrupt-due-p cpu) 0)
                  (/= *a64-watch-n* *rec-a57-watch0*)
+                 ;; a read of a device that tells the time, where that stands still (SOC-CLOCK-READ)
+                 (/= (isa.a64:a64-timer-gen) *rec-a57-tgen0*)
                  ,@(when cc-ok
                      `((/= ,touch *rec-a57-touch0*)
                        (/= (,gic-irq ,gic) *rec-a57-irq0*)
@@ -989,6 +992,7 @@
                      (setq *rec-a57-pages-ready* 1))
                    (isa.a64::a64-pages-set cpu k)
                    (setq *rec-a57-watch0* *a64-watch-n*
+                         *rec-a57-tgen0* (isa.a64:a64-timer-gen)
                          ,@(when cc-ok
                              `(*rec-a57-touch0* ,touch
                                *rec-a57-irq0* (,gic-irq ,gic)
@@ -1025,6 +1029,7 @@
                                           (= (a64-exc cpu) 0) (= (a64-wait cpu) 0)
                                           (= *rec-a57-code-dirty* 0)
                                           (= (a64-interrupt-due-p cpu) 0)
+                                          (= (isa.a64:a64-timer-gen) *rec-a57-tgen0*)
                                           (= (a64-el cpu) el0) (= (a64-mmu-gen cpu) mg0)
                                           (= (if (= (a64-fp-trap cpu) 0) 1 0) fp0)
                                           ,@(when cc-ok

@@ -450,7 +450,7 @@
 (defun bpmp-span-note (us)
   "after a go of US microseconds in which *CCPLEX-COUNT-LOOK* was set"
   (declare (type u32 us))
-  (setq *bpmp-span-next* (if (= *ccplex-count-look* 0) 1 (min (* 2 us) *ccplex-span*))
+  (setq *bpmp-span-next* (if (or (= *ccplex-count-look* 0) (= *ccplex-count-look* 3)) 1 (min (* 2 us) *ccplex-span*))
         *ccplex-count-look* 0)
   nil)
 
@@ -491,7 +491,7 @@
     (when (and (> left 0) (= *soc-pmc-reset-req* 0)) (ccplex-run-tick left))
     ;; a clock that the ADSP reads stands still in the go too, and makes the next one short
     (setq *ccplex-count-look* look)
-    (loop while (< n ticks) do
+    (loop while (and (< n ticks) (= *soc-pmc-reset-req* 0)) do
       (let ((w (adsp-wait-left (- ticks n))))
         (declare (type u32 w))
         (if (> w 0) (adsp-wait-count w) (setq w (adsp-turn (- ticks n))))

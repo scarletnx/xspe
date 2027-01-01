@@ -91,8 +91,9 @@
 (define-run-variables *ccplex-span*)
 ;; 1: a go of several microseconds (BPMP-RUN-SPAN). The machine's time stands still in it, and the counter that a core
 ;; reads goes on with the core's own instructions (A64-COUNTER-AFTER). A read of a device's time (TIMERUS, the RTC's
-;; milliseconds), which stands still, ends the go and sets this to 0, and so does one counter read too many, which may be
-;; of a loop that waits for a time. 2: one microsecond by itself. Such a loop (CCPLEX-WAIT-TRY) or read sets this to 0
+;; milliseconds), which stands still, ends the go and sets this to 0. One counter read too many, which may be of a loop
+;; that waits for a time, ends it too and sets this to 3: the run of recompiled code that the read is in goes on to its own
+;; end, and the counter with it. 2: one microsecond by itself. A loop that waits (CCPLEX-WAIT-TRY) or a read sets this to 0
 (declaim (type u8 *ccplex-count-look*))
 (defparameter *ccplex-count-look* 0)
 ;; the counter reads that a go has left, and how many it begins with: a loop that waits for a time runs its turns in full
@@ -215,10 +216,15 @@
   (with-access (ns) (soc-write64 pa v))
   nil)
 
+(declaim (inline ccplex-in-a-go-p))
+(defun ccplex-in-a-go-p ()
+  "is this a go of several microseconds, in which the counter goes on with the core that reads it?"
+  (logbitp 0 *ccplex-count-look*))
+
 (defun soc-clock-read ()
-  "a core read a device's time (SOC-READ32-AT), or the counter too often: what *CCPLEX-COUNT-LOOK* asks"
+  "a core read a device's time (SOC-READ32-AT): what *CCPLEX-COUNT-LOOK* asks"
   (unless (= *ccplex-count-look* 0)
-    (when (= *ccplex-count-look* 1) (isa.a64::a64-timer-changed))
+    (when (ccplex-in-a-go-p) (isa.a64::a64-timer-changed))
     (setq *ccplex-count-look* 0))
   nil)
 
@@ -236,11 +242,14 @@
   (declare (type a64 cpu) (type u32 steps) (ignore cpu))
   (let ((rate (* +bpmp-insns-per-us+ (max 1 *ccplex-rate*))) (ahead 0))
     (declare (type u32 rate) (type u64 ahead))
-    (if (= *ccplex-count-look* 1)
+    (if (ccplex-in-a-go-p)
         (progn
-          (setq ahead (ctr-ticks-of (+ *ccplex-now* steps) rate)
-                *ccplex-go-reads* (- *ccplex-go-reads* 1))
-          (when (= *ccplex-go-reads* 0) (soc-clock-read)))
+          (setq ahead (ctr-ticks-of (+ *ccplex-now* steps) rate))
+          (when (= *ccplex-count-look* 1)
+            (setq *ccplex-go-reads* (- *ccplex-go-reads* 1))
+            (when (= *ccplex-go-reads* 0)
+              (setq *ccplex-count-look* 3)
+              (isa.a64::a64-timer-changed))))
         (ccplex-wait-note-counter))
     (soc-counter-ahead ahead)))
 (defun a64-counter (cpu)
@@ -707,7 +716,7 @@
     (setf (a64-irq c) irq (a64-fiq c) fiq)
     (loop while (= on 1) do
       (setq el (a64-el c) *ccplex-now* (+ *ccplex-go-ran* ran))
-      (let ((w (if (and (= irq 0) (= fiq 0) (/= *ccplex-count-look* 1) (>= (- most ran) 8))
+      (let ((w (if (and (= irq 0) (= fiq 0) (not (ccplex-in-a-go-p)) (>= (- most ran) 8))
                    (ccplex-wait-try n c (- most ran))
                    0)))
         (declare (type u32 w))

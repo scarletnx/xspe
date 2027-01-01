@@ -504,7 +504,15 @@
     (check "nor are the counter's registers, in both blocks"
            (let ((c (soc-counter-ahead 900)))
              (list (- (r32 #x700F0008) (ldb (byte 32 0) c)) (- (r32 #x70100000) (ldb (byte 32 0) c)))) '(0 0))
-    (check "TIMERUS is not behind it" (progn (soc-counter-ahead 960) (<= 1099 (r32 #x60005010) 1100)) t)))
+    (check "TIMERUS is not behind it" (progn (soc-counter-ahead 960) (<= 1099 (r32 #x60005010) 1100)) t)
+    ;; a run of recompiled code that reads the counter more often than a go lets it: the go's end is asked, and the
+    ;; counter goes on to the run's
+    (setq *ccplex-count-look* 1 sys.nx.ccplex::*ccplex-go-reads* 3 sys.nx.ccplex::*ccplex-now* 0)
+    (let* ((c (aref *ccplex* 0)) (k (* 32 (max 1 *ccplex-rate*))) (tgen (a64-timer-gen))
+           (reads (loop for us from 100 to 600 by 100 collect (sys.nx.ccplex::a64-counter-after c (* us k)))))
+      (check "the counter goes on after a go's last read" (loop for (a b) on reads while b collect (- b a)) '(1920 1920 1920 1920 1920))
+      (check "which ends the go, once" (- (a64-timer-gen) tgen) 1)
+      (setq *ccplex-count-look* 0))))
 
 ;;; ---- 16. what ends a go, and what does not ----------------------------------------------------------
 
