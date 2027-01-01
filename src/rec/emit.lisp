@@ -107,9 +107,9 @@
             *rec-aot-block-n* *rec-aot-extra-reg* *rec-aot-extra-idx* *rec-aot-extra-gpr*
             *rec-temps-max* *rec-push* *rec-npush*
             *rec-chain* *rec-link-ways* *rec-cell-now* *rec-space-cold-on* *rec-scold-n*
-            *rec-chain-guard* *rec-link-ctx-off* *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*
+            *rec-chain-guard* *rec-link-ctx-off* *rec-guard-jump* *rec-guard-own*
             *rec-link-known* *rec-link-probe* *rec-probe-room* *rec-probe-stub* *rec-lcode-probe-stub*
-            *rec-exit-varies* *rec-exit-probes* *rec-cell-per-inst* *rec-step-pos*
+            *rec-exit-varies* *rec-cell-per-inst* *rec-step-pos*
             *rec-exit-ntargets* *rec-exit-target0* *rec-exit-target1*
             *rec-fused-mode* *rec-fused-jcc* *rec-fused-inv* *rec-fused-cond-reg*
             *rec-fused-taken* *rec-fused-fall* *rec-fused-branches* *rec-fused-flag-elided*
@@ -123,19 +123,13 @@
             *rec-alias-scratch* *rec-call-hook* *rec-call-hook-on* *rec-insn-word*
             *rec-call-result* *rec-insn-bytes* *rec-counting* *rec-wide* *rec-held-host*
             *rec-aot-nrel* *rec-aot-rel-pos* *rec-aot-rel-addr* *rec-aot-rel-kind* *rec-aot-ipos*
-            *rec-two-ways*
-            *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
-            *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
-            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-blk-key-past*
-            *rec-blk-region* *rec-reg-secondary* *rec-reg-cell-imm* *rec-reg-exit-n* *rec-reg-exit-t0* *rec-reg-exit-t1*
-            *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-            *rec-blk-dual-direct* *rec-cell-imm2* *rec-blk-direct-jmp2* *rec-blk-direct-miss2* *rec-blk-direct-cmp2*
-            *rec-loop-body* *rec-blk-self-loop* *rec-blk-inline-flush* *rec-blk-host-addr*
+            *rec-two-ways* *rec-blk-key-hi* *rec-blk-key-past* *rec-reg-secondary* *rec-last-direct-jmp*
+            *rec-loop-body* *rec-blk-inline-flush*
             *rec-sl-reg* *rec-sl-max-cost*
             *rec-blk-loop-dirty* *rec-blk-loop-vdirty*
             *rec-seed-ok-n* *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp* *rec-seed-ok-stub*
-            *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*
-            *rec-blk-cfg-dep-n* *rec-blk-cfg-dep-pg* *rec-blk-cfg-epoch0* *rec-cfg-root-pc*)
+            *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*
+            *rec-blk-cfg-dep-pg* *rec-blk-cfg-epoch0* *rec-cfg-root-pc*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -363,17 +357,105 @@
 (defparameter *rec-tcold-kind* (make-array +rec-tcold-max+ :element-type '(unsigned-byte 8) :initial-element 0))
 (declaim (notinline rec-space-flush-cold))
 (defun rec-space-flush-cold () (setq *rec-scold-n* 0) nil)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *rec-results* nil "DEFINE-REC-RESULTS' rows: (NAME TYPE FIRST)"))
+
+(defmacro define-rec-results (&rest rows)
+  "what a block's translation leaves beside its code, for the commit and for a copy kept on disk: rows of NAME, TYPE,
+   FIRST (the value before a translation) and what it is. Each host thread has its own. REC-RESULTS-RESET sets them all
+   to FIRST"
+  `(progn
+     (eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *rec-results* ',(loop for (name type first) in rows collect (list name type first))))
+     (declaim ,@(loop for (name type) in rows collect `(type ,type ,name)))
+     (define-tls ,@(mapcar #'first rows))
+     ,@(loop for (name nil first what) in rows collect `(defparameter ,name ,first ,what))))
+
+(defmacro rec-results-reset ()
+  "every result as it is before a block's translation"
+  `(setq ,@(loop for (name nil first) in *rec-results* append (list name first))))
+
+(define-rec-results
+  (*rec-blk-n* u32 0
+   "guest instructions in the block compiled into *rec-code*")
+  (*rec-blk-entry* u32 0
+   "entry offset in *rec-code* of the compiled block")
+  (*rec-blk-mask* u64 0
+   "native instruction bitmask of the compiled block")
+  (*rec-blk-hook* u8 0
+   "1 when the compiled block starts with a hook")
+  (*rec-comp-native* u32 0
+   "native instructions emitted in the compiled block")
+  (*rec-comp-fallback* u32 0
+   "fallback instructions emitted in the compiled block")
+  (*rec-cell-imm* u32 0
+   "where the immediate/words of the cell's address in the block's link end (rec-emit-link)")
+  (*rec-exit-probes* u8 0
+   "1: the block being written has an exit with the table probe (emit-rec-two-way-link)")
+  (*rec-blk-need-cell* u8 0
+   "1 when the compiled block's link exit needs a real cell allocated and repatched")
+  (*rec-blk-known* u8 0
+   "1 when the compiled block's normal exit uses a single known-PC link cell")
+  (*rec-blk-exit-n* u8 0
+   "static exit target count of the compiled block (0 dynamic, 1 direct, 2 conditional)")
+  (*rec-blk-exit-t0* u64 0
+   "first statically known exit target PC of the compiled block")
+  (*rec-blk-exit-t1* u64 0
+   "second statically known exit target PC of the compiled block")
+  (*rec-blk-image* u8 0
+   "a direct exit depends on image data outside the text-only cache key")
+  (*rec-blk-devirt* u8 0
+   "1 when the compiled block emitted a guarded devirt exit needing a cell repatch")
+  (*rec-dv-cell-imm* u32 0
+   "where the immediate/words of the guarded direct exit's cell address ends (guest.lisp)")
+  (*rec-blk-idiom* u8 0
+   "1 when the compiled block emitted a guarded loop-idiom vector fast path")
+  (*rec-blk-self-loop* u8 0
+   "1 when the compiled block emitted an intra-block self-loop fast back-edge")
+  (*rec-blk-trace* u8 0
+   "1 when Pass 1 extended the block across a same-page direct jump or leaf call")
+  (*rec-blk-tr-span* u32 0
+   "packed same-page byte span (lo12 | (hi12 << 12)) of a traced block, 0 if contiguous")
+  (*rec-blk-cfg-dep-n* u8 0
+   "number of distinct 4 KiB guest code pages the compiled block's CFG exit flag-liveness depended on")
+  (*rec-blk-direct-jmp* u32 +code-full+
+   "offset of direct E9 jmp rel32 in *rec-code* for a known-PC exit, or +code-full+ for none")
+  (*rec-blk-direct-miss* u32 0
+   "offset of inline miss handler in *rec-code* for a direct-jmp known-PC exit")
+  (*rec-blk-direct-cmp* u32 +code-full+
+   "offset of imm8 byte in cmp dword [rcx+4], imm8 for a direct-jmp known-PC exit")
+  (*rec-blk-dual-direct* u8 0
+   "1 when the compiled block's 2-target conditional exit uses two direct-jmp known-PC cells (cell and cell+1)")
+  (*rec-cell-imm2* u32 0
+   "offset in *rec-code* of Arm 1's link-cell immediate for a dual-direct conditional exit")
+  (*rec-blk-direct-jmp2* u32 +code-full+
+   "offset of Arm 1's direct E9 jmp rel32 in *rec-code* for a dual-direct exit, or +code-full+ for none")
+  (*rec-blk-direct-miss2* u32 0
+   "offset of Arm 1's inline miss handler in *rec-code* for a dual-direct exit")
+  (*rec-blk-direct-cmp2* u32 +code-full+
+   "offset of Arm 1's imm8 byte in cmp dword [rcx+4], imm8 for a dual-direct exit")
+  (*rec-blk-region* u8 0
+   "1 when the compiled block emitted a forward-skip diamond region with secondary exit")
+  (*rec-reg-cell-imm* u32 0
+   "offset in *rec-code* of the diamond region's secondary link-cell immediate")
+  (*rec-reg-exit-n* u8 0
+   "static exit target count of the diamond region's secondary exit")
+  (*rec-reg-exit-t0* u64 0
+   "first static exit target of the diamond region's secondary exit")
+  (*rec-reg-exit-t1* u64 0
+   "second static exit target of the diamond region's secondary exit")
+  (*rec-blk-host-addr* u32 0
+   "count of raw ASLR-dependent host addresses baked into the current block"))
+
 (declaim (type (signed-byte 32) *rec-chain-guard* *rec-link-ctx-off*))
 (defparameter *rec-chain-guard* -1
   "the offset in the guest's state of a byte that must be 0 for a normal exit to follow its link (the SPU's
    interrupt enable: an interrupt is taken between two blocks, in the run loop), or -1 for none")
 (defparameter *rec-link-ctx-off* -1
   "the offset in the guest's state of a u64 link-context tag XORed with PC at linked exits, or -1 for none")
-(declaim (type u32 *rec-guard-jump* *rec-guard-own* *rec-cell-imm* *rec-dv-cell-imm*))
+(declaim (type u32 *rec-guard-jump* *rec-guard-own*))
 (defparameter *rec-guard-jump* 0 "where the guard's jump of the exit being written ends (rec-emit-link)")
 (defparameter *rec-guard-own* 0 "where the jump of the guest's own test of that exit ends, 0 none (rec-emit-link-guard)")
-(defparameter *rec-cell-imm* 0 "where the immediate/words of the cell's address in the block's link end (rec-emit-link)")
-(defparameter *rec-dv-cell-imm* 0 "where the immediate/words of the guarded direct exit's cell address ends (guest.lisp)")
 (declaim (type u8 *rec-link-known*))
 (defparameter *rec-link-known* 0
   "1: the exit being written goes to a known pc in a cell of its own, which names no other block: rec-emit-link
@@ -582,37 +664,26 @@
         `(progn ,@body))))
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
-(declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback* *rec-loop-body*
-                   *rec-blk-direct-jmp* *rec-blk-direct-miss* *rec-blk-direct-cmp* *rec-last-direct-jmp*
-                   *rec-cell-imm2* *rec-blk-direct-jmp2* *rec-blk-direct-miss2* *rec-blk-direct-cmp2*
-                   *rec-reg-cell-imm* *rec-blk-host-addr* *rec-blk-tr-span* *rec-sl-max-cost* *rec-blk-loop-vdirty*
+(declaim (type u32 *rec-loop-body* *rec-last-direct-jmp* *rec-sl-max-cost* *rec-blk-loop-vdirty*
                    *rec-blk-key-past*)
-         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi* *rec-self-loops*
-                   *rec-reg-exit-t0* *rec-reg-exit-t1* *rec-regions* *rec-traces* *rec-dual-directs* *rec-blk-loop-dirty*)
-         (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
-                  *rec-blk-known* *rec-blk-dual-direct* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
-                  *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace* *rec-sl-reg*)
+         (type u64 *rec-blk-key-hi* *rec-self-loops* *rec-regions* *rec-traces* *rec-dual-directs* *rec-blk-loop-dirty*)
+         (type u8 *rec-blk-inline-flush* *rec-reg-secondary* *rec-sl-reg*)
          (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word*)
          (type (simple-array u8 (64)) *rec-tr-kind* *rec-tr-first-snap*)
          (type (simple-array u32 (64)) *rec-tr-uses-snap*))
 (defconstant +rec-cfg-max-pages+ 8
   "maximum distinct 4 KiB guest code pages one CFG flag-liveness query or compiled block may depend on")
-(declaim (type u8 *rec-blk-cfg-dep-n*)
-         (type u32 *rec-blk-cfg-epoch0*)
+(declaim (type u32 *rec-blk-cfg-epoch0*)
          (type u64 *rec-cfg-root-pc*)
          (type (simple-array u64 (#.+rec-cfg-max-pages+)) *rec-blk-cfg-dep-pg*))
-(defparameter *rec-blk-cfg-dep-n* 0
-  "number of distinct 4 KiB guest code pages the compiled block's CFG exit flag-liveness depended on")
 (defparameter *rec-blk-cfg-epoch0* 0
   "snapshot of *rec-cfg-epoch* captured before the compiled block's CFG exit flag-liveness query")
 (defparameter *rec-cfg-root-pc* 0
   "reference guest PC for the active CFG flag-liveness query (block start PC during translation, or query root PC)")
 (defparameter *rec-blk-cfg-dep-pg* (make-array +rec-cfg-max-pages+ :element-type '(unsigned-byte 64) :initial-element 0)
   "distinct 4 KiB guest page numbers (pc >> 12) depended on by the compiled block's CFG exit flag-liveness")
-(defparameter *rec-blk-trace* 0 "1 when Pass 1 extended the block across a same-page direct jump or leaf call")
 (defparameter *rec-sl-reg* 0 "1 while emitting a diamond region exit eligible for intra-block self-loop")
 (defparameter *rec-sl-max-cost* 0 "maximum per-iteration cost across arms of a diamond self-loop, 0 for single-path")
-(defparameter *rec-blk-tr-span* 0 "packed same-page byte span (lo12 | (hi12 << 12)) of a traced block, 0 if contiguous")
 (defparameter *rec-traces* 0 "blocks compiled as linear traces across same-page jumps or leaf calls")
 (defparameter *rec-tr-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
   "per-instruction guest PC for linear trace superblocks")
@@ -625,7 +696,6 @@
 (defparameter *rec-tr-first-snap* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
   "scratch snapshot of *rec-gpr-first* during speculative leaf-callee probing")
 (defparameter *rec-loop-body* 0 "post-prologue offset in *rec-code* for intra-block self-loop back-edge")
-(defparameter *rec-blk-self-loop* 0 "1 when the compiled block emitted an intra-block self-loop fast back-edge")
 (defparameter *rec-blk-loop-dirty* 0 "dirty read-first GPR alias mask carried across a self-loop back-edge")
 (defparameter *rec-blk-loop-vdirty* 0 "dirty read-first vector alias mask carried across a self-loop back-edge")
 (declaim (type u8 *rec-seed-ok-n*)
@@ -718,49 +788,13 @@
       (unless (logbitp i blocked) (setq free (+ free 1))))
     (<= n free)))
 (defparameter *rec-blk-inline-flush* 0 "1 when the compiled block emitted any inline flush/reload slow path")
-(defparameter *rec-blk-host-addr* 0 "count of raw ASLR-dependent host addresses baked into the current block")
 (defparameter *rec-self-loops* 0 "blocks emitted with an intra-block self-loop fast back-edge")
-(defparameter *rec-blk-n* 0 "guest instructions in the block compiled into *rec-code*")
-(defparameter *rec-blk-entry* 0 "entry offset in *rec-code* of the compiled block")
-(defparameter *rec-blk-mask* 0 "native instruction bitmask of the compiled block")
-(defparameter *rec-blk-hook* 0 "1 when the compiled block starts with a hook")
-(defparameter *rec-comp-native* 0 "native instructions emitted in the compiled block")
-(defparameter *rec-comp-fallback* 0 "fallback instructions emitted in the compiled block")
-(defparameter *rec-blk-need-cell* 0 "1 when the compiled block's link exit needs a real cell allocated and repatched")
-(defparameter *rec-blk-image* 0 "a direct exit depends on image data outside the text-only cache key")
-(defparameter *rec-blk-devirt* 0 "1 when the compiled block emitted a guarded devirt exit needing a cell repatch")
-(defparameter *rec-blk-idiom* 0 "1 when the compiled block emitted a guarded loop-idiom vector fast path")
-(defparameter *rec-blk-known* 0 "1 when the compiled block's normal exit uses a single known-PC link cell")
-(defparameter *rec-blk-exit-n* 0 "static exit target count of the compiled block (0 dynamic, 1 direct, 2 conditional)")
-(defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
-(defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
 (defparameter *rec-blk-key-hi* 0 "upper 32-bit mode bits of the compiled block's table key (0 for bare-PC guests)")
 (defparameter *rec-blk-key-past* 0 "1: the guest's addresses can lie past 32 bits, where its key has no room for a mode")
-(defparameter *rec-blk-region* 0 "1 when the compiled block emitted a forward-skip diamond region with secondary exit")
 (defparameter *rec-reg-secondary* 0 "1 while emitting the taken secondary exit of a diamond region (suppresses direct-jmp)")
-(defparameter *rec-reg-cell-imm* 0 "offset in *rec-code* of the diamond region's secondary link-cell immediate")
-(defparameter *rec-reg-exit-n* 0 "static exit target count of the diamond region's secondary exit")
-(defparameter *rec-reg-exit-t0* 0 "first static exit target of the diamond region's secondary exit")
-(defparameter *rec-reg-exit-t1* 0 "second static exit target of the diamond region's secondary exit")
 (defparameter *rec-regions* 0 "total forward-skip diamond regions committed")
-(defparameter *rec-blk-direct-jmp* +code-full+
-  "offset of direct E9 jmp rel32 in *rec-code* for a known-PC exit, or +code-full+ for none")
-(defparameter *rec-blk-direct-miss* 0
-  "offset of inline miss handler in *rec-code* for a direct-jmp known-PC exit")
-(defparameter *rec-blk-direct-cmp* +code-full+
-  "offset of imm8 byte in cmp dword [rcx+4], imm8 for a direct-jmp known-PC exit")
 (defparameter *rec-last-direct-jmp* +code-full+
   "region byte offset of the most recently committed direct E9 jmp rel32, or +code-full+ for none")
-(defparameter *rec-blk-dual-direct* 0
-  "1 when the compiled block's 2-target conditional exit uses two direct-jmp known-PC cells (cell and cell+1)")
-(defparameter *rec-cell-imm2* 0
-  "offset in *rec-code* of Arm 1's link-cell immediate for a dual-direct conditional exit")
-(defparameter *rec-blk-direct-jmp2* +code-full+
-  "offset of Arm 1's direct E9 jmp rel32 in *rec-code* for a dual-direct exit, or +code-full+ for none")
-(defparameter *rec-blk-direct-miss2* 0
-  "offset of Arm 1's inline miss handler in *rec-code* for a dual-direct exit")
-(defparameter *rec-blk-direct-cmp2* +code-full+
-  "offset of Arm 1's imm8 byte in cmp dword [rcx+4], imm8 for a dual-direct exit")
 (defparameter *rec-dual-directs* 0
   "total blocks committed with dual-exit direct-jmp conditional chaining")
 
@@ -818,12 +852,11 @@
   "the local-code fast-table probe's stub written once per run (lcode.lisp redefines it on :lcode-chain hosts)"
   nil)
 
-(declaim (type u8 *rec-exit-varies* *rec-exit-probes* *rec-exit-ntargets*)
+(declaim (type u8 *rec-exit-varies* *rec-exit-ntargets*)
          (type u64 *rec-exit-target0* *rec-exit-target1*))
 (defparameter *rec-exit-varies* 0
   "1: the normal end being written leaves a pc its block computed (a native branch wrote npc, or the guest's glue
    wrote the pc: rec-emit-end's DONE), not the address after its last instruction")
-(defparameter *rec-exit-probes* 0 "1: the block being written has an exit with the table probe (emit-rec-two-way-link)")
 (defparameter *rec-exit-ntargets* 0
   "statically known exit targets of the block's last instruction: 0 dynamic/indirect, 1 single direct target,
    2 two-target conditional branch")

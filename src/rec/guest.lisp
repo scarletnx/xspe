@@ -1219,6 +1219,7 @@
           ,decl
           (,(rec-guest-name prefix "STEP-ENTRIES"))
           (,begin)
+          (rec-results-reset)
           ;; an ahead-of-time block (aot.lisp) returns at each exit: no link cells in an object
           (setq *rec-chain* ,(if chain '(if (= *rec-aot* 1) 0 1) 0) *rec-cell-per-inst* ,(if (and chain local) 1 0)
                 *rec-link-probe* ,(if (and chain probe (not (rec-i386-p))) 1 0)
@@ -1236,12 +1237,9 @@
                                          `(if ,call-hook-if (entry-address ,call-hook) 0)
                                          `(entry-address ,call-hook))
                                      0)
-                *rec-blk-devirt* 0 *rec-blk-image* 0 *rec-blk-idiom* 0 *rec-blk-need-cell* 0
                 *rec-blk-key-hi* ,(if mode `(logxor pc ,base-pc) 0)
                 *rec-blk-key-past* ,(if mode-past 1 0)
-                *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0 *rec-blk-host-addr* 0 *rec-blk-trace* 0 *rec-blk-tr-span* 0
-                *rec-blk-cfg-dep-n* 0 *rec-blk-cfg-epoch0* *rec-cfg-epoch*
-                *rec-blk-region* 0 *rec-reg-secondary* 0 *rec-reg-cell-imm* 0 *rec-reg-exit-n* 0)
+                *rec-blk-inline-flush* 0 *rec-blk-cfg-epoch0* *rec-cfg-epoch* *rec-reg-secondary* 0)
           ,@(when p-cwidth
               `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                       ,p-slot ,p-now)))
