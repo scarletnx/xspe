@@ -34,6 +34,7 @@
 (defconstant +ctf-bol+ 2 "first on its line")
 (defconstant +ctf-space+ 4 "white space before")
 (defconstant +ctf-builtin+ 8 "from a built-in text (the system headers)")
+(defconstant +ctf-own+ 16 "a macro's name in that macro's own expansion: no longer a macro, also outside it")
 
 (defconstant +tk-a+ (cap "tok-a" 1048576) "raw tokens, arguments and bodies")
 (defconstant +tk-b+ (cap "tok-b" 524288) "what an expansion of a list gives")
@@ -745,7 +746,7 @@
              (setf (tx syn (+ at n)) 0 (tx nsyn) (+ at n 1))
              (when (< id +names-cap+) (setf (tx syn-at id) (+ at 1)))))
     (setf (tk file dst) (pp synfile) (tk off dst) (- at (tx syn-base)) (tk len dst) n
-          (tk sym dst) id)
+          (tk sym dst) id (tk fl dst) (logand (tk fl dst) (logxor #xFF +ctf-own+)))
     ;; a pasted L"..", u8".." or u'..' is one literal: it starts as a name does and ends with its quote
     (let ((c (if (> n 0) (tx scr off) 0)) (q (if (> n 1) (tx scr (+ off n -1)) 0)))
       (declare (type (unsigned-byte 32) c q))
@@ -1101,6 +1102,17 @@
                                       (logand (tk fl nt) (logior +ctf-space+ +ctf-bol+)))))
     (rd-push rb body (- (tk atop) body) (+ m 1) 0)))
 
+(defun mac-at (tok)
+  "the macro that token TOK names, + 1, or 0: a macro's name in its own expansion is none, and keeps that when the
+   expansion is another macro's argument, which is expanded again with the rest ([C23] 6.10.5.4)"
+  (declare (type (unsigned-byte 32) tok))
+  (let ((m (if (and (= (tk kind tok) +ck-id+) (= (logand (tk fl tok) +ctf-own+) 0)) (mac-find (tk sym tok)) 0)))
+    (declare (type (unsigned-byte 32) m))
+    (when (and (/= m 0) (= (pp mac-active (- m 1)) 1))
+      (setf (tk fl tok) (logior (tk fl tok) +ctf-own+))
+      (setq m 0))
+    m))
+
 (defun expand-into (start n)
   "the N tokens from START macro-expanded in isolation (an argument, a #if line), at the top of region B
    (pp.c's expand_into)"
@@ -1120,9 +1132,9 @@
                  (t
                   (rd-next)
                   (when (= (dyn-macro t1 +reg-b+) 0)
-                    (let ((m (if (= (tk kind t1) +ck-id+) (mac-find (tk sym t1)) 0)))
+                    (let ((m (mac-at t1)))
                       (declare (type (unsigned-byte 32) m))
-                      (if (and (/= m 0) (= (pp mac-active (- m 1)) 0))
+                      (if (/= m 0)
                           (let* ((t1 (if (= (pp mac-fn (- m 1)) 1) (tk-push +reg-a+ t1) t1))
                                  (q (if (= (pp mac-fn (- m 1)) 1) (rd-peek rb) 0)))
                             (declare (type (unsigned-byte 32) t1 q))

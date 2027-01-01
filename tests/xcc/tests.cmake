@@ -407,6 +407,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # offsets taken by the loads and stores, constants folded, masks as zero-extensions (lower.c, addr_off and
     # gen), each answer the C compiler's; the listing with the folded words
     xcc_program(fold fold.c)
+    # a macro's own name in its expansion, which stays as it is through other macros' arguments
+    xcc_program(macroown macroown.c)
     add_test(NAME xcc_fold_listing
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -P ${cc_t}/fold.cmake)
     xcc_program(link link_a.c link_b.c)
