@@ -3404,9 +3404,14 @@ int32_t CTIL_N(host_user_dir)(uint32_t which, uint32_t ea, uint32_t max)
 		n = snprintf(dir, sizeof dir, "%s", xdg);
 	else
 		n = snprintf(dir, sizeof dir, "%s", home && home[0] ? home : "");
-	if (n <= 0 || (size_t)n + sizeof "/.config/xspe" > sizeof dir)
+	if (n <= 0)
 		return -1;
+	if ((size_t)n + sizeof "/.config/xspe" > sizeof dir)
+		return -2;
 	if (which != 0) {
+		size_t need = (size_t)n + ((!xdg || !xdg[0]) ? sizeof "/.config/xspe" - 1 : sizeof "/xspe" - 1);
+		if (need > max || need > CTIL_N(mem_room)(ea))
+			return -2;
 		if (!xdg || !xdg[0])
 			n += snprintf(dir + n, sizeof dir - (size_t)n, "/.config");
 		mkdir(dir, 0777);
@@ -3414,7 +3419,7 @@ int32_t CTIL_N(host_user_dir)(uint32_t which, uint32_t ea, uint32_t max)
 		mkdir(dir, 0777);
 	}
 	if ((uint32_t)n > max || (uint32_t)n > CTIL_N(mem_room)(ea))
-		return -1;
+		return -2;
 	guest_put_host_bytes(ea, dir, (uint32_t)n);
 	return n;
 }

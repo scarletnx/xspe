@@ -8538,10 +8538,15 @@ int32_t CTIL_N(host_user_dir)(uint32_t which, uint32_t ea, uint32_t max)
 	} else {
 		from = appdata;
 	}
-	n = from && from[0] ? WideCharToMultiByte(CP_UTF8, 0, from, -1, dir, (int)(sizeof dir - sizeof "/.config/xspe"), NULL, NULL) - 1 : -1;
-	if (n <= 0)
+	if (!from || !from[0])
 		return -1;
+	n = WideCharToMultiByte(CP_UTF8, 0, from, -1, dir, (int)(sizeof dir - sizeof "/.config/xspe"), NULL, NULL) - 1;
+	if (n <= 0)
+		return GetLastError() == ERROR_INSUFFICIENT_BUFFER ? -2 : -1;
 	if (which != 0) {
+		size_t need = (size_t)n + (under ? sizeof "/.config/xspe" - 1 : sizeof "/xspe" - 1);
+		if (need > max || need > CTIL_N(mem_room)(ea))
+			return -2;
 		if (under)
 			n += snprintf(dir + n, sizeof dir - (size_t)n, "/.config");
 		win32_create_directory(dir, NULL);
@@ -8552,7 +8557,7 @@ int32_t CTIL_N(host_user_dir)(uint32_t which, uint32_t ea, uint32_t max)
 		if (*p == '\\')
 			*p = '/';
 	if ((uint32_t)n > max || (uint32_t)n > CTIL_N(mem_room)(ea))
-		return -1;
+		return -2;
 	CTIL_N(mem_copy_to)(ea, (const uint8_t *)dir, (uint32_t)n);
 	return n;
 }
