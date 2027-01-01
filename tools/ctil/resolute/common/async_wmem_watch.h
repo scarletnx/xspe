@@ -71,28 +71,28 @@ struct async_wmem_watch {
 	uint32_t worker_sleeping;
 	uint32_t wake_requested;
 	uint32_t worker_idle;
-	uint64_t worker_tid;
+	wmem_watch_word worker_tid;
 
-	/* Telemetry / test counters */
-	uint64_t pokes;
-	uint64_t wake_skips;
-	uint64_t chunks_scanned;
-	uint64_t runs_rearmed;
-	uint64_t pages_rearmed;
-	uint64_t worker_sweeps;
-	uint64_t inline_sweeps;
-	uint64_t drain_calls;
-	uint64_t rearm_errors;
+	/* Telemetry / test counters (native atomic word width so 32-bit hosts need no libatomic) */
+	wmem_watch_word pokes;
+	wmem_watch_word wake_skips;
+	wmem_watch_word chunks_scanned;
+	wmem_watch_word runs_rearmed;
+	wmem_watch_word pages_rearmed;
+	wmem_watch_word worker_sweeps;
+	wmem_watch_word inline_sweeps;
+	wmem_watch_word drain_calls;
+	wmem_watch_word rearm_errors;
 };
 
-static inline uint64_t async_wmem_watch_self_tid(void)
+static inline wmem_watch_word async_wmem_watch_self_tid(void)
 {
 #ifdef CTIL_ONE_THREAD
-	return 1u;
+	return (wmem_watch_word)1u;
 #elif defined(_WIN32)
-	return (uint64_t)GetCurrentThreadId();
+	return (wmem_watch_word)GetCurrentThreadId();
 #else
-	return (uint64_t)(uintptr_t)pthread_self();
+	return (wmem_watch_word)(uintptr_t)pthread_self();
 #endif
 }
 
@@ -140,11 +140,11 @@ static inline void async_wmem_watch_emit_run(struct async_wmem_watch *w, uint64_
 	if (page == 4096u) {
 		int rc = w->rearm_fn(w->ctx, pa0, pa1 - pa0);
 		if (rc == 0) {
-			__atomic_fetch_add(&w->runs_rearmed, 1u, __ATOMIC_RELAXED);
-			__atomic_fetch_add(&w->pages_rearmed, (pa1 - pa0) >> 12, __ATOMIC_RELAXED);
+			__atomic_fetch_add(&w->runs_rearmed, (wmem_watch_word)1u, __ATOMIC_RELAXED);
+			__atomic_fetch_add(&w->pages_rearmed, (wmem_watch_word)((pa1 - pa0) >> 12), __ATOMIC_RELAXED);
 			*any_rearmed = 1u;
 		} else {
-			__atomic_fetch_add(&w->rearm_errors, 1u, __ATOMIC_RELAXED);
+			__atomic_fetch_add(&w->rearm_errors, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 		}
 		return;
 	}
@@ -163,11 +163,11 @@ static inline void async_wmem_watch_emit_run(struct async_wmem_watch *w, uint64_
 		if (sub_end > sub_start) {
 			int rc = w->rearm_fn(w->ctx, sub_start, sub_end - sub_start);
 			if (rc == 0) {
-				__atomic_fetch_add(&w->runs_rearmed, 1u, __ATOMIC_RELAXED);
-				__atomic_fetch_add(&w->pages_rearmed, (sub_end - sub_start) >> 12, __ATOMIC_RELAXED);
+				__atomic_fetch_add(&w->runs_rearmed, (wmem_watch_word)1u, __ATOMIC_RELAXED);
+				__atomic_fetch_add(&w->pages_rearmed, (wmem_watch_word)((sub_end - sub_start) >> 12), __ATOMIC_RELAXED);
 				*any_rearmed = 1u;
 			} else {
-				__atomic_fetch_add(&w->rearm_errors, 1u, __ATOMIC_RELAXED);
+				__atomic_fetch_add(&w->rearm_errors, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 			}
 		}
 	}
@@ -206,7 +206,7 @@ ASYNC_WMEM_WATCH_FN uint64_t async_wmem_watch_sweep(struct async_wmem_watch *w)
 				continue;
 			if (pg_hi > max_pages)
 				pg_hi = max_pages;
-			__atomic_fetch_add(&w->chunks_scanned, 1u, __ATOMIC_RELAXED);
+			__atomic_fetch_add(&w->chunks_scanned, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 
 			ww0 = pg_lo / WMEM_WATCH_WORD_BITS;
 			ww1 = (pg_hi + WMEM_WATCH_WORD_BITS - 1u) / WMEM_WATCH_WORD_BITS;
@@ -264,7 +264,7 @@ ASYNC_WMEM_WATCH_FN uint64_t async_wmem_watch_sweep(struct async_wmem_watch *w)
 
 	if (any_rearmed && w->drain_fn) {
 		w->drain_fn(w->ctx);
-		__atomic_fetch_add(&w->drain_calls, 1u, __ATOMIC_RELAXED);
+		__atomic_fetch_add(&w->drain_calls, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 	}
 	return any_rearmed;
 }
@@ -335,7 +335,7 @@ static void async_wmem_watch_loop(struct async_wmem_watch *w)
 			__atomic_store_n(&w->worker_idle, 0u, __ATOMIC_RELEASE);
 			__atomic_store_n(&w->wake_requested, 0u, __ATOMIC_SEQ_CST);
 			(void)async_wmem_watch_sweep(w);
-			__atomic_fetch_add(&w->worker_sweeps, 1u, __ATOMIC_RELAXED);
+			__atomic_fetch_add(&w->worker_sweeps, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 			continue;
 		}
 		if (__atomic_load_n(&w->stop, __ATOMIC_ACQUIRE) != 0)
@@ -450,18 +450,18 @@ ASYNC_WMEM_WATCH_FN void async_wmem_watch_poke(struct async_wmem_watch *w)
 	if ((cur_mode & ASYNC_SUBMIT_MODE_DETERMINISTIC) != 0u ||
 	    !__atomic_load_n(&w->running, __ATOMIC_ACQUIRE)) {
 		(void)async_wmem_watch_sweep(w);
-		__atomic_fetch_add(&w->inline_sweeps, 1u, __ATOMIC_RELAXED);
+		__atomic_fetch_add(&w->inline_sweeps, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 		return;
 	}
 #ifndef CTIL_ONE_THREAD
-	__atomic_fetch_add(&w->pokes, 1u, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&w->pokes, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 	__atomic_store_n(&w->wake_requested, 1u, __ATOMIC_SEQ_CST);
 	if (__atomic_load_n(&w->worker_sleeping, __ATOMIC_SEQ_CST) != 0u) {
 		async_wmem_watch_lock(w);
 		async_wmem_watch_wake_work(w);
 		async_wmem_watch_unlock(w);
 	} else {
-		__atomic_fetch_add(&w->wake_skips, 1u, __ATOMIC_RELAXED);
+		__atomic_fetch_add(&w->wake_skips, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 	}
 #endif
 }
@@ -479,7 +479,7 @@ ASYNC_WMEM_WATCH_FN void async_wmem_watch_drain(struct async_wmem_watch *w)
 	    !__atomic_load_n(&w->running, __ATOMIC_ACQUIRE)) {
 		if (__atomic_load_n(&wmem_rearm_pending, __ATOMIC_ACQUIRE) != 0u) {
 			(void)async_wmem_watch_sweep(w);
-			__atomic_fetch_add(&w->inline_sweeps, 1u, __ATOMIC_RELAXED);
+			__atomic_fetch_add(&w->inline_sweeps, (wmem_watch_word)1u, __ATOMIC_RELAXED);
 		}
 		return;
 	}
