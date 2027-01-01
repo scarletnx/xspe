@@ -264,7 +264,7 @@
 
 ;;; what the file has when it is read again: each setting's two sums, and where its name and its value are in the buffer
 (declaim (type (simple-array u64 (257)) *now-key* *now-value*) (type (simple-array u32 (257)) *now-at* *now-value-at*)
-         (type u32 *now-n* *cut* *cut-say* *cut-size* *cut-had* *cut-kept* *unsaved-say*) (type u64 *cut-sum*))
+         (type u32 *now-n* *cut* *cut-say* *cut-size* *cut-had* *cut-kept* *unsaved-say* *beside-only*) (type u64 *cut-sum*))
 (defparameter *now-key* (make-array 257 :element-type 'u64 :initial-element 0))
 (defparameter *now-value* (make-array 257 :element-type 'u64 :initial-element 0))
 (defparameter *now-at* (make-array 257 :element-type 'u32 :initial-element 0))
@@ -278,6 +278,7 @@
 (defparameter *cut-kept* 0 "1 when what was left of it is in the file .was")
 (defparameter *cut-sum* 0 "and the sum of that")
 (defparameter *unsaved-say* 0 "1 when the settings could not be written again after that, which lists.lisp says each time")
+(defparameter *beside-only* 0 "1 when .new is the only whole copy of the settings (LV2 full disk during the second write)")
 
 (defun now-index (sum)
   "as BASE-INDEX, in what the file has now"
@@ -338,6 +339,11 @@
    Of a file that was cut nothing is taken over either. With SAVE 1, from where there may be no other save, what is held here is
    written again at once, and *CUT* stays 1 when that failed. What it had is kept beside it, as .was"
   (declare (type xmb ui) (type u32 save))
+  (when (= *beside-only* 1)
+    (when (= save 1)
+      (setq *save-end* (config-write ui 0))
+      (when (/= *save-end* save-fine) (setq *unsaved-say* 1)))
+    (return-from config-merge save-fine))
   (let* ((name (slot-address ui 1)) (buf (slot-address ui file-slots)) (got (config-read ui name (cstr-len name slot-size)))
          (size 0) (sum 0) (new 0) (i 0))
     (declare (type u32 name buf size new i) (type s32 got) (type u64 sum))
@@ -386,14 +392,17 @@
   "the settings. A save that was stopped before it was done has left them whole in the file beside: then those, and the
    configuration is written again"
   (declare (type xmb ui))
+  (setq *beside-only* 0)
   (let* ((beside (beside-name ui 0)) (size (if (= beside 0) -1 (config-read ui (slot-address ui 31) beside)))
          (buf (slot-address ui file-slots)) (p (slot-address ui 1)))
     (declare (type u32 beside buf p) (type s32 size))
     (when (and (>= size whole-n) (bytes= (+ buf (- size whole-n)) "#whole") (= 10 (mem-read 8 (+ buf size -1))))
       (when (= 1 (parse-config ui (wrap 32 size)))
         (setf (ui-writable ui) 1)
+        (setq *beside-only* 1)
         ;; (what is in the file itself is what the stopped save left of it: nobody's change)
-        (config-write ui 0)
+        (setq *save-end* (config-write ui 0))
+        (when (/= *save-end* save-fine) (setq *unsaved-say* 1))
         (return-from config-load 1))
       (setf (ui-keys ui) 0 (ui-folders ui) 0))
     (setq size (config-read ui p (cstr-len p slot-size)))
@@ -431,7 +440,7 @@
           (mem-write 8 (+ buf n) (if (= j 0) 61 10))
           (setq n (+ n 1)))))
     (when (>= (+ n whole-n) config-limit) (return-from config-write save-long))
-    (let* ((r (host-file-replace p p-n buf n))
+    (let* ((r (if (= *beside-only* 1) -3 (host-file-replace p p-n buf n)))
            (end (cond ((= r 0) save-fine) ((= r -1) save-no-beside) ((= r -2) save-no-file) ((= r -3) (config-write-twice ui n))
                       (t save-no-room))))
       (declare (type s32 r) (type u32 end))
@@ -443,11 +452,20 @@
 (defun config-write-twice (ui n)
   "the N bytes of settings in the buffer into the file, on a system that renames nothing over a file that is there. A file is emptied
    before it is written, so they go whole into one beside it first, whose last line says so, and the next menu takes that one when
-   this is stopped in between -> as CONFIG-WRITE"
+   this is stopped in between. While .new is the only whole copy (*BESIDE-ONLY* 1), it is not touched until the file itself is whole
+   again -> as CONFIG-WRITE"
   (declare (type xmb ui) (type u32 n))
   (let ((p (slot-address ui 1)) (buf (slot-address ui file-slots)) (beside (beside-name ui 0)) (name (slot-address ui 31)))
     (declare (type u32 p buf beside name))
     (when (= beside 0) (return-from config-write-twice save-long))
+    (when (= *beside-only* 1)
+      (let ((done (write-whole p (cstr-len p slot-size) buf n)))
+        (declare (type u32 done))
+        (when (= done 0) (return-from config-write-twice save-no-room))
+        (when (= done 2) (return-from config-write-twice save-no-file))
+        (write-whole name beside buf 0)
+        (setq *beside-only* 0)
+        (return-from config-write-twice save-fine)))
     (put-literal (+ buf n) "#whole")
     (mem-write 8 (+ buf n 6) 10)
     (let ((done (write-whole name beside buf (+ n whole-n))))
@@ -457,6 +475,6 @@
       (when (= done 0) (write-whole name beside buf 0) (return-from config-write-twice save-no-room))
       (setq done (write-whole p (cstr-len p slot-size) buf n))
       ;; the file was emptied and the disk was full only then: the one beside it has them all, and the next menu reads that
-      (when (= done 0) (return-from config-write-twice save-fine))
+      (when (= done 0) (setq *beside-only* 1) (return-from config-write-twice save-fine))
       (write-whole name beside buf 0)
       (if (= done 2) save-no-file save-fine))))

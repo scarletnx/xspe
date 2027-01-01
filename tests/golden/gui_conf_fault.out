@@ -1,0 +1,26 @@
+== #4382 read errors
+size_neg_err: eio
+try1_kept: 0 save_end=9
+try1: status=30 "Not kept: the settings file could not be written, as it could not be read" log="== WORK/case.cfg: the settings file could not be written, as it could not be read. It is as it was"
+try1_disk: games.0=WORK/g1 | jobs=4 | ui.theme=Sunset | opt.ps1.hle.--bios=/a/bios.bin | 
+short_again: status=30 "The settings are not saved: the settings file could not be written, as it could not be read" log="== WORK/case.cfg: the settings file could not be written, as it could not be read. It is as it was"
+short_disk: games.0=WORK/g1 | jobs=4 | ui.theme=Sunset | opt.ps1.hle.--bios=/a/bios.bin | 
+try2_kept: 1 save_end=0
+try2_disk: games.0=WORK/g1 | jobs=5 | ui.theme=Sunset | opt.ps1.hle.--bios=/a/bios.bin | 
+startup_unread: status=30 "Not kept: the settings file could not be written, as it could not be read at the start" log="== WORK/case.cfg: the settings file could not be written, as it could not be read at the start. It is as it was"
+startup_disk: games.0=WORK/g1 | jobs=5 | ui.theme=Sunset | opt.ps1.hle.--bios=/a/bios.bin | 
+== #4383 lv2 full disk
+step1_kept: 1
+step1_cfg: games.
+step1_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | #whole | 
+step2_again: status=30 "The settings are not saved: the settings file could not be written, as the disk has no room for it" log="== WORK/case.cfg: the settings file could not be written, as the disk has no room for it. It is as it was"
+step2_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | #whole | 
+step3_keep: status=30 "Not kept: the settings file could not be written, as the disk has no room for it" log="== WORK/case.cfg: the settings file could not be written, as the disk has no room for it. It is as it was"
+step3_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | #whole | 
+step4_keys: 4 jobs=5
+step4_restart_full: status=30 "The settings are not saved: the settings file could not be written, as the disk has no room for it" log="== WORK/case.cfg: the settings file could not be written, as the disk has no room for it. It is as it was"
+step4_new: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | #whole | 
+step5_keys: 4 jobs=5
+step5_cfg: games.0=WORK/g1 | jobs=5 | ui.theme=Forest | opt.ps1.hle.--bios=/a/bios.bin | 
+step5_new: <empty>
+[exit 0]
