@@ -107,13 +107,7 @@
                                  (len u32)) s32
   (declare (ignore kit key-lo key-hi src len))
   0)
-;; the same, on a host thread of its own, SRC copied first -> 1 once it is on its way; the next one waits for it
-(defhost host-blobcache-kit-put-beside ((kit u64) (key-lo u64) (key-hi u64)
-                                        (src (simple-array (unsigned-byte 8) (#.+rec-aot-cache-cap+)))
-                                        (len u32)) s32
-  (declare (ignore kit key-lo key-hi src len))
-  0)
-(host-does :blobcache host-blobcache-kit-get host-blobcache-kit-put host-blobcache-kit-put-beside)
+(host-does :blobcache host-blobcache-kit-get host-blobcache-kit-put)
 
 (define-host-setting "HEATMAP" "FILE"
   "write which guest instructions and chains of them the recompiled blocks ran, as JSON lines, to FILE (docs/run.md)"

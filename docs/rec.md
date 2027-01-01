@@ -10,6 +10,7 @@ leaf frames, intrusive vtables, cold exceptions, ...) is listed in [relaxations.
   * [Vector registers from the alias facts](#vector-registers-from-the-alias-facts)
 * [Blocks and trampolines](#blocks-and-trampolines)
 * [The code cache](#the-code-cache)
+  * [Translations kept from one run to the next (`kept.lisp`)](#translations-kept-from-one-run-to-the-next-keptlisp)
   * [Code in a guest's own memory](#code-in-a-guests-own-memory)
   * [The SPU](#the-spu)
   * [Where a program runs](#where-a-program-runs)
@@ -571,6 +572,31 @@ address at a stride (65536 slots of bits 2..17: 256 KiB), and a game's code
 spans tens of MiB, so two blocks that run in turn evict each other and are
 translated again each time; the copies then fill the region, which drops
 every block. A game translates a few hundred thousand block addresses.
+
+### Translations kept from one run to the next (`kept.lisp`)
+
+A guest declared with `:kept CONTEXT` (`define-rec-guest`) finds the blocks that an earlier run of the same kit
+translated, and translates only what no run has met. `CONTEXT` is a 64-bit form: whatever decides a block's code beside
+its address and the guest's words. The guest's `:fetch` tells every word that it reads (`rec-kept-saw`).
+
+- **The key.** A record is found by address and context, and holds only where every word its translation read is the same
+  now. The address is a hint, the words are the key: code that moved, changed or belongs to another program at the same
+  address is translated. The files are picked by the kit's digest and by what of the host and the memory's layout is in
+  every block (`rec-kept-host`), so another kit's or another CPU's records are never read.
+- **The record.** The words, the translation's results and the code, its link cells' addresses 0. The results are the
+  rows of `define-rec-results` (`emit.lisp`), the one table that also declares them, makes them thread-local and resets
+  them before a translation: a result with no row there is not reset either, and a new row changes the format's version.
+  The commit that follows is the one of every block, so a taken block is invalidated, linked and dropped as any other.
+- **Not kept,** counted in the run's summary: a block with an address of this process in its code, one whose flags
+  were decided by pages that another block's walk read, one that a page fault looks into (fastmem), one that read more
+  than 512 words.
+- **The files.** Parts of 2 MB, written on a host thread of their own as they fill, the last one as the run ends, and
+  64 of them at most (128 MB). A run that finds all 64 begins the file anew with the later half: what the newest runs met
+  stays.
+- **The check.** With `*rec-kept-on*` 2 nothing is taken: each block is translated and compared with its record, every
+  byte. A difference is something that the key forgot. Run it on a guest's whole boot before giving the guest `:kept`.
+
+A machine turns it on (`*rec-kept-on*`); the Switch does, for its Cortex-A57s (`--kept-translations 0` turns it off).
 
 ### Code in a guest's own memory
 

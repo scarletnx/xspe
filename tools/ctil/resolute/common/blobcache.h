@@ -80,9 +80,10 @@ int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t k
 	return CTIL_N(host_blobcache_put)(key_lo, key_hi, src, len);
 }
 
-int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t at,
+                                               uint32_t len)
 {
-	return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
+	return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src + at, len);
 }
 
 #else /* Win32 + POSIX */
@@ -1109,10 +1110,10 @@ int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t k
 	return 1;
 }
 
-/* host_blobcache_kit_put on a host thread of its own, SRC copied first -> 1 once it is on its way (whether it got
- * there shows at the next get). One at a time: a second one waits for the first, and the process's exit for the last.
- * Its callers take turns (the translation lock). Where a thread cannot be had, or under CTIL_ONE_THREAD, it is the
- * plain put. */
+/* host_blobcache_kit_put of the LEN bytes at AT of SRC on a host thread of its own, copied first -> 1 once it is on
+ * its way (whether it got there shows at the next get). One at a time: a second one waits for the first, and the
+ * process's exit for the last. Its callers take turns (the translation lock). Where a thread cannot be had, or under
+ * CTIL_ONE_THREAD, it is the plain put. */
 #ifndef CTIL_ONE_THREAD
 static struct {
 	uint64_t kit, key_lo, key_hi;
@@ -1153,7 +1154,8 @@ static void blobcache_beside_wait(void)
 	blobcache_beside.src = NULL;
 }
 
-int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t at,
+                                               uint32_t len)
 {
 	if (!src || len == 0 || len > BLOBCACHE_MAX_LEN)
 		return 0;
@@ -1164,8 +1166,8 @@ int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uin
 	}
 	blobcache_beside.src = (uint8_t *)malloc(len);
 	if (!blobcache_beside.src)
-		return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
-	memcpy(blobcache_beside.src, src, len);
+		return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src + at, len);
+	memcpy(blobcache_beside.src, src + at, len);
 	blobcache_beside.kit = kit;
 	blobcache_beside.key_lo = key_lo;
 	blobcache_beside.key_hi = key_hi;
@@ -1179,14 +1181,15 @@ int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uin
 	if (!blobcache_beside.has_thr) {
 		free(blobcache_beside.src);
 		blobcache_beside.src = NULL;
-		return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
+		return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src + at, len);
 	}
 	return 1;
 }
 #else
-int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t at,
+                                               uint32_t len)
 {
-	return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
+	return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src + at, len);
 }
 #endif
 

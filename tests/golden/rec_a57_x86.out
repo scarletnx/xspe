@@ -46,6 +46,41 @@ fp-trap cpacr_el1: 11 steps, state F162D2E4774C1101 same
 fp-trap cptr_el3: 9 steps, state 400D6713E079E0D9 same
 a link to a block with a SIMD instruction: a burst of 65, 2 while it traps, 65 after; one context 1 ok
 kept translations: 2 made, 2 taken, 2 after a part came in, a cut part refused, 0 differ, another word seen ok
+a run with a check in its blocks keeps none ok
+a full file goes on with its later half: 2 records, generation 8, 2 taken ok
+code inv store: 14 steps, state A3C6F064F3DE1760 same
+code inv ic-ivau: 14 steps, state A3C6F064F3DE1760 same
+code inv ic-iallu: 14 steps, state A3C6F064F3DE1760 same
+store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
+IC IALLU, the same words: the callee's page stays, the driver's stays
+IC IALLU, a word of the callee changed: the callee's page goes, the driver's stays
+IC IALLU, not plain RAM: the callee's page goes, the driver's goes
+a block of its own words stands
+a block whose word changed while it was translated does not stand
+a block with a trace in it does not stand
+code of another core, turns of 1: 38 counted, then 9 same
+code of another core, turns of 3: 38 counted, then 9 same
+code of another core, turns of 7: 39 counted, then 9 same
+code of another core, turns of 16: 41 counted, then 9 same
+code of another core, turns of 64: 55 counted, then 9 same
+a page of the loop mapped to another, with a TLBI: 96080016 counted, recompiled 96080016 same
+code inv store: 14 steps, state A3C6F064F3DE1760 same
+code inv ic-ivau: 14 steps, state A3C6F064F3DE1760 same
+code inv ic-iallu: 14 steps, state A3C6F064F3DE1760 same
+store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
+IC IALLU, the same words: the callee's page stays, the driver's stays
+IC IALLU, a word of the callee changed: the callee's page goes, the driver's stays
+IC IALLU, not plain RAM: the callee's page goes, the driver's goes
+a block of its own words stands
+a block whose word changed while it was translated does not stand
+a block with a trace in it does not stand
+code of another core, turns of 1: 38 counted, then 9 same
+code of another core, turns of 3: 38 counted, then 9 same
+code of another core, turns of 7: 39 counted, then 9 same
+code of another core, turns of 16: 41 counted, then 9 same
+code of another core, turns of 64: 55 counted, then 9 same
+a page of the loop mapped to another, with a TLBI: 96080016 counted, recompiled 96080016 same
+the five above with blocks from the records ok
 simd zero-fallback: 25 steps, state 55DCA2C6FDDF6385 same
 simd plan coverage: native 25, ran-native 25, fallback 0 ok
 data pages: another page after a TLBI, and after a state is loaded, code on a page stored to, EL0 after EL1, an address no page has same
