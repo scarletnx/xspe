@@ -40,17 +40,19 @@
                 (sw-vs-out w 1 2) b
                 (sw-vs-out w 1 3) 1.0)))
       ;; 100 triangles (300 vertices > 256):
-      ;;   tri 0..83: top-left 4x4 in red;
+      ;;   tri 0: top-left 4x4 in red, in the ring's first part, which the last chunk takes again;
       ;;   tri 84 (v252..254, last in first 255-vert packet): top-right 4x4 in blue;
       ;;   tri 85 (v255..257, first in second packet across seam): bottom-left 4x4 in yellow;
-      ;;   tri 86..98: degenerate;
-      ;;   tri 99 (v297..299, second IO chunk when io-len holds 90 tris): bottom-right 4x4 in green.
+      ;;   tri 1..83, 86..98: bottom-right 4x4 in red (the processor drops none of them);
+      ;;   tri 99 (v297..299, in the last chunk): bottom-right 4x4 in green.
       (let* ((ti (floor v 3))
              (c (mod v 3))
-             (x0 (cond ((= ti 84) 4.0) ((= ti 99) 4.0) (t 0.0)))
-             (x1 (cond ((= ti 84) 8.0) ((= ti 99) 8.0) ((and (> ti 85) (< ti 99)) 0.0) (t 4.0)))
-             (y0 (cond ((or (= ti 85) (= ti 99)) 4.0) (t 0.0)))
-             (y1 (cond ((or (= ti 85) (= ti 99)) 8.0) ((and (> ti 85) (< ti 99)) 0.0) (t 4.0)))
+             (right (and (/= ti 0) (/= ti 85)))
+             (low (and (/= ti 0) (/= ti 84)))
+             (x0 (if right 4.0 0.0))
+             (x1 (if right 8.0 4.0))
+             (y0 (if low 4.0 0.0))
+             (y1 (if low 8.0 4.0))
              (px (case c (0 x0) (1 x1) (t x0)))
              (py (case c (0 y0) (1 y0) (t y1)))
              (r  (cond ((or (= ti 84) (= ti 99)) 0.0) (t 1.0)))

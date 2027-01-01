@@ -8,6 +8,8 @@
 ;;;;     (cached per varying count 0..10; zero hand-encoded shader words).
 ;;;;   - All RSX FIFO commands (init, clear, draw, copy) are emitted by ISA.RSX::RSX-HD-EMIT-*
 ;;;;     (compile-time ordered by RSX-PLAN-ORDER from declared method effects in effects.lisp).
+;;;;   - A list is handed over and not waited for. What it reads, and what is read back from it, waits for its fence
+;;;;     where that is written or read next ("Lists in flight").
 ;;;;   - On LV2 hardware (HOST-RSX-OPEN -> 0), VRAM/IO writes and FIFO submissions go to the real
 ;;;;     RSX context shared with tools/ctil/resolute/window/lv2rsx.c. Elsewhere (HOST-RSX-OPEN -> -1),
 ;;;;     the exact same FIFO word stream executes on the in-process reference RSX decoder + VP-RUN +
