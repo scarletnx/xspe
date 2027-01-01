@@ -241,7 +241,7 @@
     (loop for i from 15 downto 0 do
       (let* ((off (+ #x308 (* 4 (floor i 4)))) (sh (* 8 (mod i 4)))
              (b (+ (ldb (byte 8 sh) (tse-r s off)) carry)))
-        (setf (tse-r s off) (dpb (ldb (byte 8 0) b) (byte 8 sh) (tse-r s off)))
+        (setf (ldb (byte 8 sh) (tse-r s off)) (ldb (byte 8 0) b))
         (setq carry (ash b -8)))))
   nil)
 

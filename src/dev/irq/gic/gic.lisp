@@ -181,10 +181,8 @@
           (dotimes (c +gic-cpus+)
             (let ((at (* 16 c)))
               (when (and (logbitp c to) (< p (ldb (byte 16 at) bestp)))
-                (let ((rest (wrap 64 (lognot (ash (the u64 #xFFFF) at)))))
-                  (declare (type u64 rest))
-                  (setq best (logior (logand best rest) (ash (the u64 id) at))
-                        bestp (logior (logand bestp rest) (ash (the u64 p) at))))))))))
+                (setf (ldb (byte 16 at) best) id
+                      (ldb (byte 16 at) bestp) p)))))))
     best))
 
 (defun gic-update (g)
@@ -320,7 +318,7 @@
   "GICD_CTLR: a non-secure write has the secure view's EnableGrp1 as its bit 0"
   (declare (type gic g) (type u32 ns x mask))
   (if (= ns 1)
-      (when (logbitp 0 mask) (setf (gic-dctlr g) (dpb (ldb (byte 1 0) x) (byte 1 1) (gic-dctlr g))))
+      (when (logbitp 0 mask) (setf (ldb (byte 1 1) (gic-dctlr g)) (ldb (byte 1 0) x)))
       (setf (gic-dctlr g) (logand 3 (dev-merge (gic-dctlr g) x mask))))
   nil)
 
