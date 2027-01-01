@@ -199,6 +199,22 @@
     (unless (np-due t0 (+ t0 2000)) (np-fail "FAIL case6d-old-turn-counts"))
     (sched-lock-leave))
 
+  ;;   6e: turns cut short add up while the handler waits, whatever notices come between them.
+  (np-reset)
+  (let ((t0 850000))
+    (declare (type (unsigned-byte 64) t0))
+    (sched-lock-enter +sched-lc-loop+)
+    (setf (aref *thr-state* 1) thread-ready)
+    (np-publish)
+    (unless (np-due t0 (+ t0 2000)) (np-fail "FAIL case6e-first-wait"))
+    (sched-notice-begin-turn 1)
+    (sched-notice-consume 1 32)
+    (np-publish)
+    (sched-notice-begin-turn 1)
+    (sched-notice-consume 1 32)
+    (when (np-due (+ t0 100) (+ t0 2000)) (np-fail "FAIL case6e-count-started-again"))
+    (sched-lock-leave))
+
   ;; 7: a notice of the machine's own (a label written in the middle of a unit's turn) holds a handler by itself.
   (np-reset)
   (let ((t0 900000))

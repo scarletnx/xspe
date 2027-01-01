@@ -1077,11 +1077,13 @@
   (sched-notice-unwait slot))
 
 (defun sched-notice-begin-turn (slot)
-  "SLOT's turn begins: the number it will have seen at its end"
+  "SLOT's turn begins: the number it will have seen at its end. While the waiting handler counts the instructions of a
+   number that serves it, a newer one does not start the count again"
   (declare (type (unsigned-byte 32) slot))
   (let ((now (sched-notice-now)))
     (declare (type (unsigned-byte 64) now))
-    (when (/= now (aref *sched-pending* slot))
+    (when (and (/= now (aref *sched-pending* slot))
+               (not (and (/= (aref *sched-waits* slot) 0) (>= (aref *sched-pending* slot) *sched-handler-notice*))))
       (setf (aref *sched-pending* slot) now (aref *sched-turn-ran* slot) 0)))
   nil)
 
