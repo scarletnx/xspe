@@ -965,10 +965,14 @@
 
 (defmacro define-mips-fold (&key (isa '(rec-mips-isa)) (prefix 'rec))
   (let ((isa-val (eval isa)))
-    `(define-rec-known ,prefix :isa ',isa-val :decode ,(mips-decoder isa-val)
-       :zero-reg 0 :pc-width 32
-       :jump-target-fn #'isel::mips-jump-target
-       :skip-p #'isel::mips-inflight-p)))
+    ;; Expand DEFINE-REC-KNOWN here so DEFINE-MIPS-CPU-PARTS sees the top-level
+    ;; DEFUN forms (rec0/rec1-fold-begin, -fold-jump, -fold) on multi-CPU MIPS
+    ;; machines such as PS2 (EE + IOP) and emits the REC-FOLD-* dispatchers.
+    (macroexpand-1
+      `(define-rec-known ,prefix :isa ',isa-val :decode ,(mips-decoder isa-val)
+         :zero-reg 0 :pc-width 32
+         :jump-target-fn #'isel::mips-jump-target
+         :skip-p #'isel::mips-inflight-p))))
 
 (define-mips-cpu-parts define-mips-fold)
 
