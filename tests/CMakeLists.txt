@@ -2144,6 +2144,8 @@ if(XSPE_CBC)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/lower/atomic_aref_cbc.cmake)
 endif()
 xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
+# CL GCD and LCM lowering across widths, signs, arities, and (lcm 0 0)
+xspe_lower_test(gcd_lcm ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gcd_lcm.lisp)
 xspe_lower_run(lower_mem_guard mem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mem_guard.lisp)
 # (what stderr says of the way that was chosen is this host's own)
 xspe_lower_run(lower_mem_written mem_written NO_ECL STDERR_DROP "guest memory" ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/memwritten.lisp

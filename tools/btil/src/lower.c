@@ -252,6 +252,7 @@ char *fmt(const char *f, ...)
 
 L S_P_TYPE = ABSENT, S_P_STRUCT_SLOTS = ABSENT, S_P_STRUCT_INCLUDE = ABSENT;
 static L S_P_STRUCT_OWN_SLOTS = ABSENT, S_P_DEFTYPE = ABSENT, S_P_POSITIONAL_TWIN = ABSENT;
+static L S_P_COMPILER_MACRO = ABSENT;
 static L S_LW_IF = ABSENT, S_LW_ADD = ABSENT, S_LW_SUB = ABSENT;
 static L S_LW_NUMEQ = ABSENT, S_LW_GT = ABSENT, S_LW_LT = ABSENT;
 static L S_LW_LOGBITP = ABSENT, S_LW_NOT = ABSENT;
@@ -266,6 +267,7 @@ static void lower_syms_init(void)
 	S_P_STRUCT_OWN_SLOTS = intern("%STRUCT-OWN-SLOTS");
 	S_P_DEFTYPE = intern("%DEFTYPE");
 	S_P_POSITIONAL_TWIN = intern("%POSITIONAL-TWIN");
+	S_P_COMPILER_MACRO = intern("%COMPILER-MACRO");
 	S_LW_IF = intern("IF");
 	S_LW_ADD = intern("+");
 	S_LW_SUB = intern("-");
@@ -1380,6 +1382,49 @@ L mexpand1(L form, L fenv)
 			return CDR(CAR(r));
 	r = macroexpand_1(form, fenv, &e);
 	memo_put(form, 104, cons(cons(macro_key(fenv), r), v != ABSENT ? v : NIL));
+	return r;
+}
+
+/* FORM expanded once by a DEFINE-COMPILER-MACRO expander on CAR(FORM), memoised under tag 5
+ * (or tag 105 when FENV has local macros), skipped when FENV binds CAR(FORM) locally */
+static L cmexpand1(L form, L fenv)
+{
+	L r, v, op, fn, p;
+	if (!CONSP(form))
+		return form;
+	op = CAR(form);
+	if (!SYMBOLP(op))
+		return form;
+	for (p = fenv; CONSP(p); p = CDR(p))
+		if (CONSP(CAR(p)) && CAR(CAR(p)) == op)
+			return form;
+	if (S_P_COMPILER_MACRO == ABSENT)
+		lower_syms_init();
+	fn = getprop_sym(op, S_P_COMPILER_MACRO);
+	if (fn == NIL)
+		return form;
+	if (fenv == NIL || macro_key_eq(NIL, fenv)) {
+		r = memo_get(form, 5);
+		if (r != ABSENT)
+			return r;
+		r = apply_fn(fn, list2(form, fenv));
+		if (r != form && CONSP(r)) {
+			OBJ_FILE(r) = OBJ_FILE(form);
+			OBJ_LINE(r) = OBJ_LINE(form);
+		}
+		memo_put(form, 5, r);
+		return r;
+	}
+	v = memo_get(form, 105);
+	for (r = v; r != ABSENT && CONSP(r); r = CDR(r))
+		if (macro_key_eq(CAR(CAR(r)), fenv))
+			return CDR(CAR(r));
+	r = apply_fn(fn, list2(form, fenv));
+	if (r != form && CONSP(r)) {
+		OBJ_FILE(r) = OBJ_FILE(form);
+		OBJ_LINE(r) = OBJ_LINE(form);
+	}
+	memo_put(form, 105, cons(cons(macro_key(fenv), r), v != ABSENT ? v : NIL));
 	return r;
 }
 
@@ -4462,6 +4507,8 @@ static cv lw_one(fctx *c, L form, int want)
 		if (!handled) {
 			L op = CAR(form);
 			L m = mexpand1(form, c->fenv);
+			if (m == form)
+				m = cmexpand1(form, c->fenv);
 			if (m != form)
 				r = lw_tail(c, m, want);
 			else if (SYMBOLP(op)) {

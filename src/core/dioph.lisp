@@ -64,14 +64,6 @@
           for v = n then (ash v -1)
           when (= v 1) return k)))
 
-(defun dioph-gcd (a b)
-  "non-negative greatest common divisor of integers A and B"
-  (let ((x (abs a)) (y (abs b)))
-    (loop while (/= y 0) do
-      (let ((r (mod x y)))
-        (setq x y y r)))
-    x))
-
 (defun dioph-floor-div (a d)
   "exact floor(A / D) for integer A and positive integer D"
   (multiple-value-bind (q r) (truncate a d)

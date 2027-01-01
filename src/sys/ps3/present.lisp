@@ -371,20 +371,20 @@
     (if (= slot 0) 0 (aref (pr-target-format p) (- slot 1)))))
 
 (defun rsx-tex-recast-allowed-p (p rsx g u)
-  "1 when unit U may GPU-recast a live dirty colour target at its address without falling back to write-back:
+  "T when unit U may GPU-recast a live dirty colour target at its address without falling back to write-back:
    both texture and target are linear/untiled and no SPU-written line overlaps the target's span."
   (declare (type present p) (type rsx rsx) (type gfx g) (type u8 u))
   (when (/= (rsx-texture-tile rsx g u) 0)
-    (return-from rsx-tex-recast-allowed-p 0))
+    (return-from rsx-tex-recast-allowed-p nil))
   (multiple-value-bind (ds age) (present-replay-dirty-color-target p (gfx-ref g texture u address))
     (declare (type u32 ds age) (ignore age))
     (when (= ds 0)
-      (return-from rsx-tex-recast-allowed-p 0))
+      (return-from rsx-tex-recast-allowed-p nil))
     (when (/= (rsx-target-tile p rsx ds) 0)
-      (return-from rsx-tex-recast-allowed-p 0))
+      (return-from rsx-tex-recast-allowed-p nil))
     (let ((span (rsx-target-span p rsx ds)))
       (declare (type u64 span))
-      (if (= (rsx-shared-spu-written-p (ldb (byte 32 0) span) (ldb (byte 32 32) span)) 0) 1 0))))
+      (= (rsx-shared-spu-written-p (ldb (byte 32 0) span) (ldb (byte 32 32) span)) 0))))
 
 (defun rsx-prepare-textures (p rsx mask)
   (declare (type present p) (type rsx rsx) (type u32 mask))
@@ -806,7 +806,7 @@
       (declare (type u32 image recast-w recast-h))
       (when (and (= all 1) (= slot 0) (= keep 1))
         (multiple-value-bind (img rw rh)
-            (present-replay-target-recast p address w h code pitch (if (= tile 0) 1 0))
+            (present-replay-target-recast p address w h code pitch (= tile 0))
           (declare (type u32 img rw rh))
           (setq image img recast-w rw recast-h rh)
           (when (> recast-w 0)

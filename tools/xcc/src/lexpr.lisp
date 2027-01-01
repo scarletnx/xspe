@@ -1289,16 +1289,6 @@
 
 ;;; ---- constant-table-to-bit-hack lowering (core/consttab.lisp algorithm in xcc) --------------------------
 
-(defun ctab-gcd (a b)
-  (declare (type (unsigned-byte 64) a b))
-  (let ((x a) (y b))
-    (declare (type (unsigned-byte 64) x y))
-    (loop while (/= y 0) do
-      (let ((r (mod x y)))
-        (declare (type (unsigned-byte 64) r))
-        (setq x y y r)))
-    x))
-
 (defun ctab-bitlen (u)
   (declare (type (unsigned-byte 64) u))
   (let ((x u) (k 0))
@@ -1598,7 +1588,7 @@
                       (gcd-step 0))
                   (declare (type (unsigned-byte 64) span gcd-step))
                   (dotimes (i cnt)
-                    (setq gcd-step (ctab-gcd gcd-step (u64 (- (lw ctab-v i) min-v)))))
+                    (setq gcd-step (gcd gcd-step (u64 (- (lw ctab-v i) min-v)))))
                   (when (= gcd-step 0) (setq gcd-step 1))
                   (let* ((raw-bits (if (>= min-v 0) (ctab-bitlen (u64 max-v)) 99))
                          (raw-p2 (if (<= raw-bits 32) (ctab-next-pow2 raw-bits) 99))

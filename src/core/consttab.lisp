@@ -141,7 +141,7 @@
               (push v distinct)))))
       (let ((gcd-step 0))
         (dotimes (i n)
-          (setq gcd-step (dioph-gcd gcd-step (- (svref vec i) min-v))))
+          (setq gcd-step (gcd gcd-step (- (svref vec i) min-v))))
         (when (= gcd-step 0) (setq gcd-step 1))
         (let* ((span (- max-v min-v))
                (norm-max (floor span gcd-step))
