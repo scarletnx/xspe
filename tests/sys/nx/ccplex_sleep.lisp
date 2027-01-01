@@ -614,11 +614,12 @@
          (list 6 '(14 14 14)))
   (setq *sleep-a64-calls* 0)
   (ccplex-step)
+  ;; the core that the SGI is for alone: a write of the GIC tells the others nothing
   (check "awake core wakes core 1 by SGI from the skipped stretch"
          (list *sleep-a64-calls* (a64-wait (aref *ccplex* 1))
                (a64-pc (aref *ccplex* 1)) (a64-wait (aref *ccplex* 2))
                (a64-pc (aref *ccplex* 2)) (gic-irq *gic* 1))
-         (list 4 0 (+ +tzram+ #x38) 1 (+ +tzram+ #x38) 1)))
+         (list 2 0 (+ +tzram+ #x38) 1 (+ +tzram+ #x38) 1)))
 
 (defun test-sev-wake-from-awake-core ()
   (sleep-setup-multi *sleep-prog-sev* '(0 15 14 9 10 11) #xF)

@@ -506,6 +506,60 @@
              (list (- (r32 #x700F0008) (ldb (byte 32 0) c)) (- (r32 #x70100000) (ldb (byte 32 0) c)))) '(0 0))
     (check "TIMERUS is not behind it" (progn (soc-counter-ahead 960) (<= 1099 (r32 #x60005010) 1100)) t)))
 
+;;; ---- 16. what ends a go, and what does not ----------------------------------------------------------
+
+(defun run-writing (span pa &optional adsp)
+  "core 0 writes the register at PA 200 times, once in about 300 instructions, and stays in a loop; with ADSP the ADSP
+   counts beside it from DRAM -> the writes left, the core's instructions, the time, the ADSP's instructions and its
+   count, and the calls of the cores' scheduler"
+  (setup-halted-base)
+  (setq *ccplex-calls* 0)
+  (emit-a64-prog (list #xD2801900                 ; movz x0, #200
+                       (a64-movz-x 1 (ldb (byte 16 0) pa))
+                       (a64-movk-x16 1 (ldb (byte 16 16) pa))
+                       (a64-movz-w 2 0)
+                       #xD2801285                 ; next: movz x5, #148
+                       #xD10004A5                 ; loop: sub x5, x5, #1
+                       #xB5FFFFE5                 ; cbnz x5, loop
+                       (a64-str-w 2 1 0)
+                       #xD1000400                 ; sub x0, x0, #1
+                       #xB5FFFF60                 ; cbnz x0, next
+                       #x14000000))               ; b .
+  (when adsp
+    (w32 #x80100000 #xE2800001)                   ; add r0, r0, #1
+    (w32 #x80100004 #xEAFFFFFD)                   ; b .-4
+    (w32 #x702EF700 #xE59FF018)                   ; the ADSP's vector (AMC): ldr pc, [pc, #24]
+    (w32 #x702EF720 #x80100000)
+    (w32 (+ +car+ #x2A8) #x80)
+    (adsp-step)                                   ; sees its reset
+    (w32 (+ +car+ #x29C) #x80)
+    (w32 (+ +car+ #x2AC) #x80))
+  (start-ccplex-core0)
+  (let ((saved *ccplex-span*) (insns *adsp-insns*))
+    (setq *ccplex-span* span)
+    (reset-call-counts)
+    (bpmp-run-frame (* 32 2100))
+    (setq *ccplex-span* saved)
+    (list (list (aref (a64-x (aref *ccplex* 0)) 0) (aref *ccplex-insns* 0) *soc-us*
+                (- *adsp-insns* insns) (aref (arm-r *adsp*) 0))
+          *ccplex-calls*)))
+
+(defun test-what-ends-a-go ()
+  (destructuring-bind (state1 calls1) (run-writing 1 (+ +pmc+ #x50))
+    (destructuring-bind (state64 calls64) (run-writing 64 (+ +pmc+ #x50))
+      (check "200 writes of a device's register, the same state after them" state64 state1)
+      (check "it wrote them all" (first state64) 0)
+      (check "a write ends a go, and the next begins where it ended: a call of the scheduler for each of the 200"
+             (list (> calls1 2000) (< calls64 220)) '(t t)))
+    (destructuring-bind (state64 calls64) (run-writing 64 (+ +gicd+ #x180))
+      (check "200 writes of the GIC, the same state" state64 state1)
+      (check "and it ends no go: one for each 64 us" (< calls64 40) t)))
+  (destructuring-bind (state1 calls1) (run-writing 1 (+ +gicd+ #x180) t)
+    (destructuring-bind (state64 calls64) (run-writing 64 (+ +gicd+ #x180) t)
+      (check "beside an ADSP that works, the same state" state64 state1)
+      (check "which counted all the time" (< 30000 (fifth state64) 33700) t)
+      (check "and the goes are of 4 us, a turn of the ADSP's" (list (> calls1 2000) (< calls64 560)) '(t t)))))
+
 (test-halt-skips-really-happen)
 (test-halt-wake-lic-irq)
 (test-halt-wake-lic-fiq)
@@ -521,6 +575,7 @@
 (test-halt-wake-dc-vblank)
 (test-span)
 (test-clock-in-a-go)
+(test-what-ends-a-go)
 (let ((end1 (fifth (run-counting 1 t))) (end64 (fifth (run-counting 64 t))))
   (check "it waited by TIMERUS" (<= 2600 end1 2602) t)
   (check "and with goes of 64 us sees the time at most 2 us later" (<= end1 end64 (+ end1 2)) t))

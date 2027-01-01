@@ -158,6 +158,26 @@ nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
+ok 200 writes of a device's register, the same state after them
+ok it wrote them all
+ok a write ends a go, and the next begins where it ended: a call of the scheduler for each of the 200
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok 200 writes of the GIC, the same state
+ok and it ends no go: one for each 64 us
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 80100000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx adsp: out of reset, its reset vector 80100000
+ok beside an ADSP that works, the same state
+ok which counted all the time
+ok and the goes are of 4 us, a turn of the ADSP's
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
 ok it waited by TIMERUS
 ok and with goes of 64 us sees the time at most 2 us later
 nx_bpmp_halt: all passed

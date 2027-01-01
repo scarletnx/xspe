@@ -100,12 +100,11 @@
 (defconstant +ccplex-go-reads+ 64)
 (declaim (type u32 *ccplex-go-reads* *ccplex-go-ran* *ccplex-now*))
 (defparameter *ccplex-go-reads* 0)
-;; the steps that each core has had in the go before the turn it is in, and those of the core that runs now
+;; the steps that each core has had before the turn it is in, from the start of the microsecond in which the go began, and
+;; those of the core that runs now
 (defparameter *ccplex-go-ran* 0)
 (defparameter *ccplex-now* 0)
 (define-run-variables *ccplex-go-reads* *ccplex-go-ran* *ccplex-now*)
-;; the most instructions a block and those after it run before a core looks at that
-(defconstant +ccplex-slice+ 1024)
 ;; the last all-quiet step's inputs and the cores whose count it raised
 (defparameter *ccplex-cache-valid* 0)
 (defparameter *ccplex-cache-irq* 0)
@@ -715,7 +714,7 @@
         (if (> w 0)
             (setq ran (+ ran w))
             ;; no block is one instruction but by chance: a single step has no look for one
-            (let ((b (if (> (+ (- most ran) over) 1) (a64-rec-burst c (+ (min (- most ran) +ccplex-slice+) over)) 0)))
+            (let ((b (if (> (+ (- most ran) over) 1) (a64-rec-burst c (+ (- most ran) over)) 0)))
               (declare (type u32 b))
               (if (> b 0)
                   (setq ran (+ ran b))
@@ -1014,19 +1013,19 @@
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))
 
-(defun ccplex-run-span (most)
-  "CCPLEX-RUN-TO-TOUCH that ends also where A64-TIMER-GEN changes: a core set a timer, whose deadline may come before
+(defun ccplex-run-span (most before)
+  "CCPLEX-RUN-TO-TOUCH, BEFORE steps into a microsecond, that ends also where A64-TIMER-GEN changes: a core set a timer, whose deadline may come before
    MOST, or read the time as *CCPLEX-COUNT-LOOK* says"
-  (declare (type u32 most))
+  (declare (type u32 most before))
   (let ((touch *soc-touch-gen*) (tgen (a64-timer-gen)) (ran 0))
     (declare (type u64 touch tgen) (type u32 ran))
     (setq *ccplex-go-reads* +ccplex-go-reads+)
     (loop while (and (< ran most) (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)) do
-      (setq *ccplex-go-ran* ran)
+      (setq *ccplex-go-ran* (+ before ran))
       (when (= (ccplex-skip-quiet (- most ran)) 1)
         (return-from ccplex-run-span most))
       (ccplex-step)
-      (setq ran (+ ran 1) *ccplex-go-ran* ran)
+      (setq ran (+ ran 1) *ccplex-go-ran* (+ before ran))
       (when (and (< ran most) (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen))
         (setq ran (+ ran (ccplex-stretch (- most ran))))))
     ran))

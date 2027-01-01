@@ -455,7 +455,7 @@
   nil)
 
 (defun bpmp-span-us (live limit)
-  "at the start of a microsecond: how many of them, 1 to *CCPLEX-SPAN*, the main cores may run in one go: to the next
+  "how many microseconds, 1 to *CCPLEX-SPAN* and this one with them, the main cores may run in one go: to the next
    event of the SoC, a core's timer, the end of a waiting ADSP's wait (LIVE 1), the frame and LIMIT. With turns of one
    instruction, the finest order, 1"
   (declare (type u32 live) (type u64 limit))
@@ -469,12 +469,45 @@
     (when (> most 1) (setq most (ccplex-next-timer-us most)))
     (max 1 (wrap 32 most))))
 
+(defun bpmp-go-us (live limit most)
+  "the microseconds of the go that begins now, MOST at most (BPMP-SPAN-US, *BPMP-SPAN-NEXT*). 1: what is left of this one, by itself
+   where a longer one could be, and then a whole one says how long the next may be"
+  (declare (type u32 live most) (type u64 limit))
+  (let ((us (min most (bpmp-span-us live limit))))
+    (declare (type u32 us))
+    (cond ((= us 1) 1)
+          ((> *bpmp-span-next* 1) (setq *ccplex-count-look* 1) (min us *bpmp-span-next*))
+          (t (when (= *bpmp-tick* 0) (setq *ccplex-count-look* 2)) 1))))
+
+(defun bpmp-run-beside-span (us limit)
+  "the main cores and an ADSP that works for US microseconds, less what of the first has passed, to the tick in which a
+   core ends the go (CCPLEX-RUN-SPAN): the cores' steps, then the ADSP's for those ticks. No more than a turn of them
+   (*CCPLEX-QUANTUM*), so neither is further ahead of the other than in BPMP-RUN-BESIDE"
+  (declare (type u32 us) (type u64 limit))
+  (let* ((k (max 1 *ccplex-rate*)) (ran (ccplex-run-span (* (- (* us +insns-per-us+) *bpmp-tick*) k) (* *bpmp-tick* k)))
+         (ticks (floor (+ ran (- k 1)) k)) (left (- (* ticks k) ran)) (look *ccplex-count-look*) (n 0))
+    (declare (type u32 k ran ticks left n) (type u8 look))
+    (setq *ccplex-count-look* 0)
+    (when (and (> left 0) (= *soc-pmc-reset-req* 0)) (ccplex-run-tick left))
+    ;; a clock that the ADSP reads stands still in the go too, and makes the next one short
+    (setq *ccplex-count-look* look)
+    (loop while (< n ticks) do
+      (let ((w (adsp-wait-left (- ticks n))))
+        (declare (type u32 w))
+        (if (> w 0) (adsp-wait-count w) (setq w (adsp-turn (- ticks n))))
+        (setq n (+ n w))))
+    (bpmp-span-note us)
+    (bpmp-count-steps ticks limit))
+  nil)
+
 (defun bpmp-run-span (us live limit)
-  "the main cores at work for US microseconds, with a waiting ADSP (LIVE 1) or a quiet one, to the tick in which one of
-   them reached something that a core looks at, set a timer or read a clock that ends it (*CCPLEX-COUNT-LOOK*)"
+  "the main cores at work for US microseconds, less what of the first has passed, with a waiting ADSP (LIVE 1) or a
+   quiet one, to the tick in which one of them reached something that a core looks at, set a timer or read a clock that
+   ends it (*CCPLEX-COUNT-LOOK*)"
   (declare (type u32 us live) (type u64 limit))
-  (let* ((k (max 1 *ccplex-rate*)) (ticks (* us +insns-per-us+)) (touch *soc-touch-gen*) (tgen (isa.a64:a64-timer-gen))
-         (ran (ccplex-run-span (* ticks k))))
+  (let* ((k (max 1 *ccplex-rate*)) (ticks (- (* us +insns-per-us+) *bpmp-tick*))
+         (touch *soc-touch-gen*) (tgen (isa.a64:a64-timer-gen))
+         (ran (ccplex-run-span (* ticks k) (* *bpmp-tick* k))))
     (declare (type u32 k ticks ran) (type u64 touch tgen))
     (bpmp-span-note us)
     (if (and (= *soc-touch-gen* touch) (= (isa.a64:a64-timer-gen) tgen))
@@ -500,8 +533,8 @@
   (let ((c *bpmp*)
         (live (if (= (adsp-quiet-p) 1) 0 1))
         (rem (- +insns-per-us+ *bpmp-tick*))
-        (k (max 1 *ccplex-rate*)) (looked 0))
-    (declare (type u32 live rem k looked))
+        (k (max 1 *ccplex-rate*)))
+    (declare (type u32 live rem k))
     (setf (arm-irq-line c) 0 (arm-fiq-line c) 0)
     (when (/= limit 0)
       (let ((left (- limit *bpmp-insns*)))
@@ -511,7 +544,13 @@
       (let ((left (adsp-wait-left rem)))
         (declare (type u32 left))
         (when (= left 0)
-          (bpmp-count-steps (bpmp-run-beside rem) limit)
+          (let ((us (bpmp-go-us 0 limit (max 1 (floor *ccplex-quantum* +insns-per-us+)))))
+            (declare (type u32 us))
+            (if (> us 1)
+                (bpmp-run-beside-span us limit)
+                (let ((ran (bpmp-run-beside rem)))
+                  (unless (= *ccplex-count-look* 0) (bpmp-span-note 1))
+                  (bpmp-count-steps ran limit))))
           (return-from bpmp-run-halted nil))
         (setq rem left)))
     ;; Case 1: all four CCPLEX cores off and synced -> skip whole microseconds up to next SoC event, or finish tick
@@ -623,16 +662,12 @@
                 (soc-advance 1))
               (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1))
               (return-from bpmp-run-halted nil)))))
-    (when (and (= *bpmp-tick* 0) (= rem +insns-per-us+))
-      (let ((us (bpmp-span-us live limit)))
+    (when (= rem (- +insns-per-us+ *bpmp-tick*))
+      (let ((us (bpmp-go-us live limit *ccplex-span*)))
         (declare (type u32 us))
         (when (> us 1)
-          (if (= *bpmp-span-next* 1)
-              (setq *ccplex-count-look* 2 looked 1) ; this microsecond by itself, below
-              (progn
-                (setq *ccplex-count-look* 1)
-                (bpmp-run-span (min us *bpmp-span-next*) live limit)
-                (return-from bpmp-run-halted nil))))))
+          (bpmp-run-span us live limit)
+          (return-from bpmp-run-halted nil))))
     ;; the same with a waiting ADSP: its steps but the last are its wait's, and the last too when nothing changed
     (when (= live 1)
       (let ((touch *soc-touch-gen*) (ran (ccplex-run-to-touch (* rem k))))
@@ -646,7 +681,7 @@
               (when (and (> left 0) (= *soc-pmc-reset-req* 0)) (ccplex-run-tick left))
               (adsp-step-looking)
               (bpmp-count-steps (+ full 1) limit))))
-      (unless (= looked 0) (bpmp-span-note 1))
+      (unless (= *ccplex-count-look* 0) (bpmp-span-note 1))
       (return-from bpmp-run-halted nil))
     ;; Case 3: CCPLEX active -> its steps alone for up to REM ticks (*CCPLEX-RATE* steps each), ended by *SOC-HALT-GEN*
     (let ((hgen *soc-halt-gen*)
@@ -660,7 +695,7 @@
           (when (and (> left 0) (= *soc-pmc-reset-req* 0)) (ccplex-run-tick left))
           (adsp-step)
           (setq ticks (+ full 1))))
-      (unless (= looked 0) (bpmp-span-note 1))
+      (unless (= *ccplex-count-look* 0) (bpmp-span-note 1))
       (bpmp-count-steps ticks limit)))
   nil)
 

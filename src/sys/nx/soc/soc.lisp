@@ -2060,6 +2060,14 @@
   (and (>= pa #x50000000) (< pa #x80000000)
        (not (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+))))))
 
+(declaim (inline soc-write-tells-p))
+(defun soc-write-tells-p (pa)
+  "may a write at PA of the devices' space change a line to the GIC or what a core asks the machine for? One of the GIC
+   (5004_1000h-5004_3FFFh) changes its outputs alone, which who asks for them compares themselves. Horizon writes it six
+   times an interrupt"
+  (declare (type u64 pa))
+  (or (< pa #x50041000) (>= pa #x50044000)))
+
 (defun soc-note (pa v w)
   "a device's access kept in the ring; the microsecond counter's, which every wait reads, left out"
   (declare (type u64 pa) (type u32 v w))
@@ -2710,12 +2718,12 @@
   ;; exclusive it clears is woken by its event, which the CCPLEX's snoop sets and counts here itself
   (if (soc-device-p pa)
       (progn (soc-note pa v 1)
-             (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
+             (when (soc-write-tells-p pa) (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))))
       (soc-watch-store pa 4))
   (soc-bus-write32 pa v mask)
   ;; a line that the write lowers is low at once: a driver that clears its device's status and waits again within
   ;; the microsecond would take the interrupt that it cleared a second time
-  (when (soc-device-p pa) (soc-lines-fall))
+  (when (and (soc-device-p pa) (soc-write-tells-p pa)) (soc-lines-fall))
   nil)
 
 (defun sdhci-iova (h a)
