@@ -133,3 +133,11 @@
             (return)))
         (when (= eq 1) (return-from target-find-scr i)))))
   #xFFFFFFFF)
+
+(defvar *plain-char* 0 "the sign of the unit's plain char: 0 the target's, 1 signed (-fsigned-char), 2 unsigned")
+(declaim (type (unsigned-byte 32) *plain-char*))
+
+(defun tg-plain-char-signed (tg)
+  "1: plain char is signed, by the unit's option, else by the target TG"
+  (declare (type (unsigned-byte 32) tg))
+  (case *plain-char* (0 (if (= (tg-char-signed tg) 0) 0 1)) (1 1) (t 0)))

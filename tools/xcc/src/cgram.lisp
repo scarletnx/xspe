@@ -760,6 +760,8 @@
   (ast-rewind mn0 ml0 ms0))
 (defact a-en-item
   (when (< v 0) (setq neg 1))
+  ;; the widest value so far, a negative one as its complement: what -fshort-enums sizes the type by
+  (setf (ct count ty) (max (ct count ty) (if (< v 0) (lognot v) v)))
   (when (and (/= fixed 0) (/= (int-norm (ct-scalar fixed) v) v))
     (perr "the enumerator's value " (:dec v) " does not fit its underlying type"))
   (setq s (psym-new name (if (/= fixed 0) ty (ct-basic +ct-int+)) +cs-enumc+))
@@ -768,6 +770,7 @@
   (setq v (s64 (u64 (+ v 1)))))
 (defact a-need-rbrace (unless (is "}") (g-expected +g-rbrace+)))
 (defact a-en-end
+  (when (and (= *short-enums* 1) (= fixed 0)) (enum-shrink ty neg))
   (setf (ct count ty) (if (= neg 1) -1 0))
   (setq *v* ty))
 

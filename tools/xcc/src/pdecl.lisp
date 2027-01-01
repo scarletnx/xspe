@@ -248,6 +248,22 @@
       (setf (ct base ty) fixed (ct size ty) (ct size fixed) (ct align ty) (ct size fixed)))
     ty))
 
+(defun enum-shrink (ty neg)
+  "-fshort-enums: the enumeration TY, whose widest value is its count, NEG 1 with a negative one, takes the least
+   integer type that holds its values ([GCC16-MANUAL], \"Code Gen Options\"); one that no type under int holds stays"
+  (declare (type (unsigned-byte 32) ty neg))
+  (let* ((m (ct count ty)) (kind 0)
+         (bits (* (tg-char-bits (ct tg)) 1)) (sbits (* bits (tg-size-short (ct tg)))))
+    (declare (type (signed-byte 64) m) (type (unsigned-byte 32) kind bits sbits))
+    (cond ((< m (ash 1 (- bits neg))) (setq kind (if (= neg 1) +ct-schar+ +ct-uchar+)))
+          ((and (< (tg-size-short (ct tg)) (tg-size-int (ct tg))) (< m (ash 1 (- sbits neg))))
+           (setq kind (if (= neg 1) +ct-short+ +ct-ushort+))))
+    (when (/= kind 0)
+      (let ((b (ct-basic kind)))
+        (declare (type (unsigned-byte 32) b))
+        (setf (ct base ty) b (ct size ty) (ct size b) (ct align ty) (ct size b)))))
+  0)
+
 (defun nested-decl-paren-p (i)
   "true when '(' at I starts a nested declarator rather than a parameter list (skipping leading attributes/calling-conv)"
   (declare (type (unsigned-byte 32) i))

@@ -103,12 +103,13 @@
 
 (defstore un *un*
   ;; each unit: its tokens (pp.lisp's state that reads them: FBASE, TBASE, SYNFILE, SYN-BASE, and NTOK), its
-  ;; its path (a string of the command line), node 0 and symbol 0, its symbols' end, its top-level list (TOP, NTOP), c23, its warnings in WARN
+  ;; its path (a string of the command line), node 0 and symbol 0, its symbols' end, its top-level list (TOP, NTOP), c23,
+  ;; the sign of its plain char (*plain-char*), its warnings in WARN
   (n) (cur)
   (fbase +units-cap+) (tbase +units-cap+) (synfile +units-cap+) (synbase +units-cap+) (ntok +units-cap+)
   (lm0 +units-cap+) (nlm +units-cap+)
   (path +units-cap+) (node0 +units-cap+) (sym0 +units-cap+) (nsym +units-cap+) (top +units-cap+) (ntop +units-cap+)
-  (c23 +units-cap+ (unsigned-byte 8))
+  (c23 +units-cap+ (unsigned-byte 8)) (csign +units-cap+ (unsigned-byte 8))
   (wstart +units-cap+) (wlen +units-cap+) (warn-err +units-cap+ (unsigned-byte 8))
   (nwarn) (warn +warn-cap+ (unsigned-byte 8)))
 (defaccess un *un*)
@@ -156,7 +157,8 @@
   "unit K as the current one: its tokens' texts read through pp.lisp's state"
   (declare (type (unsigned-byte 32) k))
   (setf (un cur) k (pp fbase) (un fbase k) (pp tbase) (un tbase k) (pp synfile) (un synfile k)
-        (tx syn-base) (un synbase k)))
+        (tx syn-base) (un synbase k))
+  (setq *plain-char* (un csign k)))
 
 (defun unit-new (ntok)
   "the unit cf-preprocess has just made, of NTOK tokens, as the next unit -> its index, the current one"
@@ -169,7 +171,7 @@
               (un synbase k) (tx syn-base) (un ntok k) ntok
               (un lm0 k) (pp lmh-base) (un nlm k) (- (pp nlmh) (pp lmh-base))
               (un node0 k) 0 (un sym0 k) 0 (un nsym k) 0 (un top k) 0
-              (un ntop k) 0 (un c23 k) (pp c23) (un wstart k) (un nwarn) (un wlen k) 0 (un warn-err k) 0)
+              (un ntop k) 0 (un c23 k) (pp c23) (un csign k) *plain-char* (un wstart k) (un nwarn) (un wlen k) 0 (un warn-err k) 0)
         k)))
 
 (defun warn-byte (c)

@@ -1300,7 +1300,7 @@
     (tt-define "__CHAR_BIT__ " (:udec cb))
     (tt-define "__SCHAR_MAX__ " (:udec cmax))
     (tt-define "__UCHAR_MAX__ " (:udec (+ (* cmax 2) 1)))
-    (if (= (tg-char-signed tg) 1)
+    (if (= (tg-plain-char-signed tg) 1)
         (progn (tt-define "__CHAR_MIN__ (-__SCHAR_MAX__-1)") (tt-define "__CHAR_MAX__ __SCHAR_MAX__"))
         (progn (tt-define "__CHAR_MIN__ 0") (tt-define "__CHAR_MAX__ __UCHAR_MAX__")))
     (setf (aref size 1) (tg-size-short tg) (aref size 2) (tg-size-int tg) (aref size 3) (tg-size-long tg)
@@ -1417,7 +1417,7 @@
   (when (tg-win-p tg)
     (predefine "_INT128_DEFINED" "1"))
   (long-double-predefines tg)
-  (when (= (tg-char-signed tg) 0) (predefine "__CHAR_UNSIGNED__" "1"))
+  (when (= (tg-plain-char-signed tg) 0) (predefine "__CHAR_UNSIGNED__" "1"))
   (when (and (= (tg-size-long tg) 8) (= (tg-size-ptr tg) 8))
     (predefine "__LP64__" "1")
     ;; [GCC16] the atomics of each size up to 8 bytes take no lock

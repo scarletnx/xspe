@@ -232,7 +232,7 @@
 (defun a-signed (a)
   "whether arithmetic type A is signed, derived from *CXX-TG*"
   (declare (type (unsigned-byte 32) a))
-  (cond ((= a +a-char+) (/= (xcc::tg-char-signed *cxx-tg*) 0))
+  (cond ((= a +a-char+) (/= (xcc::tg-plain-char-signed *cxx-tg*) 0))
         ((= a +a-wchar+) (not (xcc::tg-wchar-unsigned-p *cxx-tg*)))
         (t (or (= a +a-schar+) (= a +a-short+) (= a +a-int+) (= a +a-long+)
                (= a +a-llong+) (= a +a-int128+)))))

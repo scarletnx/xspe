@@ -99,7 +99,8 @@
 (defvar *gnu89* 0 "1 when the unit is GNU C90")
 (defvar *gnu89-inline* 0 "1 when the unit has GNU C90's inline")
 (defvar *implicit* 0 "1 when a missing type is int and a call declares its function: gnu89, or -fpermissive")
-(declaim (type (unsigned-byte 32) *gnu89* *gnu89-inline* *implicit*))
+(defvar *short-enums* 0 "1 with -fshort-enums: an enumeration takes the least integer type that holds it")
+(declaim (type (unsigned-byte 32) *gnu89* *gnu89-inline* *implicit* *short-enums*))
 
 ;; the limits of *nest* and *chain* (cgram.lisp), from the stack's bytes: a level takes under 660 bytes of the
 ;; parser's or a later pass's stack, a link of a chain under 400 (measured on x86-64 with gcc 16 at -O0 and -O3: 660

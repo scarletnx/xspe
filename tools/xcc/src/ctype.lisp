@@ -230,7 +230,7 @@
   "1 for a signed type, else 0"
   (declare (type (unsigned-byte 32) t1))
   (case (ct kind t1)
-    (3 (if (= (tg-char-signed (ct tg)) 1) 1 0))
+    (3 (if (= (tg-plain-char-signed (ct tg)) 1) 1 0))
     ((4 6 8 10 12 14 15 16 23) 1)
     (22 (let ((u (ct uq t1)))
           (declare (type (unsigned-byte 32) u))
