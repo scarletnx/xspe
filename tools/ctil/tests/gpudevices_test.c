@@ -12,6 +12,7 @@
  *   6. Real host /sys scan with --gpu-devices 0000:0000 guarantees 0 opens and logs real host PCI IDs.
  */
 #define _POSIX_C_SOURCE 200809L
+#define CTIL_TEST_PCICONF_PARSE 1
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -22,6 +23,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static unsigned drm_opens, drm_ioctls, vk_libs;
@@ -276,8 +278,8 @@ static void test_mock_sysfs_and_icd(void)
 	write_text(p, "{\"ICD\":{\"library_path\":\"/usr/lib/libvulkan_intel.so\"}}\n");
 	snprintf(p, sizeof p, "%s/radeon_icd.x86_64.json", icd_dir);
 	write_text(p, "{\"ICD\":{\"library_path\":\"/usr/lib/libvulkan_radeon.so\"}}\n");
-	snprintf(p, sizeof p, "%s/nvidia_icd.json", icd_dir);
-	write_text(p, "{\"ICD\":{\"library_path\":\"libGLX_nvidia.so.0\"}}\n");
+	snprintf(p, sizeof p, "%s/nvidia_icd.amd64.json", icd_dir);
+	write_text(p, "{\"ICD\":{\"library_path\":\"/usr/local/lib/amd64/libGLX_nvidia.so.0\"}}\n");
 	snprintf(p, sizeof p, "%s/lvp_icd.x86_64.json", icd_dir);
 	write_text(p, "{\"ICD\":{\"library_path\":\"/usr/lib/libvulkan_lvp.so\"}}\n");
 
@@ -347,6 +349,27 @@ static void test_mock_sysfs_and_icd(void)
 #ifdef CTIL_HAVE_VULKAN_H
 	check("amd-only", "VK_DRIVER_FILES contains radeon_icd", strstr(captured_vk_driver_files, "radeon_icd") != NULL, 1);
 	check("amd-only", "VK_DRIVER_FILES excludes intel_icd", strstr(captured_vk_driver_files, "intel_icd") == NULL, 1);
+	check("amd-only", "VK_DRIVER_FILES excludes nvidia_icd.amd64 (amd64 != AMD)",
+	      strstr(captured_vk_driver_files, "nvidia_icd") == NULL, 1);
+
+	/* Case 3b: fail-closed when 0 ICD manifests match allowed vendor (no fallback to unscoped vkCreateInstance!) */
+	{
+		char empty_icd[512];
+		snprintf(empty_icd, sizeof empty_icd, "%s/empty_icd.d", root);
+		mkdir_p(empty_icd);
+		g_gpu_icd_dirs[0] = empty_icd;
+		g_gpu_icd_dirs[1] = "";
+		vk_libs = 0;
+		ctil_gpu_open_attempts_reset();
+		check("icd-fail-closed", "set 8086:9bc8", (unsigned)ctil_gpu_devices("8086:9bc8", bad, sizeof bad), 1);
+		capture_discover_stderr(errbuf, sizeof errbuf, &n);
+		check("icd-fail-closed", "vk_libs == 0 (never called vkCreateInstance)", vk_libs, 0);
+		check("icd-fail-closed", "open_attempts == 0", (unsigned)ctil_gpu_open_attempts(), 0);
+		check("icd-fail-closed", "logged 0 Vulkan ICD manifests",
+		      strstr(errbuf, "matched 0 Vulkan ICD manifests") != NULL, 1);
+		g_gpu_icd_dirs[0] = icd_dir;
+		g_gpu_icd_dirs[1] = "";
+	}
 #endif
 
 	/* Case 4: empty "" preserves existing behavior (no ICD override, opens all) */
@@ -376,6 +399,29 @@ static void test_mock_sysfs_and_icd(void)
 	check("real-host", "diag names requested 0000:0000", strstr(errbuf, "0000:0000") != NULL, 1);
 	check("real-host", "diag prints seen PCI GPUs", strstr(errbuf, "seen PCI GPUs:") != NULL, 1);
 
+	/* FreeBSD pciconf -l line parser: subvendor=/subdevice= must never match vendor=/device= */
+	{
+		uint32_t ven = 0, dev = 0;
+		check("pciconf", "subvendor before vendor",
+		      (unsigned)gpu_pciconf_parse_line(
+		          "vgapci0@pci0:0:2:0: class=0x030000 subvendor=0x1234 subdevice=0x5678 vendor=0x8086 device=0x9bc8",
+		          &ven, &dev),
+		      1);
+		check("pciconf", "vendor == 0x8086", ven, 0x8086u);
+		check("pciconf", "device == 0x9bc8", dev, 0x9bc8u);
+		ven = dev = 0;
+		check("pciconf", "chip fallback",
+		      (unsigned)gpu_pciconf_parse_line("vgapci1@pci0:3:0:0: class=0x030000 chip=0x73df1002 rev=0xc1",
+		                                       &ven, &dev),
+		      1);
+		check("pciconf", "chip vendor == 0x1002", ven, 0x1002u);
+		check("pciconf", "chip device == 0x73df", dev, 0x73dfu);
+		check("pciconf", "non-GPU class ignored",
+		      (unsigned)gpu_pciconf_parse_line("isab0@pci0:0:31:0: class=0x060100 vendor=0x8086 device=0x0685",
+		                                       &ven, &dev),
+		      0);
+	}
+
 	/* Cleanup temp files */
 	{
 		char cmd[600];
@@ -384,10 +430,153 @@ static void test_mock_sysfs_and_icd(void)
 	}
 }
 
+static unsigned crash_mock_launches;
+
+static int crash_mock_upload(void **handle, const struct ctil_gpu_launch_req *req)
+{
+	(void)req;
+	*handle = (void *)1;
+	return 1;
+}
+
+static int crash_mock_launch(void *handle, const struct ctil_gpu_launch_req *req)
+{
+	(void)handle;
+	(void)req;
+	crash_mock_launches++;
+	raise(SIGSEGV);
+	return 0;
+}
+
+static void crash_cpu_fn(void *ctx, uint32_t i)
+{
+	uint32_t *out = (uint32_t *)ctx;
+	out[i] = i * 3u + 7u;
+}
+
+/* Verify that a fatal signal (SIGSEGV) inside GPU dispatch is caught, logs a clear message,
+ * falls back that exact batch to CPU, disables GPU for subsequent batches, and does NOT swallow
+ * non-GPU crashes after GPU dispatch returns. */
+static void test_gpu_crash_fallback(void)
+{
+#if defined(CTIL_HAVE_GPU_CRASH_GUARD) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+	static const uint32_t dummy_code[4] = {1u, 2u, 3u, 4u};
+	static const struct ctil_gpu_backend_ops crash_ops = {
+		"mock_crash",
+		crash_mock_upload,
+		crash_mock_launch,
+		NULL,
+		NULL,
+		NULL
+	};
+	struct ctil_gpu_kernel_blob blob;
+	struct ctil_gpu_kernel_desc kd;
+	uint32_t out[64];
+	char errbuf[1024];
+	int pipefd[2], saved_stderr, st = 0;
+	uint32_t i;
+	pid_t pid;
+	ssize_t r;
+
+	memset(&blob, 0, sizeof blob);
+	blob.backend = "mock_crash";
+	blob.code = dummy_code;
+	blob.code_bytes = sizeof dummy_code;
+
+	memset(&kd, 0, sizeof kd);
+	kd.blobs = &blob;
+	kd.nblobs = 1u;
+	kd.ops_per_item = 1000u;
+
+	ctil_gpu_register_backend(&crash_ops);
+	gpu_lock();
+	g_vk_stuck = 0;
+	g_vk.probed = 1;
+	g_vk.nslots = 1;
+	g_vk.nprobes = 1;
+	memset(&g_vk.slots[0], 0, sizeof g_vk.slots[0]);
+	memset(&g_vk.probes[0], 0, sizeof g_vk.probes[0]);
+	g_vk.slots[0].index = 0;
+	g_vk.slots[0].backend = "mock_crash";
+	g_vk.slots[0].compute_queues = 1;
+	g_vk.slots[0].wg_size = 64;
+	g_vk.probes[0].index = 0;
+	g_vk.probes[0].ok = 1;
+	g_vk.probes[0].wg_size = 64;
+	g_vk.probes[0].launch_fs = 1;
+	g_vk.probes[0].op_fs = 1;
+	g_vk.probes[0].lane_fs = 1;
+	gpu_unlock();
+
+	ctil_gpu_force_gpu(1);
+	crash_mock_launches = 0;
+	memset(out, 0, sizeof out);
+	errbuf[0] = '\0';
+
+	if (pipe(pipefd) == 0) {
+		fflush(stderr);
+		saved_stderr = dup(STDERR_FILENO);
+		dup2(pipefd[1], STDERR_FILENO);
+		close(pipefd[1]);
+		ctil_gpu_for(crash_cpu_fn, out, 64u, &kd, 0, 0, 0);
+		fflush(stderr);
+		dup2(saved_stderr, STDERR_FILENO);
+		close(saved_stderr);
+		r = read(pipefd[0], errbuf, sizeof(errbuf) - 1);
+		if (r > 0)
+			errbuf[r] = '\0';
+		close(pipefd[0]);
+	} else {
+		ctil_gpu_for(crash_cpu_fn, out, 64u, &kd, 0, 0, 0);
+	}
+
+	check("crash-fb", "mock launched once", crash_mock_launches, 1);
+	check("crash-fb", "g_vk_stuck set", (unsigned)g_vk_stuck, 1);
+	check("crash-fb", "stderr names SIGSEGV", strstr(errbuf, "SIGSEGV") != NULL, 1);
+	check("crash-fb", "stderr names falling back to CPU", strstr(errbuf, "falling back to CPU") != NULL, 1);
+	for (i = 0; i < 64u; i++) {
+		if (out[i] != i * 3u + 7u) {
+			check("crash-fb", "cpu fallback output intact", out[i], i * 3u + 7u);
+			break;
+		}
+	}
+
+	/* Second batch must go straight to CPU without re-invoking crashed GPU backend */
+	memset(out, 0, sizeof out);
+	ctil_gpu_for(crash_cpu_fn, out, 64u, &kd, 0, 0, 0);
+	check("crash-fb", "second batch did not re-invoke crashed GPU", crash_mock_launches, 1);
+	check("crash-fb", "second batch ran on CPU", out[63], 63u * 3u + 7u);
+
+	/* Non-GPU crash after ctil_gpu_for returns must NOT be caught (handlers restored!) */
+	pid = fork();
+	if (pid == 0) {
+		raise(SIGSEGV);
+		_exit(0);
+	}
+	if (pid > 0 && waitpid(pid, &st, 0) == pid)
+		check("crash-fb", "non-GPU SIGSEGV still terminates child",
+		      (unsigned)(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV), 1);
+	else
+		check("crash-fb", "forked crash check ran", 0, 1);
+
+	ctil_gpu_force_gpu(0);
+	{
+		char bad[64];
+		(void)ctil_gpu_backends("all", bad, sizeof bad);
+	}
+	gpu_lock();
+	g_vk_stuck = 0;
+	g_vk.probed = 0;
+	g_vk.nslots = g_vk.nprobes = 0;
+	gpu_unlock();
+#endif
+}
+
 int main(void)
 {
 	test_parser();
 	test_mock_sysfs_and_icd();
+	test_gpu_crash_fallback();
 	if (failed)
 		return 1;
 	puts("ok");

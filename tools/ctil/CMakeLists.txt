@@ -778,8 +778,13 @@ if(XSPE_ENABLE_TESTING)
     endif()
     add_test(NAME ctil_gpudevices_exclude COMMAND $<TARGET_FILE:ctil> --gpu-devices 0000:0000 --eval
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpudevices_exclude.lisp)
-    set_tests_properties(ctil_gpudevices_exclude PROPERTIES PASS_REGULAR_EXPRESSION
-        "matched 0 host GPUs \\(seen PCI GPUs: .+\\); skipping GPU open")
+    if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND NOT XSPE_CTIL_GPU_BACKENDS STREQUAL "none" AND
+       NOT XSPE_TOOLS_CC STREQUAL "xcc" AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC")
+        set_tests_properties(ctil_gpudevices_exclude PROPERTIES PASS_REGULAR_EXPRESSION
+            "matched 0 host GPUs \\(seen PCI GPUs: .+\\); skipping GPU open")
+    else()
+        set_tests_properties(ctil_gpudevices_exclude PROPERTIES PASS_REGULAR_EXPRESSION "slots=0")
+    endif()
     add_test(NAME ctil_gpudevices_malformed COMMAND $<TARGET_FILE:ctil> --gpu-devices 8086:xyz)
     set_tests_properties(ctil_gpudevices_malformed PROPERTIES PASS_REGULAR_EXPRESSION
         "--gpu-devices 8086:xyz: '8086:xyz' is not empty or a comma-separated list of 4-hex-digit vendor:device IDs")
