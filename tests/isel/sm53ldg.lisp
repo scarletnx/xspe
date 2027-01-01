@@ -30,7 +30,7 @@
   :names (isa.nvsass::exit isa.nvsass::bra isa.nvsass::ast
           isa.nvsass::mov32i isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::s2r
           isa.nvsass::fadd-r isa.nvsass::ffma-r
-          isa.nvsass::tex isa.nvsass::tex-b
+          isa.nvsass::tex isa.nvsass::tex-b isa.nvsass::tld-b isa.nvsass::lop-c isa.nvsass::sts
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b
           isa.nvsass::txd isa.nvsass::txd-b
           isa.nvsass::hadd2-r isa.nvsass::hmul2-r isa.nvsass::hfma2-r isa.nvsass::hfma2-cr isa.nvsass::al2p
@@ -159,6 +159,41 @@
               '((tex :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :lod 2)
                 (exit))
               0 0)
+    (run-case "tex-b-two-banks"
+              '((mov-c :rd 9 :cbuf-bank 1 :cbuf-offset 7 :mask 15)
+                (lop-c :rd 8 :ra 9 :op 1 :pred-d 7 :cbuf-bank 2 :cbuf-offset 12)
+                :sample
+                (tex-b :rd 4 :ra 0 :rb 8 :mask 7 :ttype 1 :lod 1)
+                (bra :pred 0 :target (:to :done))
+                (bra :pred 1 :target (:to :sample))
+                :done
+                (exit))
+              1 0)
+    ;; A chain of fall-through predecessors followed by a join.
+    (run-case "tld-b-forward"
+              (append '((mov-c :rd 9 :cbuf-bank 1 :cbuf-offset 7 :mask 15)
+                        (lop-c :rd 8 :ra 9 :op 1 :pred-d 7 :cbuf-bank 2 :cbuf-offset 12))
+                      (loop repeat 16 collect '(bra :pred 0 :target (:to :fetch)))
+                      '(:fetch (tld-b :rd 4 :ra 0 :rb 8 :mask 15 :ttype 1)
+                        (exit)))
+              (gfx-code shade-stage compute) 0)
+    ;; A different definition on the back edge still prevents a static binding.
+    (run-case "tld-b-changing"
+              '((mov-c :rd 8 :cbuf-bank 1 :cbuf-offset 7 :mask 15)
+                :fetch
+                (tld-b :rd 4 :ra 0 :rb 8 :mask 1 :ttype 1)
+                (bra :pred 0 :target (:to :done))
+                (mov-c :rd 8 :cbuf-bank 1 :cbuf-offset 8 :mask 15)
+                (bra :pred 1 :target (:to :fetch))
+                :done
+                (exit))
+              (gfx-code shade-stage compute) 0)
+    (setf (sm53ldg-cs-lds x) 64)
+    (run-case "sts-half"
+              '((sts :rd 3 :ra 2 :offset 2 :size 3)
+                (exit))
+              (gfx-code shade-stage compute) 0)
+    (setf (sm53ldg-cs-lds x) 0)
     (run-case "loop-tex-b"
               '((mov-c :rd 8 :cbuf-bank 0 :cbuf-offset 4 :mask 15)
                 :loop

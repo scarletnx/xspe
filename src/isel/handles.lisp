@@ -174,13 +174,13 @@
         (let ((*isa-context* isa))
           (guard-pred-compile (sx (canon (list guard 'insn)) nil nil) '(insn))))))
 
-(core:defmacro-cached define-handle-tracker "htrack:v4" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
+(core:defmacro-cached define-handle-tracker "htrack:v5" (name &key isa decode guard skip arrays (code-words 4096) (zero 255))
   "(NAME code i-block b-start b-end i-term i-a exitb pc reg) -> bindless handle tag of REG at PC (0 if unresolved)."
   (let* ((insns (isa-insn-list isa))
          (bytes (floor (core::isa-width (find-isa isa)) 8))
          (guard-fn (intern (format nil "~A-GUARD" (symbol-name name)) (symbol-package name)))
          (walk-name (intern (format nil "~A-WALK" (symbol-name name)) (symbol-package name)))
-         (walk (lambda (r) `(,walk-name code i-block b-start b-end i-term i-a exitb b prev ,r g-use (1+ depth) visited)))
+         (walk (lambda (r) `(,walk-name code i-block b-start b-end i-term i-a exitb b prev ,r g-use (+ depth 1) 0)))
          (clauses nil))
     (multiple-value-bind (guard-form pred-specs) (htrack-guard-code isa guard)
       (dolist (i insns)
@@ -217,30 +217,44 @@
                  (loop
                    (when (and (<= i end-pc) ,(if skip `(= (,skip (* i ,bytes) 0) 0) t))
                      (let* ((w (aref code i)) (idx (,decode w))
-                            (prev (if (> i start) (1- i) #xFFFFFFFF)))
+                            (prev (if (> i start) (- i 1) #xFFFFFFFF)))
                        (declare (type (unsigned-byte 64) w) (type (signed-byte 32) idx)
                                 (type (unsigned-byte 32) prev) (ignorable prev))
                        (when (< idx 0) (return-from ,walk-name 0))
                        ,body))
                    (when (<= i start) (return))
-                   (setq i (1- i))))
+                   (setq i (- i 1))))
                ;; Block start: each predecessor's walk must agree (1: back-edge cycle, 0 if guard was clobbered)
                (when (= b 0) (return-from ,walk-name 0))
                (when (and (< b 64) (logbitp b visited)) (return-from ,walk-name (if (= g-use 0) 0 1)))
-               (let ((next-vis (if (< b 64) (logior visited (ash 1 b)) visited)) (agreed 0))
-                 (declare (type (unsigned-byte 64) next-vis agreed))
+               ;; A path consisting entirely of back edges contributes no
+               ;; definition. Propagate that fact through intermediate blocks
+               ;; until the join with the loop entry. No predecessor is unknown.
+               (let ((next-vis (if (< b 64) (logior visited (ash 1 b)) visited))
+                     (agreed 0) (first exitb))
+                 (declare (type (unsigned-byte 64) next-vis agreed) (type (unsigned-byte 32) first))
                  (dotimes (pb exitb)
                    (let* ((pe (aref b-end pb)) (ptm (aref i-term pe))
-                          (edge (or (and (or (= ptm 0) (= ptm 2) (= ptm 5)) (= (1+ pe) start))
+                          (edge (or (and (or (= ptm 0) (= ptm 2) (= ptm 5)) (= (+ pe 1) start))
                                     (and (or (= ptm 1) (= ptm 2)) (= (aref i-block (aref i-a pe)) b)))))
                      (declare (type (unsigned-byte 32) pe) (type (unsigned-byte 8) ptm))
                      (when edge
-                       (let ((tp (,walk-name code i-block b-start b-end i-term i-a exitb pb pe reg g-use (1+ depth) next-vis)))
-                         (declare (type (unsigned-byte 64) tp))
-                         (when (= tp 0) (return-from ,walk-name 0))
-                         (unless (= tp 1)
-                           (if (= agreed 0) (setq agreed tp) (unless (= agreed tp) (return-from ,walk-name 0))))))))
-                 agreed)))
+                       (if (= first exitb)
+                           (setq first pb)
+                           (let ((tp (,walk-name code i-block b-start b-end i-term i-a exitb pb pe reg g-use (+ depth 1) next-vis)))
+                             (declare (type (unsigned-byte 64) tp))
+                             (when (= tp 0) (return-from ,walk-name 0))
+                             (when (and (> agreed 1) (> tp 1) (/= agreed tp)) (return-from ,walk-name 0))
+                             (setq agreed (max agreed tp)))))))
+                 (when (= first exitb) (return-from ,walk-name 0))
+                 ;; A single predecessor in the visited bitmap cannot branch
+                 ;; or recurse indefinitely. Charge only joins and untracked blocks.
+                 (let ((tp (,walk-name code i-block b-start b-end i-term i-a exitb first (aref b-end first) reg g-use
+                                       (if (and (< b 64) (= agreed 0)) depth (+ depth 1)) next-vis)))
+                   (declare (type (unsigned-byte 64) tp))
+                   (cond ((= tp 0) 0)
+                         ((and (> agreed 1) (> tp 1) (/= agreed tp)) 0)
+                         (t (max agreed tp)))))))
            (defun ,name (code i-block b-start b-end i-term i-a exitb pc reg)
              "Tag of bindless handle in REG at word PC, 0 when unresolved."
              (declare (type (simple-array (unsigned-byte 64) (,code-words)) code)
@@ -255,5 +269,7 @@
                     (g-use (if (>= g0 4) g0 1)))
                (declare (type (unsigned-byte 32) b start) (type (unsigned-byte 64) w0)
                         (type (unsigned-byte 8) g0 g-use))
-               (,walk-name code i-block b-start b-end i-term i-a exitb
-                           b (if (> pc start) (1- pc) #xFFFFFFFF) reg g-use 0 0))))))))
+               (let ((tag (,walk-name code i-block b-start b-end i-term i-a exitb
+                                      b (if (> pc start) (- pc 1) #xFFFFFFFF) reg g-use 0 0)))
+                 (declare (type (unsigned-byte 64) tag))
+                 (if (= tag 1) 0 tag)))))))))

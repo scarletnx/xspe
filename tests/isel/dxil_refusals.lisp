@@ -313,7 +313,11 @@
             (run-sm53 lbl (gfx-code shade-stage compute)
                       `((suld :rd 16 :ra 20 :mask 15 :dim ,dim :bound 1 :raw 0 :offset 8)
                         (sust :rd 16 :ra 20 :mask 15 :dim ,dim :bound 1 :raw 0 :offset 8) (exit)) nil)
-            (dxr-check (concatenate 'string lbl "-uav-load-flag") (= (dxr-features (sm53dxr-words x)) (if (or (= fmt 6) (= fmt 7)) 0 #x0800)))))
+            (dxr-check (concatenate 'string lbl "-uav-load-flag") (= (dxr-features (sm53dxr-words x)) (case fmt
+                                                                                                        ((6 7)
+                                                                                                          0)
+                                                                                                        (t
+                                                                                                          #x0800))))))
         ;; Partial-mask integer SUST (RMW load+store) and graphics-stage integer SULD/SUST
         (setf (sm53dxr-surf-formats x) 8)
         (run-sm53 "sm53-dxil-cs-sust-2d-rgba32ui-mask3" (gfx-code shade-stage compute)
@@ -824,18 +828,23 @@
       (dxr-check "sm53-dxil-cs-s2r-lds-bar-stg"
                  (and (> nb 0) (= (sm53dxr-why x) 0) (= (sm53dxr-win-written x) 1)
                       (dxr-dxbc-p (sm53dxr-words x) nb)))))
-  ;; A divergent conditional rendezvous must not become an unconditional barrier.
+  ;; A conditional rendezvous must remain refused. Disjoint subword
+  ;; stores can now use masked workgroup atomics.
   (dolist (op '((isa.nvsass::bar :pred 0 :pa 7 :bop-hi 0 :bop-lo 0 :rop 0 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
                 (isa.nvsass::sts :rd 0 :ra 255 :offset 1 :size 0)
-                (isa.nvsass::sts :rd 0 :ra 255 :offset 2 :size 2)))
+                (isa.nvsass::sts :rd 0 :ra 255 :offset 2 :size 2)
+                (isa.nvsass::sts :rd 0 :ra 255 :offset 0 :size 3)))
     (let* ((words (isa.nvsass::sm53-program
                    (list '(isa.nvsass::s2r :rd 0 :sr #x21)
                          '(isa.nvsass::isetp-r :ra 0 :rb 255 :cmp 5 :signed 0 :pred-s 7 :pred-d 0 :pred-dn 7)
                          op '(isa.nvsass::exit))))
            (n (length words)))
       (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
-      (dxr-check (format nil "sm53-dxil-cs-refuse ~S" op)
-                 (and (= (sm53dxr-translate x n 0 0) 0) (/= (sm53dxr-why x) 0)))))
+      (let ((nb (sm53dxr-translate x n 0 0)))
+        (dxr-check (format nil "sm53-dxil-cs ~S" op)
+                   (if (eq (car op) 'isa.nvsass::bar)
+                       (and (= nb 0) (/= (sm53dxr-why x) 0))
+                       (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))))
   ;; 12. SM53 compute shader: S2R + STS + BAR.SYNC 0 + LDS + SHFL.BFLY + STG.E -> DXIL cs_6_0
   (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage compute))
   (dotimes (i 256) (setf (aref (sm53dxr-in-map x) i) 0 (aref (sm53dxr-in-scale x) i) 0))

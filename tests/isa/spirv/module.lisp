@@ -5,8 +5,8 @@
 
 (in-package :isa.spirv)
 
-(defun build-module (m)
-  (declare (type spv-module m))
+(defun build-module (m additions)
+  (declare (type spv-module m) (type (unsigned-byte 32) additions))
   (spv-op m OpCapability 'Shader)
   (let* ((glsl (spv-op m OpExtInstImport :new "GLSL.std.450"))
          (void (spv-op m OpTypeVoid :new))
@@ -50,13 +50,14 @@
       (let* ((v (spv-op m OpLoad u32 :new p))
              (msb (spv-op m OpExtInst u32 :new glsl (spv-opcode FindUMsb "GLSL.std.450") v))
              (r (spv-op m OpIAdd u32 :new msb x)))
+        (dotimes (i additions) (setq r (spv-op m OpIAdd u32 :new r x)))
         (spv-op m OpStore p r)))
     (spv-op m OpReturn)
     (spv-op m OpFunctionEnd)))
 
 (let* ((m (make-spv-module))
        (out (make-spv-words))
-       (n (progn (build-module m) (spv-finish m out #x00010300))))
+       (n (progn (build-module m 0) (spv-finish m out #x00010300))))
   (format t "~D words, bound ~D~%" n (spvm-bound m))
   (dotimes (i n)
     (format t "~8,'0X~:[ ~;~%~]" (aref out i) (or (= (mod i 8) 7) (= i (1- n)))))
@@ -65,3 +66,9 @@
                        :if-exists :supersede)
       (dotimes (i n)
         (dotimes (b 4) (write-byte (ldb (byte 8 (* 8 b)) (aref out i)) s))))))
+
+;; A long dependency chain must fit before the optimiser sees the module.
+(let ((m (make-spv-module)) (out (make-spv-words)))
+  (build-module m (core::grv-nodes-cap))
+  (when (= (spv-finish m out #x00010300) 0)
+    (error "SPIR-V code truncated a chain of integer additions")))
