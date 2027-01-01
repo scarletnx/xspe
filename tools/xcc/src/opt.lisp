@@ -1666,7 +1666,7 @@
 
 (defun opt-pass-backward (n)
   "Backward DCE, destination coalescing, and single-use power-of-two strength reduction.
-   Return the mask of callee-saved registers never live across a call."
+   Return the mask of callee-saved registers never live across a call, non-return jr, or tail call."
   (declare (type (unsigned-byte 32) n))
   (let ((exact (opt-build-liveness n))
         (fs (opt fn-start)) (cross 0)
@@ -1884,9 +1884,11 @@
                               ((or (= op +o-bnz+) (= op +o-bz+))
                                (mark-rd d))
                               ((= op +o-jr+)
+                               (when (/= a +r-lr+) (setq cross 255))
                                (mark-rd a) (mark-rd 0) (mark-rd +r-sp+) (mark-rd +r-tp+)
                                (dotimes (k (- +r-cs-end+ +r-cs+)) (mark-rd (+ +r-cs+ k))))
                               ((= op +o-tail+)
+                               (setq cross 255)
                                (dotimes (r 10) (mark-rd r))
                                (mark-rd +r-lr+) (mark-rd +r-sp+) (mark-rd +r-tp+)
                                (dotimes (k (- +r-cs-end+ +r-cs+)) (mark-rd (+ +r-cs+ k))))

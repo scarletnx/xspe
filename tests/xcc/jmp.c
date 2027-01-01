@@ -54,7 +54,74 @@ deep_after_setjmp(int v)
 	return r;
 }
 
-const int ncheck = 6;
+/* a function with longjmp and a local that lreg places in a callee-saved register, though no call lies on
+ * its path: opt-trim-callee-saves must not rewrite longjmp's callee-saved restore into a caller-saved slot */
+static volatile uint64_t g_cs_sink;
+
+static __attribute__((noinline)) uint64_t
+cs_touch(uint64_t v)
+{
+	g_cs_sink = v;
+	return v + 1;
+}
+
+static __attribute__((noinline)) uint64_t
+cs_trim_longjmp(int flag, uint64_t x)
+{
+	uint64_t t = x + 0x1111;
+	int i, j;
+
+	if (flag == 2) {
+		for (j = 0; j < 4; j++)
+			g_cs_sink = cs_touch(x + (uint64_t)j);
+		return 0;
+	}
+	for (i = 0; i < 4; i++)
+		t = (t * 3) ^ (uint64_t)i;
+	g_cs_sink = t;
+	longjmp(g_env, (int)x);
+}
+
+static __attribute__((noinline)) uint64_t
+cs_clobber_and_jump(int flag, uint64_t x)
+{
+	uint64_t a = cs_touch(0xAA000000ULL + x);
+	uint64_t b = cs_touch(0xBB000000ULL + x);
+	uint64_t s = 0;
+	int i;
+
+	for (i = 10; i < 14; i++) {
+		s += cs_touch(a + (uint64_t)i) + cs_touch(b + (uint64_t)i);
+		cs_trim_longjmp(flag, x);
+	}
+	return s;
+}
+
+static __attribute__((noinline)) uint64_t
+cs_catch(int flag, uint64_t x)
+{
+	if (setjmp(g_env) != 0)
+		return 42;
+	return cs_clobber_and_jump(flag, x);
+}
+
+static __attribute__((noinline)) uint64_t
+cs_outer_keep(void)
+{
+	uint64_t k0 = cs_touch(100);
+	uint64_t k1 = cs_touch(200), k2 = cs_touch(300), k3 = cs_touch(400);
+	uint64_t s = cs_touch(50);
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		uint64_t r = cs_catch(1, 7);
+		s = s + r + cs_touch(k0 + (uint64_t)i) + cs_touch(k1 + (uint64_t)i) +
+		    cs_touch(k2 + (uint64_t)i) + cs_touch(k3 + (uint64_t)i);
+	}
+	return s;
+}
+
+const int ncheck = 7;
 
 uint64_t
 check(int k)
@@ -76,6 +143,7 @@ check(int k)
 		return (uint64_t)count;
 	case 4: return (uint64_t)(setjmp(here) == 0) * 10 + (uint64_t)catch_value(1, 2);
 	case 5: return (uint64_t)deep_after_setjmp(9);
+	case 6: return cs_outer_keep();
 	}
 	return 0;
 }
