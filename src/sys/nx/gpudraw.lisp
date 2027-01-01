@@ -1974,6 +1974,19 @@
 
 ;;; ---- multisample coverage, TIR, modulation, alpha-to-coverage, mixed depth ----------------------------------
 
+(defun mx-vk-windows-written (p)
+  "after a draw that wrote storage windows: the next draw's shaders, vertices, indices and indirect arguments see them"
+  (declare (type present:present p))
+  (when (/= *mx-vk-win-written* 0)
+    (present:present-end-pass p)
+    (present:host-vkp-pass-barrier-domains 4)
+    (present:gfx-win-wb-note-dispatch 1)
+    (mx-sem-shadow-invalidate-wb-windows)
+    (mx-bump-cb-mem-gen)
+    (mx-bump-tex-barrier-gen)
+    (setq *mx-vk-win-written* 0))
+  nil)
+
 (defun mx-vk-cov-draw (p ch vs fs)
   "extract Maxwell MSAA/TIR/coverage registers into present:*present-cov* and run present:present-cov-draw"
   (declare (type present:present p) (type (unsigned-byte 32) ch) (type (unsigned-byte 64) vs fs))
@@ -2419,6 +2432,7 @@
                           (setq *mx-3d-dyn-dirty* 63
                                 ok (mx-vk-cov-draw p ch vs fs))))
                       (when (= ok 1)
+                        (mx-vk-windows-written p)
                         (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
                         (mx-vk-note-target-writes p 0)))))
               (progn
@@ -2547,14 +2561,7 @@
                           (when (= ok 1)
                             (setq *mx-3d-dyn-dirty* 0)
                             (when (= so-on 1) (mx-vk-so-finish *mx-gfx*))
-                            (when (/= *mx-vk-win-written* 0)
-                              (present:present-end-pass p)
-                              (present:host-vkp-pass-barrier-domains 4)
-                              (present:gfx-win-wb-note-dispatch 1)
-                              (mx-sem-shadow-invalidate-wb-windows)
-                              (mx-bump-cb-mem-gen)
-                              (mx-bump-tex-barrier-gen)
-                              (setq *mx-vk-win-written* 0))
+                            (mx-vk-windows-written p)
                             (when (= zpass 2) (setq *mx-zpass-missed* (+ *mx-zpass-missed* 1)))
                             (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
                             (mx-vk-note-target-writes p 0))))))))))))))
@@ -2763,6 +2770,13 @@
   (declare (type (unsigned-byte 32) ch))
   (/= (mx-vs-indirect-cb0-mode ch) 0))
 
+(defun mx-indirect-window (va bytes)
+  "where a pending storage window holds BYTES at VA for an indirect draw, which reads at multiples of 4 only: else all ones"
+  (declare (type (unsigned-byte 64) va) (type (unsigned-byte 32) bytes))
+  (let ((at (present:gfx-win-wb-locate va bytes)))
+    (declare (type (unsigned-byte 32) at))
+    (if (= (logand at 3) 0) at #xFFFFFFFF)))
+
 (defun mx-try-gpu-indirect (ch kind prim idx-type ind ib count-gva max-count stride)
   "GPU-native indirect draw fast path on Vulkan via core:gfx draw-indirect / draw-indirect-count.
    Skips CPU stall & readback when indirect args are GPU-resident (gfx-win-wb) or stageable;
@@ -2832,7 +2846,7 @@
             (mx-stage-look)
             (let* ((generation (present:pr-uploads p))
                    (arg-bytes (wrap 32 arg-bytes64))
-                   (arg-goff (present:gfx-win-wb-locate ind arg-bytes))
+                   (arg-goff (mx-indirect-window ind arg-bytes))
                    (arg-at (if (/= arg-goff #xFFFFFFFF) arg-goff (present::present-stage p ind arg-bytes 4)))
                    (cnt-buf 0) (cnt-off 0))
               (declare (type (unsigned-byte 32) generation arg-bytes arg-goff arg-at)
@@ -2842,7 +2856,7 @@
               (when (/= arg-goff #xFFFFFFFF)
                 (present:gfx-win-wb-note-direct-bind arg-bytes))
               (when (= multi 1)
-                (let* ((cnt-goff (present:gfx-win-wb-locate count-gva 4))
+                (let* ((cnt-goff (mx-indirect-window count-gva 4))
                        (cnt-at (if (/= cnt-goff #xFFFFFFFF) cnt-goff (present::present-stage p count-gva 4 4))))
                   (declare (type (unsigned-byte 32) cnt-goff cnt-at))
                   (when (= cnt-at #xFFFFFFFF)
@@ -2850,7 +2864,9 @@
                   (when (/= cnt-goff #xFFFFFFFF)
                     (present:gfx-win-wb-note-direct-bind 4))
                   (setq cnt-buf (present:present-input-buffer-of p cnt-at)
-                        cnt-off (present:present-input-local p cnt-at))))
+                        cnt-off (present:present-input-local p cnt-at))
+                  (when (= cnt-buf 0)
+                    (return-from mx-try-gpu-indirect nil))))
               (let ((arg-buf (present:present-input-buffer-of p arg-at))
                     (arg-off (present:present-input-local p arg-at)))
                 (declare (type (unsigned-byte 64) arg-buf arg-off))
