@@ -98,7 +98,8 @@
               (s-sw-vlanes-p  (intern "PRESENT-SW-VERTEX-LANES-P" pp))
               (s-sw-fragment  (intern "PRESENT-SW-FRAGMENT" pp))
               (s-sw-layout-p  (intern "PRESENT-SW-LAYOUT-P" pp))
-              (s-sw-texel-val (intern "PRESENT-SW-TEXEL-VALUE" pp)))
+              (s-sw-texel-val (intern "PRESENT-SW-TEXEL-VALUE" pp))
+              (s-sw-plain-p   (intern "PRESENT-SW-TEXELS-PLAIN-P" pp)))
           `(progn
              (defconstant +gxs-floats+ 44)
              (defconstant +gxs-batch+ 3072)
@@ -379,6 +380,11 @@
              (defun ,s-sw-layout-p (layout)
                (declare (type u8 layout) (ignore layout))
                1)
+
+             ;; the state says what a texel decodes to; guest memory has the tiles
+             (defun ,s-sw-plain-p (u)
+               (declare (type u32 u) (ignore u))
+               0)
 
              (defun ,s-sw-texel-val (u level x y z face)
                (declare (type u8 u level face) (type u32 x y z) (ignore level z face))

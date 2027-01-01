@@ -459,8 +459,8 @@ no Vulkan; its pictures go to the screen resolute (a window, or offscreen for `-
   biases, the sampler's clamp; mipmap modes nearest and linear), nearest and bilinear filters, every
   address mode, the swizzle and the unit's sRGB and expand controls. A machine whose textures lie in an address space
   of their own (the Switch's, `src/sys/nx/raster.lisp`) defines `present-sw-texel-value` and
-  `present-sw-bc-prepare` again, with `present-sw-layout-p`, `present-sw-levels-p` and
-  `present-sw-texture-back`.
+  `present-sw-bc-prepare` again, with `present-sw-layout-p`, `present-sw-levels-p`,
+  `present-sw-texels-plain-p` (0: no host reads the bytes itself) and `present-sw-texture-back`.
 - **Named gaps**, each said once and counted in the closing summary: the implicit level of detail
   (a quad's derivatives: the interpreters run one fragment at a time; the compiled programs will
   run quads in lanes), texture arrays, cube and 3D textures but the Switch's, BC6H, ASTC, ETC2 and other codecs, other layouts, instances

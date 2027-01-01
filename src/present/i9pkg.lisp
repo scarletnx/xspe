@@ -22,7 +22,8 @@
     #:present-sw-write-back #:present-sw-write-back-rect #:present-sw-invalidate-rect #:present-sw-gpu-show-guest
     #:+sw-varyings+ #:+sw-targets+
     ;; the programs (swshade.lisp): the hooks a machine's pair defines again, and what they read and write
-    #:present-sw-pixels-begin #:present-sw-layout-p #:present-sw-levels-p #:present-sw-texel-value #:present-sw-texture-back
+    #:present-sw-pixels-begin #:present-sw-layout-p #:present-sw-levels-p #:present-sw-texel-value
+    #:present-sw-texels-plain-p #:present-sw-texture-back
     #:present-sw-bc-prepare
     #:present-sw-program-begin #:present-sw-vertex #:present-sw-fragment #:present-sw-sample #:present-sw-sample-3d
     #:present-sw-texel-offset #:present-sw-texel-offset-3d #:+sw-no-offset+

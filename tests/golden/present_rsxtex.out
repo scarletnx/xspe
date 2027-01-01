@@ -1,0 +1,9 @@
+ok   texels by words as by values, 4 swizzles each
+ok   a named part goes alone
+ok   a texture without a key follows its bytes
+ok   swizzle, format and pitch tell textures apart
+ok   a machine with texels of its own
+ok   the cache emptied between two units
+ok   a texture changed between two draws of one batch
+present_rsxtex: all checks passed
+[exit 0]

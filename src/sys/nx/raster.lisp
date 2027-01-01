@@ -328,6 +328,10 @@
   (declare (type u8 layout))
   (if (or (= layout (gfx-code texture-layout linear)) (= layout (gfx-code texture-layout block-linear))) 1 0))
 
+(defun present:present-sw-texels-plain-p (u)
+  (declare (type u32 u) (ignore u))
+  0)
+
 (defun present:present-sw-levels-p (u cube)
   (declare (type u8 u cube) (ignorable u cube))
   1)

@@ -99,8 +99,8 @@
                *rsxr-nprogs* *rsxr-ntex* *rsxr-draws* *rsxr-clears* *rsxr-submits*
                *rsxr-sw-fifo-pos* *rsxr-sw-vtx-pos*
                *rsxr-fp-compiled* *rsxr-fp-hits* *rsxr-fp-refused* *rsxr-tex-uploads* *rsxr-tex-hits*
-               *rsxr-readbacks*)
-         (type u64 *rsxr-readback-bytes* *rsxr-pr-read-bytes*)
+               *rsxr-tex-updates* *rsxr-readbacks*)
+         (type u64 *rsxr-readback-bytes* *rsxr-pr-read-bytes* *rsxr-tex-bytes*)
          (type (simple-array u32 (4096)) *rsxr-fifo* *rsxr-init-fifo* *rsxr-banks*)
          (type (simple-array u32 (10)) *rsxr-refuse-n*)
          (type (simple-array u8 (10)) *rsxr-refuse-said*)
@@ -125,8 +125,10 @@
          (type (simple-array u32 (11)) *rsxr-vp-nwords* *rsxr-vp-inmask* *rsxr-vp-outmask*)
          (type (simple-array u32 (22528)) *rsxr-vp-cache*) ; 11 * 2048 words
          ;; Decoded 2D texture cache
-         (type (simple-array u64 (128)) *rsxr-tc-hash*)
-         (type (simple-array u32 (128)) *rsxr-tc-off* *rsxr-tc-w* *rsxr-tc-h* *rsxr-tc-pitch*)
+         (type (simple-array u64 (128)) *rsxr-tc-hash* *rsxr-tc-place*)
+         (type (simple-array u32 (128)) *rsxr-tc-off* *rsxr-tc-stamp*)
+         (type (simple-array u64 (8192)) *rsxr-tc-sums*) ; 128 * +RSXR-TC-BANDS+
+         (type (simple-array u64 (64)) *rsxr-tc-now*)
          ;; Per-draw scratch
          (type (simple-array u8 (16)) *rsxr-cur-slot-of*)
          (type (simple-array u8 (10)) *rsxr-cur-vary*))
@@ -168,6 +170,8 @@
 (defparameter *rsxr-fp-refused* 0)
 (defparameter *rsxr-tex-uploads* 0)
 (defparameter *rsxr-tex-hits* 0)
+(defparameter *rsxr-tex-updates* 0 "textures of which only the changed part was sent again")
+(defparameter *rsxr-tex-bytes* 0 "bytes of texels written to VRAM")
 (defparameter *rsxr-readbacks* 0)
 (defparameter *rsxr-readback-bytes* 0)
 (defparameter *rsxr-pr-read-bytes* 0)
@@ -228,9 +232,10 @@
 
 (defvar *rsxr-tc-hash*  (make-array 128 :element-type 'u64 :initial-element 0))
 (defvar *rsxr-tc-off*   (make-array 128 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-tc-w*     (make-array 128 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-tc-h*     (make-array 128 :element-type 'u32 :initial-element 0))
-(defvar *rsxr-tc-pitch* (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-tc-place* (make-array 128 :element-type 'u64 :initial-element 0))
+(defvar *rsxr-tc-stamp* (make-array 128 :element-type 'u32 :initial-element 0))
+(defvar *rsxr-tc-sums*  (make-array 8192 :element-type 'u64 :initial-element 0))
+(defvar *rsxr-tc-now*   (make-array 64 :element-type 'u64 :initial-element 0))
 
 (defvar *rsxr-cur-slot-of* (make-array 16 :element-type 'u8 :initial-element 255))
 (defvar *rsxr-cur-vary*    (make-array 10 :element-type 'u8 :initial-element 255))
@@ -1853,6 +1858,237 @@
       1)))
 
 ;;; ---- Decoded 2D texture cache (units 0..15 -> RSX VRAM A8R8G8B8 linear) ---------------------------
+;;;
+;;; A texture has one place here: where it lies in guest memory, its size, its format and its swizzle
+;;; (RSXR-TEX-PLACE). Its contents have a key, *SW-TX-HASH*, 0 where nobody gave one. Of a texture that is here
+;;; with other contents, only what changed is sent:
+;;;   - the part that the machine names (SW-TEXTURE-PART), where it says from which key on;
+;;;   - else the bands of rows whose bytes have another sum.
+;;; A machine whose texels do not lie in guest memory as the state says (PRESENT-SW-TEXELS-PLAIN-P) has nothing to
+;;; sum: there another key is another texture, and a texture without one is sent for each draw.
+
+(defconstant +rsxr-tc-bands+ 64 "sums kept for each texture: a band is its height over this many rows")
+(defconstant +rsxr-tc-refused+ #xFFFFFFFF "RSXR-TEXTURE: the texture can't be in VRAM")
+(defconstant +rsxr-tc-emptied+ #xFFFFFFFE "RSXR-TEXTURE: the cache was emptied, and the draw's other textures with it")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rsxr-word-plan (f)
+    "where the channels of a texel of F lie, when F is one word of 8, 16 or 32 bits with 8 unorm bits or a constant for
+     each of r g b a: 3 bits a channel from bit 0 (the word's byte, 0 the lowest; 4 zero, 5 one), bit 12 for a
+     little-endian word, its bytes in bits 13 to 15, bit 31 always; 0 for any other format"
+    (let* ((word (first (tf-words f))) (hi (if word (first word) 0)) (at nil)
+           (plan (logior (ash 1 31) (ash (floor hi 8) 13))))
+      (when (or (tf-codec f) (rest (tf-words f)) (not (member hi '(8 16 32))))
+        (return-from rsxr-word-plan 0))
+      (dolist (fl (rest word))
+        (setq hi (- hi (second fl)))
+        (when (and (= (second fl) 8) (= (mod hi 8) 0)
+                   (member (symbol-name (third fl)) '("UNORM" "SRGB") :test #'string=))
+          (push (cons (symbol-name (first fl)) (floor hi 8)) at)))
+      (loop for c in (core::texfmt-meaning-channels f) for k from 0
+            do (let ((from (cond ((eql c 0) 4) ((eql c 1) 5)
+                                 (t (cdr (assoc (symbol-name c) at :test #'string=))))))
+                 (unless from (return-from rsxr-word-plan 0))
+                 (setq plan (logior plan (ash from (* 3 k))))))
+      (if (eq (getf (tf-props f) :endian (if (tf-host f) :little :big)) :little)
+          (logior plan (ash 1 12))
+          plan))))
+
+(defmacro define-rsxr-tex-word-plan ()
+  `(defun rsxr-tex-word-plan (code)
+     "RSXR-WORD-PLAN of the texture format CODE"
+     (declare (type u32 code))
+     (case code
+       ,@(loop for f in *texfmts*
+               for plan = (rsxr-word-plan f)
+               unless (= plan 0) collect (list (tf-code f) plan))
+       (otherwise 0))))
+(define-rsxr-tex-word-plan)
+
+(defun rsxr-tex-rows-p (u)
+  "1 where unit U's rows lie in guest memory one after the other, a texel at a time"
+  (declare (type u32 u))
+  (if (and (= (present-sw-texels-plain-p u) 1) (= (aref *sw-tx-codec* u) 0)
+           (= (aref *sw-tx-layout* u) (gfx-code texture-layout linear)))
+      1 0))
+
+(defun rsxr-tex-plain-p (u)
+  "1 where RSXR-TEX-SUM can say whether unit U's bytes changed: in guest memory, and as rows or in Morton order with no
+   border around the texels"
+  (declare (type u32 u))
+  (let ((layout (aref *sw-tx-layout* u)))
+    (declare (type u8 layout))
+    (cond ((= (present-sw-texels-plain-p u) 0) 0)
+          ((= (rsxr-tex-rows-p u) 1) 1)
+          ((/= (aref *sw-tx-edge* u) 0) 0)
+          ((or (= layout (gfx-code texture-layout linear)) (= layout (gfx-code texture-layout morton))) 1)
+          (t 0))))
+
+(defun rsxr-tex-row-at (u y)
+  "the bytes from unit U's address to its row Y"
+  (declare (type u32 u y))
+  (wrap 32 (present-sw-texel-offset (aref *sw-tx-format* u) (aref *sw-tx-layout* u) (aref *sw-tx-width* u)
+                                    (aref *sw-tx-height* u) (aref *sw-tx-pitch* u) (aref *sw-tx-edge* u) 0 0 y)))
+
+(defun rsxr-tex-span (u)
+  "the bytes of guest memory of unit U's base level, for a layout or a codec without rows of texels"
+  (declare (type u32 u))
+  (let* ((side (if (= (aref *sw-tx-codec* u) 0) 1 4))
+         (bw (floor (+ (aref *sw-tx-width* u) side -1) side)) (bh (floor (+ (aref *sw-tx-height* u) side -1) side)))
+    (declare (type u32 side bw bh))
+    (if (= (aref *sw-tx-layout* u) (gfx-code texture-layout linear))
+        (* bh (max (aref *sw-tx-pitch* u) (* bw (aref *sw-tx-bytes* u))))
+        ;; Morton order goes over the power of two that holds each side
+        (* (ash 1 (integer-length (- (max bw 1) 1))) (ash 1 (integer-length (- (max bh 1) 1)))
+           (aref *sw-tx-bytes* u)))))
+
+(defun rsxr-tex-band-rows (u h)
+  "the rows in one band of unit U's texture, H high: all of them where it has no rows of texels"
+  (declare (type u32 u h))
+  (if (= (rsxr-tex-rows-p u) 1) (max 1 (floor (+ h +rsxr-tc-bands+ -1) +rsxr-tc-bands+)) h))
+
+(defun rsxr-tex-sum (u w h rows k)
+  "the sum of band K of unit U's texture, W x H in bands of ROWS rows, as its bytes are now"
+  (declare (type u32 u w h rows k))
+  (let ((at (aref *sw-tx-address* u)))
+    (declare (type u32 at))
+    (if (= (rsxr-tex-rows-p u) 0)
+        (host-mem-hash at (rsxr-tex-span u))
+        (let* ((y (* k rows)) (first (rsxr-tex-row-at u y)) (last (rsxr-tex-row-at u (- (min h (+ y rows)) 1))))
+          (declare (type u32 y first last))
+          (host-mem-hash (wrap 32 (+ at first)) (wrap 32 (+ (- last first) (* w (aref *sw-tx-bytes* u)))))))))
+
+(defun rsxr-tex-send (u x0 x1 y0 y1 voff)
+  "unit U's texels from X0 and Y0 up to X1 and Y1 as A8R8G8B8 into its texture at VRAM offset VOFF"
+  (declare (type u32 u x0 x1 y0 y1 voff))
+  (let ((plan (if (= (rsxr-tex-rows-p u) 1) (rsxr-tex-word-plan (aref *sw-tx-format* u)) 0))
+        (w (aref *sw-tx-width* u)) (h (aref *sw-tx-height* u)))
+    (declare (type u32 plan w h))
+    (setq *rsxr-tex-bytes* (+ *rsxr-tex-bytes* (* 4 (- x1 x0) (- y1 y0)))
+          isa.rsx:*rsx-hd-tex-dirty* 1)
+    (when (= plan 0)
+      (loop for y from y0 below y1 do
+        (loop for x from x0 below x1 do
+          (let* ((tv (sw-texel u 0 w h x y))
+                 (r (sw-unorm-int (bits-f32 (ldb (byte 32 96) tv)) 8))
+                 (g (sw-unorm-int (bits-f32 (ldb (byte 32 64) tv)) 8))
+                 (b (sw-unorm-int (bits-f32 (ldb (byte 32 32) tv)) 8))
+                 (a (sw-unorm-int (bits-f32 (ldb (byte 32 0) tv)) 8)))
+            (declare (type (unsigned-byte 128) tv) (type u32 r g b a))
+            (rsxr-vram-write32 (+ voff (* 4 (+ (* y w) x))) (logior (ash a 24) (ash r 16) (ash g 8) b)))))
+      (return-from rsxr-tex-send nil))
+    ;; 8 bits a channel: each texel is its word with the bytes moved to where the RSX reads them
+    (let ((swizzle (aref *sw-tx-swizzle* u)) (little (ldb (byte 1 12) plan)) (bytes (ldb (byte 3 13) plan)) (ones 0)
+          (rs 0) (gs 0) (bs 0) (as 0) (rm 0) (gm 0) (bm 0) (am 0))
+      (declare (type u32 swizzle little bytes ones rm gm bm am) (type (integer 0 24) rs gs bs as))
+      (macrolet ((pick (k shift mask to)
+                   `(let* ((c (ldb (byte 3 ,(* 3 k)) swizzle)) (from (if (< c 4) (ldb (byte 3 (* 3 c)) plan) c)))
+                      (declare (type u32 c from))
+                      (cond ((< from 4) (setq ,shift (* 8 (logand from 3)) ,mask 255))
+                            ((= from 5) (setq ones (logior ones ,(ash 255 to))))))))
+        (pick 0 rs rm 16) (pick 1 gs gm 8) (pick 2 bs bm 0) (pick 3 as am 24))
+      (loop for y from y0 below y1 do
+        (let ((from (wrap 32 (+ (aref *sw-tx-address* u) (rsxr-tex-row-at u y)))))
+          (declare (type u32 from))
+          (loop for x from x0 below x1 do
+            (let* ((ea (wrap 32 (+ from (* bytes x))))
+                   (v (cond ((= bytes 4) (if (= little 1) (mem-read 32 ea :le) (mem-read 32 ea :be)))
+                            ((= bytes 2) (if (= little 1) (mem-read 16 ea :le) (mem-read 16 ea :be)))
+                            (t (mem-read 8 ea)))))
+              (declare (type u32 ea v))
+              (rsxr-vram-write32 (+ voff (* 4 (+ (* y w) x)))
+                                 (logior ones (ash (logand (ldb (byte 8 as) v) am) 24)
+                                         (ash (logand (ldb (byte 8 rs) v) rm) 16)
+                                         (ash (logand (ldb (byte 8 gs) v) gm) 8)
+                                         (logand (ldb (byte 8 bs) v) bm)))))))))
+  nil)
+
+(defun rsxr-tex-place (u w h)
+  "the hash of all that says where unit U's texels lie and how they are read"
+  (declare (type u32 u w h))
+  (gfx-mix (gfx-mix (gfx-mix #xCBF29CE484222325
+                             (logior (ash (wrap 64 (aref *sw-tx-address* u)) 32) (ash w 16) h))
+                    (logior (ash (wrap 64 (aref *sw-tx-format* u)) 32) (aref *sw-tx-pitch* u)))
+           (logior (ash (wrap 64 (aref *sw-tx-layout* u)) 32) (ash (aref *sw-tx-edge* u) 16) (aref *sw-tx-swizzle* u))))
+
+(defun rsxr-tex-settle ()
+  "Submit the buffered draws before VRAM that one of them reads is written -> 1, or 0."
+  (when (> *rsxr-sw-fifo-pos* 0)
+    (when (/= (rsxr-sw-flush) 0) (return-from rsxr-tex-settle 0)))
+  *rsxr-inited*)
+
+(defun rsxr-tex-update (i u w h key plain)
+  "texture I, which is unit U's with other contents, W x H: what changed is sent -> 1, or 0. PLAIN: its bytes can be
+   summed"
+  (declare (type u32 i u w h plain) (type u64 key))
+  (let* ((rows (rsxr-tex-band-rows u h)) (bands (if (= plain 1) (floor (+ h rows -1) rows) 0))
+         (from (aref *sw-tx-part-from* u))
+         (named (if (and (/= from 0) (/= key 0) (= (aref *rsxr-tc-hash* i) from)) 1 0))
+         (x0 0) (x1 w) (y0 0) (y1 h) (changed 0))
+    (declare (type u32 rows bands named x0 x1 y0 y1 changed) (type u64 from))
+    (when (= named 1)
+      (setq x0 (min w (aref *sw-tx-part-x* u)) x1 (min w (+ x0 (aref *sw-tx-part-w* u)))
+            y0 (min h (aref *sw-tx-part-y* u)) y1 (min h (+ y0 (aref *sw-tx-part-h* u)))
+            changed (if (and (< x0 x1) (< y0 y1)) 1 0)))
+    (dotimes (k bands)
+      (let ((top (* k rows)))
+        (declare (type u32 top))
+        (when (or (= named 0) (and (= changed 1) (< top y1) (> (+ top rows) y0)))
+          (setf (aref *rsxr-tc-now* k) (rsxr-tex-sum u w h rows k))
+          (when (and (= named 0) (/= (aref *rsxr-tc-now* k) (aref *rsxr-tc-sums* (+ (* i +rsxr-tc-bands+) k))))
+            (setq changed 1)))))
+    (when (= changed 1)
+      ;; a buffered draw wants the texture as it was
+      (when (and (= (aref *rsxr-tc-stamp* i) *rsxr-submits*) (= (rsxr-tex-settle) 0))
+        (return-from rsxr-tex-update 0))
+      (when (= named 1) (rsxr-tex-send u x0 x1 y0 y1 (aref *rsxr-tc-off* i)))
+      (dotimes (k bands)
+        (let ((top (* k rows)) (at (+ (* i +rsxr-tc-bands+) k)))
+          (declare (type u32 top at))
+          (if (= named 1)
+              (when (and (< top y1) (> (+ top rows) y0)) (setf (aref *rsxr-tc-sums* at) (aref *rsxr-tc-now* k)))
+              (when (/= (aref *rsxr-tc-now* k) (aref *rsxr-tc-sums* at))
+                (rsxr-tex-send u 0 w top (min h (+ top rows)) (aref *rsxr-tc-off* i))
+                (setf (aref *rsxr-tc-sums* at) (aref *rsxr-tc-now* k)))))))
+    (if (= changed 1) (incf *rsxr-tex-updates*) (incf *rsxr-tex-hits*))
+    (setf (aref *rsxr-tc-hash* i) key)
+    1))
+
+(defun rsxr-texture (u w h)
+  "the VRAM offset of unit U's texture, W x H, with what it lacked sent; or +RSXR-TC-REFUSED+ or +RSXR-TC-EMPTIED+"
+  (declare (type u32 u w h))
+  (let* ((place (rsxr-tex-place u w h)) (key (aref *sw-tx-hash* u)) (from (aref *sw-tx-part-from* u))
+         (plain (rsxr-tex-plain-p u)) (bytes (rsxr-align64 (* w 4 h))) (found +rsxr-tcache+))
+    (declare (type u64 place key from) (type u32 plain bytes found))
+    (dotimes (i *rsxr-ntex*)
+      (when (= (aref *rsxr-tc-place* i) place)
+        (when (and (/= key 0) (= (aref *rsxr-tc-hash* i) key))
+          (incf *rsxr-tex-hits*)
+          (setf (aref *rsxr-tc-stamp* i) *rsxr-submits*)
+          (return-from rsxr-texture (aref *rsxr-tc-off* i)))
+        (when (or (= plain 1) (and (/= key 0) (/= from 0) (= (aref *rsxr-tc-hash* i) from)))
+          (setq found i))))
+    (when (< found +rsxr-tcache+)
+      (when (= (rsxr-tex-update found u w h key plain) 0) (return-from rsxr-texture +rsxr-tc-refused+))
+      (setf (aref *rsxr-tc-stamp* found) *rsxr-submits*)
+      (return-from rsxr-texture (aref *rsxr-tc-off* found)))
+    (when (or (>= *rsxr-ntex* +rsxr-tcache+) (> (+ *rsxr-tex-next* bytes) *rsxr-tex-limit*))
+      ;; buffered draws read what the next textures are written over
+      (when (or (= *rsxr-ntex* 0) (= (rsxr-tex-settle) 0)) (return-from rsxr-texture +rsxr-tc-refused+))
+      (setq *rsxr-ntex* 0 *rsxr-tex-next* *rsxr-tex-base*)
+      (return-from rsxr-texture +rsxr-tc-emptied+))
+    (let ((i *rsxr-ntex*) (voff *rsxr-tex-next*) (rows (rsxr-tex-band-rows u h)))
+      (declare (type u32 i voff rows))
+      (rsxr-tex-send u 0 w 0 h voff)
+      (when (= plain 1)
+        (dotimes (k (floor (+ h rows -1) rows))
+          (setf (aref *rsxr-tc-sums* (+ (* i +rsxr-tc-bands+) k)) (rsxr-tex-sum u w h rows k))))
+      (setf (aref *rsxr-tc-hash* i) key (aref *rsxr-tc-place* i) place
+            (aref *rsxr-tc-off* i) voff (aref *rsxr-tc-stamp* i) *rsxr-submits*)
+      (incf *rsxr-ntex*)
+      (incf *rsxr-tex-uploads*)
+      (setq *rsxr-tex-next* (+ voff bytes))
+      voff)))
 
 (defun rsxr-upload-textures ()
   "Upload enabled 2D textures (units 0..15) into RSX VRAM and configure RSX-HD-SET-TEX-U -> 1 or 0."
@@ -1860,66 +2096,29 @@
   (setq isa.rsx:*rsx-hd-tex-en* 0)
   (loop for u from 16 below 20 do
     (when (= (aref *sw-tx-on* u) 1) (return-from rsxr-upload-textures 0)))
-  (dotimes (u 16)
-    (when (= (aref *sw-tx-on* u) 1)
-      (when (or (/= (aref *sw-tx-kind* u) (gfx-code texture-kind d2))
-                (/= (aref *sw-tx-unnorm* u) 0))
-        (return-from rsxr-upload-textures 0))
-      (let* ((w (aref *sw-tx-width* u))
-             (h (aref *sw-tx-height* u))
-             (pitch (* w 4))
-             (bytes (rsxr-align64 (* pitch h)))
-             (hkey (logxor (aref *sw-tx-hash* u)
-                           (ash (aref *sw-tx-address* u) 1)
-                           (ash w 33) (ash h 49)))
-             (voff #xFFFFFFFF))
-        (declare (type u32 w h pitch bytes voff) (type u64 hkey))
-        (when (or (= w 0) (= h 0) (> w 4096) (> h 4096)) (return-from rsxr-upload-textures 0))
-        ;; Content-hash lookup
-        (dotimes (i *rsxr-ntex*)
-          (when (and (= (aref *rsxr-tc-hash* i) hkey)
-                     (= (aref *rsxr-tc-w* i) w) (= (aref *rsxr-tc-h* i) h))
-            (setq voff (aref *rsxr-tc-off* i))
-            (incf *rsxr-tex-hits*)
-            (return)))
-        (when (= voff #xFFFFFFFF)
-          (when (or (>= *rsxr-ntex* +rsxr-tcache+) (> bytes (- *rsxr-tex-limit* *rsxr-tex-next*)))
-            ;; Flush buffered draws before overwriting cached textures in VRAM
-            (when (> *rsxr-sw-fifo-pos* 0)
-              (when (/= (rsxr-sw-flush) 0)
-                (return-from rsxr-upload-textures 0)))
-            (when (= *rsxr-inited* 0)
-              (return-from rsxr-upload-textures 0))
-            (setq *rsxr-ntex* 0 *rsxr-tex-next* *rsxr-tex-base*)
-            (when (or (> *rsxr-tex-base* *rsxr-tex-limit*) (> bytes (- *rsxr-tex-limit* *rsxr-tex-next*)))
-              (return-from rsxr-upload-textures 0)))
-          (setq voff *rsxr-tex-next*)
-          (setq *rsxr-tex-next* (+ *rsxr-tex-next* bytes))
-          (dotimes (y h)
-            (dotimes (x w)
-              (let* ((tv (sw-texel u 0 w h x y))
-                     (r (sw-unorm-int (bits-f32 (ldb (byte 32 96) tv)) 8))
-                     (g (sw-unorm-int (bits-f32 (ldb (byte 32 64) tv)) 8))
-                     (b (sw-unorm-int (bits-f32 (ldb (byte 32 32) tv)) 8))
-                     (a (sw-unorm-int (bits-f32 (ldb (byte 32 0) tv)) 8))
-                     (argb (logior (ash a 24) (ash r 16) (ash g 8) b)))
-                (declare (type (unsigned-byte 128) tv) (type u32 r g b a argb))
-                (rsxr-vram-write32 (+ voff (* y pitch) (* x 4)) argb))))
-          (let ((ci *rsxr-ntex*))
-            (declare (type u32 ci))
-            (setf (aref *rsxr-tc-hash* ci) hkey (aref *rsxr-tc-off* ci) voff
-                  (aref *rsxr-tc-w* ci) w (aref *rsxr-tc-h* ci) h (aref *rsxr-tc-pitch* ci) pitch)
-            (incf *rsxr-ntex*)
-            (incf *rsxr-tex-uploads*)
-            (setq isa.rsx:*rsx-hd-tex-dirty* 1)))
-        (let ((minf (if (= (aref *sw-tx-min* u) (gfx-code filter linear)) 2 1))
-              (magf (if (= (aref *sw-tx-mag* u) (gfx-code filter linear)) 2 1))
-              (ws (isa.rsx:gfx->rsx address-mode (aref *sw-tx-addr-u* u)))
-              (wt (isa.rsx:gfx->rsx address-mode (aref *sw-tx-addr-v* u))))
-          (declare (type u32 minf magf ws wt))
-          (isa.rsx:rsx-hd-set-tex-u u 1 1 (wrap 32 (+ *rsxr-vram-base* voff)) #xA5
-                                    isa.rsx:*rsx-hd-tex-remap* w h pitch 1 minf magf ws wt
-                                    (aref *sw-tx-border* u))))))
+  (let ((u 0) (emptied 0))
+    (declare (type u32 u emptied))
+    (loop while (< u 16) do
+      (if (= (aref *sw-tx-on* u) 0)
+          (setq u (+ u 1))
+          (let ((w (aref *sw-tx-width* u)) (h (aref *sw-tx-height* u)) (voff +rsxr-tc-refused+))
+            (declare (type u32 w h voff))
+            (when (and (= (aref *sw-tx-kind* u) (gfx-code texture-kind d2)) (= (aref *sw-tx-unnorm* u) 0)
+                       (> w 0) (> h 0) (<= w 4096) (<= h 4096))
+              (setq voff (rsxr-texture u w h)))
+            (cond ((and (= voff +rsxr-tc-emptied+) (= emptied 0))
+                   (setq emptied 1 u 0))
+                  ((>= voff +rsxr-tc-emptied+) (return-from rsxr-upload-textures 0))
+                  (t
+                   (let ((minf (if (= (aref *sw-tx-min* u) (gfx-code filter linear)) 2 1))
+                         (magf (if (= (aref *sw-tx-mag* u) (gfx-code filter linear)) 2 1))
+                         (ws (isa.rsx:gfx->rsx address-mode (aref *sw-tx-addr-u* u)))
+                         (wt (isa.rsx:gfx->rsx address-mode (aref *sw-tx-addr-v* u))))
+                     (declare (type u32 minf magf ws wt))
+                     (isa.rsx:rsx-hd-set-tex-u u 1 1 (wrap 32 (+ *rsxr-vram-base* voff)) #xA5
+                                               isa.rsx:*rsx-hd-tex-remap* w h (* w 4) 1 minf magf ws wt
+                                               (aref *sw-tx-border* u))
+                     (setq u (+ u 1)))))))))
   1)
 
 ;;; ---- Blend & depth state checks -------------------------------------------------------------------

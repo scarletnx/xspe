@@ -20,9 +20,10 @@
 ;;;;   (present-sw-pixels-begin gfx) between the draw's vertices and its pixels: for a machine whose
 ;;;;       fragment program has its constants and textures where the vertex program had its own
 ;;;;   (present-sw-layout-p layout), (present-sw-levels-p u cube), (present-sw-texel-value u level x y z
-;;;;       face), (present-sw-bc-prepare), (present-sw-texture-back u) for a machine whose textures lie in
-;;;;       an address space of their own: which layouts and levels it places, a texel's value, level-0 BC
-;;;;       block decoding into *SW-BC-POOL*, and what becomes of a target that a draw samples (swraster.lisp)
+;;;;       face), (present-sw-texels-plain-p u), (present-sw-bc-prepare), (present-sw-texture-back u) for a
+;;;;       machine whose textures lie in an address space of their own: which layouts and levels it places, a
+;;;;       texel's value, that no host reads the bytes itself, level-0 BC block decoding into *SW-BC-POOL*, and
+;;;;       what becomes of a target that a draw samples (swraster.lisp)
 ;;;;
 ;;;; Textures: core's SHADE-SAMPLE (the hook every interpreter calls) is defined here over the draw's
 ;;;; texture units, a snapshot of the state's TEXTURE and SAMPLER groups taken when the draw begins
@@ -425,9 +426,18 @@
   (*sw-tx-addr-u* u8) (*sw-tx-addr-v* u8) (*sw-tx-addr-w* u8) (*sw-tx-min* u8) (*sw-tx-mag* u8)
   (*sw-tx-border* u32) (*sw-tx-codec* u8) (*sw-tx-edge* u8) (*sw-tx-mipmode* u8)
   (*sw-tx-hash* u64)
+  (*sw-tx-part-from* u64) (*sw-tx-part-x* u16) (*sw-tx-part-y* u16) (*sw-tx-part-w* u16) (*sw-tx-part-h* u16)
   (*sw-tx-bc-valid* u8) (*sw-tx-bc-base* u32) (*sw-tx-bc-stride* u32) (*sw-tx-bc-slice* u32)
   (*sw-tx-hbank* u8) (*sw-tx-hoff* u16) (*sw-tx-hstage* u8) (*sw-tx-hvalid* u8)
   (*sw-tx-lod-bias* single-float) (*sw-tx-min-lod* single-float) (*sw-tx-max-lod* single-float))
+
+(defun sw-texture-part (u key from x y w h)
+  "unit U's texture has the contents KEY, and since those of the key FROM only its texels from X and Y on, W x H, were
+   written: a host that has it as FROM sends these alone. FROM 0: nobody knows what changed"
+  (declare (type u32 u) (type u64 key from) (type u16 x y w h))
+  (setf (aref *sw-tx-hash* u) key (aref *sw-tx-part-from* u) from
+        (aref *sw-tx-part-x* u) x (aref *sw-tx-part-y* u) y (aref *sw-tx-part-w* u) w (aref *sw-tx-part-h* u) h)
+  nil)
 
 (declaim (type u8 *sw-tx-unremapped*))
 (defvar *sw-tx-unremapped* 0 "1 when any texture op in the draw cannot be CB-handle remapped")
@@ -762,11 +772,19 @@
       (setq h0 (sw-bc-fnv-block h0 (wrap 32 (+ addr (if (= o4 +sw-no-offset+) 0 o4))) bbytes)))
     (if (= h0 0) 1 h0)))
 
-(declaim (notinline present-sw-layout-p present-sw-levels-p present-sw-texel-value present-sw-bc-prepare))
+(declaim (notinline present-sw-layout-p present-sw-levels-p present-sw-texels-plain-p present-sw-texel-value
+                    present-sw-bc-prepare))
 (defun present-sw-layout-p (layout)
   "1 where PRESENT-SW-TEXEL-VALUE knows the place of a texel in LAYOUT. Here: linear and Morton order"
   (declare (type u8 layout))
   (if (or (= layout (gfx-code texture-layout linear)) (= layout (gfx-code texture-layout morton))) 1 0))
+
+(defun present-sw-texels-plain-p (u)
+  "1 where unit U's base level lies in guest memory as the state says it: its format's own bits, each texel or block
+   where PRESENT-SW-TEXEL-OFFSET puts it, so that a host may read the bytes themselves. A machine that defines
+   PRESENT-SW-TEXEL-VALUE again because its textures are kept in another way says 0"
+  (declare (type u32 u) (ignore u))
+  1)
 
 (defun present-sw-levels-p (u cube)
   "1 where the machine says the place of unit U's levels other than the base"
