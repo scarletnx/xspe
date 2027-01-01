@@ -598,7 +598,8 @@ static void test_gpu_crash_fallback(void)
 
 	ctil_gpu_register_backend(&crash_ops);
 	gpu_lock();
-	g_vk_stuck = 0;
+	gpu_stuck_reset();
+	g_gpu_fallback_logged = 0;
 	g_vk.probed = 1;
 	g_vk.nslots = 1;
 	g_vk.nprobes = 1;
@@ -724,9 +725,305 @@ static void test_gpu_crash_fallback(void)
 		(void)ctil_gpu_backends("all", bad, sizeof bad);
 	}
 	gpu_lock();
-	g_vk_stuck = 0;
+	gpu_stuck_reset();
+	g_gpu_fallback_logged = 0;
 	g_vk.probed = 0;
 	g_vk.nslots = g_vk.nprobes = 0;
+	gpu_unlock();
+#endif
+}
+
+#ifdef CTIL_HAVE_GPU_STUCK_SHM
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+static VkResult VKAPI_CALL mock_vk_wait_timeout(VkDevice dev, uint32_t n, const VkFence *fences, VkBool32 all,
+                                                uint64_t timeout)
+{
+	(void)dev;
+	(void)n;
+	(void)fences;
+	(void)all;
+	(void)timeout;
+	return VK_TIMEOUT;
+}
+#endif
+
+static unsigned count_substr(const char *hay, const char *needle)
+{
+	unsigned n = 0;
+	size_t nlen = strlen(needle);
+	const char *p = hay;
+	if (nlen == 0)
+		return 0;
+	while ((p = strstr(p, needle)) != NULL) {
+		n++;
+		p += nlen;
+	}
+	return n;
+}
+#endif
+
+static void test_gpu_stuck_shm_cross_fork(void)
+{
+#ifdef CTIL_HAVE_GPU_STUCK_SHM
+	int go_c2[2], err_pipe[2], fb_pipe[2], st1 = 0, st2 = 0, st3 = 0, st4 = 0;
+	pid_t p1, p2, p3, p4;
+	char errbuf[2048], fbbuf[1024];
+	ssize_t nr;
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+	struct ctil_gpu_slot sl;
+	struct ctil_gpu_probe pr;
+	struct ctil_cpu_probe cp;
+#endif
+
+	ctil_gpu_prepare_fork();
+	gpu_lock();
+	gpu_stuck_reset();
+	g_gpu_fallback_logged = 0;
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+	g_vk.probed = 1;
+	g_vk.nslots = 2;
+	g_vk.nprobes = 2;
+	memset(g_vk.slots, 0, sizeof g_vk.slots);
+	memset(g_vk.probes, 0, sizeof g_vk.probes);
+	g_vk.slots[0].index = 0;
+	g_vk.slots[0].backend = "vk";
+	g_vk.slots[0].vendor_id = 0x8086u;
+	g_vk.slots[0].device_id = 0x3e98u;
+	g_vk.slots[0].compute_queues = 1;
+	g_vk.slots[0].wg_size = 64;
+	g_vk.probes[0].index = 0;
+	g_vk.probes[0].ok = 1;
+	g_vk.probes[0].wg_size = 64;
+	g_vk.probes[0].launch_fs = 1;
+	g_vk.probes[0].op_fs = 1;
+	g_vk.probes[0].lane_fs = 1;
+
+	g_vk.slots[1].index = 1;
+	g_vk.slots[1].backend = "vk";
+	g_vk.slots[1].vendor_id = 0x1002u;
+	g_vk.slots[1].device_id = 0x73ffu;
+	g_vk.slots[1].compute_queues = 1;
+	g_vk.slots[1].wg_size = 64;
+	g_vk.probes[1].index = 1;
+	g_vk.probes[1].ok = 1;
+	g_vk.probes[1].wg_size = 64;
+	g_vk.probes[1].launch_fs = 2;
+	g_vk.probes[1].op_fs = 2;
+	g_vk.probes[1].lane_fs = 2;
+#endif
+	gpu_unlock();
+
+	gpu_vk_note_known(0x8086u, 0x3e98u);
+	gpu_vk_note_known(0x1002u, 0x73ffu);
+	check("stuck-shm", "8086:3e98 initially healthy", (unsigned)gpu_dev_is_stuck(0x8086u, 0x3e98u), 0);
+	check("stuck-shm", "1002:73ff initially healthy", (unsigned)gpu_dev_is_stuck(0x1002u, 0x73ffu), 0);
+	check("stuck-shm", "not all vk stuck initially", (unsigned)gpu_all_vk_stuck(), 0);
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+	if (gpudisp_get_cached_slot(NULL, 64u, 100u, 256u, &sl, &pr, &cp))
+		check("stuck-shm", "initially picks cheaper slot 0 (8086:3e98)", sl.index, 0);
+#endif
+
+	if (pipe(go_c2) != 0 || pipe(err_pipe) != 0) {
+		check("stuck-shm", "pipes created", 0, 1);
+		return;
+	}
+
+	/* Fork child #1 and sibling child #2 BEFORE any timeout occurs. */
+	p1 = fork();
+	if (p1 == 0) {
+		close(go_c2[0]);
+		close(err_pipe[0]);
+		dup2(err_pipe[1], STDERR_FILENO);
+		close(err_pipe[1]);
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+		{
+			VkFence fake_fence = VK_NULL_HANDLE;
+			VkResult vr = vk_wait(mock_vk_wait_timeout, VK_NULL_HANDLE, &fake_fence, 0x8086u, 0x3e98u);
+			if (vr != VK_TIMEOUT)
+				_exit(10);
+		}
+#else
+		{
+			int other = 0;
+			if (gpu_stuck_mark_dev(0x8086u, 0x3e98u, &other))
+				fprintf(stderr, "ctil: GPU 8086:3e98 did not answer within 5.0 s: skipping it\n");
+		}
+#endif
+		fflush(stderr);
+		{
+			char okb = '1';
+			ssize_t w = write(go_c2[1], &okb, 1);
+			(void)w;
+		}
+		close(go_c2[1]);
+		if (!gpu_dev_is_stuck(0x8086u, 0x3e98u) || gpu_dev_is_stuck(0x1002u, 0x73ffu) ||
+		    !ctil_gpu_is_stuck())
+			_exit(11);
+		_exit(0);
+	}
+
+	p2 = fork();
+	if (p2 == 0) {
+		char b = 0;
+		ssize_t r;
+		close(go_c2[1]);
+		close(err_pipe[0]);
+		dup2(err_pipe[1], STDERR_FILENO);
+		close(err_pipe[1]);
+		r = read(go_c2[0], &b, 1);
+		close(go_c2[0]);
+		if (r != 1 || b != '1')
+			_exit(20);
+		if (!gpu_dev_is_stuck(0x8086u, 0x3e98u))
+			_exit(21);
+		if (gpu_dev_is_stuck(0x1002u, 0x73ffu))
+			_exit(22);
+		if (gpu_all_vk_stuck())
+			_exit(23);
+		if (ctil_gpu_is_stuck())
+			_exit(24);
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+		if (!gpudisp_get_cached_slot(NULL, 64u, 100u, 256u, &sl, &pr, &cp) || sl.index != 1 ||
+		    sl.vendor_id != 0x1002u || sl.device_id != 0x73ffu)
+			_exit(25);
+		{
+			VkFence fake_fence = VK_NULL_HANDLE;
+			(void)vk_wait(mock_vk_wait_timeout, VK_NULL_HANDLE, &fake_fence, 0x8086u, 0x3e98u);
+		}
+#else
+		{
+			int other = 0;
+			if (gpu_stuck_mark_dev(0x8086u, 0x3e98u, &other))
+				_exit(26);
+		}
+#endif
+		fflush(stderr);
+		_exit(0);
+	}
+
+	close(go_c2[0]);
+	close(go_c2[1]);
+	close(err_pipe[1]);
+	(void)waitpid(p1, &st1, 0);
+	(void)waitpid(p2, &st2, 0);
+	memset(errbuf, 0, sizeof errbuf);
+	nr = read(err_pipe[0], errbuf, sizeof(errbuf) - 1);
+	if (nr > 0)
+		errbuf[nr] = '\0';
+	close(err_pipe[0]);
+
+	check("stuck-shm", "child #1 exited 0", (unsigned)(WIFEXITED(st1) && WEXITSTATUS(st1) == 0), 1);
+	check("stuck-shm", "sibling child #2 exited 0 (saw stuck 8086:3e98, picked healthy 1002:73ff)",
+	      (unsigned)(WIFEXITED(st2) && WEXITSTATUS(st2) == 0), 1);
+	check("stuck-shm", "parent sees 8086:3e98 stuck", (unsigned)gpu_dev_is_stuck(0x8086u, 0x3e98u), 1);
+	check("stuck-shm", "parent sees 1002:73ff healthy", (unsigned)gpu_dev_is_stuck(0x1002u, 0x73ffu), 0);
+	check("stuck-shm", "parent sees not all vk stuck", (unsigned)gpu_all_vk_stuck(), 0);
+	check("stuck-shm", "timeout logged exactly once across child #1 + sibling #2",
+	      count_substr(errbuf, "did not answer within"), 1);
+
+	/* Newly forked child #3 (subsequent bulk section) sees 8086:3e98 stuck immediately,
+	 * then marks 1002:73ff stuck too so all known Vulkan GPUs are poisoned. */
+	p3 = fork();
+	if (p3 == 0) {
+		int other = 0;
+		if (!gpu_dev_is_stuck(0x8086u, 0x3e98u) || gpu_dev_is_stuck(0x1002u, 0x73ffu))
+			_exit(30);
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+		if (!gpudisp_get_cached_slot(NULL, 64u, 100u, 256u, &sl, &pr, &cp) || sl.index != 1)
+			_exit(31);
+#endif
+		if (!gpu_stuck_mark_dev(0x1002u, 0x73ffu, &other) || other != 0)
+			_exit(32);
+		_exit(0);
+	}
+	(void)waitpid(p3, &st3, 0);
+	check("stuck-shm", "child #3 exited 0 (inherited stuck table + poisoned 1002:73ff)",
+	      (unsigned)(WIFEXITED(st3) && WEXITSTATUS(st3) == 0), 1);
+	check("stuck-shm", "parent sees all known vk GPUs stuck", (unsigned)gpu_all_vk_stuck(), 1);
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+	check("stuck-shm", "parent gpudisp_get_cached_slot returns 0 when all GPUs stuck",
+	      (unsigned)gpudisp_get_cached_slot(NULL, 64u, 100u, 256u, &sl, &pr, &cp), 0);
+#endif
+
+	/* Cross-fork fallback log deduplication: parent + newly forked child #4 log at most once. */
+	if (pipe(fb_pipe) == 0) {
+		int saved_err;
+		fflush(stderr);
+		saved_err = dup(STDERR_FILENO);
+		dup2(fb_pipe[1], STDERR_FILENO);
+		close(fb_pipe[1]);
+		gpu_log_fallback_once("GPU backend dispatch failed");
+		fflush(stderr);
+		p4 = fork();
+		if (p4 == 0) {
+			close(fb_pipe[0]);
+			g_gpu_fallback_logged = 0; /* simulate fresh child that hasn't logged locally */
+			gpu_log_fallback_once("GPU backend dispatch failed");
+			fflush(stderr);
+			_exit(0);
+		}
+		(void)waitpid(p4, &st4, 0);
+		dup2(saved_err, STDERR_FILENO);
+		close(saved_err);
+		memset(fbbuf, 0, sizeof fbbuf);
+		nr = read(fb_pipe[0], fbbuf, sizeof(fbbuf) - 1);
+		if (nr > 0)
+			fbbuf[nr] = '\0';
+		close(fb_pipe[0]);
+		check("stuck-shm", "fallback logged exactly once across parent + child #4",
+		      count_substr(fbbuf, "GPU dispatch fallback to CPU"), 1);
+	}
+
+	/* Simultaneous race: 4 forked children mark same (0x8086, 0x3e98) at once; exactly 1 wins log. */
+	{
+		int barrier[2], res_pipe[2], k, winners = 0;
+		pid_t kids[4];
+		gpu_stuck_reset();
+		gpu_vk_note_known(0x8086u, 0x3e98u);
+		if (pipe(barrier) == 0 && pipe(res_pipe) == 0) {
+			for (k = 0; k < 4; k++) {
+				kids[k] = fork();
+				if (kids[k] == 0) {
+					char b = 0;
+					int other = 0, won;
+					close(barrier[1]);
+					close(res_pipe[0]);
+					ssize_t rr = read(barrier[0], &b, 1);
+					ssize_t ww;
+					(void)rr;
+					close(barrier[0]);
+					won = gpu_stuck_mark_dev(0x8086u, 0x3e98u, &other);
+					b = won ? '1' : '0';
+					ww = write(res_pipe[1], &b, 1);
+					(void)ww;
+					close(res_pipe[1]);
+					_exit(0);
+				}
+			}
+			close(barrier[0]);
+			close(barrier[1]); /* release all 4 children simultaneously */
+			close(res_pipe[1]);
+			for (k = 0; k < 4; k++) {
+				char b = 0;
+				if (read(res_pipe[0], &b, 1) == 1 && b == '1')
+					winners++;
+			}
+			close(res_pipe[0]);
+			for (k = 0; k < 4; k++)
+				(void)waitpid(kids[k], NULL, 0);
+			check("stuck-shm", "4-way concurrent hang yields exactly 1 log winner", (unsigned)winners, 1);
+			check("stuck-shm", "parent sees 8086:3e98 stuck after 4-way race",
+			      (unsigned)gpu_dev_is_stuck(0x8086u, 0x3e98u), 1);
+		}
+	}
+
+	gpu_lock();
+	gpu_stuck_reset();
+	g_gpu_fallback_logged = 0;
+#if !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+	g_vk.probed = 0;
+	g_vk.nslots = g_vk.nprobes = 0;
+#endif
 	gpu_unlock();
 #endif
 }
@@ -736,6 +1033,7 @@ int main(void)
 	test_parser();
 	test_mock_sysfs_and_icd();
 	test_gpu_crash_fallback();
+	test_gpu_stuck_shm_cross_fork();
 	if (failed)
 		return 1;
 	puts("ok");

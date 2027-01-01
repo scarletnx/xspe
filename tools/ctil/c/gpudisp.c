@@ -51,6 +51,14 @@
 #include <dirent.h>
 #endif
 
+#if (defined(__unix__) || defined(__APPLE__)) && !defined(__DJGPP__) && !defined(__MSDOS__) && !defined(__xspe_cc__)
+#include <sys/mman.h>
+#define CTIL_HAVE_GPU_STUCK_SHM 1
+#if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+#endif
+
 #if defined(__FreeBSD__)
 #include <errno.h>
 #include <fcntl.h>
@@ -118,6 +126,13 @@ static void gpu_proc_lock_release(int fd) { (void)fd; }
 #if defined(__GNUC__) || defined(__clang__)
 static inline int gpu_atomic_load_i(const volatile int *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
 static inline void gpu_atomic_store_i(volatile int *p, int v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+static inline int gpu_atomic_xchg_i(volatile int *p, int v) { return __atomic_exchange_n(p, v, __ATOMIC_ACQ_REL); }
+static inline int gpu_atomic_cas_i(volatile int *p, int expected, int desired)
+{
+	return __atomic_compare_exchange_n(p, &expected, desired, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+static inline void *gpu_atomic_load_p(void *volatile *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static inline void gpu_atomic_store_p(void *volatile *p, void *v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 #elif defined(_MSC_VER)
 static inline int gpu_atomic_load_i(const volatile int *p)
 {
@@ -127,9 +142,40 @@ static inline void gpu_atomic_store_i(volatile int *p, int v)
 {
 	(void)_InterlockedExchange((volatile long *)p, (long)v);
 }
+static inline int gpu_atomic_xchg_i(volatile int *p, int v)
+{
+	return (int)_InterlockedExchange((volatile long *)p, (long)v);
+}
+static inline int gpu_atomic_cas_i(volatile int *p, int expected, int desired)
+{
+	return (int)_InterlockedCompareExchange((volatile long *)p, (long)desired, (long)expected) == expected;
+}
+static inline void *gpu_atomic_load_p(void *volatile *p)
+{
+	return _InterlockedCompareExchangePointer((void *volatile *)p, NULL, NULL);
+}
+static inline void gpu_atomic_store_p(void *volatile *p, void *v)
+{
+	(void)_InterlockedExchangePointer((void *volatile *)p, v);
+}
 #else
 static inline int gpu_atomic_load_i(const volatile int *p) { return *p; }
 static inline void gpu_atomic_store_i(volatile int *p, int v) { *p = v; }
+static inline int gpu_atomic_xchg_i(volatile int *p, int v)
+{
+	int old = *p;
+	*p = v;
+	return old;
+}
+static inline int gpu_atomic_cas_i(volatile int *p, int expected, int desired)
+{
+	if (*p != expected)
+		return 0;
+	*p = desired;
+	return 1;
+}
+static inline void *gpu_atomic_load_p(void *volatile *p) { return *p; }
+static inline void gpu_atomic_store_p(void *volatile *p, void *v) { *p = v; }
 #endif
 
 void ctil_engine_par_for(void (*fn)(void *, uint32_t), void *ctx, uint32_t n);
@@ -172,6 +218,7 @@ static void gpu_before_fork(void)
 static int gpu_fork_guard_locked(void)
 {
 	static int on;
+	ctil_gpu_prepare_fork();
 	if (!on)
 		on = pthread_atfork(gpu_before_fork, gpu_unlock, gpu_unlock) == 0;
 	return on;
@@ -669,9 +716,256 @@ void ctil_gpu_limits(uint64_t wait_ns, uint64_t part_ns)
 enum { GPU_BE_VK, GPU_BE_AMDGPU, GPU_BE_AMDGPU_GFX9, GPU_BE_NV, GPU_BE_N };
 static const char *const gpu_be_names[GPU_BE_N] = {"vk", "amdgpu", "amdgpu_gfx9", "d3dkmt_nv"};
 static volatile int g_gpu_be_on = -1; /* a bit for each GPU_BE_..., -1 until a list is taken */
-/* Set when a GPU fence wait times out or a GPU driver call crashes with a fatal signal:
- * nothing of Vulkan/GPU is used again in this process, and nothing is torn down against corrupt driver state. */
-static volatile int g_vk_stuck = 0;
+/* Cross-fork shared stuck-device state: allocated via MAP_SHARED|MAP_ANONYMOUS before the first
+ * fork() (ctil_gpu_prepare_fork) so a VK_TIMEOUT or fatal GPU signal in one worker is immediately
+ * visible to the parent, all sibling workers, and all future forked workers, with per-(vendor,device)
+ * poisoning so a healthy second GPU remains usable. */
+#define GPU_STUCK_DEVS_MAX 16u
+
+struct gpu_stuck_dev {
+	uint32_t vendor;
+	uint32_t device;
+	volatile int stuck;  /* 0 = empty, 1 = claiming, 2 = published stuck */
+	volatile int logged; /* 0 = not yet logged across process tree, 1 = logged */
+};
+
+struct gpu_known_vk_dev {
+	uint32_t vendor;
+	uint32_t device;
+	volatile int state; /* 0 = empty, 1 = claiming, 2 = registered */
+};
+
+struct gpu_stuck_shm {
+	volatile int all_stuck;  /* 1: fatal crash or unknown-device hang poisons all GPUs */
+	volatile int all_logged; /* 1: global timeout/crash message already logged across tree */
+	volatile int fb_logged;  /* 1: CPU fallback message already logged across tree */
+	struct gpu_stuck_dev devs[GPU_STUCK_DEVS_MAX];
+	struct gpu_known_vk_dev known_vk[GPU_STUCK_DEVS_MAX];
+};
+
+static struct gpu_stuck_shm g_gpu_stuck_fallback;
+static void *volatile g_gpu_stuck_shm = NULL;
+/* Process-local flag: set when THIS process itself hit a Vulkan timeout or fatal GPU signal so
+ * teardown/exit takes _Exit() and avoids calling into wedged driver/ICD state. */
+static volatile int g_vk_local_stuck = 0;
+
+static struct gpu_stuck_shm *gpu_stuck_shm_peek(void)
+{
+	return (struct gpu_stuck_shm *)gpu_atomic_load_p(&g_gpu_stuck_shm);
+}
+
+static struct gpu_stuck_shm *gpu_stuck_shm_get(void)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
+	if (s)
+		return s;
+	gpu_cfg_lock();
+	s = gpu_stuck_shm_peek();
+	if (!s) {
+#ifdef CTIL_HAVE_GPU_STUCK_SHM
+		void *p = mmap(NULL, sizeof(struct gpu_stuck_shm), PROT_READ | PROT_WRITE,
+		               MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+		if (p != MAP_FAILED && p != NULL) {
+			memset(p, 0, sizeof(struct gpu_stuck_shm));
+			s = (struct gpu_stuck_shm *)p;
+		} else {
+			s = &g_gpu_stuck_fallback;
+		}
+#else
+		s = &g_gpu_stuck_fallback;
+#endif
+		gpu_atomic_store_p(&g_gpu_stuck_shm, s);
+	}
+	gpu_cfg_unlock();
+	return s;
+}
+
+void ctil_gpu_prepare_fork(void) { (void)gpu_stuck_shm_get(); }
+
+static int gpu_all_stuck(void)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
+	return s ? (gpu_atomic_load_i(&s->all_stuck) != 0) : 0;
+}
+
+static inline int gpu_dev_is_stuck(uint32_t vendor, uint32_t device)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
+	uint32_t i;
+	if (!s)
+		return 0;
+	if (gpu_atomic_load_i(&s->all_stuck) != 0)
+		return 1;
+	if (vendor == 0 && device == 0)
+		return 0;
+	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
+		int st = gpu_atomic_load_i(&s->devs[i].stuck);
+		if (st == 0)
+			break;
+		if (st == 2 && s->devs[i].vendor == vendor && s->devs[i].device == device)
+			return 1;
+	}
+	return 0;
+}
+
+static inline void gpu_vk_note_known(uint32_t vendor, uint32_t device)
+{
+	struct gpu_stuck_shm *s;
+	uint32_t i;
+	if (vendor == 0 && device == 0)
+		return;
+	s = gpu_stuck_shm_get();
+	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
+		int st = gpu_atomic_load_i(&s->known_vk[i].state);
+		if (st == 2) {
+			if (s->known_vk[i].vendor == vendor && s->known_vk[i].device == device)
+				return;
+			continue;
+		}
+		if (st == 1) {
+			int spin;
+			for (spin = 0; spin < 100000 && gpu_atomic_load_i(&s->known_vk[i].state) == 1; spin++)
+				;
+			if (gpu_atomic_load_i(&s->known_vk[i].state) == 2 &&
+			    s->known_vk[i].vendor == vendor && s->known_vk[i].device == device)
+				return;
+			continue;
+		}
+		if (gpu_atomic_cas_i(&s->known_vk[i].state, 0, 1)) {
+			s->known_vk[i].vendor = vendor;
+			s->known_vk[i].device = device;
+			gpu_atomic_store_i(&s->known_vk[i].state, 2);
+			return;
+		}
+		i--; /* retry slot after contention */
+	}
+}
+
+static inline int gpu_all_vk_stuck(void)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
+	uint32_t i, known = 0;
+	if (!s)
+		return 0;
+	if (gpu_atomic_load_i(&s->all_stuck) != 0)
+		return 1;
+	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
+		int st = gpu_atomic_load_i(&s->known_vk[i].state);
+		if (st == 0)
+			break;
+		if (st == 2) {
+			known++;
+			if (!gpu_dev_is_stuck(s->known_vk[i].vendor, s->known_vk[i].device))
+				return 0;
+		}
+	}
+	return known > 0 ? 1 : 0;
+}
+
+static inline int gpu_has_healthy_known_vk(void)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
+	uint32_t i;
+	if (!s || gpu_atomic_load_i(&s->all_stuck) != 0)
+		return 0;
+	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
+		int st = gpu_atomic_load_i(&s->known_vk[i].state);
+		if (st == 0)
+			break;
+		if (st == 2 && !gpu_dev_is_stuck(s->known_vk[i].vendor, s->known_vk[i].device))
+			return 1;
+	}
+	return 0;
+}
+
+/* Mark (vendor, device) stuck across the entire process tree.
+ * Returns 1 iff this caller won the once-per-device (or global) log claim. */
+static inline int gpu_stuck_mark_dev(uint32_t vendor, uint32_t device, int *other_vk_ok_out)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_get();
+	uint32_t i, pos = GPU_STUCK_DEVS_MAX;
+	gpu_atomic_store_i(&g_vk_local_stuck, 1);
+	if (other_vk_ok_out)
+		*other_vk_ok_out = 0;
+	if (vendor == 0 && device == 0) {
+		gpu_atomic_store_i(&s->all_stuck, 1);
+		return gpu_atomic_xchg_i(&s->all_logged, 1) == 0;
+	}
+	for (i = 0; i < GPU_STUCK_DEVS_MAX; i++) {
+		int st = gpu_atomic_load_i(&s->devs[i].stuck);
+		if (st == 2) {
+			if (s->devs[i].vendor == vendor && s->devs[i].device == device) {
+				pos = i;
+				break;
+			}
+			continue;
+		}
+		if (st == 1) {
+			int spin;
+			for (spin = 0; spin < 100000 && gpu_atomic_load_i(&s->devs[i].stuck) == 1; spin++)
+				;
+			if (gpu_atomic_load_i(&s->devs[i].stuck) == 2 &&
+			    s->devs[i].vendor == vendor && s->devs[i].device == device) {
+				pos = i;
+				break;
+			}
+			continue;
+		}
+		if (gpu_atomic_cas_i(&s->devs[i].stuck, 0, 1)) {
+			s->devs[i].vendor = vendor;
+			s->devs[i].device = device;
+			gpu_atomic_store_i(&s->devs[i].stuck, 2);
+			pos = i;
+			break;
+		}
+		i--; /* retry slot after contention */
+	}
+	if (pos >= GPU_STUCK_DEVS_MAX) {
+		gpu_atomic_store_i(&s->all_stuck, 1);
+		return gpu_atomic_xchg_i(&s->all_logged, 1) == 0;
+	}
+	/* If concurrent workers raced into adjacent slots for the same (vendor, device),
+	 * arbitrate the single log claim on the lowest matching slot index. */
+	for (i = 0; i < pos; i++) {
+		int spin;
+		for (spin = 0; spin < 100000 && gpu_atomic_load_i(&s->devs[i].stuck) == 1; spin++)
+			;
+		if (gpu_atomic_load_i(&s->devs[i].stuck) == 2 &&
+		    s->devs[i].vendor == vendor && s->devs[i].device == device) {
+			pos = i;
+			break;
+		}
+	}
+	if (other_vk_ok_out)
+		*other_vk_ok_out = gpu_has_healthy_known_vk();
+	return gpu_atomic_xchg_i(&s->devs[pos].logged, 1) == 0;
+}
+
+/* Async-signal-safe global poison used by gpu_crash_recover (never calls mmap or locks). */
+static inline int gpu_stuck_mark_all_sig(void)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
+	gpu_atomic_store_i(&g_vk_local_stuck, 1);
+	if (!s)
+		s = &g_gpu_stuck_fallback;
+	gpu_atomic_store_i(&s->all_stuck, 1);
+	return gpu_atomic_xchg_i(&s->all_logged, 1) == 0;
+}
+
+static int gpu_stuck_claim_fb_log(void)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_get();
+	return gpu_atomic_xchg_i(&s->fb_logged, 1) == 0;
+}
+
+static inline void gpu_stuck_reset(void)
+{
+	struct gpu_stuck_shm *s = gpu_stuck_shm_peek();
+	gpu_atomic_store_i(&g_vk_local_stuck, 0);
+	if (s)
+		memset(s, 0, sizeof *s);
+	memset(&g_gpu_stuck_fallback, 0, sizeof g_gpu_stuck_fallback);
+}
 
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 #define GPU_CRASH_NSIGS 4
@@ -852,18 +1146,19 @@ static void gpu_crash_recover(struct gpu_crash_guard *g, const char *phase, int 
 		gpu_proc_lock_release(fd_);
 	}
 #endif
-	gpu_atomic_store_i(&g_vk_stuck, 1);
 	gpu_atomic_store_i(&g_gpu_be_on, 0);
-	msg[0] = '\0';
-	pos = gpu_buf_append_str(msg, sizeof msg, pos, "ctil: GPU dispatch caught signal ");
-	pos = gpu_buf_append_int(msg, sizeof msg, pos, sig);
-	pos = gpu_buf_append_str(msg, sizeof msg, pos, " (");
-	pos = gpu_buf_append_str(msg, sizeof msg, pos, gpu_crash_sig_name(sig));
-	pos = gpu_buf_append_str(msg, sizeof msg, pos, ") in ");
-	pos = gpu_buf_append_str(msg, sizeof msg, pos, phase ? phase : "gpu");
-	pos = gpu_buf_append_str(msg, sizeof msg, pos, ": falling back to CPU and disabling GPU for the rest of this run\n");
-	wr = write(STDERR_FILENO, msg, pos);
-	(void)wr;
+	if (gpu_stuck_mark_all_sig()) {
+		msg[0] = '\0';
+		pos = gpu_buf_append_str(msg, sizeof msg, pos, "ctil: GPU dispatch caught signal ");
+		pos = gpu_buf_append_int(msg, sizeof msg, pos, sig);
+		pos = gpu_buf_append_str(msg, sizeof msg, pos, " (");
+		pos = gpu_buf_append_str(msg, sizeof msg, pos, gpu_crash_sig_name(sig));
+		pos = gpu_buf_append_str(msg, sizeof msg, pos, ") in ");
+		pos = gpu_buf_append_str(msg, sizeof msg, pos, phase ? phase : "gpu");
+		pos = gpu_buf_append_str(msg, sizeof msg, pos, ": falling back to CPU and disabling GPU for the rest of this run\n");
+		wr = write(STDERR_FILENO, msg, pos);
+		(void)wr;
+	}
 }
 #endif
 
@@ -1085,7 +1380,7 @@ void ctil_gpu_open_attempts_reset(void)
 	gpu_cfg_unlock();
 }
 
-int ctil_gpu_is_stuck(void) { return gpu_atomic_load_i(&g_vk_stuck) != 0; }
+int ctil_gpu_is_stuck(void) { return gpu_atomic_load_i(&g_vk_local_stuck) != 0 || gpu_all_stuck(); }
 
 #ifdef CTIL_HAVE_GPU_DEV_FILTER
 static void gpu_dev_ensure_locked(void)
@@ -1661,7 +1956,7 @@ static void amd_bo_free(struct amd_slot_dev *ad, struct amd_bo *bo)
 static void amd_slot_dev_destroy(struct amd_slot_dev *ad)
 {
 	uint32_t i;
-	if (!ad || !ad->ready || gpu_atomic_load_i(&g_vk_stuck))
+	if (!ad || !ad->ready || gpu_all_stuck())
 		return;
 	for (i = 0; i < ad->nkcache; i++)
 		free(ad->kcache[i].words);
@@ -2135,7 +2430,7 @@ static uint32_t ctil_discover_amdgpu(struct ctil_gpu_slot *out, uint32_t base_in
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	struct gpu_crash_guard cg;
 #endif
-	if (gpu_atomic_load_i(&g_vk_stuck) || (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9)))
+	if (gpu_all_stuck() || (!gpu_be_on(GPU_BE_AMDGPU) && !gpu_be_on(GPU_BE_AMDGPU_GFX9)))
 		return 0;
 	if (!gpu_dev_match_host_vendors(NULL, NULL))
 		return 0;
@@ -2244,7 +2539,7 @@ static uint32_t ctil_probe_amdgpu(uint32_t slot_index, struct ctil_gpu_probe *ou
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	struct gpu_crash_guard cg;
 #endif
-	if (gpu_atomic_load_i(&g_vk_stuck))
+	if (gpu_all_stuck())
 		return 0;
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
 	gpu_crash_enter(&cg);
@@ -4379,13 +4674,22 @@ static void fbsd_gpu_raise_if_signaled(void)
 #endif
 
 /* FENCE of DEV, waited for no longer than g_gpu_wait_ns */
-static VkResult vk_wait(PFN_vkWaitForFences wait, VkDevice dev, const VkFence *fence)
+static VkResult vk_wait(PFN_vkWaitForFences wait, VkDevice dev, const VkFence *fence,
+                        uint32_t vendor_id, uint32_t device_id)
 {
 	VkResult r = wait(dev, 1, fence, VK_TRUE, g_gpu_wait_ns);
 	if (r == VK_TIMEOUT) {
-		gpu_atomic_store_i(&g_vk_stuck, 1);
-		fprintf(stderr, "ctil: a GPU did not answer within %.1f s: its work is done on the CPU, and this run asks no "
-		        "Vulkan device again\n", (double)g_gpu_wait_ns / 1e9);
+		int other_vk_ok = 0;
+		if (gpu_stuck_mark_dev(vendor_id, device_id, &other_vk_ok)) {
+			if (other_vk_ok && (vendor_id != 0 || device_id != 0)) {
+				fprintf(stderr, "ctil: GPU %04x:%04x did not answer within %.1f s: skipping it for the "
+				        "rest of this run (other Vulkan GPUs remain active)\n",
+				        (unsigned)vendor_id, (unsigned)device_id, (double)g_gpu_wait_ns / 1e9);
+			} else {
+				fprintf(stderr, "ctil: a GPU did not answer within %.1f s: its work is done on the CPU, "
+				        "and this run asks no Vulkan device again\n", (double)g_gpu_wait_ns / 1e9);
+			}
+		}
 	}
 	return r;
 }
@@ -4395,7 +4699,7 @@ static void vk_session_close(struct vk_session *s)
 #ifdef __FreeBSD__
 	int locked = s->fbsd_locked;
 #endif
-	if (!gpu_atomic_load_i(&g_vk_stuck)) {
+	if (!ctil_gpu_is_stuck()) {
 		if (s->destroy && s->inst)
 			s->destroy(s->inst, NULL);
 		vk_dlclose(s->lib);
@@ -4601,7 +4905,7 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 #endif
 
 	memset(s, 0, sizeof *s);
-	if (!gpu_be_on(GPU_BE_VK) || gpu_atomic_load_i(&g_vk_stuck))
+	if (!gpu_be_on(GPU_BE_VK) || gpu_all_vk_stuck())
 		return 0;
 	if (!gpu_dev_match_host_vendors(allowed_vendors, &n_allowed_vendors))
 		return 0;
@@ -4722,6 +5026,19 @@ static int vk_session_open(struct vk_session *s, const char *app_name, uint32_t 
 		if (s->ndevs > max_slots)
 			s->ndevs = max_slots;
 		if (s->enum_pds(s->inst, &s->ndevs, s->pds) != VK_SUCCESS)
+			goto fail;
+	}
+	{
+		uint32_t i, healthy = 0;
+		for (i = 0; i < s->ndevs; i++) {
+			VkPhysicalDeviceProperties pp;
+			memset(&pp, 0, sizeof pp);
+			s->props(s->pds[i], &pp);
+			gpu_vk_note_known(pp.vendorID, pp.deviceID);
+			if (!gpu_dev_is_stuck(pp.vendorID, pp.deviceID))
+				healthy++;
+		}
+		if (healthy == 0)
 			goto fail;
 	}
 #ifdef CTIL_HAVE_GPU_CRASH_GUARD
@@ -4888,7 +5205,9 @@ static uint32_t ctil_discover_vk(struct ctil_gpu_slot *out, uint32_t max_slots)
 					ded_compute += qf[qi].queueCount;
 			}
 		}
-		out[i].compute_queues = ded_compute ? ded_compute : any_compute;
+		out[i].compute_queues = gpu_dev_is_stuck(pp.vendorID, pp.deviceID)
+		                            ? 0u
+		                            : (ded_compute ? ded_compute : any_compute);
 
 		memset(&mp, 0, sizeof mp);
 		vs.mem(vs.pds[i], &mp);
@@ -5012,6 +5331,7 @@ static int probe_alloc_buf(VkDevice dev, const VkPhysicalDeviceMemoryProperties 
 static int probe_time_cpu_dispatch(VkDevice dev, VkQueue q, VkCommandBuffer cb, VkFence fence,
                                    VkPipeline pipe, VkPipelineLayout pl, VkDescriptorSet ds,
                                    uint32_t iters, uint32_t wgs,
+                                   uint32_t vendor_id, uint32_t device_id,
                                    PFN_vkResetCommandBuffer d_rcb, PFN_vkBeginCommandBuffer d_bcb,
                                    PFN_vkEndCommandBuffer d_ecb, PFN_vkCmdBindPipeline d_bindp,
                                    PFN_vkCmdBindDescriptorSets d_bindds, PFN_vkCmdPushConstants d_push,
@@ -5042,14 +5362,14 @@ static int probe_time_cpu_dispatch(VkDevice dev, VkQueue q, VkCommandBuffer cb, 
 	si.pCommandBuffers = &cb;
 	d_rfences(dev, 1, &fence);
 	if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-	    vk_wait(d_wfences, dev, &fence) != VK_SUCCESS)
+	    vk_wait(d_wfences, dev, &fence, vendor_id, device_id) != VK_SUCCESS)
 		return 0;
 	for (r = 0; r < PROBE_RUNS; r++) {
 		uint64_t t0, t1;
 		d_rfences(dev, 1, &fence);
 		t0 = probe_now_ns();
 		if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-		    vk_wait(d_wfences, dev, &fence) != VK_SUCCESS)
+		    vk_wait(d_wfences, dev, &fence, vendor_id, device_id) != VK_SUCCESS)
 			return 0;
 		t1 = probe_now_ns();
 		samples[r] = t1 > t0 ? t1 - t0 : 0;
@@ -5099,6 +5419,7 @@ static int probe_time_gpu_wg_candidate(VkDevice dev, VkQueue q, VkCommandBuffer 
                                        VkPipeline pipe, VkPipelineLayout pl, VkDescriptorSet ds,
                                        VkQueryPool qp, uint64_t ts_mask, float ts_period,
                                        uint32_t iters, uint32_t wgs,
+                                       uint32_t vendor_id, uint32_t device_id,
                                        PFN_vkResetCommandBuffer d_rcb, PFN_vkBeginCommandBuffer d_bcb,
                                        PFN_vkEndCommandBuffer d_ecb, PFN_vkCmdBindPipeline d_bindp,
                                        PFN_vkCmdBindDescriptorSets d_bindds, PFN_vkCmdPushConstants d_push,
@@ -5133,14 +5454,14 @@ static int probe_time_gpu_wg_candidate(VkDevice dev, VkQueue q, VkCommandBuffer 
 	si.pCommandBuffers = &cb;
 	d_rfences(dev, 1, &fence);
 	if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-	    vk_wait(d_wfences, dev, &fence) != VK_SUCCESS)
+	    vk_wait(d_wfences, dev, &fence, vendor_id, device_id) != VK_SUCCESS)
 		return 0;
 
 	for (r = 0; r < PROBE_WG_RUNS; r++) {
 		uint64_t qv[2] = {0, 0}, dt;
 		d_rfences(dev, 1, &fence);
 		if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-		    vk_wait(d_wfences, dev, &fence) != VK_SUCCESS)
+		    vk_wait(d_wfences, dev, &fence, vendor_id, device_id) != VK_SUCCESS)
 			return 0;
 		if (d_qres(dev, qp, 0, 2, sizeof qv, qv, sizeof(uint64_t),
 		           VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) != VK_SUCCESS)
@@ -5494,14 +5815,16 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 			if (qp != VK_NULL_HANDLE)
 				timed_ok = probe_time_gpu_wg_candidate(
 				    dev, q, cb, fence, cand_pipe, pl, ds, qp, ts_mask, pp.limits.timestampPeriod, iters,
-				    cand_wgs, d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push, d_disp, d_rfences,
-				    d_submit, d_wfences, d_rqp, d_ts, d_qres, &cand_ns);
+				    cand_wgs, pp.vendorID, pp.deviceID, d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push,
+				    d_disp, d_rfences, d_submit, d_wfences, d_rqp, d_ts, d_qres, &cand_ns);
 			else
 				timed_ok = probe_time_cpu_dispatch(dev, q, cb, fence, cand_pipe, pl, ds, iters,
-				                                   cand_wgs, d_rcb, d_bcb, d_ecb, d_bindp, d_bindds,
-				                                   d_push, d_disp, d_rfences, d_submit, d_wfences,
-				                                   &cand_ns);
+				                                   cand_wgs, pp.vendorID, pp.deviceID, d_rcb, d_bcb,
+				                                   d_ecb, d_bindp, d_bindds, d_push, d_disp, d_rfences,
+				                                   d_submit, d_wfences, &cand_ns);
 			if (!timed_ok) {
+				if (gpu_dev_is_stuck(pp.vendorID, pp.deviceID))
+					goto cleanup;
 				d_dp(dev, cand_pipe, NULL);
 				d_dsm(dev, cand_sm, NULL);
 				continue;
@@ -5538,13 +5861,15 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 		uint64_t warm_ns = 0, one_ns = 0;
 		uint32_t k;
 		for (k = 0; k < PROBE_WARM_DISPATCHES; k++)
-			if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, iters, probe_wgs, d_rcb, d_bcb, d_ecb,
-			                             d_bindp, d_bindds, d_push, d_disp, d_rfences, d_submit, d_wfences, &warm_ns))
+			if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, iters, probe_wgs, pp.vendorID,
+			                             pp.deviceID, d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push,
+			                             d_disp, d_rfences, d_submit, d_wfences, &warm_ns))
 				goto cleanup;
 		launch_ns = UINT64_MAX;
 		for (k = 0; k < PROBE_LAUNCH_RUNS; k++) {
-			if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, 0u, 1u, d_rcb, d_bcb, d_ecb, d_bindp,
-			                             d_bindds, d_push, d_disp, d_rfences, d_submit, d_wfences, &one_ns))
+			if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, 0u, 1u, pp.vendorID, pp.deviceID,
+			                             d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push, d_disp, d_rfences,
+			                             d_submit, d_wfences, &one_ns))
 				goto cleanup;
 			if (one_ns < launch_ns)
 				launch_ns = one_ns;
@@ -5589,13 +5914,13 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 		si.pCommandBuffers = &cb;
 		d_rfences(dev, 1, &fence);
 		if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-		    vk_wait(d_wfences, dev, &fence) != VK_SUCCESS)
+		    vk_wait(d_wfences, dev, &fence, pp.vendorID, pp.deviceID) != VK_SUCCESS)
 			goto cleanup;
 		for (r = 0; r < PROBE_RUNS; r++) {
 			uint64_t qv[4] = {0, 0, 0, 0}, ts_s, ts_l, d_ticks;
 			d_rfences(dev, 1, &fence);
 			if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-			    vk_wait(d_wfences, dev, &fence) != VK_SUCCESS)
+			    vk_wait(d_wfences, dev, &fence, pp.vendorID, pp.deviceID) != VK_SUCCESS)
 				goto cleanup;
 			if (d_qres(dev, qp, 0, 4, sizeof qv, qv, sizeof(uint64_t),
 			           VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) != VK_SUCCESS)
@@ -5609,12 +5934,12 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 		out->used_timestamp = 1;
 	} else {
 		uint64_t small_ns = 0, large_ns = 0;
-		if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, iters, 1u,
+		if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, iters, 1u, pp.vendorID, pp.deviceID,
 		                             d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push, d_disp,
 		                             d_rfences, d_submit, d_wfences, &small_ns))
 			goto cleanup;
-		if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, iters, probe_wgs,
-		                             d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push, d_disp,
+		if (!probe_time_cpu_dispatch(dev, q, cb, fence, pipe, pl, ds, iters, probe_wgs, pp.vendorID,
+		                             pp.deviceID, d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push, d_disp,
 		                             d_rfences, d_submit, d_wfences, &large_ns))
 			goto cleanup;
 		delta_ns = large_ns > small_ns ? large_ns - small_ns : large_ns;
@@ -5648,21 +5973,24 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 			if (qp != VK_NULL_HANDLE) {
 				uint64_t ts_mask = ts_bits >= 64 ? ~UINT64_C(0) : ((UINT64_C(1) << ts_bits) - UINT64_C(1));
 				ok_lo = probe_time_gpu_wg_candidate(dev, q, cb, fence, lane_pipe, pl, ds, qp, ts_mask,
-				                                    pp.limits.timestampPeriod, PROBE_ALU_ITERS, 1u, d_rcb,
-				                                    d_bcb, d_ecb, d_bindp, d_bindds, d_push, d_disp, d_rfences,
-				                                    d_submit, d_wfences, d_rqp, d_ts, d_qres, &lo_ns);
+				                                    pp.limits.timestampPeriod, PROBE_ALU_ITERS, 1u,
+				                                    pp.vendorID, pp.deviceID, d_rcb, d_bcb, d_ecb, d_bindp,
+				                                    d_bindds, d_push, d_disp, d_rfences, d_submit, d_wfences,
+				                                    d_rqp, d_ts, d_qres, &lo_ns);
 				ok_hi = ok_lo && probe_time_gpu_wg_candidate(dev, q, cb, fence, lane_pipe, pl, ds, qp, ts_mask,
 				                                             pp.limits.timestampPeriod, PROBE_LANE_ITERS, 1u,
-				                                             d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push,
-				                                             d_disp, d_rfences, d_submit, d_wfences, d_rqp,
-				                                             d_ts, d_qres, &hi_ns);
+				                                             pp.vendorID, pp.deviceID, d_rcb, d_bcb, d_ecb,
+				                                             d_bindp, d_bindds, d_push, d_disp, d_rfences,
+				                                             d_submit, d_wfences, d_rqp, d_ts, d_qres, &hi_ns);
 			} else {
-				ok_lo = probe_time_cpu_dispatch(dev, q, cb, fence, lane_pipe, pl, ds, PROBE_ALU_ITERS, 1u, d_rcb,
-				                                d_bcb, d_ecb, d_bindp, d_bindds, d_push, d_disp, d_rfences,
-				                                d_submit, d_wfences, &lo_ns);
+				ok_lo = probe_time_cpu_dispatch(dev, q, cb, fence, lane_pipe, pl, ds, PROBE_ALU_ITERS, 1u,
+				                                pp.vendorID, pp.deviceID, d_rcb, d_bcb, d_ecb, d_bindp,
+				                                d_bindds, d_push, d_disp, d_rfences, d_submit, d_wfences,
+				                                &lo_ns);
 				ok_hi = ok_lo && probe_time_cpu_dispatch(dev, q, cb, fence, lane_pipe, pl, ds, PROBE_LANE_ITERS,
-				                                         1u, d_rcb, d_bcb, d_ecb, d_bindp, d_bindds, d_push,
-				                                         d_disp, d_rfences, d_submit, d_wfences, &hi_ns);
+				                                         1u, pp.vendorID, pp.deviceID, d_rcb, d_bcb, d_ecb,
+				                                         d_bindp, d_bindds, d_push, d_disp, d_rfences,
+				                                         d_submit, d_wfences, &hi_ns);
 			}
 			d_dp(dev, lane_pipe, NULL);
 			d_dsm(dev, lane_sm, NULL);
@@ -5728,7 +6056,7 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 				si.pCommandBuffers = &cb;
 				d_rfences(dev, 1, &fence);
 				if (d_submit(q, 1, &si, fence) == VK_SUCCESS &&
-				    vk_wait(d_wfences, dev, &fence) == VK_SUCCESS) {
+				    vk_wait(d_wfences, dev, &fence, pp.vendorID, pp.deviceID) == VK_SUCCESS) {
 					uint64_t ts_mask = ts_bits >= 64
 					                       ? ~UINT64_C(0)
 					                       : ((UINT64_C(1) << ts_bits) - UINT64_C(1));
@@ -5737,7 +6065,7 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 						uint64_t t0 = probe_now_ns(), t1;
 						d_rfences(dev, 1, &fence);
 						if (d_submit(q, 1, &si, fence) != VK_SUCCESS ||
-						    vk_wait(d_wfences, dev, &fence) != VK_SUCCESS)
+						    vk_wait(d_wfences, dev, &fence, pp.vendorID, pp.deviceID) != VK_SUCCESS)
 							goto cleanup;
 						t1 = probe_now_ns();
 						if (qp != VK_NULL_HANDLE) {
@@ -5777,7 +6105,7 @@ static void probe_one_vk_device(const struct vk_session *vs, VkPhysicalDevice pd
 	}
 
 cleanup:
-	if (gpu_atomic_load_i(&g_vk_stuck))
+	if (gpu_dev_is_stuck(pp.vendorID, pp.deviceID))
 		return;
 	if (d_idle && dev != VK_NULL_HANDLE)
 		d_idle(dev);
@@ -5843,14 +6171,24 @@ static uint32_t ctil_probe_vk(uint32_t slot_index, struct ctil_gpu_probe *out, u
 	proc_lk = gpu_proc_lock_acquire();
 	if (slot_index != UINT32_MAX) {
 		if (slot_index < vs.ndevs) {
-			probe_one_vk_device(&vs, vs.pds[slot_index], slot_index, &out[0]);
-			count = 1;
+			VkPhysicalDeviceProperties pp;
+			memset(&pp, 0, sizeof pp);
+			vs.props(vs.pds[slot_index], &pp);
+			if (!gpu_dev_is_stuck(pp.vendorID, pp.deviceID)) {
+				probe_one_vk_device(&vs, vs.pds[slot_index], slot_index, &out[0]);
+				count = 1;
+			}
 		}
 	} else {
 		for (i = 0; i < vs.ndevs && count < max_slots; i++) {
+			VkPhysicalDeviceProperties pp;
 			VkQueueFamilyProperties qf[32];
 			uint32_t nqf = 32, qi;
 			int has_compute = 0;
+			memset(&pp, 0, sizeof pp);
+			vs.props(vs.pds[i], &pp);
+			if (gpu_dev_is_stuck(pp.vendorID, pp.deviceID))
+				continue;
 			vs.queues(vs.pds[i], &nqf, qf);
 			for (qi = 0; qi < nqf; qi++) {
 				if (qf[qi].queueFlags & VK_QUEUE_COMPUTE_BIT) {
@@ -5910,6 +6248,8 @@ struct vk_pipe_entry {
 struct vk_slot_dev {
 	int ready;
 	uint32_t slot_index;
+	uint32_t vendor_id;
+	uint32_t device_id;
 	uint32_t qfam;
 	uint32_t max_groups_x;
 	VkDeviceSize max_storage_range;
@@ -6002,7 +6342,9 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 	uint32_t i;
 	if (!sd)
 		return;
-	if (gpu_atomic_load_i(&g_vk_stuck) || sd->dev == VK_NULL_HANDLE) {
+	if (gpu_all_stuck() || gpu_dev_is_stuck(sd->vendor_id, sd->device_id) ||
+	    (sd->vendor_id == 0 && sd->device_id == 0 && ctil_gpu_is_stuck()) ||
+	    sd->dev == VK_NULL_HANDLE) {
 		memset(sd, 0, sizeof *sd);
 		return;
 	}
@@ -6061,13 +6403,13 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 static void vk_devs_close_locked(void)
 {
 	uint32_t i;
-	if (!g_vk.vs_open || gpu_atomic_load_i(&g_vk_stuck)) {
+	if (!g_vk.vs_open || ctil_gpu_is_stuck()) {
 		for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
 			memset(&g_vk.devs[i], 0, sizeof g_vk.devs[i]);
 			ro_arena_reset_locked(i, 0);
 		}
 		if (g_vk.vs_open) {
-			/* vk_session_close skips vkDestroyInstance/dlclose when g_vk_stuck,
+			/* vk_session_close skips vkDestroyInstance/dlclose when stuck,
 			 * releasing only the FreeBSD flock and zeroing g_vk.vs. */
 			vk_session_close(&g_vk.vs);
 			g_vk.vs_open = 0;
@@ -6147,11 +6489,11 @@ static struct vk_slot_dev *vk_get_slot_dev_locked(uint32_t slot_index)
 	PFN_vkCreateDevice p_cdev;
 	PFN_vkGetDeviceProcAddr p_gdpa;
 
-	if (slot_index >= CTIL_GPU_SLOTS_MAX || gpu_atomic_load_i(&g_vk_stuck))
+	if (slot_index >= CTIL_GPU_SLOTS_MAX || gpu_all_vk_stuck())
 		return NULL;
 	sd = &g_vk.devs[slot_index];
 	if (sd->ready)
-		return sd;
+		return gpu_dev_is_stuck(sd->vendor_id, sd->device_id) ? NULL : sd;
 	if (!vk_ensure_session_locked() || slot_index >= g_vk.vs.ndevs)
 		return NULL;
 
@@ -6166,6 +6508,10 @@ static struct vk_slot_dev *vk_get_slot_dev_locked(uint32_t slot_index)
 	sd->qfam = UINT32_MAX;
 	memset(&pp, 0, sizeof pp);
 	g_vk.vs.props(pd, &pp);
+	if (gpu_dev_is_stuck(pp.vendorID, pp.deviceID))
+		return NULL;
+	sd->vendor_id = pp.vendorID;
+	sd->device_id = pp.deviceID;
 	sd->max_groups_x = pp.limits.maxComputeWorkGroupCount[0];
 	sd->max_storage_range = pp.limits.maxStorageBufferRange;
 	g_vk.vs.mem(pd, &sd->mp);
@@ -6802,7 +7148,7 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 					dev_lost = 1;
 				goto out;
 			}
-			vr = vk_wait(sd->d_wfences, sd->dev, &sd->fence);
+			vr = vk_wait(sd->d_wfences, sd->dev, &sd->fence, sd->vendor_id, sd->device_id);
 			gpu_proc_lock_release(proc_lk);
 			if (vr != VK_SUCCESS) {
 				if (vr == VK_ERROR_DEVICE_LOST)
@@ -6828,12 +7174,18 @@ static int gpudisp_exec_cached(uint32_t slot_index, const uint32_t *code_words, 
 	ok = 1;
 
 out:
-	if (gpu_atomic_load_i(&g_vk_stuck)) {
-		for (k = 0; k < g_vk.nprobes; k++) /* no price takes them again */
+	if (gpu_all_stuck() || (sd && gpu_dev_is_stuck(sd->vendor_id, sd->device_id))) {
+		for (k = 0; k < g_vk.nprobes; k++) /* no price takes this stuck device again */
 			for (g0 = 0; g0 < g_vk.nslots; g0++)
 				if (g_vk.slots[g0].index == g_vk.probes[k].index &&
-				    (!g_vk.slots[g0].backend || !strcmp(g_vk.slots[g0].backend, "vk")))
+				    (!g_vk.slots[g0].backend || !strcmp(g_vk.slots[g0].backend, "vk")) &&
+				    (gpu_all_stuck() || (sd && g_vk.slots[g0].vendor_id == sd->vendor_id &&
+				                         g_vk.slots[g0].device_id == sd->device_id)))
 					g_vk.probes[k].ok = 0;
+		if (sd && (gpu_all_stuck() || gpu_dev_is_stuck(sd->vendor_id, sd->device_id))) {
+			memset(sd, 0, sizeof *sd);
+			ro_arena_reset_locked(slot_index, 0);
+		}
 	} else if (dev_lost && sd) {
 		vk_slot_dev_destroy(sd);
 		ro_arena_reset_locked(slot_index, 0);
@@ -6889,7 +7241,7 @@ static int gpudisp_get_cached_slot(const struct ctil_gpu_kernel_desc *kd, uint32
 	const struct ctil_gpu_slot *best_sl = NULL;
 	uint64_t best_fs = UINT64_MAX;
 
-	if (gpu_atomic_load_i(&g_vk_stuck))
+	if (gpu_all_stuck())
 		return 0;
 #ifdef __FreeBSD__
 	/* Warm cached PCI scan before acquiring g_gpu_mu so popen() never runs under g_gpu_mu
@@ -6914,6 +7266,8 @@ static int gpudisp_get_cached_slot(const struct ctil_gpu_kernel_desc *kd, uint32
 			}
 		}
 		if (!sl || sl->shadowed || sl->compute_queues == 0 || (g_force_slot != UINT32_MAX && idx != g_force_slot))
+			continue;
+		if (gpu_dev_is_stuck(sl->vendor_id, sl->device_id))
 			continue;
 		bname = sl->backend ? sl->backend : "vk";
 		if (!gpu_find_backend_locked(bname))
@@ -6952,7 +7306,7 @@ int ctil_gpu_dispatch(const struct ctil_gpu_dispatch_desc *desc)
 	int rc;
 #endif
 	if (!desc || !desc->code || desc->code_bytes < 4u || (desc->code_bytes & 3u) != 0 ||
-	    gpu_atomic_load_i(&g_vk_stuck))
+	    gpu_all_vk_stuck())
 		return 0;
 #ifdef __FreeBSD__
 	(void)gpu_dev_match_host_vendors(NULL, NULL);
@@ -7252,13 +7606,16 @@ const struct ctil_gpu_kernel_blob *ctil_gpu_find_blob(const struct ctil_gpu_kern
 
 static void gpu_log_fallback_once(const char *reason)
 {
+	int should_log = 0;
 	gpu_lock();
 	g_gpu_stats.cpu_fallbacks++;
 	if (!g_gpu_fallback_logged) {
 		g_gpu_fallback_logged = 1;
-		fprintf(stderr, "ctil: GPU dispatch fallback to CPU (%s)\n", reason);
+		should_log = 1;
 	}
 	gpu_unlock();
+	if (should_log && gpu_stuck_claim_fb_log())
+		fprintf(stderr, "ctil: GPU dispatch fallback to CPU (%s)\n", reason);
 }
 
 static void pack_kernel_args(uint32_t *dst, const void *ctx, const struct ctil_gpu_kernel_desc *kd,

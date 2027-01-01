@@ -15,6 +15,7 @@
 #if !defined(__FreeBSD__)
 #define _POSIX_C_SOURCE 200809L
 #endif
+#include "gpuback.h"
 #include "gpudisp.h"
 #include "lisp.h"
 #include "lower.h"
@@ -800,6 +801,7 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 				first_err = 1;
 				break;
 			}
+			ctil_gpu_prepare_fork();
 			fflush(stdout);
 			fflush(stderr);
 			pid = fork();

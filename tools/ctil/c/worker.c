@@ -46,6 +46,7 @@
 #if !defined(__FreeBSD__)
 #define _POSIX_C_SOURCE 200809L
 #endif
+#include "gpuback.h"
 #include "gpudisp.h"
 #include "lisp.h"
 
@@ -670,6 +671,7 @@ DEF(p_worker_fork)
 		job_wake = ask[1];
 		job_sig = 0;
 	}
+	ctil_gpu_prepare_fork();
 	fflush(stdout); /* else each worker writes ctil's buffered output again */
 	fflush(stderr);
 	for (k = 0; k < n; k++) {
