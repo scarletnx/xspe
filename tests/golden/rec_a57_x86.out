@@ -16,6 +16,12 @@ code inv store: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-ivau: 14 steps, state A3C6F064F3DE1760 same
 code inv ic-iallu: 14 steps, state A3C6F064F3DE1760 same
 store beside a block keeps, 256 MiB from it keeps, into it drops, again keeps
+IC IALLU, the same words: the callee's page stays, the driver's stays
+IC IALLU, a word of the callee changed: the callee's page goes, the driver's stays
+IC IALLU, not plain RAM: the callee's page goes, the driver's goes
+a block of its own words stands
+a block whose word changed while it was translated does not stand
+a block with a trace in it does not stand
 code of another core, turns of 1: 38 counted, then 9 same
 code of another core, turns of 3: 38 counted, then 9 same
 code of another core, turns of 7: 39 counted, then 9 same

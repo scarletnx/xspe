@@ -438,6 +438,10 @@
   "a57: instruction cache maintenance invalidated PA (#xFFFFFFFFFFFFFFFF for all); redefined by src/rec/a64.lisp"
   (declare (type (unsigned-byte 64) pa) (ignorable pa))
   nil)
+(declaim (notinline a64-code-recheck))
+(defun a64-code-recheck ()
+  "a57: IC IALLU invalidated every instruction cached: any code may be another; redefined by src/rec/a64.lisp"
+  nil)
 
 (defmacro sys-trap (el)
   `(raise-sync +ec-sysreg+ (logior (ash 1 20) (ash op2 17) (ash op1 14) (ash crn 10) (ash rt 5) (ash crm 1)) :el ,el))
@@ -477,10 +481,10 @@
                 (case op1 (0 (if (< op2 2) 1 0)) (4 (case op2 ((0 1) 2) ((4 5) 1) (t 0))) (t 3))
                 (logand op2 1))
         (when (/= (a64-exc cpu) 0) (return-from a64-sem 0)))
-       ;; IC IALLUIS, IALLU: notify recompiler that all cached code may have changed
+       ;; IC IALLUIS, IALLU: any code that the recompiler holds may have changed
        ((or (= k ,(logior (ash 7 7) (ash 1 3))) (= k ,(logior (ash 7 7) (ash 5 3))))
         (sys-el 1)
-        (a64-code-changed #xFFFFFFFFFFFFFFFF))
+        (a64-code-recheck))
        ;; DC ISW, CSW, CISW: no cache
        ((member-of k ,(logior (ash 7 7) (ash 6 3) 2) ,(logior (ash 7 7) (ash 10 3) 2) ,(logior (ash 7 7) (ash 14 3) 2))
         (sys-el 1))

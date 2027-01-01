@@ -257,7 +257,7 @@
            (declaim (type u64 *rec-a57-pa-page* *rec-a57-touch0* *rec-a57-watch0* *rec-a57-prefix-end*)
                     (type u32 *rec-a57-dirty-pgn* *rec-a57-irq0* *rec-a57-fiq0*)
                     (type (simple-array u32 (512)) *rec-a57-dirty-pgs*)
-                    (type u8 *rec-a57-ns* *rec-a57-direct* *rec-a57-code-dirty* *rec-a57-dirty-all*))
+                    (type u8 *rec-a57-ns* *rec-a57-direct* *rec-a57-code-dirty* *rec-a57-dirty-all* *rec-a57-recheck*))
            (defparameter *rec-a57-pa-page* 0 "4 KiB physical page of the block currently being translated")
            (defparameter *rec-a57-prefix-end* 0
              "the pc a short block ends at (REC-STOP-P), 0 for a whole block (its page boundary ends it)")
@@ -265,6 +265,7 @@
            (defparameter *rec-a57-direct* 0 "1 when the page being translated is direct wide-space RAM")
            (defparameter *rec-a57-code-dirty* 0 "1 when a guest store or IC invalidated cached blocks")
            (defparameter *rec-a57-dirty-all* 0 "1 when all cached blocks must be dropped")
+           (defparameter *rec-a57-recheck* 0 "1 when each cached block must be held against its words (IC IALLU)")
            (defparameter *rec-a57-dirty-pgn* 0 "queued dirty physical page buckets")
            (defparameter *rec-a57-dirty-pgs* (make-array 512 :element-type 'u32 :initial-element 0))
            (defparameter *rec-a57-touch0* 0)
@@ -466,7 +467,7 @@
              ,@(when (rec-links-host-p) '((rec-links-clear)))
              (setq *rec-a57-found-gen* (wrap 32 (+ *rec-a57-found-gen* 1))
                    *rec-a57-ctx-next* 1 *a64-code-watch* 0 *rec-a57-pages-ready* 0
-                   *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0)
+                   *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0 *rec-a57-recheck* 0)
              nil)
 
            (defun rec-a57-mark-page-dirty (pg)
@@ -486,8 +487,51 @@
                      (setq *rec-a57-dirty-all* 1))))
              nil)
 
+           (define-rec-words-check (at) :fetch (rec-fetch at))
+
+           (defun rec-a57-at-page (tag-pa)
+             "REC-FETCH reads the page TAG-PA (A64-FETCH-PA's answer) now"
+             (declare (type u64 tag-pa))
+             (setq *rec-a57-pa-page* (logand tag-pa #xFFFFFFFFF000)
+                   *rec-a57-ns* (wrap 8 (bit-at tag-pa 48))
+                   *rec-a57-direct* (wrap 8 (bit-at tag-pa 49)))
+             nil)
+
+           (defun rec-a57-page-stands-p (pg)
+             "1 while every block of page bucket PG is made from the words that are there. What is not plain RAM is not
+              read for this: its blocks go"
+             (declare (type u32 pg))
+             (let ((head (aref *rec-a57-pg-head* pg)))
+               (declare (type u32 head))
+               (loop
+                 (when (= head 0) (return))
+                 (let* ((s (- head 1)) (tag-pa (aref *rec-a57-pa* s)))
+                   (declare (type u32 s) (type u64 tag-pa))
+                   (when (= (bit-at tag-pa 49) 0) (return-from rec-a57-page-stands-p 0))
+                   (rec-a57-at-page tag-pa)
+                   (unless (rec-words-stand-p s (aref *rec-a57-pc* s)) (return-from rec-a57-page-stands-p 0))
+                   (setq head (aref *rec-a57-pg-next* s)))))
+             1)
+
+           (defun rec-a57-page-drop (pg)
+             "drop the blocks of page bucket PG, their links still to be emptied (REC-UNLINK-DROPPED)"
+             (declare (type u32 pg))
+             (let ((head (aref *rec-a57-pg-head* pg)))
+               (declare (type u32 head))
+               (setf (aref *rec-a57-pg-head* pg) 0 (aref *rec-a57-pg-lines* pg) 0)
+               (loop
+                 (when (= head 0) (return))
+                 (let* ((s (- head 1))
+                        (next (aref *rec-a57-pg-next* s)))
+                   (declare (type u32 s next))
+                   (setf (aref *rec-a57-pg-next* s) 0)
+                   (rec-drop (aref *rec-a57-key* s))
+                   (setq head next))))
+             nil)
+
            (defun rec-a57-drain-dirty ()
-             "drop and unlink all blocks on dirty code pages (or reset all on IC IALLU / overflow)"
+             "drop and unlink all blocks on dirty code pages, and after IC IALLU those of each page with a block whose words
+              changed (or reset all when the pages overflowed or RAM was replaced)"
              (unless (= *rec-a57-code-dirty* 0)
                (rec-stop-world)
                (rec-lock)
@@ -497,22 +541,14 @@
                      (rec-reset)
                      (progn
                        (dotimes (i *rec-a57-dirty-pgn*)
-                         (let* ((pg (aref *rec-a57-dirty-pgs* i))
-                                (head (aref *rec-a57-pg-head* pg)))
-                           (declare (type u32 pg head))
-                           (setf (aref *rec-a57-pg-head* pg) 0 (aref *rec-a57-pg-lines* pg) 0)
-                           (loop
-                             (when (= head 0) (return))
-                             (let* ((s (- head 1))
-                                    (next (aref *rec-a57-pg-next* s)))
-                               (declare (type u32 s next))
-                               (setf (aref *rec-a57-pg-next* s) 0)
-                               (rec-drop (aref *rec-a57-key* s))
-                               (setq head next)))))
+                         (rec-a57-page-drop (aref *rec-a57-dirty-pgs* i)))
+                       (unless (= *rec-a57-recheck* 0)
+                         (dotimes (pg 65536)
+                           (when (= (rec-a57-page-stands-p pg) 0) (rec-a57-page-drop pg))))
                        (rec-unlink-dropped)
                        ,@(when (rec-links-host-p) '((rec-links-clear)))
                        (dotimes (k 16) (setf (aref *rec-a57-pend-cell* k) +code-full+))))
-                 (setq *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0))
+                 (setq *rec-a57-code-dirty* 0 *rec-a57-dirty-all* 0 *rec-a57-dirty-pgn* 0 *rec-a57-recheck* 0))
                (host-rec-unlock)
                (rec-resume-world))
              nil)
@@ -548,6 +584,10 @@
              (if (= pa #xFFFFFFFFFFFFFFFF)
                  (setq *rec-a57-code-dirty* 1 *rec-a57-dirty-all* 1)
                  (isa.a64::a64-code-written (logand pa #xFFFFFFFFFFFFFFC0) 64))
+             nil)
+
+           (defun isa.a64::a64-code-recheck ()
+             (setq *rec-a57-code-dirty* 1 *rec-a57-recheck* 1)
              nil)
 
            (defun rec-a57-key (pc tag-pa &optional (class 0))
@@ -761,6 +801,8 @@
                       ,@(when (rec-heat-p) '((rec-heat-begin 1) (setq *rec-heat-given* 1)))
                       (when (> class 0)
                         (setq *rec-a57-prefix-end* (wrap 64 (+ pc (* 4 (rec-short-most class))))))
+                      ;; a block ends with its page. What is not plain RAM is not read ahead: its blocks never stand
+                      (rec-words-read pc (if (= direct 0) 0 (wrap 32 (ash (- 4096 (logand pc #xFFC)) -2))))
                       (rec-translate-compile pc)
                       (setq *rec-a57-prefix-end* 0)
                       (unless (rec-no-room-p *rec-pos* 0)
@@ -771,6 +813,7 @@
                               (setq has-fp 1)
                               (return)))
                           (when (= (aref *rec-a57-pg-lines* pg) 0) (isa.a64::a64-store-pages-forget))
+                          (rec-words-note s *rec-blk-n*)
                           (setf (aref *rec-a57-pc* s) pc
                                 (aref *rec-a57-pa* s) tag-pa
                                 (aref *rec-a57-key* s) key

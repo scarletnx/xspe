@@ -1049,6 +1049,60 @@
    REC-REGION-FOLLOW"
   (when (rec-two-p) '(if (rec-main-p) (rec-region-grant) (rec-region-follow))))
 
+(defmacro define-rec-words-check ((at) &key fetch (bytes 4))
+  "Blocks that can be held against the guest's memory: an instruction that invalidates every cached instruction says
+   that any code may be another, and most is not. Each slot keeps a digest of its block's own words. FETCH is the word
+   at guest address AT, BYTES its size. The guest's lookup reads the words before it translates (REC-WORDS-READ): a
+   store that comes while it does leaves a digest too old, whose block goes at the next check, where words read
+   afterwards would vouch for a block of the old ones. It notes the digest as it puts the block in (REC-WORDS-NOTE),
+   and the invalidation drops only a block that no longer stands (REC-WORDS-STAND-P). FETCH must reach the block's
+   memory at both times, so a guest whose blocks are keyed by virtual address alone asks when the block is next
+   entered. The digest covers the words from the block's start on and nothing else. A traced block, made of words from
+   elsewhere too, never stands; a guest whose translation looks at any other word (the next block's, for the flags it
+   reads) must count that word too before it declares this"
+  `(progn
+     (declaim (type (simple-array u64 (,(ash 1 (rec-slot-bits)))) *rec-words*)
+              (type (simple-array u32 (#.+rec-max-insns+)) *rec-words-now*) (type u32 *rec-words-now-n*))
+     (defparameter *rec-words* (make-array ,(ash 1 (rec-slot-bits)) :element-type 'u64 :initial-element 0)
+       "each slot's digest of the guest words that its block was made from, 0 for a block that never stands")
+     (defparameter *rec-words-now* (make-array +rec-max-insns+ :element-type 'u32 :initial-element 0)
+       "the words where a block is about to be translated")
+     (defparameter *rec-words-now-n* 0 "how many they are")
+     (defun rec-words-mix (h w)
+       "the digest H with the word W after it"
+       (declare (type u64 h) (type u32 w))
+       (let ((x (wrap 64 (* (logxor h (the u64 w)) #x9E3779B97F4A7C15))))
+         (declare (type u64 x))
+         (logxor x (ash x -32))))
+     (defun rec-words-read (pc most)
+       "the words from PC on, MOST at most, before the block there is translated (under the translation lock)"
+       (declare (type u64 pc) (type u32 most))
+       (setq *rec-words-now-n* (min most +rec-max-insns+))
+       (let ((,at pc))
+         (declare (type u64 ,at))
+         (dotimes (i *rec-words-now-n*)
+           (setf (aref *rec-words-now* i) ,fetch)
+           (setq ,at (wrap 64 (+ ,at ,bytes)))))
+       nil)
+     (defun rec-words-note (slot n)
+       "SLOT's block, just translated, is made from the first N words that REC-WORDS-READ found"
+       (declare (type u32 slot n))
+       (let ((h #xCBF29CE484222325))
+         (declare (type u64 h))
+         (dotimes (i (min n *rec-words-now-n*))
+           (setq h (rec-words-mix h (aref *rec-words-now* i))))
+         (setf (aref *rec-words* slot)
+               (if (or (> n *rec-words-now-n*) (/= *rec-blk-trace* 0) (/= *rec-blk-tr-span* 0)) 0 h)))
+       nil)
+     (defun rec-words-stand-p (slot pc)
+       "are the words that SLOT's block, at PC, was made from still there?"
+       (declare (type u32 slot) (type u64 pc))
+       (let ((h #xCBF29CE484222325) (,at pc))
+         (declare (type u64 h ,at))
+         (dotimes (i (aref *rec-len* slot))
+           (setq h (rec-words-mix h ,fetch) ,at (wrap 64 (+ ,at ,bytes))))
+         (and (/= h 0) (= (aref *rec-words* slot) h))))))
+
 (defun rec-reset ()
   "drop every block, of every table in the region (no other thread running
    or looking up one)"
