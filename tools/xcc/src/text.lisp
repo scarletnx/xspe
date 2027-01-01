@@ -26,11 +26,12 @@
     (let ((s (build-setting (format nil "xcc-~A" name))))
       (if s (parse-integer s) default)))
   (defconstant +image-bytes+ (ash 1 31) "an image's code and data lie below this (docs: small code model)")
-  (defun cap-grow (name default)
+  (defun cap-grow (name default &optional (per 16))
     "the capacity NAME of a list that grows with the program: the build's --set, else, where xcc-wide says that the host has
      64-bit addresses, more than an image of +IMAGE-BYTES+ can come from: the room is addresses alone, and memory comes as it
-     is used (DEFINE-VALLOC). On a narrower host DEFAULT. Never a list that is cleared whole, or that a hash is sized by"
-    (if (build-setting "xcc-wide") (cap name (ash +image-bytes+ -4)) (cap name default)))
+     is used (DEFINE-VALLOC). On a narrower host DEFAULT. Never a list that is cleared whole, or that a hash is sized by. PER:
+     an entry for so many of the image's bytes, more where its rows would pass an array's 2^31"
+    (if (build-setting "xcc-wide") (cap name (floor +image-bytes+ per)) (cap name default)))
   (defun pow2-above (n)
     "the least power of two at least 2N (a hash table's size)"
     (let ((p 1)) (loop while (< p (* 2 n)) do (setq p (* p 2))) p)))
