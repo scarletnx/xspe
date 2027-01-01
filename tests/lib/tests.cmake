@@ -158,8 +158,9 @@ xspe_lower_run(lower_lib_childwords lib_childwords ${XSPE_CORE} ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/childwords.lisp NO_ECL)
 # Parts that go to the disk cache on a host thread of their own (src/rec/kept.lisp): each is there, whole, once the next
-# one was given. Lowered alone: the reference has no cache
-xspe_lower_run(lower_lib_putbeside lib_putbeside ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/putbeside.lisp NO_ECL)
+# one was given. Lowered alone: the reference has no cache. In a folder of its own: in the build's, the cache of older
+# builds would be cleared, and say so
+xspe_lower_run(lower_lib_putbeside lib_putbeside ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/putbeside.lisp NO_ECL APART)
 # The keys-file reader every machine's keys files go through (src/lib/keyfile.lisp): a key found by its name in a
 # made-up text, the names' and the values' forms it takes and refuses; evaluated and lowered (both print the same)
 set(lib_keyfile ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/keyfile.lisp)
