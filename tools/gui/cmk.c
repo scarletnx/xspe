@@ -1506,9 +1506,9 @@ static int write_if_changed(const char *path, const char *text)
 	return same ? 0 : write_file(path, text, strlen(text), "wb");
 }
 
-/* run ARGV in DIR: its output into *out and *err (NULL: passed through, or dropped when quiet). The exit status,
-   or 128 + the signal that ended it, or -1 when it could not run */
-int run_capture(char *const argv[], const char *dir, char **out, char **err, int quiet)
+/* run ARGV in DIR: its output into *out, *OUT_N bytes that may have zeros among them, and *err (NULL: passed through, or dropped
+   when quiet). The exit status, or 128 + the signal that ended it, or -1 when it could not run */
+static int run_bytes(char *const argv[], const char *dir, char **out, size_t *out_n, char **err, int quiet)
 {
 #ifdef __DJGPP__
 	/* DOS: the command to its end (spawn.h), its output and errors through one file read back as the output */
@@ -1516,9 +1516,9 @@ int run_capture(char *const argv[], const char *dir, char **out, char **err, int
 	char fo[PATH_MAX];
 	snprintf(fo, sizeof fo, "%s/gui-out.txt", tmp);
 	int dst = dos_run(argv, dir, out || err || quiet ? fo : NULL);
-	size_t len;
-	if (out && !(*out = slurp(fo, &len)))
-		*out = xstrdup("");
+	*out_n = 0;
+	if (out && !(*out = slurp(fo, out_n)))
+		*out = xstrdup(""), *out_n = 0;
 	if (err)
 		*err = xstrdup("");
 	remove(fo);
@@ -1560,12 +1560,20 @@ int run_capture(char *const argv[], const char *dir, char **out, char **err, int
 		}
 	}
 	int st = proc_wait(pid);
+	*out_n = bo.n;
 	if (out)
 		*out = buf_take(&bo);
 	if (err)
 		*err = buf_take(&be);
 	return st;
 #endif
+}
+
+/* the same where the output is text */
+int run_capture(char *const argv[], const char *dir, char **out, char **err, int quiet)
+{
+	size_t n;
+	return run_bytes(argv, dir, out, &n, err, quiet);
 }
 
 /* what a digest is of: a file, or N bytes at P (F NULL) */
@@ -3336,9 +3344,14 @@ static int cm_execute_process(Cmk *m, Strs *a)
 	argv.v[argv.n - 1] = NULL;
 	char *out = NULL, *err = NULL;
 	int same = outv && errv && !strcmp(outv, errv);
-	int rc = run_capture(argv.v, dir, outv || outf || quiet_out ? &out : NULL, errv || quiet_err ? &err : NULL, 0);
+	size_t out_n = 0;
+	int rc = run_bytes(argv.v, dir, outv || outf || quiet_out ? &out : NULL, &out_n, errv || quiet_err ? &err : NULL, 0);
 	argv.n--;
 	strs_free(&argv);
+	/* the file has the program's bytes as they came: an object file has zeros among them */
+	int outf_err = 0;
+	if (outf && write_file(outf, out ? out : "", out ? out_n : 0, "wb") != 0)
+		outf_err = errno;
 	if (same && out && err) {
 		Buf b = {0};
 		buf_puts(&b, out);
@@ -3352,12 +3365,6 @@ static int cm_execute_process(Cmk *m, Strs *a)
 	if (strip_err && err)
 		for (size_t n = strlen(err); n && isspace((unsigned char)err[n - 1]);)
 			err[--n] = 0;
-	int outf_err = 0;
-	if (outf) {
-		const char *data = out ? out : "";
-		if (write_file(outf, data, strlen(data), "wb") != 0)
-			outf_err = errno;
-	}
 	if (outv)
 		setvar(m, outv, out ? out : "");
 	if (errv && !same)

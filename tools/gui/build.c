@@ -572,6 +572,26 @@ static char *obj_path(Graph *g, Target *t, const char *src)
 	return r;
 }
 
+/* the link's words for L, a library that T names and no target of the tree makes */
+static int link_words(const Target *t, const char *l, Strs *out)
+{
+	if (!strcmp(l, "Threads::Threads"))
+		strs_push(out, "-pthread");
+	else if (path_is_abs(l))
+		strs_push(out, l);
+	else if (l[0] == '-') /* ("-framework Metal" is two words of the command, as CMake writes it there) */
+		words(l, out);
+	else if (strstr(l, "::")) {
+		printf("error: the target %s links %s, an imported target the GUI does not make\n", t->name, l);
+		return -1;
+	} else {
+		char *x = cat("-l", l, NULL);
+		strs_push(out, x);
+		free(x);
+	}
+	return 0;
+}
+
 static Node *target_node(Graph *g, Target *t)
 {
 	for (size_t i = 0; i < g->nnodes; i++)
@@ -640,7 +660,8 @@ static Node *target_node(Graph *g, Target *t)
 			for (size_t k = 0; k < ln->objs.n; k++)
 				strs_push(&n->objs, ln->objs.v[k]);
 			for (size_t k = 0; k < lt->libs.n; k++)
-				strs_push(&libs, lt->libs.v[k]);
+				if (link_words(lt, lt->libs.v[k], &libs))
+					n->state = S_FAILED;
 		} else if (lt && lt->kind == TGT_IMPORTED) {
 			for (size_t k = 0; k < lt->copts.n; k++)
 				strs_push(&imp_copts, lt->copts.v[k]);
@@ -649,20 +670,8 @@ static Node *target_node(Graph *g, Target *t)
 		} else if (lt && lt->kind == TGT_SHARED) {
 			printf("error: the target %s links the shared library %s, which the GUI does not do\n", t->name, l);
 			n->state = S_FAILED;
-		} else if (!strcmp(l, "Threads::Threads"))
-			strs_push(&libs, "-pthread");
-		else if (path_is_abs(l))
-			strs_push(&libs, l);
-		else if (l[0] == '-') /* ("-framework Metal" is two words of the command, as CMake writes it there) */
-			words(l, &libs);
-		else if (strstr(l, "::")) {
-			printf("error: the target %s links %s, an imported target the GUI does not make\n", t->name, l);
+		} else if (link_words(t, l, &libs))
 			n->state = S_FAILED;
-		} else {
-			char *x = cat("-l", l, NULL);
-			strs_push(&libs, x);
-			free(x);
-		}
 	}
 	const char *dirc = cmk_get(g->m, "CMAKE_C_COMPILER_LAUNCHER");
 	(void)dirc;
