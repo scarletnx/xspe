@@ -237,6 +237,20 @@ void CTIL_N(host_mem_put_wrapped)(const uint8_t *src, uint32_t ea, uint32_t n)
 		CTIL_N(host_mem_write8)((uint32_t)(ea + k), src[k]);
 }
 
+uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write)
+{
+	(void)write;
+	if (len == 0u)
+		return 1u;
+	return ((uint64_t)ea + (uint64_t)len - 1u <= (uint64_t)CTIL_MEM_TOP) ? 1u : 0u;
+}
+
+uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write)
+{
+	(void)ea, (void)len, (void)write;
+	return 0u;
+}
+
 /* ---- the command line: the options' file's, then the system's ---- */
 
 #define ARGS_MAX 64u

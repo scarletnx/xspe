@@ -2557,6 +2557,20 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 	return -1;
 }
 
+uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write)
+{
+	(void)write;
+	if (len == 0u)
+		return 1u;
+	return (CTIL_N(mem) && (uint64_t)ea + (uint64_t)len - 1u <= (uint64_t)CTIL_MEM_TOP) ? 1u : 0u;
+}
+
+uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write)
+{
+	(void)ea, (void)len, (void)write;
+	return 0u;
+}
+
 /* the generation of guest memory (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN): it cannot be told here */
 uint32_t CTIL_N(host_mem_written_known)(void) { return 0u; }
 uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point)

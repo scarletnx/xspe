@@ -1,0 +1,9 @@
+idiomfault: plain-copy-groups PASS
+idiomfault: plain-fill-groups PASS
+idiomfault: copy-dst-fault-128 PASS
+idiomfault: copy-dst-fault-32 PASS
+idiomfault: fill-dst-fault-128 PASS
+idiomfault: fill-dst-fault-32 PASS
+idiomfault: copy-src-fault-128 PASS
+idiomfault: watch-ro-fallback PASS
+idiomfault: guest-mmio-fallback PASS

@@ -13,11 +13,32 @@
 (defconstant +src+     #x20000 "source buffer")
 (defconstant +dst-ref+ #x30000 "reference dst buffer")
 (defconstant +dst-jit+ #x40000 "JIT dst buffer")
+(defconstant +guard+   #x60000 "64 KiB guarded page for 2nd-group fault test (#5514)")
 (defconstant +no-stop+ #xFFFFFFFFFFFFFFFF "no stop address")
 
 (defvar *ref* (make-arm))
 (defvar *jit* (make-arm))
 (defparameter *ok* 1)
+(declaim (type u32 *a32-fault-hits* *a32-fault-ea*)
+         (type u64 *a32-fault-groups*)
+         (type (simple-array u8 (16)) *a32-pre-bytes*))
+(defparameter *a32-fault-hits* 0)
+(defparameter *a32-fault-ea* 0)
+(defparameter *a32-fault-groups* 0)
+(defparameter *a32-pre-bytes* (make-array 16 :element-type 'u8 :initial-element 0))
+
+(core:define-entry a32id-mem-fault "mem_fault" (ea)
+  (declare (type (unsigned-byte 32) ea))
+  (if (and (>= ea +guard+) (< ea (+ +guard+ #x10000)))
+      (progn
+        (dotimes (i 16)
+          (setf (aref *a32-pre-bytes* i) (mem-read 8 (+ (- +guard+ 16) i) :le)))
+        (setq *a32-fault-hits* (+ *a32-fault-hits* 1)
+              *a32-fault-ea* ea
+              *a32-fault-groups* (rec-idiom-groups))
+        (core:host-mem-guard +guard+ #x10000 0)
+        1)
+      0))
 
 (defun init-cpu (cpu thumb pc r0 r1 r2 r3)
   (declare (type arm cpu) (type u32 thumb pc r0 r1 r2 r3))
@@ -104,8 +125,9 @@
   (mem-write 32 (+ +org+ 8)  #xE2522001 :le) ; SUBS r2, r2, #1
   (mem-write 32 (+ +org+ 12) #x1AFFFFFB :le) ; BNE  +0 (pc+8=+20, delta=-20 -> -5 = 0xFFFFFB)
   (mem-write 32 (+ +org+ 16) #xEF000000 :le) ; SVC  #0
-  (let ((before *rec-idiom-blocks*))
-    (declare (type u64 before))
+  (let ((before *rec-idiom-blocks*)
+        (g0 (rec-idiom-groups)))
+    (declare (type u64 before g0))
     ;; Test cnt=512 (bulk vector + 1 peeled), cnt=17 (min peel threshold), cnt=16 (scalar fallback),
     ;; cnt=0 (32-bit wrap guard: 0 -> 0xFFFFFFFF -> bail to scalar; lim=100 gives budget=25 >= 17)
     (run-a32-memcpy-case 512 100000)
@@ -113,7 +135,8 @@
     (run-a32-memcpy-case 16 100000)
     (run-a32-memcpy-case 1 100000)
     (run-a32-memcpy-case 0 100)
-    (check-flag "a32-memcpy-idiom-hit" (> *rec-idiom-blocks* before)))
+    (check-flag "a32-memcpy-idiom-hit" (> *rec-idiom-blocks* before))
+    (check-flag "a32-memcpy-groups-hit" (> (rec-idiom-groups) g0)))
   ;; Forward-alias overlap safety: dst = src + 1 (must fall back to scalar byte-by-byte fill!)
   (seed-mem +dst-ref+ 128 3)
   (seed-mem +dst-jit+ 128 3)
@@ -158,15 +181,17 @@
   (mem-write 32 (+ +org+ 4)  #xE2522001 :le) ; SUBS r2, r2, #1
   (mem-write 32 (+ +org+ 8)  #x1AFFFFFC :le) ; BNE  +0 (pc+8=+16, delta=-16 -> -4 = 0xFFFFFC)
   (mem-write 32 (+ +org+ 12) #xEF000000 :le) ; SVC  #0
-  (let ((before *rec-idiom-blocks*))
-    (declare (type u64 before))
+  (let ((before *rec-idiom-blocks*)
+        (g0 (rec-idiom-groups)))
+    (declare (type u64 before g0))
     (run-a32-memset-case 512 100000)
     (run-a32-memset-case 17 100000)
     (run-a32-memset-case 16 100000)
     (run-a32-memset-case 1 100000)
     (run-a32-memset-case 0 100)
     (run-a32-memset-case 512 100)
-    (check-flag "a32-memset-idiom-hit" (> *rec-idiom-blocks* before))))
+    (check-flag "a32-memset-idiom-hit" (> *rec-idiom-blocks* before))
+    (check-flag "a32-memset-groups-hit" (> (rec-idiom-groups) g0))))
 
 (defun run-t16-memcpy-case (cnt)
   (declare (type u32 cnt))
@@ -190,12 +215,14 @@
   (mem-write 16 (+ +org+ 8)  #x3A01 :le) ; SUB  r2, #1
   (mem-write 16 (+ +org+ 10) #xD1F9 :le) ; BNE  +0 (pc+4=+14, delta=-14 -> -7 = 0xF9)
   (mem-write 16 (+ +org+ 12) #xDF00 :le) ; SVC  #0
-  (let ((before *rec-idiom-blocks*))
-    (declare (type u64 before))
+  (let ((before *rec-idiom-blocks*)
+        (g0 (rec-idiom-groups)))
+    (declare (type u64 before g0))
     (run-t16-memcpy-case 257)
     (run-t16-memcpy-case 17)
     (run-t16-memcpy-case 16)
-    (check-flag "t16-memcpy-idiom-hit" (> *rec-idiom-blocks* before)))
+    (check-flag "t16-memcpy-idiom-hit" (> *rec-idiom-blocks* before))
+    (check-flag "t16-memcpy-groups-hit" (> (rec-idiom-groups) g0)))
   ;; T16 memset: STRB r3,[r0,#0]; ADD r0,#1; SUB r2,#1; BNE loop; SVC #0
   (rec-reset)
   (mem-write 16 (+ +org+ 0)  #x7003 :le) ; STRB r3, [r0, #0]
@@ -203,8 +230,9 @@
   (mem-write 16 (+ +org+ 4)  #x3A01 :le) ; SUB  r2, #1
   (mem-write 16 (+ +org+ 6)  #xD1FB :le) ; BNE  +0 (pc+4=+10, delta=-10 -> -5 = 0xFB)
   (mem-write 16 (+ +org+ 8)  #xDF00 :le) ; SVC  #0
-  (let ((before *rec-idiom-blocks*))
-    (declare (type u64 before))
+  (let ((before *rec-idiom-blocks*)
+        (g0 (rec-idiom-groups)))
+    (declare (type u64 before g0))
     (seed-mem +dst-ref+ 300 44)
     (seed-mem +dst-jit+ 300 44)
     (init-cpu *ref* 1 +org+ +dst-ref+ 0 257 #xC3)
@@ -212,7 +240,8 @@
     (let ((rn (step-ref 100000))
           (jn (rec-run *jit* +no-stop+ 100000)))
       (check-parity "t16-memset" rn jn +dst-ref+ +dst-jit+ 0 0 280))
-    (check-flag "t16-memset-idiom-hit" (> *rec-idiom-blocks* before))))
+    (check-flag "t16-memset-idiom-hit" (> *rec-idiom-blocks* before))
+    (check-flag "t16-memset-groups-hit" (> (rec-idiom-groups) g0))))
 
 (defun test-a32-r15-special-reject ()
   "STRB r15, [r0], #1; SUBS r2, r2, #1; BNE loop: R15 (PC) is a special register and MUST fall back to scalar."
@@ -315,6 +344,73 @@
             (jn3 (rec-run *jit* +no-stop+ 1000)))
         (check-parity "t16-it-reject" (+ rn1 rn2 rn3) (+ jn1 jn2 jn3) +dst-ref+ +dst-jit+ 0 0 64)))))
 
+(defun test-a32-guarded-fault ()
+  "Flat-mem 2nd-group guarded page fallback (#5514): A32 copy & fill crossing +guard+ at 32B & 128B."
+  ;; A32 copy crossing +guard+
+  (rec-reset)
+  (mem-write 32 (+ +org+ 0)  #xE4D13001 :le) ; LDRB r3, [r1], #1
+  (mem-write 32 (+ +org+ 4)  #xE4C03001 :le) ; STRB r3, [r0], #1
+  (mem-write 32 (+ +org+ 8)  #xE2522001 :le) ; SUBS r2, r2, #1
+  (mem-write 32 (+ +org+ 12) #x1AFFFFFB :le) ; BNE  +0
+  (mem-write 32 (+ +org+ 16) #xEF000000 :le) ; SVC  #0
+  (dotimes (ci 2)
+    (let* ((pre (if (= ci 0) 32 128))
+           (cnt (if (= ci 0) 65 257))
+           (dst (- +guard+ pre))
+           (g0 (rec-idiom-groups))
+           (pre-ok t))
+      (declare (type u32 pre cnt dst) (type u64 g0))
+      (seed-mem +src+ (+ cnt 16) 13)
+      (seed-mem +dst-ref+ (+ cnt 16) 71)
+      (seed-mem dst (+ cnt 16) 71)
+      (init-cpu *ref* 0 +org+ +dst-ref+ +src+ cnt 0)
+      (let ((rn (step-ref 100000))
+            (gr (core:host-mem-guard +guard+ #x10000 1)))
+        (declare (type u64 rn) (type s32 gr))
+        (setq *a32-fault-hits* 0 *a32-fault-ea* 0)
+        (init-cpu *jit* 0 +org+ dst +src+ cnt 0)
+        (let ((jn (rec-run *jit* +no-stop+ 100000)))
+          (declare (type u64 jn))
+          (dotimes (i 16)
+            (let ((want (logand (+ (* (+ (- pre 16) i) 37) 13) #xFF)))
+              (unless (= (aref *a32-pre-bytes* i) want) (setq pre-ok nil))))
+          (check-parity "a32-copy-guard-fault" rn jn +dst-ref+ dst +src+ +src+ (+ cnt 8))
+          (when (>= gr 0)
+            (check-flag "a32-copy-guard-scalar"
+                        (and (= *a32-fault-hits* 1) (= *a32-fault-ea* +guard+)
+                             pre-ok (= *a32-fault-groups* g0))))))))
+  ;; A32 fill crossing +guard+
+  (rec-reset)
+  (mem-write 32 (+ +org+ 0)  #xE4C03001 :le) ; STRB r3, [r0], #1
+  (mem-write 32 (+ +org+ 4)  #xE2522001 :le) ; SUBS r2, r2, #1
+  (mem-write 32 (+ +org+ 8)  #x1AFFFFFC :le) ; BNE  +0
+  (mem-write 32 (+ +org+ 12) #xEF000000 :le) ; SVC  #0
+  (dotimes (ci 2)
+    (let* ((pre (if (= ci 0) 32 128))
+           (cnt (if (= ci 0) 65 257))
+           (dst (- +guard+ pre))
+           (g0 (rec-idiom-groups))
+           (pre-ok t))
+      (declare (type u32 pre cnt dst) (type u64 g0))
+      (seed-mem +dst-ref+ (+ cnt 16) 53)
+      (seed-mem dst (+ cnt 16) 53)
+      (init-cpu *ref* 0 +org+ +dst-ref+ 0 cnt #x5A)
+      (let ((rn (step-ref 100000))
+            (gr (core:host-mem-guard +guard+ #x10000 1)))
+        (declare (type u64 rn) (type s32 gr))
+        (setq *a32-fault-hits* 0 *a32-fault-ea* 0)
+        (init-cpu *jit* 0 +org+ dst 0 cnt #x5A)
+        (let ((jn (rec-run *jit* +no-stop+ 100000)))
+          (declare (type u64 jn))
+          (dotimes (i 16)
+            (unless (= (aref *a32-pre-bytes* i) #x5A) (setq pre-ok nil)))
+          (check-parity "a32-fill-guard-fault" rn jn +dst-ref+ dst 0 0 (+ cnt 8))
+          (when (>= gr 0)
+            (check-flag "a32-fill-guard-scalar"
+                        (and (= *a32-fault-hits* 1) (= *a32-fault-ea* +guard+)
+                             pre-ok (= *a32-fault-groups* g0))))))))
+  nil)
+
 (define-entry main "main" ()
   (test-a32-memcpy)
   (test-a32-memset)
@@ -324,6 +420,7 @@
   (test-a32-preinc-memcpy)
   (test-t16-flag-clobber-reject)
   (test-t16-it-block-reject)
+  (test-a32-guarded-fault)
   (if (= *ok* 1)
       (progn (host-write-string "PASS rec_a32_idiom") (host-newline) 0)
       1))

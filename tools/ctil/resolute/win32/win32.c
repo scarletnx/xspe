@@ -7053,14 +7053,92 @@ static int32_t guard_range(uint8_t *res_base, uint64_t alloc_bytes, uint8_t *add
 	return 0;
 }
 
+static SRWLOCK mem_guard_lock = SRWLOCK_INIT;
+static uint32_t mem_guard_active;
+static wmem_watch_word mem_guard_bits[(UINT64_C(1) << 20) / WMEM_WATCH_WORD_BITS];
+
+static inline int mem_guard_bit_test(uint64_t p)
+{
+	if (p >= (UINT64_C(1) << 20))
+		return 0;
+	return (__atomic_load_n(&mem_guard_bits[p / WMEM_WATCH_WORD_BITS], __ATOMIC_ACQUIRE) & wmem_bit_mask(p)) != 0u;
+}
+
+static inline int mem_guard_any(uint64_t p0, uint64_t p1)
+{
+	uint64_t w0, w1, w;
+	if (p0 > p1 || p0 >= (UINT64_C(1) << 20))
+		return 0;
+	if (p1 >= (UINT64_C(1) << 20))
+		p1 = (UINT64_C(1) << 20) - 1u;
+	w0 = p0 / WMEM_WATCH_WORD_BITS;
+	w1 = p1 / WMEM_WATCH_WORD_BITS;
+	for (w = w0; w <= w1; w++) {
+		unsigned lo = (w == w0) ? (unsigned)(p0 % WMEM_WATCH_WORD_BITS) : 0u;
+		unsigned hi = (w == w1) ? (unsigned)(p1 % WMEM_WATCH_WORD_BITS) : (WMEM_WATCH_WORD_BITS - 1u);
+		wmem_watch_word mask = wmem_word_range_mask(lo, hi);
+		if ((__atomic_load_n(&mem_guard_bits[w], __ATOMIC_ACQUIRE) & mask) != 0u)
+			return 1;
+	}
+	return 0;
+}
+
 #ifndef CTIL_HOST_BODY_HOST_MEM_GUARD
 int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
 {
+	SYSTEM_INFO si;
+	uint32_t page;
+	uint64_t p0, p1, k, n4k, w4k;
+	uint64_t stack_newly_mg[64];
+	uint64_t *newly_mg = stack_newly_mg;
+	int32_t rc;
 	if (size == 0)
 		return 0;
-	if ((uint64_t)ea + size - 1 > CTIL_MEM_TOP)
+	GetSystemInfo(&si);
+	page = (uint32_t)si.dwPageSize;
+	if (!CTIL_N(mem) || ((ea | size) & (page - 1u)) ||
+	    (uint64_t)ea + (uint64_t)size - 1u > (uint64_t)CTIL_MEM_TOP)
 		return -1;
-	return guard_range(CTIL_N(mem), mem_alloc_bytes, CTIL_N(mem), mem_has_ph, ea, size, on);
+	p0 = (uint64_t)ea >> 12;
+	p1 = ((uint64_t)ea + (uint64_t)size - 1u) >> 12;
+	n4k = (p1 - p0) + 1u;
+	w4k = (n4k + 63u) >> 6;
+	if (on) {
+		if (w4k <= 64u) {
+			memset(stack_newly_mg, 0, (size_t)w4k * sizeof(uint64_t));
+		} else {
+			newly_mg = (uint64_t *)calloc((size_t)w4k, sizeof(uint64_t));
+			if (!newly_mg)
+				return -1;
+		}
+	}
+	AcquireSRWLockExclusive(&mem_guard_lock);
+	if (on) {
+		for (k = p0; k <= p1; k++) {
+			if (!mem_guard_bit_test(k)) {
+				uint64_t rel = k - p0;
+				newly_mg[rel >> 6] |= UINT64_C(1) << (rel & 63u);
+				__atomic_fetch_or(&mem_guard_bits[k / WMEM_WATCH_WORD_BITS], wmem_bit_mask(k), __ATOMIC_RELEASE);
+			}
+		}
+		__atomic_store_n(&mem_guard_active, 1u, __ATOMIC_RELEASE);
+		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+	}
+	rc = guard_range(CTIL_N(mem), mem_alloc_bytes, CTIL_N(mem), mem_has_ph, ea, size, on);
+	if (on && rc != 0) {
+		for (k = p0; k <= p1; k++) {
+			uint64_t rel = k - p0;
+			if (newly_mg[rel >> 6] & (UINT64_C(1) << (rel & 63u)))
+				__atomic_fetch_and(&mem_guard_bits[k / WMEM_WATCH_WORD_BITS], ~wmem_bit_mask(k), __ATOMIC_RELEASE);
+		}
+	} else if (!on && rc == 0) {
+		for (k = p0; k <= p1; k++)
+			__atomic_fetch_and(&mem_guard_bits[k / WMEM_WATCH_WORD_BITS], ~wmem_bit_mask(k), __ATOMIC_RELEASE);
+	}
+	ReleaseSRWLockExclusive(&mem_guard_lock);
+	if (newly_mg != stack_newly_mg)
+		free(newly_mg);
+	return rc;
 }
 #endif
 
@@ -7071,9 +7149,110 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 		return 0;
 	if (ea >= wmem_size || size > wmem_size - ea)
 		return -1;
+	if (on && ((ea + size - 1u) >> 12) >= WMEM_WATCH_BITSET_PAGES)
+		__atomic_store_n(&wmem_guard_hi_active, 1u, __ATOMIC_RELEASE);
 	return guard_range(wmem_res_base, wmem_res_bytes, CTIL_N(wmem), wmem_has_ph, ea, size, on);
 }
 #endif
+
+uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write)
+{
+	uint64_t p0, p1;
+	if (len == 0u)
+		return 1u;
+#if !defined(CTIL_MEM_REGIONS) && !defined(CTIL_MEM_PLACE)
+	if (!CTIL_N(mem))
+		return 0u;
+#endif
+	if ((uint64_t)ea + (uint64_t)len - 1u > (uint64_t)CTIL_MEM_TOP)
+		return 0u;
+#if defined(CTIL_MEM_REGIONS)
+	{
+		uint32_t r0 = ea >> 28;
+		uint32_t r1 = (uint32_t)(((uint64_t)ea + (uint64_t)len - 1u) >> 28);
+		uint32_t r;
+		for (r = r0; r <= r1; r++) {
+			if (r > 15u || !(CTIL_MEM_REGIONS & (1u << r)) || !region_at[r])
+				return 0u;
+		}
+	}
+#endif
+#if defined(CTIL_MEM_PLACE)
+	{
+		const struct CTIL_N(mem_place) *pl = &CTIL_N(mem_places)[ea >> 28];
+		uint32_t off = ea & 0x0FFFFFFFu;
+		if (pl->base == 0 || (uint64_t)off + (uint64_t)len - 1u > (uint64_t)pl->mask)
+			return 0u;
+	}
+#endif
+	p0 = (uint64_t)ea >> 12;
+	p1 = ((uint64_t)ea + (uint64_t)len - 1u) >> 12;
+#if CTIL_SOFT_ALIAS
+	{
+		uint8_t **tab = __atomic_load_n(&CTIL_N(fmem_soft), __ATOMIC_ACQUIRE);
+		if (tab != NULL) {
+			uint64_t k;
+			for (k = p0; k <= p1; k++) {
+				if (__atomic_load_n(&tab[k], __ATOMIC_ACQUIRE) != NULL)
+					return 0u;
+			}
+		}
+	}
+#endif
+	if (__atomic_load_n(&mem_guard_active, __ATOMIC_ACQUIRE) != 0u && mem_guard_any(p0, p1))
+		return 0u;
+	if (wmem_reserved && CTIL_N(wmem) && CTIL_N(mem) == CTIL_N(wmem)) {
+		if (wmem_noaccess_any(p0, p1))
+			return 0u;
+		if (write != 0u && __atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u &&
+		    ((__atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE) & 1u) != 0u || wmem_armed_any(p0, p1)))
+			return 0u;
+	}
+	return 1u;
+}
+
+uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write)
+{
+	uint64_t p0, p1;
+	if (len == 0u)
+		return 1u;
+#if CTIL_WMEM_NATIVE
+	(void)write;
+	return (ea != 0u && len <= UINT64_MAX - ea) ? 1u : 0u;
+#else
+	if (!wmem_ea_in_reserved(ea, len))
+		return 0u;
+	p0 = ea >> 12;
+	p1 = (ea + len - 1u) >> 12;
+#if CTIL_SOFT_ALIAS
+	{
+		uint8_t ***l1 = __atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_ACQUIRE);
+		if (l1 != NULL) {
+			uint64_t k;
+			for (k = p0; k <= p1; k++) {
+				size_t i1 = (size_t)(k >> 12);
+				if (i1 < CTIL_N(wmem_soft_n)) {
+					uint8_t **l2 = __atomic_load_n(&l1[i1], __ATOMIC_ACQUIRE);
+					if (l2 != NULL && __atomic_load_n(&l2[k & 4095u], __ATOMIC_ACQUIRE) != NULL)
+						return 0u;
+				}
+			}
+		}
+	}
+#endif
+	if (p1 >= WMEM_WATCH_BITSET_PAGES && __atomic_load_n(&wmem_guard_hi_active, __ATOMIC_ACQUIRE) != 0u)
+		return 0u;
+	if (wmem_noaccess_any(p0, p1))
+		return 0u;
+	if (write != 0u && __atomic_load_n(&wmem_watch_active, __ATOMIC_ACQUIRE) != 0u) {
+		if (p1 >= WMEM_WATCH_BITSET_PAGES ||
+		    (__atomic_load_n(&wmem_arming_seq, __ATOMIC_ACQUIRE) & 1u) != 0u ||
+		    wmem_armed_any(p0, p1))
+			return 0u;
+	}
+	return 1u;
+#endif
+}
 
 /* the generation of guest memory (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN): not asked of Windows yet, so all
  * of it counts as written (MEM_WRITE_WATCH and GetWriteWatch are its question) */

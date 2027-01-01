@@ -633,7 +633,7 @@
 ;;; Runtime static descriptor populated by DEFINE-REC-IDIOM's compiled DEFINSN classifier.
 ;;; Every scalar variable is u8/u32/u64: zero heap allocation, 100% ctil --emit safe.
 
-(declaim (type u8 *jid-op* *jid-pre-dst* *jid-pre-src* *jid-has-tmp* *jid-has-val* *jid-flags-written*)
+(declaim (type u8 *jid-op* *jid-pre-dst* *jid-pre-src* *jid-has-tmp* *jid-has-val* *jid-flags-written* *jid-wide*)
          (type u32 *jid-dst* *jid-src* *jid-val* *jid-cnt* *jid-tmp* *jid-insns*)
          (type u64 *jid-loop-pc* *jid-exit-pc* *rec-idiom-ram-limit* *rec-idiom-blocks*))
 
@@ -644,7 +644,7 @@
 
 (define-tls *jid-op* *jid-dst* *jid-src* *jid-val* *jid-cnt* *jid-tmp*
             *jid-has-tmp* *jid-has-val* *jid-pre-dst* *jid-pre-src*
-            *jid-flags-written* *jid-insns* *jid-loop-pc* *jid-exit-pc*)
+            *jid-flags-written* *jid-wide* *jid-insns* *jid-loop-pc* *jid-exit-pc*)
 
 (defparameter *jid-op* 0)
 (defparameter *jid-dst* 0)
@@ -657,6 +657,7 @@
 (defparameter *jid-pre-dst* 0)
 (defparameter *jid-pre-src* 0)
 (defparameter *jid-flags-written* 0)
+(defparameter *jid-wide* 0)
 (defparameter *jid-insns* 0)
 (defparameter *jid-loop-pc* 0)
 (defparameter *jid-exit-pc* 0)
@@ -1459,6 +1460,9 @@
          (ib (or (and (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes))
                  (isel::guest-insn-bytes isa) 4))
          (delay (or (and (integerp (getf ctrl :delay)) (getf ctrl :delay)) 0))
+         (mem (core::find-mem (core::isa-state (core::find-isa isa)) nil))
+         (wide-p (if (and mem (getf mem :space) (null (getf mem :slot))) 1 0))
+         (bus-p (and mem (getf mem :bus) t))
          (wt (rec-word-type isa ib))
          (step-fn (rjid-sym prefix "STEP"))
          (match-fn (rjid-sym prefix "MATCH-WORDS"))
@@ -1486,11 +1490,14 @@
        (defun ,emit-fn (pc n)
          "Translator hook: O(1) Pass-1 feature gate before self-loop idiom matching and vector fast-path."
          (declare (type u64 pc) (type u32 n))
-         (when (and (= *rec-aot* 0) (= *rec-chain* 1) (>= n 2) (<= n 8)
-                    (or (/= (logand *rec-blk-feats* +rec-feat-fallback+) 0)
-                        (= (logand *rec-blk-feats* +rec-idiom-req-feats+) +rec-idiom-req-feats+))
-                    (,match-fn pc n *rjid-words*))
-           ,(if (fboundp 'rec-jit-emit-idiom-fastpath) '(rec-jit-emit-idiom-fastpath) nil))))))
+         ,(if bus-p
+              'nil
+              `(when (and (= *rec-aot* 0) (= *rec-chain* 1) (>= n 2) (<= n 8)
+                          (or (/= (logand *rec-blk-feats* +rec-feat-fallback+) 0)
+                              (= (logand *rec-blk-feats* +rec-idiom-req-feats+) +rec-idiom-req-feats+))
+                          (,match-fn pc n *rjid-words*))
+                 (setq *jid-wide* ,wide-p)
+                 ,(if (fboundp 'rec-jit-emit-idiom-fastpath) '(rec-jit-emit-idiom-fastpath) nil)))))))
 
 (defmacro define-rec-guest-idiom (guest prefix)
   "Register DEFINE-REC-IDIOM PREFIX for GUEST's JIT translator before DEFINE-REC-GUEST."

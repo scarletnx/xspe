@@ -1025,6 +1025,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_fastmem_fault PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_fastmem_fault "${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/fastmem.lisp")
     xspe_ctil_opts(TESTS rec_fastmem_fault OPTS --workers ${xspe_rec_workers})
+    # JIT loop-idiom pre-loop plain-memory check, 2nd-group fault context, and vector group counter (#5514)
+    add_test(NAME rec_idiom_fault
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_idiom_fault.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/idiomfault.lisp" -DNAME=rec_idiom_fault
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_idiom_fault.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_idiom_fault PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_idiom_fault "${rec_fastmem_lisp};${CMAKE_CURRENT_LIST_DIR}/idiomfault.lisp")
+    xspe_ctil_opts(TESTS rec_idiom_fault OPTS --workers ${xspe_rec_workers})
     # Narrower guest address space (:guest-space-bits 37) masking in recompiled blocks (A64 :hle -> x86-64):
     # wild loads/stores past 2^37, displacement wraparound across 2^37, and 128-bit vector accesses
     set(rec_a64space_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/a64space37.lisp ${XSPE_A64_EL0}

@@ -45,6 +45,7 @@ static uint32_t wmem_watch_active = 0u;
 static uint32_t wmem_watch_in_flight = 0u;
 static wmem_watch_word wmem_arming_seq = 0u;
 static uint32_t wmem_rearm_pending = 0u;
+static uint32_t wmem_guard_hi_active = 0u;
 static wmem_watch_word wmem_watch_gen[WMEM_WATCH_SLOTS];
 static wmem_watch_word wmem_noaccess_bits[WMEM_WATCH_BITSET_WORDS];
 static wmem_watch_word wmem_armed_bits[WMEM_WATCH_BITSET_WORDS];
@@ -97,6 +98,25 @@ static inline int wmem_noaccess_any(uint64_t sp0, uint64_t sp1)
 		unsigned hi = (w == w1) ? (unsigned)(sp1 % WMEM_WATCH_WORD_BITS) : (WMEM_WATCH_WORD_BITS - 1u);
 		wmem_watch_word mask = wmem_word_range_mask(lo, hi);
 		if ((__atomic_load_n(&wmem_noaccess_bits[w], __ATOMIC_ACQUIRE) & mask) != 0u)
+			return 1;
+	}
+	return 0;
+}
+
+static inline int wmem_armed_any(uint64_t sp0, uint64_t sp1)
+{
+	uint64_t w0, w1, w;
+	if (sp0 > sp1 || sp0 >= WMEM_WATCH_BITSET_PAGES)
+		return 0;
+	if (sp1 >= WMEM_WATCH_BITSET_PAGES)
+		sp1 = WMEM_WATCH_BITSET_PAGES - 1u;
+	w0 = sp0 / WMEM_WATCH_WORD_BITS;
+	w1 = sp1 / WMEM_WATCH_WORD_BITS;
+	for (w = w0; w <= w1; w++) {
+		unsigned lo = (w == w0) ? (unsigned)(sp0 % WMEM_WATCH_WORD_BITS) : 0u;
+		unsigned hi = (w == w1) ? (unsigned)(sp1 % WMEM_WATCH_WORD_BITS) : (WMEM_WATCH_WORD_BITS - 1u);
+		wmem_watch_word mask = wmem_word_range_mask(lo, hi);
+		if ((__atomic_load_n(&wmem_armed_bits[w], __ATOMIC_ACQUIRE) & mask) != 0u)
 			return 1;
 	}
 	return 0;

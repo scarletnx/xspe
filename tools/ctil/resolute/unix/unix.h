@@ -835,6 +835,8 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size);
  * -> 0, or -1 with nothing changed */
 int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on);
 int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on);
+uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write);
+uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write);
 /* the generation of the BYTES of guest memory at EA (src/core/gfx/memwritten.lisp, HOST-MEM-WRITTEN) */
 uint32_t CTIL_N(host_mem_written_known)(void);
 uint64_t CTIL_N(host_mem_written)(uint32_t ea, uint32_t bytes, uint32_t point);

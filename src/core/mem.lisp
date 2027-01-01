@@ -266,6 +266,20 @@
 (defhost host-wmem-guard ((ea (unsigned-byte 64)) (size (unsigned-byte 64)) (on (unsigned-byte 8))) (signed-byte 32)
   -1)
 
+;;; (host-mem-plain-p ea len write) / (host-wmem-plain-p ea len write): 1 when every byte of
+;;; [EA, EA + LEN) is contiguous plain guest RAM accessible without faulting or bypassing a guard,
+;;; write-watch (when WRITE /= 0), or software alias; 0 otherwise. Used by JIT bulk vector idioms
+;;; before touching memory so a guarded/unmapped/watched page falls back to the scalar loop.
+(defhost host-mem-plain-p ((ea (unsigned-byte 32)) (len (unsigned-byte 32)) (write (unsigned-byte 8)))
+         (unsigned-byte 8)
+  (declare (ignore write))
+  (if (or (= len 0) (<= (+ ea len) (ash 1 32))) 1 0))
+
+(defhost host-wmem-plain-p ((ea (unsigned-byte 64)) (len (unsigned-byte 64)) (write (unsigned-byte 8)))
+         (unsigned-byte 8)
+  (declare (ignore ea len write))
+  1)
+
 ;;; ---- byte order (docs/norm.md, topic 8) ----------------------------------------
 ;;;
 ;;; The order in which an n-bit HOST-MEM-READ assembles bytes is the core

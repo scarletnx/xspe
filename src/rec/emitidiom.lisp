@@ -9,6 +9,66 @@
 
 (in-package :rec)
 
+(defconstant +rec-count-idiom-groups+ 15
+  "host vector groups actually executed by loop-idiom fast paths (host-rec-count-add)")
+
+(defun rec-idiom-groups ()
+  "total host vector groups actually executed by loop-idiom fast paths across all threads"
+  (host-rec-count +rec-count-idiom-groups+))
+
+(declaim (type u64 *rec-idiom-check-addr*))
+(defparameter *rec-idiom-check-addr* 0
+  "optional override entry address for the pre-loop plain-memory check (0 = use REC-IDIOM-CHECK)")
+
+(declaim (notinline rec-idiom-guest-plain-p))
+(defun rec-idiom-guest-plain-p (ea len write)
+  "guest/machine hook: T when [EA, EA + LEN) has no guest-level non-plain region (device/MMIO,
+   protected page, or watched code) for WRITE (1=store, 0=load). Default T (host check suffices)."
+  (declare (type u64 ea len) (type u8 write) (ignore ea len write))
+  t)
+
+(defun rec-idiom-range-plain-p (ea len wide write)
+  "T when [EA, EA + LEN) is plain host RAM (flat if WIDE=0, wide if WIDE=1) and guest-plain."
+  (declare (type u64 ea len) (type u8 wide write))
+  (when (= len 0) (return-from rec-idiom-range-plain-p t))
+  (when (> (- len 1) (- #xFFFFFFFFFFFFFFFF ea)) (return-from rec-idiom-range-plain-p nil))
+  (let ((host-ok (if (= wide 1)
+                     (= (host-wmem-plain-p ea len write) 1)
+                     (and (< ea #x100000000)
+                          (<= len (- #x100000000 ea))
+                          (<= len #xFFFFFFFF)
+                          (= (host-mem-plain-p (wrap 32 ea) (wrap 32 len) write) 1)))))
+    (and host-ok (rec-idiom-guest-plain-p ea len write))))
+
+(defun rec-idiom-count-groups (k vec)
+  "exact count of host vector groups executed by jid-emit-bulk-forms for K bytes and vector width VEC"
+  (declare (type u64 k) (type u32 vec))
+  (let* ((lw (the u64 (ash vec 1)))
+         (g (if (> lw 0) (truncate k lw) 0))
+         (r (- k (* g lw))))
+    (declare (type u64 lw g r))
+    (when (and (>= vec 64) (>= r 64)) (setq g (+ g 1) r (- r 64)))
+    (when (and (>= vec 32) (>= r 32)) (setq g (+ g 1) r (- r 32)))
+    (when (>= r 16) (setq g (+ g 1)))
+    g))
+
+(define-entry rec-idiom-check "rec_idiom_check" (dst src k flags)
+  "Pre-loop plain-memory check for JIT vector idioms (#5514): verifies [DST, DST+K) is plain writable RAM
+   (and [SRC, SRC+K) is plain readable RAM when bit 0 of FLAGS is set). When plain, credits exact executed
+   vector groups to +REC-COUNT-IDIOM-GROUPS+ and returns 1; otherwise returns 0 (falls back to scalar loop)."
+  (declare (type u64 dst src k) (type u32 flags))
+  (let ((is-copy (wrap 8 (logand flags 1)))
+        (wide (wrap 8 (logand (ash flags -1) 1)))
+        (vec (logand (ash flags -8) #xFF)))
+    (declare (type u8 is-copy wide) (type u32 vec))
+    (unless (rec-idiom-range-plain-p dst k wide 1)
+      (return-from rec-idiom-check 0))
+    (when (= is-copy 1)
+      (unless (rec-idiom-range-plain-p src k wide 0)
+        (return-from rec-idiom-check 0)))
+    (host-rec-count-add +rec-count-idiom-groups+ (rec-idiom-count-groups k vec))
+    1))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *jid-host-specs*
     '((:x86-64
@@ -303,7 +363,56 @@
          ,@(jid-chunk-forms host spec tiers base-tier is-copy 1)
          ,(jid-op host :dec-loop-nz r-cnt 'lbl-tail)
          (rec-patch-rel32 skip-tail)
-         nil))))
+         nil)))
+
+  (defun jid-plain-check-forms (host spec chk-expr flags-expr is-copy-expr)
+    "Emit one pre-loop call to CHK-EXPR(dst, src, k, flags) preserving host live regs; branch on 0 -> patch pos."
+    (let* ((regs (getf spec :regs))
+           (r-dst (getf regs :dst)) (r-src (getf regs :src)) (r-cnt (getf regs :cnt)))
+      (ecase host
+        (:x86-64
+         `(progn
+            (rec-x86 (rec-glue :push) 0 (rec-reg :membase) 0 0)
+            (rec-x86 (rec-glue :push) 0 (rec-reg :context) 0 0)
+            (rec-x86 (rec-glue :push) 0 ,r-dst 0 0)
+            (rec-x86 (rec-glue :push) 0 ,r-src 0 0)
+            (rec-x86 (rec-glue :push) 0 ,r-cnt 0 0)
+            (rec-x86 (rec-glue :push) 0 ,r-cnt 0 0)
+            (rec-x86-at (rec-glue :load 64) (x86-abi-val :arg 0) +x86-sp+ 24 0)
+            (if ,is-copy-expr
+                (rec-x86-at (rec-glue :load 64) (x86-abi-val :arg 1) +x86-sp+ 16 0)
+                (rec-x86 (rec-form mov.r32.imm32) 0 (x86-abi-val :arg 1) 0 0))
+            (rec-x86-at (rec-glue :load 64) (x86-abi-val :arg 2) +x86-sp+ 8 0)
+            (rec-x86 (rec-form mov.r32.imm32) 0 (x86-abi-val :arg 3) 0 ,flags-expr)
+            (when (> +x86-call-area+ 0)
+              (rec-x86 (rec-form sub.r/m64.imm8) 0 +x86-sp+ 0 +x86-call-area+))
+            (rec-emit-entry-call ,chk-expr 0)
+            (when (> +x86-call-area+ 0)
+              (rec-x86 (rec-form add.r/m64.imm8) 0 +x86-sp+ 0 +x86-call-area+))
+            (rec-x86 (rec-glue :pop) 0 ,r-cnt 0 0)
+            (rec-x86 (rec-glue :pop) 0 ,r-cnt 0 0)
+            (rec-x86 (rec-glue :pop) 0 ,r-src 0 0)
+            (rec-x86 (rec-glue :pop) 0 ,r-dst 0 0)
+            (rec-x86 (rec-glue :pop) 0 (rec-reg :context) 0 0)
+            (rec-x86 (rec-glue :pop) 0 (rec-reg :membase) 0 0)
+            (rec-x86 (rec-form test.r/m32.r32) +x86-ret0+ +x86-ret0+ 0 0)
+            (rec-x86 (rec-form je.rel32) 0 0 0 0)
+            *rec-pos*))
+        (:a64
+         `(progn
+            (rec-a64 (a64w stp-64-pre :rt ,r-dst :rt2 ,r-src :rn +a64-zr+ :imm7 (wrap 7 -4)))
+            (rec-a64 (a64w str-64-uimm :rt ,r-cnt :rn +a64-zr+ :imm12 2))
+            (rec-mov (a64-abi-val :arg 0) ,r-dst)
+            (rec-mov (a64-abi-val :arg 2) ,r-cnt)
+            (if ,is-copy-expr
+                (rec-mov (a64-abi-val :arg 1) ,r-src)
+                (rec-mov-imm (a64-abi-val :arg 1) 0))
+            (rec-mov-imm (a64-abi-val :arg 3) ,flags-expr)
+            (rec-emit-entry-call ,chk-expr 0)
+            (rec-a64 (a64w ldr-64-uimm :rt ,r-cnt :rn +a64-zr+ :imm12 2))
+            (rec-a64 (a64w ldp-64-post :rt ,r-dst :rt2 ,r-src :rn +a64-zr+ :imm7 4))
+            (rec-a64 (a64w cbz-32 :rt +a64-ret0+ :imm19 0))
+            *rec-pos*))))))
 
 (defmacro define-rec-jit-idiom ()
   (multiple-value-bind (host spec) (jid-active-host)
@@ -364,9 +473,13 @@
                       (insns *jid-insns*)
                       (peel (= *jid-flags-written* 1))
                       (min-k (if peel 17 16))
-                      (fb1 0) (fb2 0) (fb3 0) (fb4 0) (fb5 0) (fb6 0))
-                 (declare (type u8 tier) (type u32 vec-w insns min-k fb1 fb2 fb3 fb4 fb5 fb6)
-                          (type u64 ram-lim))
+                      (chk (if (/= *rec-idiom-check-addr* 0) *rec-idiom-check-addr* (entry-address rec-idiom-check)))
+                      (chk-flags (logior (if (= *jid-op* +jid-copy+) 1 0)
+                                         (ash (the u32 *jid-wide*) 1)
+                                         (ash (ash vec-w -1) 8)))
+                      (fb1 0) (fb2 0) (fb3 0) (fb4 0) (fb5 0) (fb6 0) (fb7 0))
+                 (declare (type u8 tier) (type u32 vec-w insns min-k chk-flags fb1 fb2 fb3 fb4 fb5 fb6 fb7)
+                          (type u64 ram-lim chk))
                  ;; 1. Exact budget iterations: r-budget = floor(chain->left / insns) >= min-k (17 when peeling 1)
                  ,(jid-op host :budget-iters 'insns)
                  (setq fb1 ,(jid-op host :br-lt-imm r-budget 'min-k))
@@ -396,6 +509,11 @@
                    (rec-mov ,r-val ,r-dst)
                    ,(jid-op host :sub-reg r-val r-src)
                    (setq fb6 ,(jid-op host :br-lt-imm r-val 'vec-w)))
+                 ;; 4b. Pre-loop plain-memory guard (#5514): ask once before any vector access that
+                 ;;     [dst, dst+k) (and [src, src+k) for copy) is plain accessible RAM with no guarded/RO/
+                 ;;     unmapped/watched/MMIO pages; counts executed vector groups when plain, else scalar.
+                 (when (/= chk 0)
+                   (setq fb7 ,(jid-plain-check-forms host spec 'chk 'chk-flags '(= *jid-op* +jid-copy+))))
                  ;; 5. Save k and run host vector bulk kernel
                  (rec-mov ,r-save ,r-cnt)
                  (when (= *rec-mem-flat* 0)
@@ -446,6 +564,8 @@
                  (when (= *jid-op* +jid-copy+)
                    (rec-patch-rel32 fb5)
                    (rec-patch-rel32 fb6))
+                 (when (/= fb7 0)
+                   (rec-patch-rel32 fb7))
                  (rec-load-hot)
                  t))))
         `(defun rec-jit-emit-idiom-fastpath () nil))))
