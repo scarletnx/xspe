@@ -154,7 +154,10 @@ def statuses(lines):
             continue
         m = STATUS.match(l)
         if m:
-            out.setdefault(m.group(1), (m.group(2), l))
+            st = m.group(2)
+            if st in ('proved', 'proved [sampled]') and ', partial:' in l[m.end():]:
+                st += ', partial'
+            out.setdefault(m.group(1), (st, l))
     return out
 
 
@@ -392,9 +395,15 @@ def classify(want, got):
                 r[k].append('bytes %s %d -> %d' % (mx.group(1), a, b))
                 read |= {x, y}
 
-    # proofs by their claims
+    # proofs by their claims: (complete, formal) dominance over proved states so losing either
+    # full coverage (proved -> proved, partial) or formal SAT (proved -> proved [sampled]) is a loss
     ws_, gs_ = statuses(wl), statuses(gl)
-    proved_states = ('proved', 'proved [sampled]')
+    proved_rank = {
+        'proved': (True, True),
+        'proved [sampled]': (True, False),
+        'proved, partial': (False, True),
+        'proved [sampled], partial': (False, False),
+    }
     for k in sorted(set(ws_) | set(gs_)):
         (a, la), (b, lb) = ws_.get(k, (None, None)), gs_.get(k, (None, None))
         if a == b:
@@ -405,11 +414,17 @@ def classify(want, got):
         line = '%s: %s -> %s' % (k, a or 'absent', b or 'absent')
         if b == 'refuted' and not false_claim:
             r['refuted'].append(line)
-        elif a == 'proved' and b != 'proved':
-            r['lost'].append(line)
-        elif a == 'proved [sampled]' and b not in proved_states:
-            r['lost'].append(line)
-        elif b in proved_states or (b == 'refuted' and false_claim):
+        elif a in proved_rank:
+            if b not in proved_rank:
+                r['lost'].append(line)
+            else:
+                ac, af = proved_rank[a]
+                bc, bf = proved_rank[b]
+                if (ac and not bc) or (af and not bf):
+                    r['lost'].append(line)
+                else:
+                    r['gained'].append(line)
+        elif b in proved_rank or (b == 'refuted' and false_claim):
             r['gained'].append(line)
         else:
             r['equal'].append(line)

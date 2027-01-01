@@ -117,6 +117,49 @@ SAMPLED_CASES = [
      1, ['FAIL', 'lost', 'fmul: proved [sampled] -> unknown', 'proved 194 -> 193']),
 ]
 
+PARTIAL_BASE = """fsqrt: proved
+frsp: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fadd: proved [sampled], by the exact cases: exact product
+fsub: proved [sampled], partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+fadds: proved given finite operands
+fmuls: proved given finite operands, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)
+[exit 0]
+"""
+
+PARTIAL_CASES = [
+    ('proved regressed to proved, partial',
+     PARTIAL_BASE.replace('fsqrt: proved\n',
+                          'fsqrt: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)\n'),
+     1, ['FAIL', 'lost', 'fsqrt: proved -> proved, partial']),
+    ('proved, partial upgraded to proved',
+     PARTIAL_BASE.replace('frsp: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)\n',
+                          'frsp: proved\n'),
+     0, ['gained', 'frsp: proved, partial -> proved']),
+    ('proved, partial lost to unknown',
+     PARTIAL_BASE.replace('frsp: proved, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)\n',
+                          'frsp: unknown\n'),
+     1, ['FAIL', 'lost', 'frsp: proved, partial -> unknown']),
+    ('proved [sampled] regressed to proved [sampled], partial',
+     PARTIAL_BASE.replace('fadd: proved [sampled], by the exact cases: exact product\n',
+                          'fadd: proved [sampled], partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)\n'),
+     1, ['FAIL', 'lost', 'fadd: proved [sampled] -> proved [sampled], partial']),
+    ('proved [sampled], partial upgraded to proved [sampled]',
+     PARTIAL_BASE.replace('fsub: proved [sampled], partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)\n',
+                          'fsub: proved [sampled], by the exact cases: exact product\n'),
+     0, ['gained', 'fsub: proved [sampled], partial -> proved [sampled]']),
+    ('proved given regressed to proved given, partial',
+     PARTIAL_BASE.replace('fadds: proved given finite operands\n',
+                          'fadds: proved given finite operands, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)\n'),
+     1, ['FAIL', 'lost', 'fadds: proved -> proved, partial']),
+    ('proved given, partial upgraded to proved given',
+     PARTIAL_BASE.replace('fmuls: proved given finite operands, partial: no covering of one of its cases: a write to (:RF FPR ISA.PPC::FRT)\n',
+                          'fmuls: proved given finite operands\n'),
+     0, ['gained', 'fmuls: proved, partial -> proved']),
+    ('proved, partial with another text stays equal',
+     PARTIAL_BASE.replace('a write to (:RF FPR ISA.PPC::FRT)\n', 'a write to (:RF FPR ISA.PPC::FRA)\n', 1),
+     0, ['equal', 'frsp: proved, partial, another text']),
+]
+
 
 def write(d, name, text):
     p = os.path.join(d, name)
@@ -193,6 +236,17 @@ for name, got, want_rc, words in SAMPLED_CASES:
     golden = write(d, 'isel_fake_sampled.out', SAMPLED_BASE)
     rc, out, kept = golden_check(d, golden, got)
     if (rc == 0) != (want_rc == 0) or (rc == 0 and got != SAMPLED_BASE and not kept):
+        bad.append('goldcmp, %s: exit %d (want %s), .got kept %s, output:\n%s'
+                   % (name, rc, 'success' if want_rc == 0 else 'failure', kept, out))
+
+for name, got, want_rc, words in PARTIAL_CASES:
+    d = tempfile.mkdtemp(prefix='goldplan-')
+    rc, out = plan(d, got, base=PARTIAL_BASE)
+    if rc != want_rc or any(w not in out for w in words):
+        bad.append('goldplan.py, %s: exit %d (want %d), output:\n%s' % (name, rc, want_rc, out))
+    golden = write(d, 'isel_fake_partial.out', PARTIAL_BASE)
+    rc, out, kept = golden_check(d, golden, got)
+    if (rc == 0) != (want_rc == 0) or (rc == 0 and got != PARTIAL_BASE and not kept):
         bad.append('goldcmp, %s: exit %d (want %s), .got kept %s, output:\n%s'
                    % (name, rc, 'success' if want_rc == 0 else 'failure', kept, out))
 
