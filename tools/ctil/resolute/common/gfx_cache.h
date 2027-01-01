@@ -289,6 +289,15 @@ static void gfxc_ht_remove_slot(struct gfxc_tab *t, uint32_t h, uint32_t slot)
 	}
 }
 
+static inline int gfx_bytes(size_t n, size_t size, size_t *out)
+{
+	if (size != 0u && n > SIZE_MAX / size)
+		return 0;
+	if (out)
+		*out = n * size;
+	return 1;
+}
+
 static int gfxc_grow(struct gfxc_tab *t, uint32_t min_cap)
 {
 	uint32_t ncap = t->cap ? (t->cap * 2u) : t->init_cap;
@@ -311,18 +320,20 @@ static int gfxc_grow(struct gfxc_tab *t, uint32_t min_cap)
 	}
 	if (ncap > (UINT32_C(1) << 29))
 		return -1;
-	if ((size_t)ncap > SIZE_MAX / sizeof(uint64_t))
+	if (!gfx_bytes((size_t)ncap, sizeof(uint64_t), NULL))
 		return -1;
-	if ((size_t)ncap > SIZE_MAX / (2u * sizeof(uint32_t)))
+	if (!gfx_bytes((size_t)ncap, 2u * sizeof(uint32_t), NULL))
 		return -1;
 	if (t->u64_stride > 0u) {
-		if ((size_t)t->u64_stride > SIZE_MAX / sizeof(uint64_t)
-		    || (size_t)ncap > SIZE_MAX / ((size_t)t->u64_stride * sizeof(uint64_t)))
+		size_t row_bytes = 0u;
+		if (!gfx_bytes((size_t)t->u64_stride, sizeof(uint64_t), &row_bytes)
+		    || !gfx_bytes((size_t)ncap, row_bytes, NULL))
 			return -1;
 	}
 	if (t->u32_stride > 0u) {
-		if ((size_t)t->u32_stride > SIZE_MAX / sizeof(uint32_t)
-		    || (size_t)ncap > SIZE_MAX / ((size_t)t->u32_stride * sizeof(uint32_t)))
+		size_t row_bytes = 0u;
+		if (!gfx_bytes((size_t)t->u32_stride, sizeof(uint32_t), &row_bytes)
+		    || !gfx_bytes((size_t)ncap, row_bytes, NULL))
 			return -1;
 	}
 
@@ -427,7 +438,7 @@ uint32_t CTIL_N(host_gfxcache_open)(uint32_t u64_stride, uint32_t u32_stride, ui
 		if (gfxc_pool_cap >= (UINT32_C(1) << 29))
 			return 0u;
 		ncap = gfxc_pool_cap ? (gfxc_pool_cap * 2u) : 32u;
-		if ((size_t)ncap > SIZE_MAX / sizeof *np)
+		if (!gfx_bytes((size_t)ncap, sizeof *np, NULL))
 			return 0u;
 		np = (struct gfxc_tab *)calloc((size_t)ncap, sizeof *np);
 		if (!np)
