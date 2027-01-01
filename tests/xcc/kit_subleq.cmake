@@ -22,6 +22,7 @@ file(MAKE_DIRECTORY ${OUT})
 execute_process(COMMAND ${CMAKE_COMMAND} -S ${SRC} -B ${OUT}/cfg -G Ninja
     -DCMAKE_C_COMPILER=${XCC}
     -DXSPE_MACHINE=subleq
+    -DXSPE_KIT_PARTS=1    # the test compiles kit.c itself; by itself a build splits it on a machine with the room
     -DXSPE_GPU=sw
     -DXSPE_AUDIO_HOST=none
     -DXSPE_WINDOW_HOST=none
