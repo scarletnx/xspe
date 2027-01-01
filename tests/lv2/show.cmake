@@ -3,9 +3,10 @@
 # this build with the pad of show.pad: each picture it shows is a frame of the kit, all different, and the last is the
 # one kept here, the box where the pad took it.
 # cmake -DCTIL=<ctil> [-DCTIL_OPTS=@<file>] -DCC=<clang> -DLLD=<ld.lld> -DSRC=<source> -DOUT=<dir> -DKIT=<PS3 kit>
-#       [-DFLASH=<a PS3's dev_flash>] [-DQUIET=<periods>] -P show.cmake
-# QUIET: the program then shows nothing for so many periods of the display: after the first 15 (winlv2.c, LW_QUIET) the last
-# picture comes again in nearly each of them, to the end, whether the system's menu is opened, closed or neither
+#       [-DFLASH=<a PS3's dev_flash>] [-DQUIET=<periods> -DPACE=<periods>] -P show.cmake
+# QUIET: the program shows a picture in every PACE periods of the display, then nothing for QUIET of them. The window has to
+# learn that pace from two gaps and then show no picture twice, but for the last: that one comes again in nearly each period
+# once twice the pace has gone by, to the end, whether the system's menu is opened, closed or neither
 cmake_minimum_required(VERSION 3.28)
 include(${SRC}/tools/lv2/lv2prog.cmake)
 set(pictures 24)
@@ -16,7 +17,7 @@ set(rt ${SRC}/tools/ctil/resolute)
 file(WRITE ${OUT}/lv2parts.h "#define CTIL_LV2_PARTS {0u,1u}\n")
 set(quiet)
 if(QUIET)
-    set(quiet -DSHOW_QUIET=${QUIET})
+    set(quiet -DSHOW_QUIET=${QUIET} -DSHOW_PERIODS=${PACE})
 endif()
 xspe_lv2_program(${OUT}/show.elf ${CTIL} "${CTIL_OPTS}" ${CC} ${LLD} ${SRC}
     -DCTIL_PREFIX=kit -DCTIL_ONE_THREAD -DCTIL_WINDOW_LV2 -DCTIL_WINDOW_NO_VULKAN
@@ -58,17 +59,44 @@ if(tty MATCHES "a flip was not done")
     message(FATAL_ERROR "a flip was not done:\n${tty}")
 endif()
 if(QUIET)
-    math(EXPR again "${n} - ${shown}")
-    math(EXPR most "${QUIET} - 14")
-    math(EXPR least "(${QUIET} - 15) * 9 / 10")
-    if(again LESS least OR again GREATER most OR NOT d EQUAL shown)
-        message(FATAL_ERROR "in ${QUIET} periods with no picture of the program the last one came again ${again} times, ${least} to ${most} awaited; ${d} different pictures (${OUT}/frames)")
+    # how often each picture came, one after the other
+    set(times)
+    set(before)
+    set(t 0)
+    foreach(f ${frames})
+        file(SHA256 ${f} now)
+        if(before AND NOT now STREQUAL before)
+            list(APPEND times ${t})
+            set(t 0)
+        endif()
+        math(EXPR t "${t} + 1")
+        set(before ${now})
+    endforeach()
+    list(LENGTH times n)
+    math(EXPR n "${n} + 1")
+    set(known "from the first on")
+    if(PACE GREATER 1)
+        list(SUBLIST times 0 2 first)
+        list(SUBLIST times 2 -1 times)
+        set(known "after two gaps (${first})")
+    endif()
+    list(REMOVE_DUPLICATES times)
+    math(EXPR again "${t} - 1")
+    math(EXPR most "${QUIET} - 2 * ${PACE} + 1")
+    math(EXPR least "(${QUIET} - 2 * ${PACE}) * 9 / 10")
+    message("the pictures of a pace of ${PACE} came ${times} times each, ${known}, and the last ${again} times more in ${QUIET} periods")
+    if(NOT n EQUAL shown OR NOT d EQUAL shown OR NOT times STREQUAL "1")
+        message(FATAL_ERROR "${shown} pictures, shown once each but the last, gave ${n} that came ${times} times, ${d} of them different (${OUT}/frames)")
+    endif()
+    if(again LESS least OR again GREATER most)
+        message(FATAL_ERROR "in ${QUIET} periods with no picture of the program the last one came again ${again} times, ${least} to ${most} awaited (${OUT}/frames)")
     endif()
 elseif(NOT n EQUAL shown OR NOT d EQUAL shown)
     message(FATAL_ERROR "${pictures} pictures, ${shown} of them to be shown, gave ${n} frames, ${d} of them different (${OUT}/frames)")
 endif()
 list(GET sums -1 s)
-if(NOT s STREQUAL last)
+# (the pads' script goes by the frames, and a slow program has some of the same picture before its pace is known)
+if(NOT s STREQUAL last AND NOT PACE GREATER 1)
     message(FATAL_ERROR "the last frame is not the one kept: ${s}, awaited ${last} (${OUT}/frames)")
 endif()
 message("${tty}PASS")

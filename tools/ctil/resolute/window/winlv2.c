@@ -21,8 +21,8 @@
  * All that the system draws over a program needs the program's flips: that menu, its way in and out, the volume, a
  * message. A program that shows a picture only when something of it is another, or is paused, has none, and the system
  * then stands still; a console gave such a program nothing back after its menu (4.92, 2027-01-01). So the pump shows the
- * last picture again, one each vertical blank, once the program has shown none for LW_QUIET of them. No notice of the
- * system is asked: the menu's CLOSE comes before the menu is gone, and not all that is drawn has one.
+ * last picture again, one each vertical blank, once the program has been quiet for twice its own pace (lw_again). No
+ * notice of the system is needed: the menu's CLOSE comes before the menu is gone, and not all that is drawn has one.
  */
 #include "../common/digits.h"
 #include "../lv2/lv2.h"
@@ -64,10 +64,7 @@ enum {
 	LW_LOCAL_ALIGN = 0x10000,
 	LW_WAIT_US = 200, LW_WAITS = 5000,             /* a flip or a mode is waited for a second at most */
 	/* the XMB's events */
-	LW_XMB_EXIT = 0x0101, LW_XMB_MENU_OPEN = 0x0131, LW_XMB_MENU_CLOSE = 0x0132,
-	/* the periods of the display after which a program shows nothing of its own: a quarter of a second. Fewer would put
-	 * flips between the pictures of a slow one, and each of those makes its next picture wait for a vertical blank */
-	LW_QUIET = 15
+	LW_XMB_EXIT = 0x0101, LW_XMB_MENU_OPEN = 0x0131, LW_XMB_MENU_CLOSE = 0x0132
 };
 
 enum { LAST_NONE, LAST_MAIN, LAST_LOCAL, LAST_SHOWN };
@@ -86,6 +83,7 @@ static struct {
 	uint32_t *line, line_bytes;     /* a row of the display, scaled */
 	uint32_t slot;                  /* of the pictures' memory: where the next one is made, the other has the last */
 	uint64_t shown_ns;              /* when the program showed its last picture */
+	uint64_t gap_ns, pace_ns;       /* the time between its last two pictures, and its pace (lw_shown); 0: not known */
 	/* that picture, to show again: in LAST_SLOT of main memory, in the RSX's, or in its display buffer alone */
 	uint32_t last_kind, last_slot, last_offset, last_pitch, last_x, last_y, last_width, last_height;
 } lw;
@@ -197,8 +195,12 @@ __attribute__((used)) static void lw_xmb(uint64_t status, uint64_t param, uint64
 		lv2_stop = LV2_STOP_SYSTEM;
 		CTIL_N(win_note)(0, CTIL_WIN_EV_CLOSE, 0, ns);
 	}
-	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE)
+	else if (status == LW_XMB_MENU_OPEN || status == LW_XMB_MENU_CLOSE) {
+		/* the menu waits for the next flip: not for the pace of one who pressed a button now and then */
+		if (status == LW_XMB_MENU_OPEN)
+			lw.gap_ns = lw.pace_ns = 0;
 		CTIL_N(win_note)(0, CTIL_WIN_EV_FOCUS, status == LW_XMB_MENU_CLOSE, ns);
+	}
 }
 LV2_OPD(lw_xmb_opd, lw_xmb);
 
@@ -284,6 +286,7 @@ void CTIL_N(win_close)(uint32_t w)
 	lv2win_idle();
 	LV2_PRX_CALL("the XMB", cellSysutilUnregisterCallback, 0);
 	lw.opened = lw.last_kind = 0;
+	lw.shown_ns = lw.gap_ns = lw.pace_ns = 0;
 }
 
 static void lw_again(void);
@@ -426,6 +429,17 @@ static int32_t lw_show_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, 
 	return 0;
 }
 
+/* the program has shown a picture. Its pace is the shorter of its last two gaps: two long ones are a slow program, and one
+ * long one a pause between quick pictures. A gap counts whether the last picture was shown again in it or not, else a
+ * program that gets slower would never be known as slow */
+static void lw_shown(void)
+{
+	uint64_t now = CTIL_N(win_now_ns)(), gap = lw.shown_ns ? now - lw.shown_ns : 0;
+	lw.pace_ns = gap < lw.gap_ns ? gap : lw.gap_ns;
+	lw.gap_ns = gap;
+	lw.shown_ns = now;
+}
+
 int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
 			     uint32_t width, uint32_t height)
 {
@@ -438,7 +452,7 @@ int32_t lv2win_present_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, 
 	lw.last_y = src_y;
 	lw.last_width = width;
 	lw.last_height = height;
-	lw.shown_ns = CTIL_N(win_now_ns)();
+	lw_shown();
 	return 0;
 }
 
@@ -469,21 +483,24 @@ int CTIL_N(win_pic_show)(uint32_t w, uint32_t width, uint32_t height)
 	lw.last_width = width;
 	lw.last_height = height;
 	lw.slot = (lw.slot + 1) % LW_BUFFERS;
-	lw.shown_ns = CTIL_N(win_now_ns)();
+	lw_shown();
 	return 0;
 }
 
-/* the last picture again where the program shows none, a flip each vertical blank, for what the system draws over it. The
+/* the last picture again where the program shows none, a flip each vertical blank, for what the system draws over it: once
+ * twice its pace has gone by, or twice the display's period where that is longer or its pace is not known. Sooner would
+ * put flips between the pictures of a slow program, and each makes its next picture wait for a vertical blank. The
  * RSX makes it anew from its source, which costs the processor nothing; one that the processor scaled is not made again,
  * and its buffer is flipped to once more. No wait is made here: the flip before it has to be done. The pump is the thread's
  * that has the window (src/run/machine.lisp, WINDOW-LOOK), so no picture and no command of the program is under way */
 static void lw_again(void)
 {
-	uint64_t period;
+	uint64_t pace = lw.refresh_mhz ? 1000000000000ull / lw.refresh_mhz : 0;
 	if (lw.last_kind == LAST_NONE || (lw.flipping && !lv2win_flipped()))
 		return;
-	period = 1000000000000ull / (lw.refresh_mhz ? lw.refresh_mhz : 60000);
-	if (CTIL_N(win_now_ns)() - lw.shown_ns < LW_QUIET * period)
+	if (pace < lw.pace_ns)
+		pace = lw.pace_ns;
+	if (CTIL_N(win_now_ns)() - lw.shown_ns < 2 * pace)
 		return;
 	if (lw.last_kind == LAST_MAIN)
 		lw_show_main(lw.last_slot, lw.last_width, lw.last_height);

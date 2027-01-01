@@ -9,12 +9,16 @@
  * SHOW_PICTURES pictures (0: never).
  *
  * With SHOW_QUIET the program then shows nothing more for so many periods, and is told of nothing: the window has to flip on
- * with the last picture, which all that the system draws over a program needs (winlv2.c).
+ * with the last picture, which all that the system draws over a program needs (winlv2.c). SHOW_PERIODS is its pace: a
+ * picture in every so many periods of the display.
  */
 #include "check.h"
 #include "../../tools/ctil/resolute/hid/hid.h"
 #include "../../tools/ctil/resolute/screen/screen.h"
 
+#ifndef SHOW_PERIODS
+#define SHOW_PERIODS 1
+#endif
 #ifndef SHOW_PICTURES
 #define SHOW_PICTURES 0
 #endif
@@ -165,6 +169,10 @@ void CTIL_N(main)(void)
 			lv2_puts("show: the XMB ends the program\n");
 			break;
 		}
+#ifdef SHOW_QUIET
+		if (picture)
+			rest(SHOW_PERIODS - 1);
+#endif
 		CTIL_N(host_scr_begin)(W, H);
 		move(picture);
 		tone();
