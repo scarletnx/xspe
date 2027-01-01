@@ -398,48 +398,48 @@
 (defmacro define-syslin-lower ()
   "generate REC-AOT-SYS-NATIVE for the build host from *SYSLIN-SPEC*"
   (let ((hk (aot-host-key)))
-    (cond
-      ((eq hk :x86-64)
-       `(defun rec-aot-sys-native (k)
-          "lower cbc sys K directly into native x86-64 Linux syscall or standalone helper code"
-          (declare (type u32 k))
-          (rec-flush-dirty)
-          (case k
-            ,@(loop for (k . forms) in *syslin-spec*
-                    for form = (syslin-form (cdr (assoc :x86-64 *syslin-numbering*)) forms)
-                    when form collect `(,k ,@(syslin-x86-entry-forms form)))
-            (t
-             (rec-mov-imm 0 #xFFFFFFFFFFFFFFDA) ; -ENOSYS (-38)
-             (rec-store-gpr 0 0)))
-          (rec-load-hot)
-          nil))
-      ((eq hk :a64)
-       `(defun rec-aot-sys-native (k)
-          "lower cbc sys K directly into native AArch64 Linux svc #0 or standalone helper code"
-          (declare (type u32 k))
-          (rec-flush-dirty)
-          (case k
-            ,@(loop for (k . forms) in *syslin-spec*
-                    for form = (syslin-form (cdr (assoc :a64 *syslin-numbering*)) forms)
-                    when form collect `(,k ,@(syslin-a64-entry-forms form)))
-            (t
-             (rec-mov-imm 0 #xFFFFFFFFFFFFFFDA) ; -ENOSYS (-38)
-             (rec-store-gpr 0 0)))
-          (rec-load-hot)
-          nil))
+    (case hk
+      (:x86-64
+        `(defun rec-aot-sys-native (k)
+           "lower cbc sys K directly into native x86-64 Linux syscall or standalone helper code"
+           (declare (type u32 k))
+           (rec-flush-dirty)
+           (case k
+             ,@(loop for (k . forms) in *syslin-spec*
+                     for form = (syslin-form (cdr (assoc :x86-64 *syslin-numbering*)) forms)
+                     when form collect `(,k ,@(syslin-x86-entry-forms form)))
+             (t
+              (rec-mov-imm 0 #xFFFFFFFFFFFFFFDA) ; -ENOSYS (-38)
+              (rec-store-gpr 0 0)))
+           (rec-load-hot)
+           nil))
+      (:a64
+        `(defun rec-aot-sys-native (k)
+           "lower cbc sys K directly into native AArch64 Linux svc #0 or standalone helper code"
+           (declare (type u32 k))
+           (rec-flush-dirty)
+           (case k
+             ,@(loop for (k . forms) in *syslin-spec*
+                     for form = (syslin-form (cdr (assoc :a64 *syslin-numbering*)) forms)
+                     when form collect `(,k ,@(syslin-a64-entry-forms form)))
+             (t
+              (rec-mov-imm 0 #xFFFFFFFFFFFFFFDA) ; -ENOSYS (-38)
+              (rec-store-gpr 0 0)))
+           (rec-load-hot)
+           nil))
       (t
-       `(defun rec-aot-sys-native (k)
-          (declare (type u32 k))
-          (cond ((or (= k 81) (= k 82) (= k 85) (= k 86))
-                 (rec-flush-dirty)
-                 (rec-mov-imm 0 0)
-                 (rec-store-gpr 0 0)
-                 (rec-load-hot)
-                 nil)
-                (t
-                 (aot-refuse-start)
-                 (host-write-string "--standalone native Linux syscall lowering is supported on x86-64 and AArch64 only")
-                 (host-newline)
-                 nil)))))))
+        `(defun rec-aot-sys-native (k)
+           (declare (type u32 k))
+           (cond ((or (= k 81) (= k 82) (= k 85) (= k 86))
+                  (rec-flush-dirty)
+                  (rec-mov-imm 0 0)
+                  (rec-store-gpr 0 0)
+                  (rec-load-hot)
+                  nil)
+                 (t
+                  (aot-refuse-start)
+                  (host-write-string "--standalone native Linux syscall lowering is supported on x86-64 and AArch64 only")
+                  (host-newline)
+                  nil)))))))
 
 (define-syslin-lower)
