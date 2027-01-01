@@ -176,7 +176,10 @@ default ground (`ui.bg=flat`) for sub-millisecond software rendering.
 
 | File | Role |
 |---|---|
-| `canvas.lisp` | the picture in memory: boxes, rounded frames, lines, discs, rings, triangles, blended in integers |
+| `canvas.lisp` | the picture in memory: boxes, rounded frames, lines, discs, rings, triangles, blended in integers (routes into `guilist.lisp` when a GPU host is active) |
+| `guifmt.lisp` | canonical host-neutral little-endian RGBA8 `deftexfmt` loaded before presenters |
+| `guilist.lisp` | flat static 2D display list and lazy RGBA8 glyph atlas for hardware-accelerated GUI rendering (`*dl-active*`, batch coalescing, mid-frame flush hook) |
+| `guigfx.lisp` | four host-neutral `core:grv` shaders (vertex, solid, rounded/bordered SDF, tinted RGBA8 texture/atlas) and compile-time `core:gfx` presenter bridge across Vulkan, DX12, Metal 4, RSX, and raw GPU hosts |
 | `theme.lisp` | compile-time declarative colour tokens (`defthemes`) and console tile palettes (`defpalettes`) |
 | `art.lisp` | pure-Lisp local cover, icon, and top-screen banner LRU cache (PNG/JPEG, local ES-DE `media/`, ISO `ICON0`/`PIC1`, GameCube `opening.bnr`, 3DS `.3dsx` SMDH, disc/cue/CHD system sniffing, bilinear scaling) |
 | `artfetch.lisp` | opt-in non-blocking artwork fetcher (unified across all consoles: optional `art.sgdb.key` SteamGridDB v2 heroes and square grids, LaunchBox GamesDB widest Banner, Square, Clear Logo, and Fanart fallback, GameTDB disc IDs, Libretro Thumbnails + fuzzy HTML index match) using child slot 3 |
@@ -220,10 +223,14 @@ keeps nothing. The settings overrule it:
 It is drawn again when something of it changes, and 30 times a second while the
 ground moves.
 
-Select `XSPE_GPU=sw` for direct
-window output or `vk` for Vulkan. On Android the app target produces
-`libxspe_xmb_lisp.so` for the native activity. The `adreno` backend uses
-KGSL scanout with the kit's matching device model and window host.
+Select `XSPE_GPU=vk`, `rsx`, `dx12`, `mtl`, `amdgpu`, `adreno` or `sw` for the
+Lisp frontend (`CMakeLists.txt`, `lv2.cmake`). GPU presenters (`vk`, `dx12`,
+`mtl`, `rsx`, `amdgpu`) render the 2D display list directly through `core:gfx`
+and `core:grv` shaders (`guilist.lisp`, `guigfx.lisp`), while `XSPE_GPU=sw` and
+headless unit tests keep direct software canvas rasterisation (`canvas.lisp`).
+On Android the app target produces `libxspe_xmb_lisp.so` for the native
+activity. The `adreno` backend uses KGSL scanout with the kit's matching device
+model and window host.
 
 For a single offscreen frame with Vulkan or software presentation, supply an
 existing output directory as the final argument:

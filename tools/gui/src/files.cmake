@@ -17,6 +17,7 @@ set(XSPE_GUI
     ${gui_catalog}
     ${CMAKE_CURRENT_LIST_DIR}/browser.lisp
     ${CMAKE_CURRENT_LIST_DIR}/parts.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/guilist.lisp
     ${CMAKE_CURRENT_LIST_DIR}/canvas.lisp
     ${CMAKE_CURRENT_LIST_DIR}/icons.lisp
     ${CMAKE_CURRENT_LIST_DIR}/letters.lisp

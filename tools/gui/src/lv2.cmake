@@ -9,13 +9,29 @@ endif()
 xspe_lv2_lisp_host(layer ${PROJECT_SOURCE_DIR})
 xspe_gui_program(program)
 # (the build's description behind core: the window's size, where staging is)
-set(lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
-    ${XSPE_PRESENT_SW} ${XSPE_GUI} ${program} ${CMAKE_CURRENT_LIST_DIR}/mscrnone.lisp ${CMAKE_CURRENT_LIST_DIR}/present.lisp ${layer})
+set(lv2_gui_present ${XSPE_PRESENT_SW})
+set(lv2_gui_resolute "lv2,screen")
+set(lv2_gui_deps)
+if(XSPE_GPU STREQUAL "rsx")
+    set(lv2_gui_present
+        ${XSPE_RSX} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
+        ${PROJECT_SOURCE_DIR}/src/isel/rsxgrv.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/rsxfp.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvrsx.lisp
+        ${XSPE_GEN_DIR}/grvrsxpl.lisp
+        ${XSPE_RSX_HOST} ${XSPE_PRESENT_RSX})
+    set(lv2_gui_resolute "lv2,screen,rsx")
+    set(lv2_gui_deps ${XSPE_PREFIX})
+endif()
+set(lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/guifmt.lisp
+    ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
+    ${lv2_gui_present} ${XSPE_GUI} ${program} ${CMAKE_CURRENT_LIST_DIR}/mscrnone.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/guigfx.lisp ${CMAKE_CURRENT_LIST_DIR}/present.lisp ${layer})
 set(out ${CMAKE_CURRENT_BINARY_DIR}/xmb.c)
 xspe_write_rsp(${out}.rsp ${lisp})
 add_custom_command(OUTPUT ${out}
-    COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${out} ${xspe_ctil_cache_args} -R lv2,screen --prefix xmb @${out}.rsp
-    DEPENDS ctil ${out}.rsp ${xspe_ctilw_rsp} ${lisp} VERBATIM)
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${out} ${xspe_ctil_cache_args} -R ${lv2_gui_resolute} --prefix xmb @${out}.rsp
+    DEPENDS ctil ${out}.rsp ${xspe_ctilw_rsp} ${lisp} ${lv2_gui_deps} VERBATIM)
 # staging is the window's top sixteenth (src/lib/util.lisp)
 math(EXPR at "${XSPE_HOST_MEM_WINDOW} - ${XSPE_HOST_MEM_WINDOW} / 16" OUTPUT_FORMAT HEXADECIMAL)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lv2parts.h CONTENT "#define CTIL_LV2_PARTS {0u,1u},{${at}u,16u}\n")

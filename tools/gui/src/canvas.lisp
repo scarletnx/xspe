@@ -7,15 +7,6 @@
 ;;;; spans pair adjacent pixels into 64-bit stores.
 (in-package :gui.xmb)
 
-(declaim (type u32 *cv-at* *cv-w* *cv-h*) (type s32 *clip-x0* *clip-y0* *clip-x1* *clip-y1*))
-(defparameter *cv-at* 0)                ; its first dot in guest memory
-(defparameter *cv-w* 0)
-(defparameter *cv-h* 0)
-(defparameter *clip-x0* 0)              ; the clip: these columns and rows, the ends not in it
-(defparameter *clip-y0* 0)
-(defparameter *clip-x1* 0)
-(defparameter *clip-y1* 0)
-
 (defmacro rgb (c)
   "the colour #xRRGGBB as a dot"
   (logior #xFF000000 (ash (ldb (byte 8 0) c) 16) (logand c #xFF00) (ldb (byte 8 16) c)))
@@ -150,6 +141,9 @@
 
 (defun fill-box (x y w h col a)
   (declare (type s32 x y w h a) (type u32 col))
+  (when (= *dl-active* 1)
+    (dl-emit-solid-rect x y w h col a)
+    (return-from fill-box nil))
   (let ((x0 (max x *clip-x0*)) (y0 (max y *clip-y0*)) (x1 (min (+ x w) *clip-x1*)) (y1 (min (+ y h) *clip-y1*)))
     (declare (type s32 x0 y0 x1 y1))
     (when (and (> a 0) (< x0 x1) (< y0 y1))
@@ -199,6 +193,9 @@
 
 (defun dot (x y col a)
   (declare (type s32 x y a) (type u32 col))
+  (when (= *dl-active* 1)
+    (dl-emit-solid-rect x y 1 1 col a)
+    (return-from dot nil))
   (when (and (>= x *clip-x0*) (< x *clip-x1*) (>= y *clip-y0*) (< y *clip-y1*))
     (let ((at (dot-at x y)))
       (mem-write 32 at (mix (mem-read 32 at :le) col a) :le)))
@@ -215,6 +212,27 @@
 (defun draw-line (x0 y0 x1 y1 thick col a)
   "a line of squares THICK wide, one for each step of the longer side"
   (declare (type s32 x0 y0 x1 y1 thick a) (type u32 col))
+  (when (= *dl-active* 1)
+    (when (and (> a 0) (> thick 0))
+      (let* ((fx0 (+ (float x0 1.0) 0.5)) (fy0 (+ (float y0 1.0) 0.5))
+             (fx1 (+ (float x1 1.0) 0.5)) (fy1 (+ (float y1 1.0) 0.5))
+             (dx (- fx1 fx0)) (dy (- fy1 fy0))
+             (len (sqrt (+ (* dx dx) (* dy dy))))
+             (half (* 0.5 (float thick 1.0))))
+        (declare (type single-float fx0 fy0 fx1 fy1 dx dy len half))
+        (if (< len 0.001)
+            (dl-emit-solid-rect (- x0 (floor thick 2)) (- y0 (floor thick 2)) thick thick col a)
+            (let* ((nx (* (- dy) (/ half len)))
+                   (ny (* dx (/ half len)))
+                   (bl (if (>= a 255) +dl-blend-none+ +dl-blend-alpha+)))
+              (declare (type single-float nx ny) (type u8 bl))
+              (dl-emit-solid-tri (+ fx0 nx) (+ fy0 ny) col a
+                                 (+ fx1 nx) (+ fy1 ny) col a
+                                 (- fx1 nx) (- fy1 ny) col a bl)
+              (dl-emit-solid-tri (+ fx0 nx) (+ fy0 ny) col a
+                                 (- fx1 nx) (- fy1 ny) col a
+                                 (- fx0 nx) (- fy0 ny) col a bl)))))
+    (return-from draw-line nil))
   (let* ((dx (- x1 x0)) (dy (- y1 y0)) (n (max (abs dx) (abs dy))) (half (floor thick 2)))
     (declare (type s32 dx dy n half))
     (dotimes (i (+ n 1))
@@ -230,6 +248,12 @@
 (defun disc (cx cy r col a)
   "Scanline-filled symmetric disc: solves row half-width once per scanline and fills contiguous spans."
   (declare (type double-float cx cy r) (type u32 col) (type s32 a))
+  (when (= *dl-active* 1)
+    (when (and (> a 0) (> r 0d0))
+      (let ((fx (float cx 1.0)) (fy (float cy 1.0)) (fr (float r 1.0)))
+        (declare (type single-float fx fy fr))
+        (dl-emit-sdf-quad (- fx fr) (- fy fr) (+ fx fr) (+ fy fr) col a 0 0 fr 0.0 0.0)))
+    (return-from disc nil))
   (when (and (> a 0) (> r 0d0))
     (let* ((r2 (* r r))
            (y0 (max *clip-y0* (whole-above (- cy r 0.5d0))))
@@ -249,6 +273,12 @@
 (defun ring (cx cy r thick col a open)
   "A circle's border, THICK inside the radius R; OPEN 1: with a gap at the top. Uses horizontal spans."
   (declare (type double-float cx cy r thick) (type u32 col open) (type s32 a))
+  (when (= *dl-active* 1)
+    (when (and (> a 0) (> r 0d0) (> thick 0d0))
+      (let ((fx (float cx 1.0)) (fy (float cy 1.0)) (fr (float r 1.0)) (ft (float thick 1.0)))
+        (declare (type single-float fx fy fr ft))
+        (dl-emit-sdf-quad (- fx fr) (- fy fr) (+ fx fr) (+ fy fr) 0 0 col a fr ft (if (= open 1) 0.52 0.0))))
+    (return-from ring nil))
   (when (and (> a 0) (> r 0d0))
     (let* ((r-in (max 0d0 (- r thick)))
            (r2 (* r r)) (ri2 (* r-in r-in))
@@ -280,6 +310,13 @@
 (defun round-box (x y w h radius col a)
   "Row-filled rounded box using the compile-time symmetric quarter-circle cutout table."
   (declare (type s32 x y w h radius a) (type u32 col))
+  (when (= *dl-active* 1)
+    (when (and (> a 0) (> w 0) (> h 0))
+      (if (<= radius 0)
+          (dl-emit-solid-rect x y w h col a)
+          (dl-emit-sdf-quad (float x 1.0) (float y 1.0) (float (+ x w) 1.0) (float (+ y h) 1.0)
+                            col a 0 0 (float radius 1.0) 0.0 0.0)))
+    (return-from round-box nil))
   (when (and (> a 0) (> w 0) (> h 0))
     (let* ((r (min (max radius 0) (floor h 2) (floor w 2)))
            (mid-y (+ y r))
@@ -318,6 +355,13 @@
   "Single-pass rounded card: draws a THICK-pixel outline before applying the symmetric
    quarter-circle cutout so every pixel is written once and rounded edges read smoothly."
   (declare (type s32 x y w h radius thick a) (type u32 bg border))
+  (when (= *dl-active* 1)
+    (when (and (> a 0) (> w 0) (> h 0))
+      (if (<= thick 0)
+          (round-box x y w h radius bg a)
+          (dl-emit-sdf-quad (float x 1.0) (float y 1.0) (float (+ x w) 1.0) (float (+ y h) 1.0)
+                            bg a border a (float (max 0 radius) 1.0) (float thick 1.0) 0.0)))
+    (return-from round-card nil))
   (when (and (> a 0) (> w 0) (> h 0))
     (if (<= thick 0)
         (round-box x y w h radius bg a)
@@ -368,6 +412,11 @@
 (defun round-frame (x y w h radius thick col a)
   "Crisp rounded rectangle outline THICK dots inside (X, Y, W, H), matching ROUND-BOX cutouts."
   (declare (type s32 x y w h radius thick a) (type u32 col))
+  (when (= *dl-active* 1)
+    (when (and (> a 0) (> w 0) (> h 0) (> thick 0))
+      (dl-emit-sdf-quad (float x 1.0) (float y 1.0) (float (+ x w) 1.0) (float (+ y h) 1.0)
+                        0 0 col a (float (max 0 radius) 1.0) (float thick 1.0) 0.0))
+    (return-from round-frame nil))
   (when (and (> a 0) (> w 0) (> h 0) (> thick 0))
     (let* ((r (min (max radius 0) (floor h 2) (floor w 2)))
            (t1 (min thick (floor h 2) (floor w 2)))
@@ -413,6 +462,9 @@
   "Draw a rounded drop shadow (X, Y, W, H, RADIUS) skipping pixels occluded by the opaque interior
    [EX, EX+EW) x [EY, EY+EH) of the card drawn immediately over it."
   (declare (type s32 x y w h radius a ex ey ew eh) (type u32 col))
+  (when (= *dl-active* 1)
+    (round-box x y w h radius col a)
+    (return-from shadow-round-box nil))
   (when (and (> a 0) (> w 0) (> h 0))
     (let* ((r (min (max radius 0) (floor h 2) (floor w 2)))
            (ex1 (+ ex ew))
@@ -439,6 +491,13 @@
 (defun triangle (ax ay bx by cx cy col a)
   "Scanline-filled triangle with hoisted edge inverse slopes and horizontal span fills."
   (declare (type double-float ax ay bx by cx cy) (type u32 col) (type s32 a))
+  (when (= *dl-active* 1)
+    (when (> a 0)
+      (dl-emit-solid-tri (float ax 1.0) (float ay 1.0) col a
+                         (float bx 1.0) (float by 1.0) col a
+                         (float cx 1.0) (float cy 1.0) col a
+                         (if (>= a 255) +dl-blend-none+ +dl-blend-alpha+)))
+    (return-from triangle nil))
   (when (> a 0)
     (let* ((m-ab (if (/= by ay) (/ (- bx ax) (- by ay)) 0d0))
            (m-bc (if (/= cy by) (/ (- cx bx) (- cy by)) 0d0))

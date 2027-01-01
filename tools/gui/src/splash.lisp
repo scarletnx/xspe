@@ -39,6 +39,12 @@
 (defun draw-picture (at iw ih x y w h a)
   "the picture of IW by IH dots at AT in the box, at the opacity A times its own"
   (declare (type u32 at) (type s32 iw ih x y w h a))
+  (when (= *dl-active* 1)
+    (when (and (> a 0) (> w 0) (> h 0) (> iw 0) (> ih 0))
+      (dl-emit-tex-quad at (wrap 32 iw) (wrap 32 ih) 1 1
+                        (float x 1.0) (float y 1.0) (float (+ x w) 1.0) (float (+ y h) 1.0)
+                        0.0 0.0 1.0 1.0 #xFFFFFFFF a 0.0 0.0))
+    (return-from draw-picture nil))
   (when (and (> a 0) (> w 0) (> h 0))
     (macrolet ((place (d0 d side n)
                  ;; the dot's middle in the picture, in 1/65536
@@ -106,6 +112,11 @@
   "Blit *MARK* at (X, Y) of width/height SIDE using a 2-slot pre-scaled RGBA cache."
   (declare (type s32 x y side a))
   (when (or (= *mark* 0) (= *mark-w* 0) (= *mark-h* 0) (<= side 0) (<= a 0))
+    (return-from draw-mark-icon nil))
+  (when (= *dl-active* 1)
+    (dl-emit-tex-quad *mark* *mark-w* *mark-h* 1 1
+                      (float x 1.0) (float y 1.0) (float (+ x side) 1.0) (float (+ y side) 1.0)
+                      0.0 0.0 1.0 1.0 #xFFFFFFFF a 0.0 0.0)
     (return-from draw-mark-icon nil))
   (when (> side mark-ico-max)
     (draw-picture *mark* (the s32 *mark-w*) (the s32 *mark-h*) x y side side a)

@@ -93,9 +93,10 @@ function(xspe_xmb_release_add system)
     set(dir ${CMAKE_BINARY_DIR}/xmb-${system})
     file(MAKE_DIRECTORY ${dir})
     xspe_gui_program(program SYSTEM ${gui_system} WINDOW ${window} PRESENTER sw DIR ${dir} TARGET xspe_xmb_program_${system})
-    set(lisp ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
+    set(lisp ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/tools/gui/src/guifmt.lisp
+        ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp
         ${XSPE_PRESENT_SW} ${XSPE_GUI} ${program} ${PROJECT_SOURCE_DIR}/tools/gui/src/mscr.lisp
-        ${PROJECT_SOURCE_DIR}/tools/gui/src/present.lisp)
+        ${PROJECT_SOURCE_DIR}/tools/gui/src/guigfx.lisp ${PROJECT_SOURCE_DIR}/tools/gui/src/present.lisp)
     xspe_write_rsp(${dir}/lisp.rsp ${lisp})
     add_custom_command(OUTPUT ${dir}/xmb.c
         COMMAND $<TARGET_FILE:ctil> @${xspe_ctilw_rsp} --emit ${dir}/xmb.c ${xspe_ctil_cache_args} -R ${resolute},screen --prefix xmb
