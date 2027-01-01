@@ -139,7 +139,7 @@
         (say 0 "xmb: the choice could not be kept: the next start measures again"))
       (start-over ui 2))
     ;; (what the settings name was not measured: Auto is the wave then, until the next start)
-    (setq *measured* (if (= *asked-ground* ground-auto) *ground* ground-wave))
+    (setq *measured* (if (= *asked-ground* ground-auto) *ground* ground-flat))
     (say-on 0 "xmb: the ground is ")
     (ground-word *ground* (say-on 0 :word))
     (say-on 0 " and the picture " (udec *scale*) "% of the window each way, ")

@@ -11,8 +11,6 @@
 ;;;; ui.rscale (100, 75, 50), as the C menu's does.
 (in-package :gui.xmb)
 
-(defconstant room-dots (if (eq (build-value :input-host :none) :lv2_pad) 921600 2304000)
-  "the largest picture: 1920 by 1200, or on the PS3, whose menu has 16 MiB for all, 1280 by 720")
 (defconstant frame-usec 16667 "a frame of a 60 Hz screen")
 
 (defconstant notes-room 4096 "the bytes for what was measured, and for the file that keeps it")
@@ -123,14 +121,14 @@
   (declare (type xmb ui) (type u32 fonts))
   (let ((glyphs (stage-alloc glyph-room)))
     (declare (type u32 glyphs))
-    (setq *picture* (stage-alloc (* 4 room-dots)) *ends* (stage-alloc (* 2 (+ room-dots (* 2 widest))))
-          *line* (stage-alloc slot-size) *notes* (stage-alloc notes-room) *notes-n* 0 *faces* 0 *ground* ground-auto *asked-scale* 0 *scale* 100
+    (setq *picture* (stage-alloc (* 4 room-dots)) *ends* 0 *ends-at* 0 *ends-tried* 0
+          *kept-at* 0 *kept-tried* 0 *kept-w* 0
+          *line* (stage-alloc slot-size) *notes* (stage-alloc notes-room) *notes-n* 0 *faces* 0
+          *ground* ground-flat *measured* ground-flat *asked-scale* 0 *scale* 100
           *settled* 0 *win-w* 0 *win-h* 0 *starting* 0)
-    (when (or (= glyphs 0) (= *picture* 0) (= *ends* 0) (= *line* 0) (= *notes* 0)) (return-from screen-open 0))
+    (when (or (= glyphs 0) (= *picture* 0) (= *line* 0) (= *notes* 0)) (return-from screen-open 0))
     (letters-room glyphs))
   (when (= fonts 1) (open-fonts ui))
-  ;; last, since a menu with no room for it is only slower
-  (setq *kept-at* (stage-alloc (* 4 room-dots)) *kept-w* 0)
   (macrolet ((setting (key &rest cases)
                `(progn (label-at ui 3 ,key)
                        (let ((v (config-get ui (slot-address ui 3))))
@@ -143,7 +141,8 @@
                                    (t (say 0 "xmb: " ,key " is " (text v n)
                                            ", which is none of its values: measured")))))))))
     (setting "ui.bg" ("wave" (setq *ground* ground-wave)) ("waves" (setq *ground* ground-waves))
-             ("gradient" (setq *ground* ground-gradient)) ("flat" (setq *ground* ground-flat)) ("auto" nil))
+             ("gradient" (setq *ground* ground-gradient)) ("flat" (setq *ground* ground-flat))
+             ("auto" (setq *ground* ground-auto)))
     (setting "ui.rscale" ("100" (setq *asked-scale* 100)) ("75" (setq *asked-scale* 75)) ("50" (setq *asked-scale* 50))
              ("auto" nil)))
   (setq *asked-ground* *ground*)
@@ -156,16 +155,17 @@
   (declare (type u32 w h))
   (when (or (/= w *win-w*) (/= h *win-h*))
     (setq *win-w* w *win-h* h)
-    (let ((k *scale*))
-      (declare (type u32 k))
-      ;; a window larger than the room gets a smaller picture
-      (loop while (or (> (floor (* w k) 100) 2048) (> (floor (* w k h k) 10000) room-dots)) do (setq k (- k 1)))
-      (canvas-open *picture* (max 1 (floor (* w k) 100)) (max 1 (floor (* h k) 100)))
+    (let* ((k *scale*) (pw (max 1 (floor (* w k) 100))) (ph (max 1 (floor (* h k) 100))))
+      (declare (type u32 k pw ph))
+      ;; a window larger than the room gets a smaller picture (multiply pw*ph to avoid u32 overflow at 4K)
+      (loop while (and (> k 1) (or (> pw room-cols) (> (* pw ph) room-dots))) do
+        (setq k (- k 1) pw (max 1 (floor (* w k) 100)) ph (max 1 (floor (* h k) 100))))
+      (canvas-open *picture* pw ph)
       (when (/= k *scale*)
         (say 0 "xmb: the window of " (udec w) "x" (udec h) " gets a picture of " (udec *cv-w*) "x" (udec *cv-h*) ", "
              (udec k) "% of it each way and not " (udec *scale*) "%: a picture has at most " (udec room-dots)
-             " dots and 2048 columns"))
-      (ground-room *ends*)
+             " dots and " (udec room-cols) " columns"))
+      (when (/= *ends-at* 0) (ground-room *ends-at*))
       (lay-out)))
   nil)
 
@@ -185,7 +185,8 @@
           ((= g ground-wave) (part part-waves (wave-spans (* t-sec 0.6d0)))
                              (part part-ground (ground *cur-theme* 1 light)))
           ((= g ground-gradient) (part part-ground (ground *cur-theme* 0 light)))
-          (t (part part-ground (fill-box 0 0 *cv-w* *cv-h* (th th-bottom) 255))))
+          (t (part part-ground (fill-box 0 0 *cv-w* *cv-h* (th th-bottom) 255))
+             (setq *flat-cleared* 1)))
     (when (/= *starting* 0)
       (draw-mark (* (if (= *starting* 2) 1d0 light) (- 1d0 (out-circle (aref *move* move-in)))))))
   (draw-look ui)
@@ -221,6 +222,8 @@
     (declare (type u32 slow))
     (cond ((and (= *ground* ground-auto) (= slow 0)) (setq *ground* ground-wave *settled* 1))
           ((= *ground* ground-auto) (setq *ground* ground-waves))
+          ((and (= *asked-ground* ground-auto) (= *ground* ground-waves) (= slow 1))
+           (setq *ground* ground-flat))
           ((or (= slow 0) (/= *asked-scale* 0) (<= *scale* 50)) (setq *settled* 1))
           ;; the time goes with the dots
           (t (setq *scale* (cond ((and (> *scale* 75) (<= (* usec 9) (* 16 frame-usec))) 75)
