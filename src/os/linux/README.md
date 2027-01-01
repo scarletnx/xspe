@@ -15,6 +15,9 @@ A machine composes it with `set(XSPE_MACHINE_OS linux)` and writes
 | `linux.lisp` | the conventions [MANSYSCALL] and the systems, with their declared differences |
 | `struct.lisp` | `struct stat` and `timespec` (64-bit, little-endian) |
 | `cc.lisp`, `chead.lisp`, `stdio.lisp`, `libc/errname.c` | what Linux is to a C compiler (src/os/README.md), its own headers, and GNU's `__fpending` and `program_invocation_name` |
+| `uapi.lisp` | the kernel's own interfaces as data: input, HID, DMA buffers, the framebuffer, DRM and io_uring; `chead.lisp` derives `<linux/...>` and `<drm/...>` from it, and the test `xcc_uapi` compares every number and place with a system's headers |
+| `libc/event.c` | `<sys/epoll.h>` and `<sys/eventfd.h>`, by `syscall()` |
+| `libc/shm.c` | `shm_open()` and `shm_unlink()`: files of `/dev/shm` |
 
 Android's own HLE (`src/os/android`) has a Linux AArch64 dispatch of its own. It does not use these tables yet.
 

@@ -552,6 +552,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/dwarf.c
                 ${cc_dwarf_extra} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_dwarf -P ${cc_t}/dwarf.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+            add_test(NAME xcc_uapi
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER} -DSRC=${PROJECT_SOURCE_DIR}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_uapi -P ${cc_t}/uapi.cmake)
             foreach(mode custom own system)
                 add_test(NAME xcc_dynelf_${mode}
                     COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCC=${CMAKE_C_COMPILER}
@@ -924,7 +927,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 c2host cas128_wait ccline constant_saves decls divwidths dwarf dynelf_custom dynelf_own dynelf_system exec
                 exec_said float_home fp_loop_res frame frame_values goto_loop hostcode hostind hostos_waitprobe ir_inline_sqrt
                 itimer_stat_dir ldsink local_color mainret noreturn opt opts qsort_malloc randprog range realpath rlimit_cpuid
-                runtime_above_image stream_lex switch switchgen sys_ext syslib sysctl system tail thread tls_align weak)
+                runtime_above_image stream_lex switch switchgen sys_ext syslib sysctl system tail thread tls_align uapi weak)
             if(TEST xcc_${name})
                 set_property(TEST xcc_${name} APPEND PROPERTY LABELS build:cbcaot)
             endif()

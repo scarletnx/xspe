@@ -347,16 +347,16 @@ check_refused(lv2-cpu "${lv2};-DTEST_CPU=x86" "XSPE_PLATFORM=lv2 needs XSPE_HOST
 check_refused(lv2-gpu "${lv2};-DTEST_GPU=vk" "XSPE_PLATFORM=lv2 needs XSPE_GPU=sw or rsx, not vk")
 check_refused(lv2-ram "${lv2};-DXSPE_LV2_RAM_MIB=many" "XSPE_LV2_RAM_MIB=many: a number of MiB")
 
-# Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): self-contained hosts (pure-Lisp media!), and raw X11, as the raw Wayland
-# window includes <drm/drm.h>, which xcc does not have
+# Linux with CMAKE_C_COMPILER_ID=XCC (Wayland present): the hosts that need no library of the system (pure-Lisp media!), the raw
+# Wayland window and hidraw among them, whose kernel headers xcc's Linux layer derives
 check_hosts(linux-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=amdgpu;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DTEST_CC_ID=XCC;${yes_sdl};${yes_wl}"
-    "HOSTS: win=x11_raw in=(x11_raw_evdev|x11_raw_xi2|x11_raw) aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|poll)")
+    "HOSTS: win=wayland_raw in=wayland_raw_hidraw aud=(tinyalsa|oss|none) med=lisp net=(io_uring_raw|sockets) file=(io_uring_raw|mmap) wait=(io_uring|epoll)")
 
 # Linux with xcc as the only C compiler (dynamic model with SDL3 installed, no Wayland): self-contained back ends alone
 check_hosts(linux-by-xcc-raw
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DTEST_CC_ID=XCC;${yes_sdl};${no_wl}"
-    "HOSTS: win=x11_raw in=(x11_raw_evdev|x11_raw_xi2|x11_raw) aud=(tinyalsa|oss|none) med=lisp net=sockets file=mmap wait=poll")
+    "HOSTS: win=x11_raw in=x11_raw_hidraw aud=(tinyalsa|oss|none) med=lisp net=sockets file=mmap wait=poll")
 
 if(failed)
     message(FATAL_ERROR "hostauto:${failed}")

@@ -16,7 +16,7 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         src/lib/libc/strsys.lisp src/os/unix/string.lisp src/lib/libc/ctype.lisp src/lib/libc/stdlib.lisp
         src/lib/libc/locale.lisp src/lib/libc/time.lisp src/lib/libc/mathform.lisp src/lib/libc/mathkit.lisp
         src/lib/libc/math.lisp src/lib/libc/fenv.lisp src/lib/libc/stdbit.lisp
-        src/os/linux/input.lisp
+        src/os/linux/uapi.lisp
         src/os/ccos.lisp src/os/unix/cc.lisp src/os/linux/cc.lisp src/os/darwin/cc.lisp src/os/win32/cc.lisp
         src/os/freebsd/cc.lisp src/os/orbis/cc.lisp
         src/os/unix/chead.lisp src/os/linux/chead.lisp src/os/freebsd/chead.lisp

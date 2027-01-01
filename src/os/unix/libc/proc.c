@@ -774,38 +774,49 @@ isatty(int fd)
 	return 0;
 }
 
+/* the arguments that the kernel's call NR takes, of the five that sys 55 carries: io_uring_enter's sixth, the size of
+ * a signal mask, and the eight bytes of epoll_pwait's are the runtime's */
+static int
+syscall_args(long nr)
+{
+	switch (nr) {
+	case SYS_epoll_create1:
+		return 1;
+	case SYS_memfd_create:
+	case SYS_eventfd2:
+	case SYS_io_uring_setup:
+		return 2;
+	case SYS_madvise:
+	case SYS_sched_setaffinity:
+	case SYS_sched_getaffinity:
+	case SYS_futex: /* FUTEX_WAKE; a wait has its time too */
+		return 3;
+	case SYS_epoll_ctl:
+		return 4;
+	case SYS_epoll_pwait:
+	case SYS_epoll_pwait2:
+	case SYS_io_uring_enter:
+		return 5;
+	default:
+		return 0;
+	}
+}
+
 long
 syscall(long nr, ...)
 {
-	long long a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0;
+	long long a[5] = {0, 0, 0, 0, 0};
+	int i, n = syscall_args(nr);
+	va_list ap;
 
-	if (nr == SYS_memfd_create) {
-		va_list ap;
-
-		va_start(ap, nr);
-		a0 = (long long)va_arg(ap, long);
-		a1 = (long long)va_arg(ap, long);
-		va_end(ap);
-	} else if (nr == SYS_sched_setaffinity || nr == SYS_madvise) {
-		va_list ap;
-
-		va_start(ap, nr);
-		a0 = (long long)va_arg(ap, long);
-		a1 = (long long)va_arg(ap, long);
-		a2 = (long long)va_arg(ap, long);
-		va_end(ap);
-	} else if (nr == SYS_futex) {
-		va_list ap;
-
-		va_start(ap, nr);
-		a0 = (long long)va_arg(ap, long);
-		a1 = (long long)va_arg(ap, long);
-		a2 = (long long)va_arg(ap, long);
-		if ((a1 & 0x7f) == 0) /* FUTEX_WAIT */
-			a3 = (long long)va_arg(ap, long);
-		va_end(ap);
+	va_start(ap, nr);
+	for (i = 0; i < n; i++) {
+		a[i] = (long long)va_arg(ap, long);
+		if (nr == SYS_futex && i == 1 && (a[1] & 0x7f) == 0) /* FUTEX_WAIT */
+			n = 4;
 	}
-	return (long)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, (long long)nr, a0, a1, a2, a3, a4));
+	va_end(ap);
+	return (long)proc_ret(__xcc_sys(XCC_SYS_SYSCALL, (long long)nr, a[0], a[1], a[2], a[3], a[4]));
 }
 
 int

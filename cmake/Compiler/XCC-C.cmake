@@ -32,6 +32,12 @@ string(APPEND CMAKE_C_FLAGS_DEBUG_INIT " -O0")
 string(APPEND CMAKE_C_FLAGS_MINSIZEREL_INIT " -Os -DNDEBUG")
 string(APPEND CMAKE_C_FLAGS_RELEASE_INIT " -O3 -DNDEBUG")
 string(APPEND CMAKE_C_FLAGS_RELWITHDEBINFO_INIT " -O2 -DNDEBUG")
+# a program has xcc's own C library, and a shared library of the system's that it names (the Vulkan loader) stands beside
+# it (tools/xcc/README.md, "The link"); without -static a -lm alone would take the system's C library
+string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -static")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " --own-libc")
+endif()
 # the preprocessor alone, for a target's .i (cmake --build ... -t file.i)
 set(CMAKE_C_CREATE_PREPROCESSED_SOURCE "<CMAKE_C_COMPILER> <DEFINES> <INCLUDES> <FLAGS> -E <SOURCE> -o <PREPROCESSED_SOURCE>")
 # static libraries through xcc's own archiver (A1): works with no system ar or ranlib on PATH

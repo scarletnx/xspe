@@ -191,7 +191,7 @@ pid_t wait(int *s); pid_t waitpid(pid_t p, int *s, int o);
 
 (defcc-header unix "sys/mman.h"
   "#include <sys/types.h>
-void *mmap(void *a, size_t n, int p, int f, int fd, off_t o); int munmap(void *a, size_t n); int mprotect(void *a, size_t n, int p); int mincore(void *a, size_t n, unsigned char *v); int memfd_create(const char *name, unsigned int flags); int madvise(void *a, size_t n, int adv); int msync(void *a, size_t n, int f); int mlock(const void *a, size_t n); int munlock(const void *a, size_t n);
+void *mmap(void *a, size_t n, int p, int f, int fd, off_t o); int munmap(void *a, size_t n); int mprotect(void *a, size_t n, int p); int mincore(void *a, size_t n, unsigned char *v); int memfd_create(const char *name, unsigned int flags); int madvise(void *a, size_t n, int adv); int msync(void *a, size_t n, int f); int mlock(const void *a, size_t n); int munlock(const void *a, size_t n); int shm_open(const char *name, int f, mode_t m); int shm_unlink(const char *name);
 #define PROT_NONE 0
 #define PROT_READ 1
 #define PROT_WRITE 2
@@ -202,6 +202,7 @@ void *mmap(void *a, size_t n, int p, int f, int fd, off_t o); int munmap(void *a
 #define MAP_ANONYMOUS 0x20
 #define MAP_ANON MAP_ANONYMOUS
 #define MAP_NORESERVE 0x4000
+#define MAP_POPULATE 0x8000
 #define MAP_FIXED_NOREPLACE 0x100000
 #define MAP_FAILED ((void *)-1)
 #define MFD_CLOEXEC 0x1
@@ -346,6 +347,7 @@ typedef unsigned int socklen_t; typedef unsigned short sa_family_t; struct socka
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
 #define SOCK_RAW 3
+#define SOCK_SEQPACKET 5
 #define SOCK_NONBLOCK 0x800
 #define SOCK_CLOEXEC 0x80000
 #define SOL_SOCKET 1
@@ -371,6 +373,7 @@ typedef unsigned int socklen_t; typedef unsigned short sa_family_t; struct socka
 #define MSG_DONTWAIT 0x40
 #define MSG_WAITALL 0x100
 #define MSG_NOSIGNAL 0x4000
+#define MSG_CMSG_CLOEXEC 0x40000000
 #define SHUT_RD 0
 #define SHUT_WR 1
 #define SHUT_RDWR 2
@@ -381,6 +384,7 @@ struct cmsghdr { size_t cmsg_len; int cmsg_level; int cmsg_type; };
 #define CMSG_SPACE(n) (sizeof(struct cmsghdr) + CMSG_ALIGN(n))
 #define CMSG_DATA(c) ((unsigned char *)((struct cmsghdr *)(c) + 1))
 #define CMSG_FIRSTHDR(m) ((m)->msg_controllen >= sizeof(struct cmsghdr) ? (struct cmsghdr *)(m)->msg_control : (struct cmsghdr *)0)
+#define CMSG_NXTHDR(m, c) ((c)->cmsg_len < sizeof(struct cmsghdr) || (size_t)((char *)(m)->msg_control + (m)->msg_controllen - (char *)(c)) < CMSG_ALIGN((c)->cmsg_len) + sizeof(struct cmsghdr) ? (struct cmsghdr *)0 : (struct cmsghdr *)((char *)(c) + CMSG_ALIGN((c)->cmsg_len)))
 ")
 
 (defcc-header unix "netinet/in.h"

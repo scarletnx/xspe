@@ -36,8 +36,13 @@ execute_process(COMMAND ${CMAKE_COMMAND} -S ${SRC} -B ${OUT}/cfg -G Ninja
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cmake configure with CMAKE_C_COMPILER=xcc failed (${rc}):\n${cfg_out}${cfg_err}")
 endif()
-if(NOT cfg_out MATCHES "XSPE_WAIT_HOST=auto resolves to poll")
-    message(FATAL_ERROR "expected XSPE_WAIT_HOST=auto to resolve to poll under XCC:\n${cfg_out}")
+# the same wait as with another compiler: the kernel's rings, whose header xcc's Linux layer derives
+set(wait poll)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    set(wait io_uring)
+endif()
+if(NOT cfg_out MATCHES "XSPE_WAIT_HOST=auto resolves to ${wait}\n")
+    message(FATAL_ERROR "expected XSPE_WAIT_HOST=auto to resolve to ${wait} under XCC:\n${cfg_out}")
 endif()
 
 # 2. Generate commit header, plans, hostisa table, and kit.c using the build's ctil

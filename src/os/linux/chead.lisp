@@ -36,7 +36,15 @@
 #define __NR_gettid 186
 #define __NR_futex 202
 #define __NR_sched_setaffinity 203
+#define __NR_sched_getaffinity 204
+#define __NR_epoll_ctl 233
+#define __NR_epoll_pwait 281
+#define __NR_eventfd2 290
+#define __NR_epoll_create1 291
 #define __NR_memfd_create 319
+#define __NR_io_uring_setup 425
+#define __NR_io_uring_enter 426
+#define __NR_epoll_pwait2 441
 #define SYS_madvise __NR_madvise
 #define SYS_shmget __NR_shmget
 #define SYS_shmat __NR_shmat
@@ -50,7 +58,15 @@
 #define SYS_gettid __NR_gettid
 #define SYS_futex __NR_futex
 #define SYS_sched_setaffinity __NR_sched_setaffinity
+#define SYS_sched_getaffinity __NR_sched_getaffinity
+#define SYS_epoll_ctl __NR_epoll_ctl
+#define SYS_epoll_pwait __NR_epoll_pwait
+#define SYS_eventfd2 __NR_eventfd2
+#define SYS_epoll_create1 __NR_epoll_create1
 #define SYS_memfd_create __NR_memfd_create
+#define SYS_io_uring_setup __NR_io_uring_setup
+#define SYS_io_uring_enter __NR_io_uring_enter
+#define SYS_epoll_pwait2 __NR_epoll_pwait2
 ")
 
 (defcc-header linux "sys/auxv.h"
@@ -64,8 +80,14 @@
   "#include <stdint.h>
 #include <signal.h>
 #include <time.h>
-typedef union epoll_data { void *ptr; int fd; uint32_t u32; uint64_t u64; } epoll_data_t; struct epoll_event { uint32_t events; epoll_data_t data; }; int epoll_create(int size); int epoll_create1(int flags); int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event); int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout); int epoll_pwait(int epfd, struct epoll_event *events, int maxevents, int timeout, const sigset_t *sigmask); int epoll_pwait2(int epfd, struct epoll_event *events, int maxevents, const struct timespec *timeout, const sigset_t *sigmask);
+#ifdef __x86_64__
+#define __EPOLL_PACKED __attribute__((packed))
+#else
+#define __EPOLL_PACKED
+#endif
+typedef union epoll_data { void *ptr; int fd; uint32_t u32; uint64_t u64; } epoll_data_t; struct epoll_event { uint32_t events; epoll_data_t data; } __EPOLL_PACKED; int epoll_create(int size); int epoll_create1(int flags); int epoll_ctl(int epfd, int op, int fd, struct epoll_event *event); int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout); int epoll_pwait(int epfd, struct epoll_event *events, int maxevents, int timeout, const sigset_t *sigmask); int epoll_pwait2(int epfd, struct epoll_event *events, int maxevents, const struct timespec *timeout, const sigset_t *sigmask);
 #define EPOLLIN 0x1
+#define EPOLLPRI 0x2
 #define EPOLLOUT 0x4
 #define EPOLLERR 0x8
 #define EPOLLHUP 0x10
@@ -74,6 +96,14 @@ typedef union epoll_data { void *ptr; int fd; uint32_t u32; uint64_t u64; } epol
 #define EPOLL_CTL_ADD 1
 #define EPOLL_CTL_DEL 2
 #define EPOLL_CTL_MOD 3
+")
+
+(defcc-header linux "sys/eventfd.h"
+  "#include <stdint.h>
+typedef uint64_t eventfd_t; int eventfd(unsigned n, int flags); int eventfd_read(int fd, eventfd_t *v); int eventfd_write(int fd, eventfd_t v);
+#define EFD_SEMAPHORE 1
+#define EFD_NONBLOCK 0x800
+#define EFD_CLOEXEC 0x80000
 ")
 
 (defcc-header linux "linux/futex.h"
@@ -105,18 +135,8 @@ struct udmabuf_create { uint32_t memfd; uint32_t flags; uint64_t offset; uint64_
 size_t __fpending(FILE *f);
 ")
 
-;; the numbers, records and requests of input.lisp
-(defcc-header linux "linux/input.h"
-  (with-output-to-string (out)
-    (format out "#include <stdint.h>~%#include <sys/time.h>~%#include <sys/ioctl.h>~%")
-    (dolist (run os.linux.input:*codes*)
-      (loop for name in (cdr run) for n from (car run)
-            do (format out "#define ~A ~D~%" name n)))
-    (dolist (record os.linux.input:*records*)
-      (format out "struct ~(~A~) {" (car record))
-      (dolist (group (cdr record))
-        (dolist (field (cdr group))
-          (format out " ~A ~(~A~);" (car group) field)))
-      (format out " };~%"))
-    (dolist (request os.linux.input:*requests*)
-      (format out "#define ~A ~A~%" (first request) (second request)))))
+;; the kernel's own interfaces, which uapi.lisp describes
+(macrolet ((uapi-headers ()
+             `(progn ,@(loop for header in os.linux.uapi:*headers*
+                             collect `(defcc-header linux ,(first header) ,(os.linux.uapi:uapi-text header))))))
+  (uapi-headers))

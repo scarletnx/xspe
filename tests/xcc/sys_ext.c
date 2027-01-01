@@ -198,6 +198,30 @@ main(int argc, char **argv)
 		return fail(34, "memfd mmap");
 	if (munmap(p, (size_t)pg) != 0 || close(fd) != 0)
 		return fail(35, "memfd cleanup");
+#ifdef __linux__
+	/* a POSIX shared memory object: made once, opened again by its name, gone with it */
+	{
+		char name[48];
+		int again;
+
+		snprintf(name, sizeof name, "/xcc-sys-ext-%ld", (long)getpid());
+		fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
+		if (fd < 0 || ftruncate(fd, pg) != 0 || pwrite(fd, "shm-ok", 6, 0) != 6)
+			return fail(75, "shm_open");
+		if (shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600) != -1 || errno != EEXIST)
+			return fail(76, "shm_open of a name that is taken");
+		again = shm_open(name, O_RDONLY, 0);
+		p = again < 0 ? MAP_FAILED : mmap(NULL, (size_t)pg, PROT_READ, MAP_SHARED, again, 0);
+		if (p == MAP_FAILED || memcmp(p, "shm-ok", 6) != 0)
+			return fail(77, "shm_open by name");
+		if (munmap(p, (size_t)pg) != 0 || close(again) != 0 || close(fd) != 0 || shm_unlink(name) != 0)
+			return fail(78, "shm cleanup");
+		if (shm_open(name, O_RDONLY, 0) != -1 || errno != ENOENT)
+			return fail(79, "shm_unlink");
+		if (shm_open("/a/b", O_RDONLY, 0) != -1 || errno != EINVAL)
+			return fail(80, "shm_open of a name with two parts");
+	}
+#endif
 
 	/* ---- B4: nanosleep, sigprocmask, sigaction(SA_SIGINFO) ---- */
 	if (clock_gettime(CLOCK_MONOTONIC, &t0) != 0)
@@ -331,7 +355,8 @@ main(int argc, char **argv)
 		if (shmdt(m) != -1 || errno != EINVAL)
 			return fail(67, "shmdt of what is not attached");
 	}
-	/* a pipe's write end sent over a Unix socket, and written to by the number that arrives */
+	/* a pipe's write end sent over a Unix socket, and written to by the number that arrives, which a program that
+	 * this one starts would not have */
 	{
 		int sv[2], sent[2], got = -1;
 		char byte = 'x', c = 0;
@@ -355,12 +380,14 @@ main(int argc, char **argv)
 		if (sendmsg(sv[0], &h, 0) != 1)
 			return fail(70, "sendmsg with a descriptor");
 		memset(&u, 0, sizeof u);
-		if (recvmsg(sv[1], &h, 0) != 1 || CMSG_FIRSTHDR(&h) == NULL ||
-		    CMSG_FIRSTHDR(&h)->cmsg_type != SCM_RIGHTS)
+		if (recvmsg(sv[1], &h, MSG_CMSG_CLOEXEC) != 1 || CMSG_FIRSTHDR(&h) == NULL ||
+		    CMSG_FIRSTHDR(&h)->cmsg_type != SCM_RIGHTS || CMSG_NXTHDR(&h, CMSG_FIRSTHDR(&h)) != NULL)
 			return fail(71, "recvmsg with a descriptor");
 		memcpy(&got, CMSG_DATA(CMSG_FIRSTHDR(&h)), sizeof(int));
 		if (got < 0 || got == sent[1] || write(got, "y", 1) != 1 || read(sent[0], &c, 1) != 1 || c != 'y')
 			return fail(72, "the descriptor that arrived");
+		if (fcntl(got, F_GETFD) != FD_CLOEXEC)
+			return fail(74, "MSG_CMSG_CLOEXEC");
 		close(got), close(sv[0]), close(sv[1]), close(sent[0]), close(sent[1]);
 	}
 	if (gethostname(buf, sizeof buf) != 0 || buf[0] == 0)

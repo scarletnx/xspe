@@ -104,6 +104,13 @@
 #define LNR_dup3              292
 #define LNR_pipe2             293
 #define LNR_memfd_create      319
+#define LNR_epoll_ctl         233
+#define LNR_epoll_pwait       281
+#define LNR_eventfd2          290
+#define LNR_epoll_create1     291
+#define LNR_io_uring_setup    425
+#define LNR_io_uring_enter    426
+#define LNR_epoll_pwait2      441
 #elif defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
 #define LNR_getcwd            17
 #define LNR_dup               23
@@ -184,6 +191,13 @@
 #define LNR_madvise           233
 #define LNR_wait4             260
 #define LNR_memfd_create      279
+#define LNR_epoll_ctl         21
+#define LNR_epoll_pwait       22
+#define LNR_eventfd2          19
+#define LNR_epoll_create1     20
+#define LNR_io_uring_setup    425
+#define LNR_io_uring_enter    426
+#define LNR_epoll_pwait2      441
 #else
 #error "linux_rt.c supports Linux x86-64, AArch64, and RISC-V 64 only"
 #endif
@@ -2595,10 +2609,19 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		case 186: hnr = LNR_gettid; break;
 		case 202: hnr = LNR_futex; break;
 		case 203: hnr = LNR_sched_setaffinity; break;
+		case 204: hnr = LNR_sched_getaffinity; break;
+		case 233: hnr = LNR_epoll_ctl; break;
+		case 281: hnr = LNR_epoll_pwait; break;
+		case 290: hnr = LNR_eventfd2; break;
+		case 291: hnr = LNR_epoll_create1; break;
 		case 319: hnr = LNR_memfd_create; break;
+		case 425: hnr = LNR_io_uring_setup; break;
+		case 426: hnr = LNR_io_uring_enter; break;
+		case 441: hnr = LNR_epoll_pwait2; break;
 		default: return -L_ENOSYS;
 		}
-		return lsys5(hnr, (long)a1, (long)a2, (long)a3, (long)a4, (long)a5);
+		/* the sixth is the size of a signal mask, the kernel's eight bytes, where there is one */
+		return lsys6(hnr, (long)a1, (long)a2, (long)a3, (long)a4, (long)a5, a5 ? 8 : 0);
 	}
 	case 56: { /* pagesize */
 		uint64_t pg = rt_auxval(6);

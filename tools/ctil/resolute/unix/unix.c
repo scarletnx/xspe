@@ -1674,13 +1674,38 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 #ifdef SYS_sched_setaffinity
 			case 203: hnr = SYS_sched_setaffinity; break;
 #endif
+#ifdef SYS_sched_getaffinity
+			case 204: hnr = SYS_sched_getaffinity; break;
+#endif
+#ifdef SYS_epoll_ctl
+			case 233: hnr = SYS_epoll_ctl; break;
+#endif
+#ifdef SYS_epoll_pwait
+			case 281: hnr = SYS_epoll_pwait; break;
+#endif
+#ifdef SYS_eventfd2
+			case 290: hnr = SYS_eventfd2; break;
+#endif
+#ifdef SYS_epoll_create1
+			case 291: hnr = SYS_epoll_create1; break;
+#endif
 #ifdef SYS_memfd_create
 			case 319: hnr = SYS_memfd_create; break;
+#endif
+#ifdef SYS_io_uring_setup
+			case 425: hnr = SYS_io_uring_setup; break;
+#endif
+#ifdef SYS_io_uring_enter
+			case 426: hnr = SYS_io_uring_enter; break;
+#endif
+#ifdef SYS_epoll_pwait2
+			case 441: hnr = SYS_epoll_pwait2; break;
 #endif
 			default:
 				return cbc_err(ENOSYS);
 			}
-			sr = syscall(hnr, (long)a1, (long)a2, (long)a3, (long)a4, (long)a5);
+			/* the sixth is the size of a signal mask, the kernel's eight bytes, where there is one */
+			sr = syscall(hnr, (long)a1, (long)a2, (long)a3, (long)a4, (long)a5, a5 ? 8L : 0L);
 			return sr < 0 ? cbc_err(errno) : (int64_t)sr;
 		}
 #else
@@ -1758,6 +1783,7 @@ static int cbc_sock_type(uint64_t t, int *nonblock, int *cloexec)
 	case 1: return SOCK_STREAM;
 	case 2: return SOCK_DGRAM;
 	case 3: return SOCK_RAW;
+	case 5: return SOCK_SEQPACKET;
 	default: return -1;
 	}
 }
@@ -1767,6 +1793,7 @@ static int cbc_sock_type_from_host(int t)
 	if (t == SOCK_STREAM) return 1;
 	if (t == SOCK_DGRAM) return 2;
 	if (t == SOCK_RAW) return 3;
+	if (t == SOCK_SEQPACKET) return 5;
 	return 0;
 }
 
@@ -1804,6 +1831,9 @@ static int cbc_sock_msgflags(uint64_t f)
 	if (f & 0x100u) out |= MSG_WAITALL;
 #ifdef MSG_NOSIGNAL
 	if (f & 0x4000u) out |= MSG_NOSIGNAL;
+#endif
+#ifdef MSG_CMSG_CLOEXEC
+	if (f & 0x40000000u) out |= MSG_CMSG_CLOEXEC;
 #endif
 	return out;
 }
@@ -2284,6 +2314,10 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		struct sockaddr_storage ss;
 		ssize_t n;
 
+#ifndef MSG_CMSG_CLOEXEC
+		if (a2 & 0x40000000u)    /* the descriptors would stay open in a program that this one starts */
+			return cbc_err(EOPNOTSUPP);
+#endif
 		if (!cbc_get(a1, raw, sizeof raw))
 			return cbc_err(EFAULT);
 		memcpy(&name_ea, raw + 0, 8);
