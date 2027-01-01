@@ -932,6 +932,8 @@ uint64_t ctil_gpu_open_attempts(void) { return g_gpu_open_attempts; }
 
 void ctil_gpu_open_attempts_reset(void) { g_gpu_open_attempts = 0; }
 
+int ctil_gpu_is_stuck(void) { return g_vk_stuck != 0; }
+
 static void gpu_dev_ensure(void)
 {
 	if (!g_gpu_dev_set) {
@@ -5669,9 +5671,9 @@ static uint64_t fnv1a_64(const uint32_t *w, uint32_t n)
 static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 {
 	uint32_t i;
-	if (!sd || g_vk_stuck)
+	if (!sd)
 		return;
-	if (sd->dev == VK_NULL_HANDLE) {
+	if (g_vk_stuck || sd->dev == VK_NULL_HANDLE) {
 		memset(sd, 0, sizeof *sd);
 		return;
 	}
@@ -5730,10 +5732,16 @@ static void vk_slot_dev_destroy(struct vk_slot_dev *sd)
 static void vk_devs_close_locked(void)
 {
 	uint32_t i;
-	if (!g_vk.vs_open) {
+	if (!g_vk.vs_open || g_vk_stuck) {
 		for (i = 0; i < CTIL_GPU_SLOTS_MAX; i++) {
 			memset(&g_vk.devs[i], 0, sizeof g_vk.devs[i]);
 			ro_arena_reset_locked(i, 0);
+		}
+		if (g_vk.vs_open) {
+			/* vk_session_close skips vkDestroyInstance/dlclose when g_vk_stuck,
+			 * releasing only the FreeBSD flock and zeroing g_vk.vs. */
+			vk_session_close(&g_vk.vs);
+			g_vk.vs_open = 0;
 		}
 		return;
 	}

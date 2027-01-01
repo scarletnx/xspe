@@ -26,5 +26,8 @@ int ctil_gpu_devices_valid(const char *list, char *bad, size_t nbad);
 int ctil_gpu_devices(const char *list, char *bad, size_t nbad);
 uint64_t ctil_gpu_open_attempts(void);
 void ctil_gpu_open_attempts_reset(void);
+/* Non-zero when a GPU fence timed out or a GPU driver call crashed with a fatal signal:
+ * no Vulkan/GPU teardown or loader/ICD atexit destructor should run on process exit. */
+int ctil_gpu_is_stuck(void);
 
 #endif

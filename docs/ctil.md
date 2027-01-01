@@ -1129,8 +1129,9 @@ What a device is asked for has limits, since it may draw a screen and may hang. 
 AMD one does. Then ctil says so, does the work on the CPU, and asks no Vulkan device again in that run. It takes none
 down either: a device's end waits for its work. On POSIX hosts, a synchronous crash signal (`SIGSEGV`, `SIGBUS`,
 `SIGABRT`, `SIGILL`, `SIGFPE`) caught inside GPU discovery, probing, or dispatch likewise logs the signal, disables
-further GPU dispatch for that run, and re-runs the batch on the CPU without aborting sibling workers (non-GPU crashes
-stay unguarded). A batch goes to a Vulkan device in parts of about 16 ms
+further GPU dispatch for that run, re-runs the batch on the CPU without aborting sibling workers, skips all Vulkan
+teardown on fork/exit, and exits via `_Exit` after flushing outputs so loader/ICD destructors never run against
+corrupt driver state (non-GPU crashes stay unguarded). A batch goes to a Vulkan device in parts of about 16 ms
 (`vkCmdDispatchBase`), the first by its price, each next by the time that the last one took. A loop with an iteration
 that takes more than 100 ms in a lane stays on the CPU: such a batch lasts as long in parts as at once. The raw back
 ends send a batch at once. Tests: `isel_gpuwait` (an endless kernel, on lavapipe only) and `isel_gpukern` (each kernel

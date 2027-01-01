@@ -454,6 +454,40 @@ static void crash_cpu_fn(void *ctx, uint32_t i)
 	out[i] = i * 3u + 7u;
 }
 
+#if defined(CTIL_HAVE_GPU_CRASH_GUARD) && !defined(CTIL_NO_GPU) && !defined(__xspe_cc__) && defined(CTIL_HAVE_VULKAN_H)
+static unsigned stuck_vk_teardown_calls;
+static int stuck_atexit_pipe_w = -1;
+static VkResult VKAPI_CALL stuck_trap_idle(VkDevice d)
+{
+	(void)d;
+	stuck_vk_teardown_calls++;
+	return VK_SUCCESS;
+}
+
+static void VKAPI_CALL stuck_trap_destroy_dev(VkDevice d, const VkAllocationCallbacks *a)
+{
+	(void)d;
+	(void)a;
+	stuck_vk_teardown_calls++;
+}
+
+static void VKAPI_CALL stuck_trap_destroy_inst(VkInstance inst, const VkAllocationCallbacks *a)
+{
+	(void)inst;
+	(void)a;
+	stuck_vk_teardown_calls++;
+}
+
+static void stuck_atexit_canary(void)
+{
+	if (stuck_atexit_pipe_w >= 0) {
+		char b = 'X';
+		ssize_t wr = write(stuck_atexit_pipe_w, &b, 1);
+		(void)wr;
+	}
+}
+#endif
+
 /* Verify that a fatal signal (SIGSEGV) inside GPU dispatch is caught, logs a clear message,
  * falls back that exact batch to CPU, disables GPU for subsequent batches, and does NOT swallow
  * non-GPU crashes after GPU dispatch returns. */
@@ -558,6 +592,51 @@ static void test_gpu_crash_fallback(void)
 		      (unsigned)(WIFSIGNALED(st) && WTERMSIG(st) == SIGSEGV), 1);
 	else
 		check("crash-fb", "forked crash check ran", 0, 1);
+
+	/* Stuck teardown & exit safety: when g_vk_stuck == 1, vk_devs_close_locked() makes 0 Vulkan
+	 * teardown calls and _Exit(0) skips registered atexit handlers (no loader/ICD destructors). */
+	check("crash-fb", "ctil_gpu_is_stuck() == 1", (unsigned)ctil_gpu_is_stuck(), 1);
+	stuck_vk_teardown_calls = 0;
+	gpu_lock();
+	g_vk.vs_open = 1;
+	g_vk.vs.inst = (VkInstance)(uintptr_t)1;
+	g_vk.vs.destroy = stuck_trap_destroy_inst;
+	g_vk.devs[0].dev = (VkDevice)(uintptr_t)1;
+	g_vk.devs[0].d_idle = stuck_trap_idle;
+	g_vk.devs[0].d_destroy = stuck_trap_destroy_dev;
+	vk_devs_close_locked();
+	gpu_unlock();
+	check("crash-fb", "vk_devs_close_locked skips all Vulkan calls when stuck", stuck_vk_teardown_calls, 0);
+	check("crash-fb", "vk_devs_close_locked cleared vs_open", (unsigned)g_vk.vs_open, 0);
+	check("crash-fb", "vk_devs_close_locked cleared dev handle", g_vk.devs[0].dev == VK_NULL_HANDLE, 1);
+
+	{
+		int apipe[2];
+		if (pipe(apipe) == 0) {
+			pid = fork();
+			if (pid == 0) {
+				close(apipe[0]);
+				stuck_atexit_pipe_w = apipe[1];
+				atexit(stuck_atexit_canary);
+				if (ctil_gpu_is_stuck()) {
+					fflush(NULL);
+					_Exit(0);
+				}
+				exit(1);
+			}
+			close(apipe[1]);
+			if (pid > 0 && waitpid(pid, &st, 0) == pid) {
+				char canary = 0;
+				ssize_t got = read(apipe[0], &canary, 1);
+				check("crash-fb", "stuck _Exit child exited 0",
+				      (unsigned)(WIFEXITED(st) && WEXITSTATUS(st) == 0), 1);
+				check("crash-fb", "stuck _Exit skipped atexit handler", (unsigned)(got == 0), 1);
+			} else {
+				check("crash-fb", "stuck _Exit child ran", 0, 1);
+			}
+			close(apipe[0]);
+		}
+	}
 
 	ctil_gpu_force_gpu(0);
 	{
