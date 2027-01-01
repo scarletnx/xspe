@@ -329,24 +329,29 @@
    into the slot first, and the platform would wait for that one's end
    before the next handler call"
   (declare (type (unsigned-byte 32) slot))
-  (sched-notice-clear slot)
-  (when (= slot *plat-handler*)
-    (setq *plat-handler* ppu-thread-max)
-    (when (or (> *gcm-vblank-handlers* 0)
-              (> *gcm-second-v-handlers* 0)
-              (and (gcm-vblank-needed-p)
-                   (>= (clock-now) (vblank-time (+ *plat-vblanks* 1)))))
+  (let ((was-handler (= slot *plat-handler*)))
+    (when was-handler
+      (setq *plat-handler* ppu-thread-max))
+    (sched-notice-clear slot)
+    (arena-free *stack-arena* (aref *thr-stack* slot))
+    (setf (aref *thr-state* slot) thread-free
+          (aref *thr-wait* slot) wait-none
+          (aref *thr-stack* slot) 0)
+    (when (and was-handler
+               (or (> *gcm-vblank-handlers* 0)
+                   (> *gcm-second-v-handlers* 0)
+                   (> *gcm-vblanks-queued* 0)
+                   (and (gcm-vblank-needed-p)
+                        (>= (clock-now) (vblank-time (+ *plat-vblanks* 1))))))
       (sched-periodic-handler-done (clock-now) +plat-vb-defer-max-us+ +thr-woke-insns+
-                                   ppu-thread-max ppu-thread-max)))
-  (arena-free *stack-arena* (aref *thr-stack* slot))
-  (setf (aref *thr-state* slot) thread-free
-        (aref *thr-wait* slot) wait-none
-        (aref *thr-stack* slot) 0))
+                                   ppu-thread-max slot)))
+  nil)
 
 (defun thread-exit (slot code)
   "Thread SLOT ends with exit value CODE: a joiner gets it, a detached
    thread is forgotten, a joinable one waits as a zombie."
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) code))
+  (sched-notice-clear slot)
   (setf (aref *thr-exit* slot) code)
   (thread-log slot "exits")
   (let ((joiner (sched-waiter wait-join slot sys_sync_fifo)))

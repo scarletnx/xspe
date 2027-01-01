@@ -14,3 +14,5 @@ mid-batch label visible before fifo end 00000001
 mid-batch vblank handler deferred 00000001
 mid-batch sleeper saw label 2 00000001
 mid-batch vblank handler ran after turn 00000001
+handler release skips self grant 00000001
+joinable zombie exit clears grant 00000001
