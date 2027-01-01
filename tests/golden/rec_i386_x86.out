@@ -1,0 +1,7 @@
+alu32+flags: ok (native 10)
+byte+hireg: ok (native 3)
+loop+branches: ok (native 36)
+mixed+mem: ok (native 3)
+smc: ok (10 -> 42 -> 66)
+fault+de: ok (native 2)
+fails: 0

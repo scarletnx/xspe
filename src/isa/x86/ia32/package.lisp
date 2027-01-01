@@ -59,6 +59,8 @@
     #:i386-bus-write8 #:i386-bus-write16 #:i386-bus-write32 #:i386-bus-write64 #:i386-bus-write128
     ;; the guest role (guest.lisp)
     #:i386-step #:i386-say-form #:i386-cache-flush #:*i386-last-form*
+    #:i386-rec-fetch #:i386-rec-form #:i386-rec-len #:i386-rec-reg #:i386-rec-rm #:i386-rec-vvvv #:i386-rec-imm
+    #:i386-rec-outside-p #:i386-rec-code-p #:i386-rec-run #:i386-rec-invalidate #:i386-code-wrote
     #:+i386-ok+ #:+i386-fault+ #:+i386-undecoded+ #:+i386-unread+ #:+i386-hireg+ #:+i386-absent+
     #:+i386-port+
     ;; the I/O address space (state.lisp): the hooks a machine defines again

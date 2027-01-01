@@ -161,11 +161,17 @@ if(XSPE_HOST STREQUAL "x86")
     set(xspe_x86_hostcpu ${XSPE_HOST_CPU_LISP})
 endif()
 
+# Pair-model registration for src/isel/files.cmake: IA-32 auto-pair (i386x86, ...)
+set(XSPE_PAIR_MODELS_x86 i386)
 # When an IA-32 guest is active (e.g. Xbox or Q35), load IA-32 mode first; skip x86-64 forms
 # when neither x86-64 host nor IA-32e system mode is needed (e.g. Xbox on a non-x86-64 host).
 set(xspe_x86_need_ia32 OFF)
 if(XSPE_I386_BUS OR XSPE_I386_SYSTEM)
     set(xspe_x86_need_ia32 ON)
+    set(XSPE_GUEST_SUB_ISAS_x86 i386)
+    if(XSPE_X86_SYSTEM)
+        list(APPEND XSPE_GUEST_SUB_ISAS_x86 x86)
+    endif()
 endif()
 if(xspe_x86_need_ia32)
     list(APPEND XSPE_LISP ${XSPE_I386})

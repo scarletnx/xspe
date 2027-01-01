@@ -533,6 +533,26 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_z80_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
     set_tests_properties(rec_z80_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_z80_x86 OPTS --workers ${xspe_rec_workers})
+    # IA-32 recompiled onto x86-64 via zero-file i386x86 auto-pair + auto-regmap + define-rec-auto-guest
+    set(rec_i386_x86_lisp ${XSPE_CORE} ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_FLAGCC} ${XSPE_I386}
+        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/guest.lisp ${XSPE_X86_BUILD}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_I386X86})
+    list(REMOVE_DUPLICATES rec_i386_x86_lisp)
+    foreach(f package regmap)
+        list(APPEND rec_i386_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(rec_i386_x86_lisp "${rec_auto_gen}" i386 x86)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space known gen merge genx86 block guest)
+        list(APPEND rec_i386_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_guest(rec_i386_x86_lisp "${rec_auto_gen}" i386 x86)
+    add_test(NAME rec_i386_x86
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_i386_x86.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_i386_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/i386diff.lisp" -DNAME=rec_i386_x86
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_i386_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_i386_x86 PROPERTIES LABELS golden ${xspe_rec_props})
+    xspe_ctil_opts(TESTS rec_i386_x86 OPTS --workers ${xspe_rec_workers})
 endif()
 # The MD machine's 68000 recompiled onto x86-64 (src/rec/m68k.lisp, md.lisp) against its
 # interpreter on the machine itself (src/sys/md), in an MD build on an x86-64 host: random programs

@@ -276,7 +276,7 @@
 (defbusmap xbox-bus (:bits 32 :sizes (8 16 32) :order :le :aligned t
                      :default (:read (progn (bus-none a 0) 0) :write (bus-none a 1))
                      :for ((isa.i386::i386-bus :width 32 :sizes (8 16 32 64))))
-  (ram        #x00000000 #x4000000 :ram 0)
-  (ram-mirror #x80000000 #x4000000 :ram +ram-mirror+)
+  (ram        #x00000000 #x4000000 :ram 0 :after-write (isa.i386:i386-code-wrote off bytes))
+  (ram-mirror #x80000000 #x4000000 :ram +ram-mirror+ :after-write (isa.i386:i386-code-wrote off bytes))
   (nv2a       #xFD000000 #x1000000 :read gpu-mmio-read :write gpu-mmio-write)
   (apu        #xFE800000 #x0080000 :read (apu-read off) :write (apu-write off v)))

@@ -98,10 +98,68 @@
   (*ic-disp* (signed-byte 32) 0) (*ic-imm* u64 0) (*ic-len* u8 0) (*ic-seg* u8 0) (*ic-rep* u8 0)
   (*ic-hi* u8 0)
   ;; the system level's (sys.lisp): the operand and address sizes (1: 16 bits), the code's version
-  (*ic-o16* u8 0) (*ic-a16* u8 0) (*ic-ver* u64 0))
+  (*ic-o16* u8 0) (*ic-a16* u8 0) (*ic-ver* u64 0)
+  ;; per-slot recompiler eligibility (1: decoded in-code register/immediate form of exact base length)
+  (*ic-rec-ok* u8 0))
+
+(defconstant +i386-rec-bad+ #xFFFFFFFF)
+
+(declaim (type (simple-array u8 (2048)) *i386-code-pages*))
+(defparameter *i386-code-pages* (make-array 2048 :element-type 'u8 :initial-element 0)
+  "1-bit-per-4KiB-page bitmap of physical pages decoded for recompiled blocks")
+
+(declaim (notinline i386-rec-code-p i386-rec-run i386-rec-invalidate))
+(defun i386-rec-code-p (addr)
+  "true when guest address ADDR lies in executable memory (machines override to exclude traps/MMIO)"
+  (declare (type u32 addr) (ignore addr))
+  t)
+(defun i386-rec-run (cpu max)
+  "run recompiled block(s) at EIP up to MAX instructions -> count run, 0 to step interpreter"
+  (declare (type i386 cpu) (type u64 max) (ignore cpu max))
+  0)
+(defun i386-rec-invalidate ()
+  "invalidate recompiled block cache (recompiler overrides)"
+  nil)
 
 (defun i386-cache-flush ()
-  (dotimes (i +i386-cache+) (setf (aref *ic-pc* i) 0)))
+  (dotimes (i +i386-cache+) (setf (aref *ic-pc* i) 0))
+  (dotimes (i 2048) (setf (aref *i386-code-pages* i) 0))
+  (i386-rec-invalidate)
+  nil)
+
+(defun i386-code-mark (addr)
+  "record 4 KiB page of ADDR in *I386-CODE-PAGES* for SMC invalidation"
+  (declare (type u32 addr))
+  (let* ((pg (logand (ash addr -12) #x3FFF))
+         (idx (ash pg -3))
+         (bit (ash 1 (logand pg 7))))
+    (declare (type u32 pg idx) (type u8 bit))
+    (setf (aref *i386-code-pages* idx) (logior (aref *i386-code-pages* idx) bit)))
+  nil)
+
+(defun i386-code-page-set-p (addr)
+  (declare (type u32 addr))
+  (let* ((pg (logand (ash addr -12) #x3FFF))
+         (idx (ash pg -3))
+         (bit (ash 1 (logand pg 7))))
+    (declare (type u32 pg idx) (type u8 bit))
+    (/= (logand (aref *i386-code-pages* idx) bit) 0)))
+
+(defun i386-code-wrote (addr bytes)
+  "flush decode and recompiled caches if [ADDR, ADDR + BYTES) touches a translated code page"
+  (declare (type u32 addr bytes))
+  (when (or (i386-code-page-set-p addr)
+            (and (> bytes 1)
+                 (i386-code-page-set-p (wrap 32 (+ addr (- bytes 1))))))
+    (i386-cache-flush))
+  nil)
+
+(defmacro define-i386-base-len ()
+  (let ((v (mapcar (lambda (f) (isa.x86::x86-form-base-len (x86f-enc f))) (i386-form-list))))
+    `(progn
+       (declaim (type (simple-array u8 (,(length v))) *i386-base-len*))
+       (defparameter *i386-base-len* (make-array ,(length v) :element-type 'u8 :initial-contents ',v)))))
+(define-i386-base-len)
 
 ;; which of a form's register fields name byte registers: bit 0 its ModRM.reg operand, bit 1 its r/m (or
 ;; +r) operand; and which name a general register of any size: bit 2 ModRM.reg (not an opcode extension,
@@ -343,6 +401,56 @@
       (setf (aref *ic-pc* i) (+ pc 1))
       (i386-decode-into pc i))
     i))
+
+(defun i386-rec-fetch (addr)
+  "fetch/decode the instruction at guest address ADDR for the recompiler -> cache slot index"
+  (declare (type u64 addr))
+  (let ((pc (wrap 32 addr)))
+    (declare (type u32 pc))
+    (if (not (i386-rec-code-p pc))
+        +i386-rec-bad+
+        (let* ((s (i386-fetch pc))
+               (form (aref *ic-form* s))
+               (len (if (>= form 0) (aref *ic-len* s) 1))
+               (ok (and (>= form 0)
+                        (> len 0)
+                        (= (aref *ic-mem* s) 0)
+                        (= (aref *ic-hi* s) 0)
+                        (= (aref *ic-rep* s) 0)
+                        (= (aref *ic-seg* s) 0)
+                        (= len (aref *i386-base-len* form))
+                        (i386-rec-code-p (wrap 32 (+ pc (- len 1)))))))
+          (declare (type u32 s) (type (signed-byte 32) form) (type u8 len))
+          (i386-code-mark pc)
+          (when (> len 1)
+            (i386-code-mark (wrap 32 (+ pc (- len 1)))))
+          (setf (aref *ic-rec-ok* s) (if ok 1 0))
+          s))))
+
+(defun i386-rec-outside-p (slot)
+  (declare (type u32 slot))
+  (or (>= slot +i386-cache+) (= (aref *ic-rec-ok* slot) 0)))
+
+(defun i386-rec-form (slot)
+  (declare (type u32 slot))
+  (if (or (>= slot +i386-cache+) (= (aref *ic-rec-ok* slot) 0))
+      #xFFFFFFFF
+      (let ((f (aref *ic-form* slot)))
+        (declare (type (signed-byte 32) f))
+        (if (< f 0) #xFFFFFFFF (wrap 32 f)))))
+
+(defun i386-rec-len (slot)
+  (declare (type u32 slot))
+  (if (or (>= slot +i386-cache+) (= (aref *ic-rec-ok* slot) 0))
+      1
+      (let ((n (aref *ic-len* slot)))
+        (declare (type u8 n))
+        (if (= n 0) 1 n))))
+
+(defun i386-rec-reg (slot) (declare (type u32 slot)) (if (< slot +i386-cache+) (aref *ic-reg* slot) 0))
+(defun i386-rec-rm (slot) (declare (type u32 slot)) (if (< slot +i386-cache+) (aref *ic-rm* slot) 0))
+(defun i386-rec-vvvv (slot) (declare (type u32 slot) (ignore slot)) 0)
+(defun i386-rec-imm (slot) (declare (type u32 slot)) (if (< slot +i386-cache+) (aref *ic-imm* slot) 0))
 
 ;;; ---- AH..BH ------------------------------------------------------------------------------
 

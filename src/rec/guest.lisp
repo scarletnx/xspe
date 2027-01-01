@@ -94,11 +94,14 @@
            (let* ((slot (second form))
                   (direct (assoc (symbol-name slot) (isel::guest-slots state) :key #'symbol-name :test #'string=)))
              (if direct
-                 ;; a register DEFREGS keeps in a struct slot of another name (the VU's P: :slot vu-preg)
-                 (let ((f (let ((r (regs-file state slot nil))) (and r (rf-slot r) r))))
-                   `(slot-offset ,state ,(if f
-                                             (state-slot state (rf-slot f))
-                                             (intern (symbol-name slot) (symbol-package state)))))
+                 ;; a register DEFREGS keeps in a struct slot of another name (the VU's P: :slot vu-preg),
+                 ;; or DEFCONTROL's :npc under its own struct slot name (e.g. NEIP)
+                 (let ((f (let ((r (regs-file state slot nil))) (and r (rf-slot r) r)))
+                       (ctrl (and (string= (symbol-name slot) "NPC") (find-control state nil))))
+                   `(slot-offset ,state ,(cond (f (state-slot state (rf-slot f)))
+                                               ((and ctrl (getf ctrl :npc))
+                                                (state-slot state (car (getf ctrl :npc))))
+                                               (t (intern (symbol-name slot) (symbol-package state))))))
                  ;; a plain field of the state (a control place: REC-PLANS-CONTROL-IN-STATE's nnpc), else a
                  ;; wide slot's limb
                  (if (find (symbol-name slot) (core::struct-slot-specs state)
@@ -221,6 +224,7 @@
                        (pushnew (second g) out)))))))
            (*rec-note-slots* (union *rec-note-slots* contract-slots))
            (*rec-gen-word-type* (rec-word-type guest (getf (guest-context guest) :insn-bytes)))
+           (*rec-gen-field-readers* (getf (getf (find-control state nil) :decoded) :fields))
            (*rec-gen-step* step)
            (*rec-gen-spill-slots* (rec-spill-slots (getf (guest-context guest) :state)))
            (*rec-gen-vec-files* (getf (guest-context guest) :vec-files))
@@ -275,7 +279,7 @@
                        (declare (type ,word insn) (ignorable insn))
                        (when emit
                          ,(if fields
-                              `(let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields) ,body)
+                              `(let ,(mapcar (lambda (f) `(,(first f) ,(rec-gen-field-expr f))) fields) ,body)
                               body))
                        t)
                     defs)
@@ -3465,10 +3469,12 @@
 
   (defun rec-ends-guard-form (insn guard)
     "compile-time form over INSN's decoded fields evaluating static guard GUARD"
-    (let ((used (remove-if-not (lambda (f) (isel::mentions-p guard (list (first f))))
-                               (insn-fields insn))))
+    (let* ((*rec-gen-field-readers* (or *rec-gen-field-readers*
+                                        (getf (getf (find-control (insn-isa insn) nil) :decoded) :fields)))
+           (used (remove-if-not (lambda (f) (isel::mentions-p guard (list (first f))))
+                                (insn-fields insn))))
       (if used
-          `(let ,(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) used)
+          `(let ,(mapcar (lambda (f) `(,(first f) ,(rec-gen-field-expr f))) used)
              ,guard)
           guard)))
 
@@ -3633,16 +3639,17 @@
     "keep non-memory variants of PLANS for DEFINE-REC-BLOCK-GUEST;
      MULTI-UNIT allows multi-unit encodings and :npc writes;
      REQUIRE-CYCLES requires positive integer :cycles when ISA declares :cycles props"
-    (let ((has-cycles-prop (and require-cycles
+    (let ((allow-multi (or multi-unit (and (getf (find-control isa nil) :decoded) t)))
+          (has-cycles-prop (and require-cycles
                                 (some (lambda (i) (getf (insn-props i) :cycles))
                                       (isa-insn-list isa)))))
       (loop for (name . variants) in plans
             for insn = (find-insn isa name)
             for cyc = (and insn (getf (insn-props insn) :cycles))
             for kept = (and insn
-                            (or multi-unit (rec-one-unit-p insn))
+                            (or allow-multi (rec-one-unit-p insn))
                             (or (not has-cycles-prop) (and (integerp cyc) (> cyc 0)))
-                            (remove-if-not (if multi-unit #'rec-non-mem-variant-p #'rec-reg-only-variant-p)
+                            (remove-if-not (if allow-multi #'rec-non-mem-variant-p #'rec-reg-only-variant-p)
                                            variants))
             when kept collect (cons name kept))))
 
@@ -3674,8 +3681,12 @@
       (declare (ignore host))
       (multiple-value-bind (key isa state) (rec-resolve-guest guest)
     (let* ((pkg (symbol-package isa))
-           (decode (find-symbol (format nil "~A-DECODE" (symbol-name isa)) pkg))
            (ctrl (find-control state))
+           (decoded (getf ctrl :decoded))
+           (decode (or (and decoded (getf decoded :decode))
+                       (find-symbol (format nil "~A-DECODE" (symbol-name isa)) pkg)))
+           (insn-bytes (or insn-bytes (and decoded (getf decoded :len))))
+           (outside-p (or outside-p (and decoded (getf decoded :outside))))
            (ib (getf ctrl :insn-bytes 4))
            (align (or (getf ctrl :insn-align) (if (integerp ib) ib 1)))
            (wt (rec-word-type key ib))
@@ -3696,7 +3707,7 @@
            (carried-done (and carried (rec-guest-name prefix "CARRIED-DONE")))
            (carried-sync (and carried (rec-guest-name prefix "CARRIED-SYNC")))
            (ends-fn (rec-guest-name prefix "ENDS-BLOCK-P"))
-           (multi-unit (and insn-bytes t))
+           (multi-unit (or (and insn-bytes t) (and decoded t)))
            (per-insn-cyc (and cycles t)))
       `(progn
          (define-rec-emitters ,key :isa ,isa :prefix ,prefix :decode ,decode
@@ -4348,9 +4359,109 @@
            (ib (or (and (integerp raw-ib) raw-ib) (isel::guest-insn-bytes isa)))
            (pred (core:find-predicate isa))
            (carried (and pred (getf pred :carried))))
-      (if (not (integerp ib))
-          `(define-rec-block-guest ,guest ,host :prefix ,prefix)
-          (let* ((pkg (symbol-package isa))
+      (let ((decoded (getf ctrl :decoded)))
+        (cond
+          ((and (not (integerp ib)) decoded)
+           (let* ((pkg (symbol-package isa))
+                  (step-fn (or (find-symbol (format nil "~A-STEP" (symbol-name isa)) pkg)
+                               (find-symbol (format nil "~A-STEP" (symbol-name state)) pkg)))
+                  (fetch-fn (getf decoded :fetch))
+                  (len-fn (getf decoded :len))
+                  (outside-fn (getf decoded :outside))
+                  (run-hook (getf decoded :run))
+                  (inv-hook (getf decoded :invalidate))
+                  (native-p-fn (rec-guest-name prefix "NATIVE-P"))
+                  (pc-place (rec-guest-place (getf ctrl :pc) "pc (DEFCONTROL :pc)" state))
+                  (exc-place (rec-guest-place (core::exct-place (find-exceptions state)) "exception (DEFEXCEPTIONS :place)" state)))
+             `(progn
+                (define-rec-switch)
+                (defun rec-fetch (addr)
+                  (declare (type u64 addr))
+                  (,fetch-fn addr))
+                (define-entry rec-step "rec_step" (cpu insn)
+                  (declare (type ,state cpu) (type u32 insn) (ignore insn))
+                  (,step-fn cpu)
+                  t)
+                (defun rec-step-address (insn)
+                  (declare (type u32 insn) (ignore insn))
+                  (entry-address rec-step))
+                (define-rec-block-guest ,guest ,host :prefix ,prefix
+                  :insn-bytes ,len-fn
+                  :outside-p ,(if outside-fn
+                                  `(or (,outside-fn insn) (not (,native-p-fn insn)))
+                                  `(not (,native-p-fn insn))))
+                (defhost host-code-run ((entry u32) (cpu ,state)) u32
+                  (rec-reference-run entry cpu))
+                (defhost host-code-run-chain ((entry u32) (cpu ,state) (left u32)) u32
+                  (rec-reference-chain entry cpu left))
+                (defun rec-reference-run (entry cpu)
+                  (declare (type u32 entry) (type ,state cpu))
+                  (let* ((pc ,pc-place) (slot (rec-slot pc)) (len (aref *rec-len* slot)) (n 0))
+                    (declare (type u64 pc) (type u32 slot len n))
+                    (unless (= (aref *rec-entry* slot) entry) (error "no block at ~X has entry ~D" pc entry))
+                    (loop
+                      (when (>= n len) (return))
+                      (setq n (+ n 1))
+                      (,step-fn cpu)
+                      (when (/= ,exc-place 0) (return)))
+                    n))
+                (defun rec-reference-chain (entry cpu left)
+                  (declare (type u32 entry left) (type ,state cpu))
+                  (let ((tot 0))
+                    (declare (type u32 tot))
+                    (loop while (> left 0) do
+                      (let* ((pc ,pc-place) (slot (rec-slot pc)) (len (aref *rec-len* slot)))
+                        (declare (type u64 pc) (type u32 slot len))
+                        (when (or (= len 0) (> len left)) (return))
+                        (let ((r (rec-reference-run (aref *rec-entry* slot) cpu)))
+                          (declare (type u32 r))
+                          (setq tot (+ tot r))
+                          (if (< r len) (return) (setq left (- left r))))))
+                    tot))
+                (defun rec-run-one (cpu max)
+                  "run the compiled block at PC if it fits in MAX (> 0) instructions and starts natively -> count run, else 0"
+                  (declare (type ,state cpu) (type u64 max))
+                  (if (or (= *rec-enabled* 0) (= max 0))
+                      0
+                      (let* ((pc ,pc-place) (w (rec-fetch pc)))
+                        (declare (type u64 pc) (type u32 w))
+                        (if (or ,@(when outside-fn `((,outside-fn w)))
+                                (not (,native-p-fn w)))
+                            0
+                            (let* ((slot (rec-lookup pc)) (len (aref *rec-len* slot)))
+                              (declare (type u32 slot len))
+                              (if (and (> len 0) (<= len max))
+                                  (progn
+                                    (setq *rec-entered* (+ *rec-entered* 1))
+                                    (rec-count-run slot (host-code-run (aref *rec-entry* slot) cpu)))
+                                  0))))))
+                (defun rec-run (cpu max)
+                  "run up to MAX instructions using compiled blocks where eligible, falling back to step -> count run"
+                  (declare (type ,state cpu) (type u64 max))
+                  (let ((total 0))
+                    (declare (type u64 total))
+                    (loop while (< total max) do
+                      (let ((r (rec-run-one cpu (- max total))))
+                        (declare (type u32 r))
+                        (if (> r 0)
+                            (setq total (+ total r))
+                            (progn (,step-fn cpu) (setq total (+ total 1))))))
+                    total))
+                ,@(when run-hook
+                    `((defun ,run-hook (cpu max)
+                        (declare (type ,state cpu) (type u64 max))
+                        (rec-run-one cpu max))))
+                ,@(when inv-hook
+                    `((defun ,inv-hook ()
+                        (rec-reset)
+                        nil)))
+                (defun rec-summary ()
+                  (rec-say-blocks)
+                  (rec-say-runs)))))
+          ((not (integerp ib))
+           `(define-rec-block-guest ,guest ,host :prefix ,prefix))
+          (t
+           (let* ((pkg (symbol-package isa))
                  (decode (find-symbol (format nil "~A-DECODE" (symbol-name isa)) pkg))
                  (fetch (find-symbol (format nil "~A-FETCH" (symbol-name isa)) pkg))
                  (step-fn (or (find-symbol (format nil "~A-STEP" (symbol-name isa)) pkg)
@@ -4409,7 +4520,7 @@
                (defhost ,run-chain-fn ((entry u32) (cpu ,state) (left u32)) u32
                  (rec-reference-chain entry cpu left))
                (define-rec-run-loops ,key :step ,step-fn :run-chain ,run-chain-fn
-                 :key-fn ,key-fn :ib-override ,ib)))))))
+                 :key-fn ,key-fn :ib-override ,ib)))))))))
 
 ;;; ---- a machine's half of its recompiler ------------------------------------------------------------------------
 ;;; (define-rec-machine MACHINE ISA :step S :steps LOOP :insns N [:run R [:retired PLACE]] [:clock C]

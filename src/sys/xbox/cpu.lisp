@@ -142,6 +142,13 @@
 
 (defmacro trap-p (pc) `(and (>= ,pc +trap-base+) (< ,pc (+ +trap-base+ (* 4 +trap-count+)))))
 
+(defun isa.i386:i386-rec-code-p (addr)
+  "executable RAM views on Xbox, excluding the kernel trap page"
+  (declare (type u32 addr))
+  (and (not (trap-p addr))
+       (or (< addr +ram-size+)
+           (and (>= addr +ram-mirror+) (< addr (+ +ram-mirror+ +ram-size+))))))
+
 (defun cpu-run (until)
   "run until the tick UNTIL -> +CPU-GO+ or +CPU-STOP+"
   (declare (type u64 until))
@@ -161,12 +168,19 @@
                       (if (trap-p pc)
                           (progn (setq *kcalls* (+ *kcalls* 1))
                                  (xbox-kcall c (floor (- pc +trap-base+) 4)))
-                          (let ((st (i386-step c)))
-                            (declare (type u32 st))
-                            (setf (aref *cpu-trail* (wrap 4 *cpu-insns*)) pc)
-                            (if (= st +i386-ok+)
-                                (setq *cpu-insns* (+ *cpu-insns* 1) *ticks* (+ *ticks* 1))
-                                (progn (say-stop c st) (setq *cpu-faulted* 1) (cpu-stop 1))))))))
+                          (let ((ran (i386-rec-run c (- (min until *event-at*) *ticks*))))
+                            (declare (type u32 ran))
+                            (if (> ran 0)
+                                (progn (setf (aref *cpu-trail* (wrap 4 *cpu-insns*)) pc)
+                                       (setq *cpu-insns* (+ *cpu-insns* ran) *ticks* (+ *ticks* ran))
+                                       (when (/= (i386-fault c) 0)
+                                         (say-stop c +i386-fault+) (setq *cpu-faulted* 1) (cpu-stop 1)))
+                                (let ((st (i386-step c)))
+                                  (declare (type u32 st))
+                                  (setf (aref *cpu-trail* (wrap 4 *cpu-insns*)) pc)
+                                  (if (= st +i386-ok+)
+                                      (setq *cpu-insns* (+ *cpu-insns* 1) *ticks* (+ *ticks* 1))
+                                      (progn (say-stop c st) (setq *cpu-faulted* 1) (cpu-stop 1))))))))))
              (when (= *cpu-stopped* 1) (setq r +cpu-stop+)))
     r))
 

@@ -133,7 +133,7 @@
 
 (defmacro defcontrol (state &rest props &key pc npc nnpc taken (delay 0) delay-state load-delay
                                              (addr-width 64) storage align (insn-bytes (or (declared-insn-bytes state) 4))
-                                             insn-align (rel-base :pc) carried sets)
+                                             insn-align (rel-base :pc) carried sets decoded)
   "declare the ISA's control flow (see the header): the places of PC, NPC and
    NNPC (with a delay slot), TAKEN (1 when a branch was taken), DELAY (0 or 1),
    DELAY-STATE (the places and model conditions for a slot),
@@ -157,7 +157,7 @@
        (setf (gethash ',state *controls*)
              '(:pc ,pc :npc ,npc :nnpc ,nnpc :taken ,taken :delay ,delay :delay-state ,delay-state :load-delay ,load-delay
                :addr-width ,addr-width :storage ,storage :align ,align :insn-bytes ,insn-bytes :insn-align ,insn-align
-               :rel-base ,rel-base :carried ,carried :sets ,sets))
+               :rel-base ,rel-base :carried ,carried :sets ,sets :decoded ,decoded))
        ',state)))
 
 (defmacro insn-pc (&environment env)

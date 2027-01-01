@@ -395,10 +395,19 @@ class RecRules:
         isa_dir = self.root / 'src' / 'isa' / guest
         if not (isa_dir / 'package.lisp').is_file():
             subs = sorted((self.root / 'src' / 'isa').glob(f'*/{guest}/package.lisp'))
-            if not subs:
-                self._guest_info_cache[key] = ([], False)
-                return [], False
-            isa_dir = subs[0].parent
+            if subs:
+                isa_dir = subs[0].parent
+            else:
+                pat = re.compile(rf'^\(defpackage :isa\.{re.escape(guest)}(?:[ )]|$)', re.M)
+                found = None
+                for pf in sorted((self.root / 'src' / 'isa').glob('*/*/package.lisp')):
+                    if pat.search(pf.read_text(encoding='utf-8', errors='replace')):
+                        found = pf.parent
+                        break
+                if found is None:
+                    self._guest_info_cache[key] = ([], False)
+                    return [], False
+                isa_dir = found
 
         isas: list[str] = []
         is_model = False

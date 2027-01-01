@@ -138,7 +138,8 @@ xspe_switch(boot-direct VAR XSPE_BOOT_DIRECT
 include(${CMAKE_CURRENT_LIST_DIR}/recpairs.cmake)
 foreach(guest ${XSPE_MACHINE_REC})
     if(NOT guest IN_LIST XSPE_GUESTS
-       AND NOT ("arm" IN_LIST XSPE_GUESTS AND guest IN_LIST XSPE_ARM_MODES))
+       AND NOT ("arm" IN_LIST XSPE_GUESTS AND guest IN_LIST XSPE_ARM_MODES)
+       AND NOT ("x86" IN_LIST XSPE_GUESTS AND guest STREQUAL "i386" AND (XSPE_I386_BUS OR XSPE_I386_SYSTEM)))
         message(FATAL_ERROR "XSPE_MACHINE_REC names ${guest}, which is not a guest of ${xspe_machine_path} "
             "(XSPE_GUESTS: ${XSPE_GUESTS}; src/sys/${xspe_machine_path}/machine.cmake)")
     endif()

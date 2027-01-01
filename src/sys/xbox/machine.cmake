@@ -11,6 +11,7 @@ set(XSPE_MACHINE_NAME "Xbox")
 set(XSPE_MACHINE_MAKER "Microsoft")
 set(XSPE_MACHINE_KIND home)
 set(XSPE_GUESTS x86 nv2a)
+set(XSPE_MACHINE_REC i386)
 # the CPU's accesses go through the machine's map (bus.lisp: RAM, the NV2A's BAR, the APU's)
 set(XSPE_I386_BUS ON)
 # the CPU model: the P6 family with the Pentium III's features (src/isa/x86/ia32/model/i686.lisp), unless the user's

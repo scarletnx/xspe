@@ -276,10 +276,111 @@
     "the encoding string of a form whose encoding word is ENC"
     (format nil "imm:64 vvvv:5 rm:5 reg:5 ~60,'0B" enc))
 
+  (defun x86-form-base-len (enc)
+    "exact byte length of a register-form (mod=11, no extra prefixes) encoding word ENC"
+    (let ((map (ldb (byte 2 8) enc)) (p66 (ldb (byte 1 10) enc)) (rep (ldb (byte 2 11) enc))
+          (modrm (ldb (byte 4 19) enc)) (plusr (ldb (byte 1 23) enc))
+          (imm (ldb (byte 4 24) enc)) (imm2 (ldb (byte 4 28) enc)) (extra (ldb (byte 9 32) enc)))
+      (+ p66 (if (/= rep 0) 1 0) (case map (0 0) (1 1) (t 2)) 1
+         (if (or (>= extra 256) (and (/= modrm 0) (= plusr 0))) 1 0)
+         imm imm2)))
+
+  (defun x86-insn-arg-binds (mode operands)
+    "LET bindings mapping each explicit operand's arg-name to its normalised-word field in MODE's package"
+    (let* ((ops (remove-if-not #'x86-explicit-p operands))
+           (imms (count-if (lambda (o) (eq (second o) :imm)) ops))
+           (k 0)
+           (reg (x86-mode-sym mode "REG"))
+           (rm (x86-mode-sym mode "RM"))
+           (vvvv (x86-mode-sym mode "VVVV"))
+           (imm (x86-mode-sym mode "IMM")))
+      (mapcar (lambda (o)
+                (list (x86-arg-name o mode)
+                      (ecase (second o)
+                        (:reg reg)
+                        ((:rm :opreg) rm)
+                        (:moffs imm)
+                        (:vvvv vvvv)
+                        (:is4 `(ldb (byte 4 4) ,imm))
+                        (:imm (prog1 (if (< imms 2) imm (if (= k 0) `(ldb (byte 32 0) ,imm) `(ash ,imm -32)))
+                                (incf k))))))
+              ops)))
+
+  (defun x86-insn-expand-flags (x)
+    "expand 8-bit parity and 4-bit nibble carry/borrow in a DEFINSN body into core bit/compare primitives
+     so any host tile table covers EFLAGS writes without per-guest isel rewrites"
+    (cond ((atom x) x)
+          ((and (member (car x) '(x86-even-parity even-parity)) (= (length x) 3) (eql (second x) 8))
+           (let ((v (x86-insn-expand-flags (third x))))
+             `(logand (ash #x9669 (- (logand (logxor (wrap 8 ,v) (ash (wrap 8 ,v) -4)) 15))) 1)))
+          ((and (member (car x) '(x86-borrow-out borrow-out)) (eql (second x) 4) (member (length x) '(4 5)))
+           (let ((a (x86-insn-expand-flags (third x)))
+                 (b (x86-insn-expand-flags (fourth x))))
+             (if (= (length x) 5)
+                 `(bit-at (wrap 32 (- (- (logand ,a 15) (logand ,b 15)) ,(x86-insn-expand-flags (fifth x)))) 4)
+                 `(bit-at (wrap 32 (- (logand ,a 15) (logand ,b 15))) 4))))
+          ((and (member (car x) '(x86-borrow-out borrow-out)) (integerp (second x)) (<= (second x) 32)
+                (member (length x) '(4 5)))
+           (let ((w (second x))
+                 (a (x86-insn-expand-flags (third x)))
+                 (b (x86-insn-expand-flags (fourth x))))
+             (if (= (length x) 5)
+                 `(bit-at (wrap 64 (- (- (wrap ,w ,a) (wrap ,w ,b)) ,(x86-insn-expand-flags (fifth x)))) ,w)
+                 `(b2i (< (wrap ,w ,a) (wrap ,w ,b))))))
+          ((and (member (car x) '(x86-sub-overflow sub-overflow)) (integerp (second x)) (<= (second x) 32)
+                (member (length x) '(4 5)))
+           (let* ((w (second x))
+                  (a (x86-insn-expand-flags (third x)))
+                  (b (x86-insn-expand-flags (fourth x)))
+                  (diff (if (= (length x) 5)
+                            `(wrap ,w (- (- ,a ,b) ,(x86-insn-expand-flags (fifth x))))
+                            `(wrap ,w (- ,a ,b)))))
+             `(bit-at (logand (logxor (wrap ,w ,a) (wrap ,w ,b)) (logxor (wrap ,w ,a) ,diff)) ,(1- w))))
+          ((and (eq (car x) 'carry-out) (eql (second x) 4) (member (length x) '(4 5)))
+           (let ((a (x86-insn-expand-flags (third x)))
+                 (b (x86-insn-expand-flags (fourth x))))
+             (if (= (length x) 5)
+                 `(bit-at (+ (+ (wrap 4 ,a) (wrap 4 ,b)) ,(x86-insn-expand-flags (fifth x))) 4)
+                 `(bit-at (+ (wrap 4 ,a) (wrap 4 ,b)) 4))))
+          (t (cons (x86-insn-expand-flags (car x)) (x86-insn-expand-flags (cdr x))))))
+
+  (defun x86-insn-body (mode f)
+    "canonical DEFINSN semantics body for form F in MODE (register/immediate form bound to *X86-WORD-FIELDS*),
+     or an opaque effect form when F is absent, unread, memory-only, moffs, or wider than 256 bits so isel
+     never synthesizes a NOP plan for an unhandled instruction"
+    (let ((ops (x86f-operands f))
+          (body (x86f-body f)))
+      (cond ((or (x86f-absent f) (x86f-unread f)
+                 (some (lambda (o)
+                         (or (eq (second o) :moffs)
+                             (eq (third o) 'mem)
+                             (> (fourth o) 256)))
+                       ops))
+             '((isa.x86::x86-step-only)))
+            ((null body) nil)
+            (t
+             (let* ((enc (x86f-enc f))
+                    (vex (and (search "VEX." (x86f-opcode f)) t))
+                    (binds (x86-insn-arg-binds mode ops))
+                    (pc-next (when (and (= (x86-mode-width mode) 32)
+                                        (= (ldb (byte 1 14) enc) 0)
+                                        (= (ldb (byte 1 47) enc) 0))
+                               (let ((ctrl (find-control (x86-mode-state mode) nil)))
+                                 (when (and ctrl (getf ctrl :pc))
+                                   `(wrap 32 (+ ,(getf ctrl :pc) ,(x86-form-base-len enc)))))))
+                    (sem (x86-semantics ops (x86-insn-expand-flags body) vex nil mode :pc-next pc-next :with-isa nil)))
+               (list (if binds
+                         `(let ,binds
+                            (declare (ignorable ,@(mapcar #'first binds)))
+                            ,sem)
+                         sem)))))))
+
   (defun x86-register-insn (mode f)
     (let ((isa (x86-mode-state mode)))
       (when (gethash isa *isas*)
-        (register-insn isa (x86f-name f) (x86-word-encoding (x86f-enc f)) nil nil (x86f-body f) (x86f-operands f)
+        (register-insn isa (x86f-name f) (x86-word-encoding (x86f-enc f)) nil nil
+                       (if (eq (x86-mode-key mode) :i386) (x86-insn-body mode f) (x86f-body f))
+                       (x86f-operands f)
                        (append (list :opcode (x86f-opcode f) :asm (x86f-asm f) :page (x86f-page f) :opsize (x86f-opsize f)
                                      :vlen (x86f-vlen f) :cpuid (x86f-cpuid f) :undefined (x86f-undefined f)
                                      :flags-unread (x86f-flags-unread f) :unread (x86f-unread f) :absent (x86f-absent f))
@@ -417,7 +518,7 @@
           (one 1)
           ((imm rel) (if (getf opts :sext)
                          `(wrap ,(getf opts :sext) (sext ,width ,n))
-                         n))))))))
+                         `(wrap ,width ,n)))))))))
 
   (defun x86-operand-write (o vex &optional memop (mode (x86-mode)))
     (destructuring-bind (name role class width access &rest opts) o
@@ -442,7 +543,7 @@
           (mm `(,(x86-mode-sym mode "X86-SET-MMREG") cpu ,n ,name))
           ((imm rel one fpr) (error "a write to the immediate or x87 register number ~S" name))))))))
 
-  (defun x86-semantics (operands body vex &optional memop (mode (x86-mode)))
+  (defun x86-semantics (operands body vex &optional memop (mode (x86-mode)) &key pc-next (with-isa t))
     "the function body of a form: its register form, or with MEMOP (an operand) its memory form, where
      that operand is memory at the address <name>-EA"
     (multiple-value-bind (written all) (x86-body-symbols body nil nil)
@@ -468,7 +569,7 @@
                              (mapcar (lambda (r) (list r `(reg gpr ,(position r gprs)))) regs)
                              (mapcar (lambda (f) (list f `(reg-field ,flagreg ,f))) flags)
                              (mapcar (lambda (r) (list r `(reg ,r))) fpu)
-                             (when rip `((,pc (link-address))))
+                             (when rip `((,pc ,(or pc-next '(link-address)))))
                              ;; is the r/m operand a register (INSERTPS's 'SRC = REG')
                              (when (member rm-reg-p all) `((,rm-reg-p ,(if memop 0 1))))
                              eas
@@ -476,36 +577,39 @@
                              ;; MXCSR itself (LDMXCSR, STMXCSR)
                              (when (and (not fp) (member mxcsr all)) `((,mxcsr (reg ,mxcsr))))))
                (wflags (remove-if-not (lambda (f) (member f written)) flags)))
-          `(with-isa (,(x86-mode-state mode))
-            (let ,vars
-             (declare (ignorable ,@(mapcar #'first vars)))
-             (block x86-sem
-               ,@body
-               ;; a branch of 64-bit mode to a non-canonical target is #GP(0) before any write (state.lisp,
-               ;; CANONICAL-P): the registers keep their values, RIP the branch's
-               ,@(when (and rip (member pc written) (= width 64)) `((unless (canonical-p ,pc) (raise :protection))))
-               ;; under the x86 bus a load or store faults in the machine's function (bus.lisp), which sets the fault
-               ;; and goes on: the form writes back nothing then (a fault is precise, [SDM] Vol. 3A, 7.5)
-               ,@(when (and (= width 64) *x86-bus-on*)
-                   '((when (/= (x86-fault cpu) 0) (return-from x86-sem nil))))
-               ,@(when fp '((x86-fp-end)))
-               ;; the operands written in the order of their last setting: of two that name one
-               ;; register, the one set last is kept (MULX's high half, [SDM] Vol. 2B, MULX: "If the
-               ;; first and second operand are identical, it will contain the high half"; XADD's sum)
-               ,@(loop for o in (let ((order (x86-set-order body)))
-                                  (stable-sort (copy-list ops) #'<
-                                               :key (lambda (o) (or (position (first o) order) -1))))
-                       when (and (member (first o) written) (not (member (third o) '(imm rel one fpr))))
-                         collect (x86-operand-write o vex memop mode))
-               ,@(loop for r in regs when (member r written)
-                       collect `(set-reg gpr ,(position r gprs) (wrap ,width ,r)))
-               ,@(loop for r in fpu when (member r written) collect `(set-reg ,r (wrap 16 ,r)))
-               ;; a branch: the next instruction is where RIP was set (docs/norm.md, topic 4)
-               ,@(when (and rip (member pc written)) `((branch-to ,pc)))
-               ;; the flags the body set: one write of RFLAGS's fields (docs/norm.md, topic 2)
-               ,@(when wflags `((set-reg-fields ,flagreg ,@(loop for f in wflags append (list f f)))))
-               ,@(when (or fp (member mxcsr written)) `((set-reg ,mxcsr ,mxcsr)))
-               nil))))))))
+          (let ((inner
+                  `(let ,vars
+                     (declare (ignorable ,@(mapcar #'first vars)))
+                     (block x86-sem
+                       ,@body
+                       ;; a branch of 64-bit mode to a non-canonical target is #GP(0) before any write (state.lisp,
+                       ;; CANONICAL-P): the registers keep their values, RIP the branch's
+                       ,@(when (and rip (member pc written) (= width 64)) `((unless (canonical-p ,pc) (raise :protection))))
+                       ;; under the x86 bus a load or store faults in the machine's function (bus.lisp), which sets the fault
+                       ;; and goes on: the form writes back nothing then (a fault is precise, [SDM] Vol. 3A, 7.5)
+                       ,@(when (and (= width 64) *x86-bus-on*)
+                           '((when (/= (x86-fault cpu) 0) (return-from x86-sem nil))))
+                       ,@(when fp '((x86-fp-end)))
+                       ;; the operands written in the order of their last setting: of two that name one
+                       ;; register, the one set last is kept (MULX's high half, [SDM] Vol. 2B, MULX: "If the
+                       ;; first and second operand are identical, it will contain the high half"; XADD's sum)
+                       ,@(loop for o in (let ((order (x86-set-order body)))
+                                          (stable-sort (copy-list ops) #'<
+                                                       :key (lambda (o) (or (position (first o) order) -1))))
+                               when (and (member (first o) written) (not (member (third o) '(imm rel one fpr))))
+                                 collect (x86-operand-write o vex memop mode))
+                       ,@(loop for r in regs when (member r written)
+                               collect `(set-reg gpr ,(position r gprs) (wrap ,width ,r)))
+                       ,@(loop for r in fpu when (member r written) collect `(set-reg ,r (wrap 16 ,r)))
+                       ;; a branch: the next instruction is where RIP was set (docs/norm.md, topic 4)
+                       ,@(when (and rip (member pc written)) `((branch-to ,pc)))
+                       ;; the flags the body set: one write of RFLAGS's fields (docs/norm.md, topic 2)
+                       ,@(when wflags `((set-reg-fields ,flagreg ,@(loop for f in wflags append (list f f)))))
+                       ,@(when (or fp (member mxcsr written)) `((set-reg ,mxcsr ,mxcsr)))
+                       nil))))
+            (if with-isa
+                `(with-isa (,(x86-mode-state mode)) ,inner)
+                inner)))))))
 
 ;; the guest role's helpers, for every mode's executor (src/isa/x86/guest.lisp, src/isa/i386/guest.lisp)
 (eval-when (:compile-toplevel :load-toplevel :execute)

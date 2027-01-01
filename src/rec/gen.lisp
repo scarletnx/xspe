@@ -7144,6 +7144,14 @@
   (defvar *rec-gen-word-type* 'u32
     "the type of the instruction word of the guest GEN-EMITTER writes for (REC-WORD-TYPE)")
 
+  (defvar *rec-gen-field-readers* nil
+    "optional alist ((field-name reader-fn) ...) from DEFCONTROL :decoded for struct-decoded variable-length guests")
+
+  (defun rec-gen-field-expr (f)
+    "runtime expression extracting decoded field F=(name pos width) from INSN"
+    (let ((e (assoc (first f) *rec-gen-field-readers* :test #'core::same-name-p)))
+      (if e `(,(second e) insn) `(ldb (byte ,(third f) ,(second f)) insn))))
+
   (defun gen-variant-feature-mask (variant)
     "the runtime CPU features that VARIANT's code needs, a mask of the host's (HOST-VARIANT-FEATURE-MASK): 0 none, and
      on a host whose emitter knows of none"
@@ -7170,7 +7178,7 @@
       `(defun ,fn (insn)
          (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
-               ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields))
+               ,@(mapcar (lambda (f) `(,(first f) ,(rec-gen-field-expr f))) fields))
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
@@ -7275,7 +7283,7 @@
       `(defun ,fn (insn emit)
          (declare (type ,*rec-gen-word-type* insn) (ignorable insn))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
-               ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields))
+               ,@(mapcar (lambda (f) `(,(first f) ,(rec-gen-field-expr f))) fields))
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
@@ -7397,7 +7405,7 @@
       `(defun ,fn (insn past)
          (declare (type ,*rec-gen-word-type* insn) (type u8 past) (ignorable insn past))
          (let ((isel::pc *rec-insn-pc*) ,@*rec-statics*
-               ,@(mapcar (lambda (f) `(,(first f) (ldb (byte ,(third f) ,(second f)) insn))) fields))
+               ,@(mapcar (lambda (f) `(,(first f) ,(rec-gen-field-expr f))) fields))
            (declare (type u64 isel::pc ,@(mapcar #'first *rec-statics*))
                     (ignorable isel::pc ,@(mapcar #'first *rec-statics*) ,@(mapcar #'first fields)))
            (cond
@@ -7706,7 +7714,7 @@
                         (push (insn-name insn) names)
                         (push `(defun ,fn (insn emit)
                                  (declare (type ,*rec-gen-word-type* insn))
-                                 (let ,(loop for (field pos width) in (insn-fields insn) collect `(,field (ldb (byte ,width ,pos) insn)))
+                                 (let ,(loop for f in (insn-fields insn) collect `(,(first f) ,(rec-gen-field-expr f)))
                                    (declare (ignorable ,@(mapcar #'first (insn-fields insn))))
                                    (let ((n ,(second call)))
                                      (declare (type u32 n))

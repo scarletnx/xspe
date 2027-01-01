@@ -148,8 +148,12 @@
 (defmem i386 :order :le :addr-width 32)
 
 ;; the control flow of the guest role: EIP the instruction, NEIP the next one, which the step sets from
-;; the decoded length and a branch writes; while an instruction runs, EIP as the SDM reads it is NEIP
-(defcontrol i386 :pc (i386-eip cpu) :npc (i386-neip cpu) :addr-width 32 :insn-bytes :variable)
+;; the decoded length and a branch writes; while an instruction runs, EIP as the SDM reads it is NEIP.
+;; :decoded gives the generic recompiler (src/rec/guest.lisp) the struct-decoded variable-length hooks.
+(defcontrol i386 :pc (i386-eip cpu) :npc (i386-neip cpu) :addr-width 32 :insn-bytes :variable
+  :decoded (:fetch i386-rec-fetch :decode i386-rec-form :len i386-rec-len
+            :outside i386-rec-outside-p :run i386-rec-run :invalidate i386-rec-invalidate
+            :fields ((reg i386-rec-reg) (rm i386-rec-rm) (vvvv i386-rec-vvvv) (imm i386-rec-imm))))
 
 ;; an operand of W bits in memory at EA, and its store
 (defmacro x86-load (w ea) `(mem ,w ,ea))

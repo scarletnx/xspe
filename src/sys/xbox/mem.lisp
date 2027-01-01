@@ -47,10 +47,10 @@
 (defmacro rd16 (a) `(mem-read 16 (wrap 32 ,a) :le))
 (defmacro rd32 (a) `(mem-read 32 (wrap 32 ,a) :le))
 (defmacro rd64 (a) `(mem-read 64 (wrap 32 ,a) :le))
-(defmacro wr8 (a v) `(mem-write 8 (wrap 32 ,a) (wrap 8 ,v) :le))
-(defmacro wr16 (a v) `(mem-write 16 (wrap 32 ,a) (wrap 16 ,v) :le))
-(defmacro wr32 (a v) `(mem-write 32 (wrap 32 ,a) (wrap 32 ,v) :le))
-(defmacro wr64 (a v) `(mem-write 64 (wrap 32 ,a) (wrap 64 ,v) :le))
+(defmacro wr8 (a v) (let ((p (gensym "A"))) `(let ((,p (wrap 32 ,a))) (mem-write 8 ,p (wrap 8 ,v) :le) (isa.i386:i386-code-wrote ,p 1))))
+(defmacro wr16 (a v) (let ((p (gensym "A"))) `(let ((,p (wrap 32 ,a))) (mem-write 16 ,p (wrap 16 ,v) :le) (isa.i386:i386-code-wrote ,p 2))))
+(defmacro wr32 (a v) (let ((p (gensym "A"))) `(let ((,p (wrap 32 ,a))) (mem-write 32 ,p (wrap 32 ,v) :le) (isa.i386:i386-code-wrote ,p 4))))
+(defmacro wr64 (a v) (let ((p (gensym "A"))) `(let ((,p (wrap 32 ,a))) (mem-write 64 ,p (wrap 64 ,v) :le) (isa.i386:i386-code-wrote ,p 8))))
 
 (defun phys-of (a)
   "the physical address of guest address A (either view of RAM)"
