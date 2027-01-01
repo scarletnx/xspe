@@ -81,13 +81,14 @@ option(XSPE_WITH_METAL "the binary has the Metal presenter (OFF: src/hostisa/gpu
 set(XSPE_HOST_C_FLAGS)
 set(XSPE_HOST_LINK_FLAGS)
 # the wide guest memory (XSPE_MEM_WIDE, cmake/switch.cmake): the resolute maps 2^39 bytes once and the flat 4 GiB is
-# its start (tools/ctil/resolute/unix/unix.c, mem_map); a 64-bit host with the unix resolute only
+# its start (tools/ctil/resolute/unix/unix.c, mem_map); a 64-bit host with the unix resolute only.
+# Applied to the kit target (${XSPE_PREFIX}) alone below, not via XSPE_HOST_C_FLAGS: tools such as cbcaot, fdt, acpi
+# and xspe_xmb_lisp do not load ${XSPE_BUILD_LISP} (:mem-wide) and cbcaot compiles with CTIL_WMEM_NATIVE=1.
 if(XSPE_MEM_WIDE)
     if(XSPE_HOST STREQUAL "i386" OR NOT XSPE_PLATFORM STREQUAL "unix")
         message(FATAL_ERROR "XSPE_MEM_WIDE=ON (${XSPE_SWITCH_FROM_mem-wide}): a 39-bit guest memory needs a 64-bit host "
             "and the unix resolute (this build: host ${XSPE_HOST}, platform ${XSPE_PLATFORM})")
     endif()
-    list(APPEND XSPE_HOST_C_FLAGS -DCTIL_MEM_IN_WMEM=39)
 endif()
 if(XSPE_HOST STREQUAL "i386")
     include(${PROJECT_SOURCE_DIR}/cmake/i386host.cmake)
@@ -831,6 +832,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PL_FONTS)
     endif()
     target_compile_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_C_FLAGS})
+    if(XSPE_MEM_WIDE)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_MEM_IN_WMEM=39)
+    endif()
     target_link_options(${XSPE_PREFIX} PRIVATE ${XSPE_HOST_LINK_FLAGS})
     if(CMAKE_C_COMPILER_ID STREQUAL "XCC" AND XSPE_MACHINE_SPACE AND NOT XSPE_XCC_HOST_SPACE STREQUAL "wide")
         set(xcc_id_in ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_CORE_ADDRSPACE} ${XSPE_MACHINE_SPACE})

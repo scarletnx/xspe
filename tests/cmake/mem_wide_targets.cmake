@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cmake -DROOT=<source> -DBIN=<dir> -P mem_wide_targets.cmake:
+# Verify that XSPE_MEM_WIDE=ON (e.g. XSPE_MACHINE=win32) applies CTIL_MEM_IN_WMEM=39 to the kit target
+# (${XSPE_PREFIX}) alone and never leaks it to cbcaot (which compiles with CTIL_WMEM_NATIVE=1), acpi,
+# fdt, or xspe_xmb_lisp; and that XSPE_HOST=i386 never leaks -m32 or guest-memory CTIL_MEM_* flags
+# into native 64-bit cbcaot targets.
+cmake_minimum_required(VERSION 3.28)
+
+if(CMAKE_HOST_WIN32)
+    message("skip mem_wide_targets on Windows host (XSPE_MEM_WIDE requires unix resolute)")
+    return()
+endif()
+
+function(run_probe tag extra_cmake check_body)
+    set(pdir "${BIN}/${tag}_src")
+    set(bdir "${BIN}/${tag}_build")
+    file(REMOVE_RECURSE "${pdir}" "${bdir}")
+    file(MAKE_DIRECTORY "${pdir}")
+    file(WRITE "${pdir}/CMakeLists.txt" "cmake_minimum_required(VERSION 3.28)
+include(\"${ROOT}/cmake/xccid.cmake\")
+project(probe_${tag} LANGUAGES C)
+if(APPLE)
+    enable_language(OBJC)
+endif()
+set(XSPE_ENABLE_TESTING OFF CACHE BOOL \"\" FORCE)
+set(XSPE_BUILD_MODEL dynamic CACHE STRING \"\" FORCE)
+set(XSPE_GPU sw CACHE STRING \"\" FORCE)
+set(XSPE_WINDOW_HOST none CACHE STRING \"\" FORCE)
+set(XSPE_INPUT_HOST none CACHE STRING \"\" FORCE)
+set(XSPE_AUDIO_HOST none CACHE STRING \"\" FORCE)
+set(XSPE_MEDIA_HOST none CACHE STRING \"\" FORCE)
+set(XSPE_NET_HOST none CACHE STRING \"\" FORCE)
+${extra_cmake}
+add_subdirectory(\"${ROOT}\" xspe)
+${check_body}
+")
+    set(extra_args)
+    if(DEFINED GEN AND NOT GEN STREQUAL "")
+        list(APPEND extra_args -G "${GEN}")
+    endif()
+    if(DEFINED CMAKE_MAKE_PROGRAM AND NOT CMAKE_MAKE_PROGRAM STREQUAL "")
+        list(APPEND extra_args "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}")
+    endif()
+    if(DEFINED CMAKE_C_COMPILER AND NOT CMAKE_C_COMPILER STREQUAL "")
+        list(APPEND extra_args "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
+    endif()
+    if(DEFINED CMAKE_OSX_ARCHITECTURES AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL "")
+        list(APPEND extra_args "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+    endif()
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -S "${pdir}" -B "${bdir}" ${extra_args}
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${tag}: configure failed (exit ${rc}):\n${out}\n${err}")
+    endif()
+    file(REMOVE_RECURSE "${pdir}" "${bdir}")
+    message("ok ${tag}")
+endfunction()
+
+if(NOT DEFINED CMAKE_C_COMPILER OR CMAKE_C_COMPILER STREQUAL "")
+    find_program(CMAKE_C_COMPILER NAMES clang cc gcc cl)
+endif()
+
+# 1. XSPE_MACHINE=win32 sets XSPE_MEM_WIDE=ON: CTIL_MEM_IN_WMEM=39 must be on ${XSPE_PREFIX} alone
+run_probe(win32_mem_wide [=[
+set(XSPE_MACHINE win32 CACHE STRING "" FORCE)
+set(XSPE_BUILD_FDT ON CACHE BOOL "" FORCE)
+]=] [=[
+get_directory_property(mw DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/xspe" DEFINITION XSPE_MEM_WIDE)
+get_directory_property(kp DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/xspe" DEFINITION XSPE_PREFIX)
+if(NOT mw)
+    message(FATAL_ERROR "win32_mem_wide: expected XSPE_MEM_WIDE=ON (got '${mw}')")
+endif()
+if(NOT TARGET ${kp})
+    message(FATAL_ERROR "win32_mem_wide: expected kit target ${kp}")
+endif()
+get_target_property(kit_defs ${kp} COMPILE_DEFINITIONS)
+if(NOT "CTIL_MEM_IN_WMEM=39" IN_LIST kit_defs)
+    message(FATAL_ERROR "win32_mem_wide: ${kp} missing CTIL_MEM_IN_WMEM=39 (got '${kit_defs}')")
+endif()
+if(NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_C_COMPILER_ID STREQUAL "XCC"
+        AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$")
+    foreach(req cbcaot_exe cbcaot_rt cbcaot_lib cbcaot_res_objs)
+        if(NOT TARGET ${req})
+            message(FATAL_ERROR "win32_mem_wide: expected target ${req} to exist")
+        endif()
+    endforeach()
+endif()
+foreach(t cbcaot_exe cbcaot_rt cbcaot_lib cbcaot_res_objs cbcaot cbcaot_a64 cbcaot_rv64
+          cbcaot_lib_macos cbcaot_lib_a64 acpidis acpiasm acpichk xdtc xfdtdump)
+    if(TARGET ${t})
+        get_target_property(t_defs ${t} COMPILE_DEFINITIONS)
+        get_target_property(t_opts ${t} COMPILE_OPTIONS)
+        if("${t_defs};${t_opts}" MATCHES "CTIL_MEM_IN_WMEM")
+            message(FATAL_ERROR "win32_mem_wide: ${t} must NOT inherit CTIL_MEM_IN_WMEM (defs='${t_defs}' opts='${t_opts}')")
+        endif()
+    endif()
+endforeach()
+]=])
+
+# 2. XSPE_HOST=i386 on x86_64: native 64-bit cbcaot targets must not inherit -m32 or guest CTIL_MEM_* flags
+if(NOT CMAKE_HOST_APPLE AND (NOT DEFINED PROCESSOR OR PROCESSOR STREQUAL "" OR PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$"))
+    run_probe(i386_host_cbcaot [=[
+set(XSPE_MACHINE vax CACHE STRING "" FORCE)
+set(XSPE_HOST i386 CACHE STRING "" FORCE)
+]=] [=[
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    foreach(t cbcaot_exe cbcaot_rt cbcaot_lib cbcaot_res_objs cbcaot)
+        if(TARGET ${t})
+            get_target_property(t_defs ${t} COMPILE_DEFINITIONS)
+            get_target_property(t_opts ${t} COMPILE_OPTIONS)
+            if("${t_defs};${t_opts}" MATCHES "-m32|CTIL_MEM_WINDOW|CTIL_MEM_LINED|CTIL_MEM_REGIONS|CTIL_MEM_PLACED")
+                message(FATAL_ERROR "i386_host_cbcaot: ${t} must NOT inherit i386 kit flags (defs='${t_defs}' opts='${t_opts}')")
+            endif()
+        endif()
+    endforeach()
+endif()
+]=])
+endif()

@@ -73,6 +73,8 @@ get_target_property(inputs ${XSPE_PREFIX} SOURCES)
 list(FILTER inputs INCLUDE REGEX "/(hid/hid[^/]+|unix/(evdev|hidraw)|android/ainput|win32/hid[a-z]+)\\.c$")
 get_target_property(defs ${XSPE_PREFIX} COMPILE_DEFINITIONS)
 list(FILTER defs INCLUDE REGEX "^CTIL_(INPUT_|XCB_|XRAW_|WLRAW_|EVDEV_|HIDRAW_|XINPUT|RAWINPUT_|WINRAW_|MEM_)")
+# xspe_xmb_lisp does not load ${XSPE_BUILD_LISP} (:mem-wide), so never inherit the kit's CTIL_MEM_IN_WMEM
+list(FILTER defs EXCLUDE REGEX "^CTIL_MEM_IN_WMEM(=|$)")
 target_sources(${app} PRIVATE ${inputs})
 target_compile_definitions(${app} PRIVATE CTIL_PREFIX=xmb CTIL_AUDIO_NONE ${defs})
 target_include_directories(${app} PRIVATE ${PROJECT_SOURCE_DIR}/tools/gui ${rt}/common ${rt}/unix ${rt}/android ${rt}/win32 ${rt}/${backend} ${XSPE_GEN_DIR})
