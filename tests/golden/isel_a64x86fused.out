@@ -7,7 +7,7 @@ fmadd-float: 8813, 11323, 65148; flag tiles 4, 2 of them toward zero
 fmsub-float: 9319, 11829, 66463; flag tiles 4, 2 of them toward zero
 fnmadd-float: 9823, 12333, 67003; flag tiles 4, 2 of them toward zero
 fnmsub-float: 9319, 11829, 65668; flag tiles 4, 2 of them toward zero
-fmla-advsimd-vec: 3268, 2431, 2433, 6942, 6439, 6441, 114724, 68835, 65819; flag tiles 6, 3 of them toward zero
+fmla-advsimd-vec: 3267, 2430, 2432, 6940, 6437, 6439, 114722, 68833, 65817; flag tiles 6, 3 of them toward zero
 fmls-advsimd-elt: 6307, 7310, 9065, 9820, 56921, 63683; flag tiles 4, 2 of them toward zero
 frecps-advsimd: 52487, 56512; flag tiles 4, 2 of them toward zero
 frsqrts-advsimd: 127754, 137352; flag tiles 6, 2 of them toward zero
