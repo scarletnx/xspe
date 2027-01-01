@@ -13,7 +13,7 @@
 # given and what is accepted, where CC cannot build what OPTION (XSPE_KIT_CC or XSPE_TOOLS_CC) chooses for. Run
 # as a script it checks each of the two its -D values give the same way (tests/xcc/kitcc.cmake):
 #   cmake -DXSPE_KIT_CC=... | -DXSPE_TOOLS_CC=... [-DXSPE_BUILD_XCC=ON] -DPROCESSOR=x86_64 -DXSPE_PLATFORM=unix
-#         [-DWIN32=1] [-DAPPLE=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
+#         [-DWIN32=1] [-DFOR_MACOS=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
 # xspe_kit_cc_aot(OUT PROCESSOR PLATFORM WIN32): OUT true where tools/cbcaot/CMakeLists.txt builds it,
 # x86-64, AArch64, or RISC-V 64 with the unix resolute, or x86-64/AArch64 on Windows
 cmake_minimum_required(VERSION 3.28)
@@ -161,11 +161,13 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     else()
         set(_script_win32 "${WIN32}")
     endif()
+    # a script on a Mac has APPLE set, over a -DAPPLE=0: the system asked about has a name of its own here
+    set(_script_apple "${FOR_MACOS}")
     if(DEFINED CHECK_OBJ_FORMAT)
-        xspe_kit_cc_obj_format(fmt "${XSPE_PLATFORM}" "${APPLE}" "${_script_win32}")
+        xspe_kit_cc_obj_format(fmt "${XSPE_PLATFORM}" "${_script_apple}" "${_script_win32}")
         if(NOT fmt STREQUAL "${CHECK_OBJ_FORMAT}")
             message(FATAL_ERROR "xspe_kit_cc_obj_format gave ${fmt}, expected ${CHECK_OBJ_FORMAT} "
-                "(XSPE_PLATFORM=${XSPE_PLATFORM}, APPLE=${APPLE}, WIN32=${_script_win32})")
+                "(XSPE_PLATFORM=${XSPE_PLATFORM}, FOR_MACOS=${_script_apple}, WIN32=${_script_win32})")
         endif()
         message(STATUS "obj_format=${fmt}: ok")
     endif()
@@ -185,7 +187,7 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     foreach(option XSPE_KIT_CC XSPE_TOOLS_CC)
         if(DEFINED ${option})
             xspe_cc_check(${option} "${${option}}" "${XSPE_BUILD_XCC}" "${PROCESSOR}" "${XSPE_PLATFORM}" "${_script_win32}"
-                "${COMPILER}" "${KIT_HOST}" "${APPLE}")
+                "${COMPILER}" "${KIT_HOST}" "${_script_apple}")
             message(STATUS "${option}=${${option}}: taken")
         endif()
     endforeach()
