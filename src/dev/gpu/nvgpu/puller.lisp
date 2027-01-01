@@ -433,9 +433,11 @@
   nil)
 
 (defun mx-before-read (gva bytes)
-  "BYTES bytes from GPU address GVA are about to be read. Here nothing: src/sys/nx/gpudraw.lisp defines it again
-   to write back any dirty render target overlapping [GVA, GVA + BYTES)"
-  (declare (type (unsigned-byte 64) gva bytes) (ignorable gva bytes))
+  "Publish pending reports before a guest memory read. Presenters also resolve overlapping
+   storage writes and render targets here."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (/= (mx-zpass-pending-overlaps-p gva bytes) 0)
+    (mx-zpass-flush))
   nil)
 
 (defun mx-try-gpu-blit (sbase dbase daddr sspan dspan sfmt dfmt sp dp sbh dbh spitch dpitch sw sh dsw dsh
@@ -1340,6 +1342,11 @@
         (declare (type (unsigned-byte 64) e at cur-vpn cur-pa words-done methods-done)
                  (type (unsigned-byte 32) ei off len pb-base wi pb-cnt pb-m cached-sub cached-cls)
                  (type (unsigned-byte 8) pb-mode pb-sub))
+        ;; A deferred entry can supply a method parameter written by an earlier draw.
+        ;; Resolve the unread span before either the burst or scalar path loads it.
+        (when (and (= off 0) (< wi len))
+          (mx-before-read (+ at (* 4 (the (unsigned-byte 64) wi)))
+                          (* 4 (the (unsigned-byte 64) (- len wi)))))
         (macrolet ((sync-puller ()
                      `(progn
                         (setf (aref *job-word* k) wi

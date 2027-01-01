@@ -260,4 +260,46 @@
     (error "sync fallback on unmapped GVA did not flush pending ZPASS first (n=~D res=~D val=~X)"
            *mx-zpass-n* *test-zpass-resolves* (wmem-read 32 (gmmu-translate #x9340)))))
 
+;; Model a fragment store at the presenter boundary. The guest sees the new
+;; word only when the command reader requests its range, without a semaphore.
+(defvar *pending-store* nil)
+(defvar *seen-draws* nil)
+(defun mx-event (ch kind)
+  (declare (ignore ch))
+  (when (= kind +mx-event-draw+)
+    (let ((gfx *mx-gfx*))
+      (push (gs draw count) *seen-draws*))
+    (when (null (cdr *seen-draws*)) (setq *pending-store* t))))
+
+(defun mx-before-read (addr bytes)
+  (when (and *pending-store* (<= addr #x9400) (>= (+ addr bytes) #x9404))
+    (wmem-write 32 (gmmu-translate #x9400) 1)
+    (setq *pending-store* nil)))
+
+;; Either the condition reads the word, or a SYNC entry supplies it as
+;; DRAW_INDEX_BUFFER's count after the header in the preceding entry.
+(dolist (predicate '(nil t))
+  (maxwell-reset)
+  (gmmu-map 0 +guest+ #x10000 0)
+  (mx-3d-reset 22)
+  (setq *seen-draws* nil *pending-store* nil)
+  (wmem-write 32 (gmmu-translate #x9400) 0)
+  (wmem-write 32 (gmmu-translate #x9404) 1)
+  (let* ((draw (pb-header 1 0 (mxr :3d draw-vertex-array-begin-end-instance-first) 1))
+         (words (append (list (pb-header 1 0 0 1) #xB197 draw (ash 3 16))
+                        (if predicate
+                            (list (pb-header 1 0 (mxr :3d set-render-enable-a) 3) 0 #x9400
+                                  (mxv :3d set-render-enable-c mode conditional) draw (ash 1 16))
+                            (list (pb-header 1 0 (mxr :3d draw-index-buffer) 1))))))
+    (loop for word in words for i from 0 do (wmem-write 32 (gmmu-translate (+ #x1000 (* i 4))) word))
+    (wmem-write 32 (gmmu-translate #x2000) (pb-header 4 0 (mxr :3d end) 0))
+    (maxwell-submit-begin 22 (if predicate 1 3) 0 +no-syncpt+ 0)
+    (maxwell-submit-entry (logior #x1000 (ash (length words) 42)))
+    (unless predicate
+      (maxwell-submit-entry (logior #x9400 (ash 1 42) (ash 1 63)))
+      (maxwell-submit-entry (logior #x2000 (ash 1 42))))
+    (maxwell-run 0)
+    (unless (equal *seen-draws* '(1 3))
+      (error "stale fragment store (predicate ~S), draw counts ~S" predicate *seen-draws*))))
+
 (format t "maxwell_report_flush: ok~%")
