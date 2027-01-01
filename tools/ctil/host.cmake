@@ -5,17 +5,15 @@
 # imported targets, programs of the building machine:
 #
 #   -DXSPE_HOST_CTIL=<ctil>   a ctil of this machine, built before from the same revision (each of the three is it)
-#   else                      ctil_host: tools/ctil/host, an external project made with the building machine's C
-#                             compiler (cmake/buildcc.cmake: XSPE_BUILD_CC, CC_FOR_BUILD, HOSTCC, cc, gcc, clang)
+#   else                      ctil_host, an external project for the building machine, whose C compiler
+#                             (cmake/buildcc.cmake: XSPE_BUILD_CC, CC_FOR_BUILD, HOSTCC, cc, gcc, clang) makes what
+#                             comes first. XSPE_TOOLS_CC=xcc: this tree for the machine cbc, whose tools xcc makes as
+#                             in any native build. XSPE_TOOLS_CC=cc: tools/ctil/host, ctil's three stages alone
 #
 # The steps that run them name the same targets as a native build, which makes ctil in three stages instead
 # (tools/ctil/CMakeLists.txt). A cross build makes no ctil for the target.
 set(XSPE_HOST_CTIL "" CACHE FILEPATH
     "cross builds: a ctil of the building machine, built from the same revision, in place of the one made here")
-if(XSPE_TOOLS_CC STREQUAL "xcc")
-    message(FATAL_ERROR "XSPE_TOOLS_CC=xcc in a cross build: xcc makes ctil for the target, which this machine "
-        "cannot run; use XSPE_TOOLS_CC=cc (a ctil of this machine is made for the build's steps)")
-endif()
 set(ctil_host_names ctil ctil2 ctil_moved)
 if(XSPE_HOST_CTIL)
     if(NOT EXISTS "${XSPE_HOST_CTIL}" OR IS_DIRECTORY "${XSPE_HOST_CTIL}")
@@ -33,9 +31,16 @@ else()
     if(CMAKE_HOST_WIN32)
         set(ctil_host_suffix .exe)
     endif()
+    if(XSPE_TOOLS_CC STREQUAL "xcc")
+        set(ctil_host_src ${PROJECT_SOURCE_DIR})
+        set(ctil_host_bin ${ctil_host_dir}/tools/ctil)
+    else()
+        set(ctil_host_src ${CMAKE_CURRENT_SOURCE_DIR}/host)
+        set(ctil_host_bin ${ctil_host_dir}/ctil)
+    endif()
     set(ctil_host_byproducts)
     foreach(name ${ctil_host_names})
-        set(ctil_host_${name} ${ctil_host_dir}/ctil/${name}${ctil_host_suffix})
+        set(ctil_host_${name} ${ctil_host_bin}/${name}${ctil_host_suffix})
         list(APPEND ctil_host_byproducts ${ctil_host_${name}})
     endforeach()
     # the target's flags stay out (they are the cross compiler's): the building machine's are options
@@ -52,14 +57,26 @@ else()
     if(CMAKE_BUILD_TYPE)
         list(APPEND ctil_host_args -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE})
     endif()
-    if(CMAKE_C_COMPILER_LAUNCHER)
+    # a launcher that XSPE_CCACHE set (xspe_ccache) is this build folder's: the whole tree sets its own from XSPE_CCACHE
+    if(CMAKE_C_COMPILER_LAUNCHER AND NOT (XSPE_TOOLS_CC STREQUAL "xcc" AND xspe_ccache))
         string(REPLACE ";" "|" ctil_host_launcher "${CMAKE_C_COMPILER_LAUNCHER}")
         list(APPEND ctil_host_args -DCMAKE_C_COMPILER_LAUNCHER=${ctil_host_launcher})
+    endif()
+    if(XSPE_TOOLS_CC STREQUAL "xcc")
+        list(APPEND ctil_host_args -DXSPE_TOOLS_CC=xcc -DXSPE_BUILD_XCC=ON -DXSPE_MACHINE=cbc -DXSPE_GPU=sw
+            -DXSPE_PLAN_SET=OFF -DXSPE_ENABLE_TESTING=OFF)
+        # the caches are the building machine's for both
+        foreach(name CPM_SOURCE_CACHE XSPE_DEPS_CACHE XSPE_SEARCH_CACHE XSPE_CTIL_CACHE XSPE_CTIL_CACHE_MAX XSPE_CCACHE
+            XSPE_CCACHE_DIR)
+            if(NOT "${${name}}" STREQUAL "")
+                list(APPEND ctil_host_args "-D${name}=${${name}}")
+            endif()
+        endforeach()
     endif()
     # BUILD_ALWAYS: the inner build sees a change to ctil's sources; when there is none it changes no file, and
     # the steps that run ctil stay done
     ExternalProject_Add(ctil_host
-        SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/host
+        SOURCE_DIR ${ctil_host_src}
         BINARY_DIR ${ctil_host_dir}
         LIST_SEPARATOR |
         CMAKE_ARGS ${ctil_host_args}
@@ -69,7 +86,8 @@ else()
         INSTALL_COMMAND ""
         USES_TERMINAL_CONFIGURE ON
         USES_TERMINAL_BUILD ON)
-    message(STATUS "Cross build: ctil is ${ctil_host_ctil}, made by ${xspe_build_cc_text} (ctil_host)")
+    message(STATUS "Cross build: ctil is ${ctil_host_ctil}, made by ${XSPE_TOOLS_CC}; the first of this "
+        "machine's programs by ${xspe_build_cc_text} (ctil_host)")
 endif()
 foreach(name ${ctil_host_names})
     add_executable(${name} IMPORTED GLOBAL)

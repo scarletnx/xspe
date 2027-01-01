@@ -538,9 +538,13 @@ as in a native build. A native build does not change: it makes ctil in
 its three stages, as above.
 
 * By default the build makes them in the external project `ctil_host`
-  (`tools/ctil/host`, in `<build>/tools/ctil/host`): ctil's three stages,
-  made by the building machine's C compiler, before the first step that
-  runs ctil. That compiler (`cmake/buildcc.cmake`) is the first of
+  (in `<build>/tools/ctil/host`), before the first step that runs ctil.
+  With `XSPE_TOOLS_CC=xcc`, the default, that project is this tree,
+  configured for the building machine (`XSPE_MACHINE=cbc`): xcc makes ctil
+  there as in a native build. With `cc` it is `tools/ctil/host`, ctil's
+  three stages alone.
+* The building machine's C compiler makes what comes before xcc, or the
+  three stages. It (`cmake/buildcc.cmake`) is the first of
   `-DXSPE_BUILD_CC`, `CC_FOR_BUILD`, `HOSTCC` (the variables
   `tools/dist/dist.sh` and `tools/gui/Makefile` take), and `cc`, `gcc` or
   `clang` on the PATH. Its flags are `-DXSPE_BUILD_CFLAGS` and
@@ -553,8 +557,7 @@ its three stages, as above.
   makes none, and runs it for `ctil`, `ctil2` and `ctil_moved`.
 * A cross build makes no ctil for the target, and not the tests
   `tools/ctil/CMakeLists.txt` adds (`ctil_stages_*`, `ctil_value`,
-  `present_handover`). `XSPE_TOOLS_CC=xcc` is refused: xcc would make
-  ctil for the target.
+  `present_handover`).
 
 ```sh
 cmake -S . -B build-aarch64 -G Ninja -DCMAKE_TOOLCHAIN_FILE=aarch64.cmake

@@ -468,11 +468,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep
             -P ${cc_t}/deep.cmake)
     # large pools live in demand-committed virtual address space (define-valloc, #6392):
-    # keep static ELF/PE/Mach-O image span under 64 MiB and verify explicit limit diagnostics
+    # keep static ELF/PE/Mach-O image span under 64 MiB and verify explicit limit diagnostics. Of the C compiler's program:
+    # one that xcc made has its bitcode beside the native code, so its span is not its stores'
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME xcc_image_size
-            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/ctil/imagesize.py $<TARGET_FILE:xcc> ${CMAKE_NM})
+            COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/ctil/imagesize.py
+                $<TARGET_FILE:$<IF:$<TARGET_EXISTS:xcc_cc>,xcc_cc,xcc>> ${CMAKE_NM})
     endif()
     add_test(NAME xcc_valloc_limit
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_valloc_limit

@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ctil-key.sh: what the ctil of the xspe tree in this folder is made from, as one hash: btil's C, ctil's C/CMake/Lisp/resolute headers,
-# the cmake files that affect ctil's build, and each src/ file named by ctil's CMakeLists/host.cmake/grv scripts
+# the cmake files that affect ctil's build, each src/ file named by ctil's CMakeLists/host.cmake/grv scripts, and what compiles
+# it (XSPE_TOOLS_CC=xcc): xcc, cbcaot's own files and the C library
 C=$(git grep -hE 'cmake/[A-Za-z0-9_/.-]+\.(cmake|lisp|c)' HEAD -- tools/ctil/CMakeLists.txt tools/ctil/host.cmake 2>/dev/null \
   | sed 's/#.*//' | grep -oE 'cmake/[A-Za-z0-9_/.-]+\.(cmake|lisp|c)' | sort -u || true)
 G=$(printf '%s\n' $C | grep '\.lisp$' || true)
@@ -21,4 +22,5 @@ git ls-tree -r HEAD -- \
   CMakeLists.txt \
   cmake/buildmodel.cmake cmake/compilercheck.cmake cmake/costauto.cmake cmake/ctilcache.cmake \
   cmake/hostcpu.c cmake/hostcpu.cmake cmake/hostisa.cmake cmake/xccid.cmake \
+  cmake/kitcc.cmake cmake/toolscc.cmake tools/xcc tools/cbcaot $(git ls-tree -d --name-only HEAD src/os/ | sed 's#$#/libc#') \
   $C $R $P | sha256sum | cut -c1-32

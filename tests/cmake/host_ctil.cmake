@@ -4,6 +4,7 @@
 # its commands asked for (ninja -t commands):
 #   native               ctil's three stages, and the step runs <ctil>/ctil
 #   cross                no stage; ctil_host (the external project) is made before the step, which runs its ctil
+#   cross, xcc           XSPE_TOOLS_CC=xcc: ctil_host is the tree itself, for the machine cbc, and xcc makes its tools
 #   cross, XSPE_HOST_CTIL no stage and no ctil_host; the step runs the given program, which wrote grv's found rules before
 #   cross, XSPE_BUILD_CC  a value of two words is a program and its argument, as CC_FOR_BUILD's is
 #   android              ctil's own objects take no header of the kit's: cmake/android.cmake leaves the NDK's folder
@@ -34,7 +35,7 @@ function(expect what)
     endif()
     message("ok ${what}")
 endfunction()
-file(REMOVE_RECURSE ${BIN}/native ${BIN}/cross ${BIN}/given ${BIN}/split ${BIN}/android)
+file(REMOVE_RECURSE ${BIN}/native ${BIN}/cross ${BIN}/cross-xcc ${BIN}/given ${BIN}/split ${BIN}/android)
 
 configure(${BIN}/native)
 dry(${BIN}/native o)
@@ -52,6 +53,23 @@ string(FIND "${o}" "${BIN}/cross/ctil/host/ctil/ctil --read" step)
 expect("cross: no stage, ctil_host made before the step, which runs its ctil"
     ${stage2} EQUAL -1 AND ${built} GREATER -1 AND ${step} GREATER ${built})
 
+# as cmake/ccache.cmake leaves them: XSPE_CCACHE in the cache, and the launcher that it made of it for this build folder
+find_program(ENV_PROGRAM env REQUIRED)
+configure(${BIN}/cross-xcc -DCROSS=ON -DXSPE_TOOLS_CC=xcc -DXSPE_CCACHE=ON -Dxspe_ccache=${ENV_PROGRAM}
+    -DCMAKE_C_COMPILER_LAUNCHER=${ENV_PROGRAM})
+dry(${BIN}/cross-xcc o)
+string(FIND "${o}" "engine-egcore-2.c" stage2)
+string(FIND "${o}" "--target ctil ctil2 ctil_moved" built)
+string(FIND "${o}" "${BIN}/cross-xcc/ctil/host/tools/ctil/ctil --read" step)
+file(READ ${BIN}/cross-xcc/build.ninja ninja)
+string(FIND "${ninja}" "-DXSPE_TOOLS_CC=xcc" tools)
+expect("cross, XSPE_TOOLS_CC=xcc: ctil_host is the tree, its tools xcc's, made before the step, which runs its ctil"
+    ${stage2} EQUAL -1 AND ${built} GREATER -1 AND ${step} GREATER ${built} AND ${tools} GREATER -1)
+string(FIND "${ninja}" "-DXSPE_CCACHE=ON" ccache)
+string(FIND "${ninja}" "-DCMAKE_C_COMPILER_LAUNCHER=" launcher)
+expect("cross, XSPE_TOOLS_CC=xcc: ctil_host sets its own launcher from XSPE_CCACHE (one or the other is an error)"
+    ${ccache} GREATER -1 AND ${launcher} EQUAL -1)
+
 file(WRITE ${BIN}/given-ctil "")
 configure(${BIN}/given -DCROSS=ON -DXSPE_HOST_CTIL=${BIN}/given-ctil)
 dry(${BIN}/given o)
@@ -66,7 +84,6 @@ string(FIND "${o}" "-DOUT=${BIN}/given/gen/grvfound.lisp" out)
 expect("cross: the given ctil writes this tree's grvfound.lisp before the step"
     ${found} GREATER -1 AND ${out} GREATER ${found} AND ${step} GREATER ${out})
 
-find_program(ENV_PROGRAM env REQUIRED)
 configure(${BIN}/split -DCROSS=ON "-DXSPE_BUILD_CC=${ENV_PROGRAM} cc")
 string(FIND "${configured}" "C compiler is ${ENV_PROGRAM} cc (XSPE_BUILD_CC)" said)
 # ctil_host is given the program and its argument as a list, not one name with a space

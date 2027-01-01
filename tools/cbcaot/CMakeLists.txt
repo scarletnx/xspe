@@ -5,14 +5,15 @@
 # image with an entry; cbcaot_lib with the resolute and no main (CTIL_NO_MAIN), for a host program (a kit)
 # that enters an image without one through its thunks. The runtime's C takes a prefix of its own, aot, so
 # that a kit's own names (kit_rec_step, kit_state) and its resolute's stay apart from the runtime's. The
-# object calls by SysV: x86-64 hosts with the unix resolute only. Built with tools/xcc (-DXSPE_BUILD_XCC=ON).
+# object calls by SysV: x86-64 hosts with the unix resolute only. Built with tools/xcc (-DXSPE_BUILD_XCC=ON), for the
+# machine that builds: XSPE_PLATFORM, where the kit runs, is not asked here.
 # cbcaot_a64 is the same translator with the A64 host's recompiler (the cbc guest layer, host-neutral aot.lisp): run here, it
 # writes AArch64 objects and executables for Linux and Android, with the runtime cbcaot_exe_a64, which an
 # AArch64 C compiler that links static executables builds (XSPE_XCC_A64_CC; tools/xcc/README.md, N3 and N6).
 if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$")
     return()
 endif()
-if(NOT XSPE_PLATFORM STREQUAL "unix" AND NOT (XSPE_PLATFORM STREQUAL "win32" AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64"))
+if(WIN32 AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
     return()
 endif()
 set(cbcaot_host_a64 OFF)
@@ -516,6 +517,13 @@ foreach(t cbcaot_rt cbcaot_lib)
     target_compile_definitions(${t} PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\"")
     target_include_directories(${t} PRIVATE ${cbcaot_res_inc})
     target_link_libraries(${t} PRIVATE ${cbcaot_res_libs})
+    # A program with an image's object (a kit, the tools) is a PIE: the image is at the base that its code names, and the
+    # system finds the program another place. A C compiler that links no PIE by itself (FreeBSD's) puts a program at
+    # 0x200000, inside every image of more than 2 MiB
+    if(NOT WIN32 AND NOT APPLE)
+        set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE ON INTERFACE_POSITION_INDEPENDENT_CODE ON)
+        target_link_options(${t} INTERFACE -pie)
+    endif()
 endforeach()
 # a program run by cbcaot_rt's main never asks host_stop_requested: SIGTERM ends it at once (unix.c)
 target_compile_definitions(cbcaot_rt PRIVATE CTIL_WMEM_NATIVE=1 CTIL_NO_STOP_GRACE)

@@ -6,14 +6,14 @@
 # library (cbcaot_lib) and the resolutes, which the build's C compiler still compiles (cmake/kitcc-aot.cmake).
 # The binary keeps its name, so every test of the tree runs on it.
 # XSPE_TOOLS_CC: the compiler of the build's own tools, xcc and ctil, docs/run.md "The tools' compiler", with the
-# same two values: xcc makes them as XSPE_KIT_CC=xcc makes the kit (cmake/toolscc.cmake), and every step after
-# runs those. tools/ctil and tools/xcc read it before this file says what it takes.
+# same two values and the same default: xcc makes them as XSPE_KIT_CC=xcc makes the kit (cmake/toolscc.cmake), and every
+# step after runs those. The first ctil and the first xcc are the build's C compiler's: nothing is there before them.
 #
-# xspe_cc_check(OPTION CC BUILD_XCC PROCESSOR PLATFORM WIN32 COMPILER [HOST]) stops the configure, naming the value
+# xspe_cc_check(OPTION CC BUILD_XCC PROCESSOR PLATFORM WIN32 COMPILER [HOST [APPLE]]) stops the configure, naming the value
 # given and what is accepted, where CC cannot build what OPTION (XSPE_KIT_CC or XSPE_TOOLS_CC) chooses for. Run
 # as a script it checks each of the two its -D values give the same way (tests/xcc/kitcc.cmake):
 #   cmake -DXSPE_KIT_CC=... | -DXSPE_TOOLS_CC=... [-DXSPE_BUILD_XCC=ON] -DPROCESSOR=x86_64 -DXSPE_PLATFORM=unix
-#         [-DWIN32=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
+#         [-DWIN32=1] [-DFOR_MACOS=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
 # xspe_kit_cc_aot(OUT PROCESSOR PLATFORM WIN32): OUT true where tools/cbcaot/CMakeLists.txt builds it,
 # x86-64, AArch64, or RISC-V 64 with the unix resolute, or x86-64/AArch64 on Windows
 cmake_minimum_required(VERSION 3.28)
@@ -74,6 +74,11 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         message(FATAL_ERROR "${option}=xcc needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
             "this build is ${processor}, XSPE_PLATFORM=${platform}${on}. -D${option}=cc takes the build's C compiler, ${compiler}")
     endif()
+    if(ARGV8)
+        # Mach-O's __PAGEZERO. xcc puts an object's address in one li, which has 31 bits of it, so no image goes higher
+        message(FATAL_ERROR "${option}=xcc: macOS gives a program none of its first 4 GiB, and that is where xcc's programs "
+            "have their image (tools/xcc/README.md, \"Not done\"). -D${option}=cc takes the build's C compiler, ${compiler}")
+    endif()
     set(host "${ARGV7}")
     include(${xspe_kitcc_dir}/hostdefault.cmake)
     xspe_default_host(writes "${processor}")
@@ -83,9 +88,9 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
     endif()
 endfunction()
 
-# xspe_kit_cc_default(OUT COMPILER_ID): the kit's compiler where the user names none. A build by xcc itself has one C
-# compiler, which is the kit's too: cc
-function(xspe_kit_cc_default out compiler_id)
+# xspe_cc_default(OUT COMPILER_ID): the compiler of the tools and of the kit where the user names none. A build by xcc itself
+# has one C compiler, which is theirs too: cc
+function(xspe_cc_default out compiler_id)
     if(compiler_id STREQUAL "XCC")
         set(${out} cc PARENT_SCOPE)
     else()
@@ -156,18 +161,20 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     else()
         set(_script_win32 "${WIN32}")
     endif()
+    # a script on a Mac has APPLE set, over a -DAPPLE=0: the system asked about has a name of its own here
+    set(_script_apple "${FOR_MACOS}")
     if(DEFINED CHECK_OBJ_FORMAT)
-        xspe_kit_cc_obj_format(fmt "${XSPE_PLATFORM}" "${APPLE}" "${_script_win32}")
+        xspe_kit_cc_obj_format(fmt "${XSPE_PLATFORM}" "${_script_apple}" "${_script_win32}")
         if(NOT fmt STREQUAL "${CHECK_OBJ_FORMAT}")
             message(FATAL_ERROR "xspe_kit_cc_obj_format gave ${fmt}, expected ${CHECK_OBJ_FORMAT} "
-                "(XSPE_PLATFORM=${XSPE_PLATFORM}, APPLE=${APPLE}, WIN32=${_script_win32})")
+                "(XSPE_PLATFORM=${XSPE_PLATFORM}, FOR_MACOS=${_script_apple}, WIN32=${_script_win32})")
         endif()
         message(STATUS "obj_format=${fmt}: ok")
     endif()
     if(DEFINED CHECK_DEFAULT)
-        xspe_kit_cc_default(usual "${COMPILER_ID}")
+        xspe_cc_default(usual "${COMPILER_ID}")
         if(NOT usual STREQUAL CHECK_DEFAULT)
-            message(FATAL_ERROR "the kit's compiler is ${usual} where none is named (COMPILER_ID=${COMPILER_ID}), not ${CHECK_DEFAULT}")
+            message(FATAL_ERROR "the compiler is ${usual} where none is named (COMPILER_ID=${COMPILER_ID}), not ${CHECK_DEFAULT}")
         endif()
         message(STATUS "default=${usual}: ok")
     endif()
@@ -180,42 +187,55 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     foreach(option XSPE_KIT_CC XSPE_TOOLS_CC)
         if(DEFINED ${option})
             xspe_cc_check(${option} "${${option}}" "${XSPE_BUILD_XCC}" "${PROCESSOR}" "${XSPE_PLATFORM}" "${_script_win32}"
-                "${COMPILER}" "${KIT_HOST}")
+                "${COMPILER}" "${KIT_HOST}" "${_script_apple}")
             message(STATUS "${option}=${${option}}: taken")
         endif()
     endforeach()
     return()
 endif()
 
-xspe_kit_cc_default(xspe_kit_cc_usual "${CMAKE_C_COMPILER_ID}")
-set(XSPE_KIT_CC ${xspe_kit_cc_usual} CACHE STRING
-    "the compiler of the kit's C: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler)")
-if(XSPE_KIT_CC STREQUAL xspe_kit_cc_usual)
-    message(STATUS "The kit's compiler: ${XSPE_KIT_CC}")
-else()
-    # a build folder from before xcc was the default has cc in its cache, as one where the user gave it
-    message(STATUS "The kit's compiler: ${XSPE_KIT_CC}, as given or as this build folder had it; the default is "
-        "${xspe_kit_cc_usual} (-UXSPE_KIT_CC takes it)")
-endif()
-set_property(CACHE XSPE_KIT_CC PROPERTY STRINGS cc xcc)
-option(XSPE_XCC_SHARED_KIT "xcc links the kit as a shared library that a loader runs (--run-kit, the Android app's form)" OFF)
-xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
-    "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}")
-xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${CMAKE_C_COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST_IS}"
-    "${XSPE_WINDOW_HOST_IS}" "${XSPE_INPUT_HOST_IS}" "${XSPE_MEDIA_HOST_IS}" "${XSPE_ON_WINDOWS}"
-    "${XSPE_XCC_SHARED_KIT}")
-set(XSPE_TOOLS_CC cc CACHE STRING
-    "the compiler of xcc and ctil: cc (the build's C compiler) or xcc (tools/xcc and tools/cbcaot), slower yet")
-set_property(CACHE XSPE_TOOLS_CC PROPERTY STRINGS cc xcc)
-xspe_cc_check(XSPE_TOOLS_CC "${XSPE_TOOLS_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
-    "${WIN32}" "${CMAKE_C_COMPILER}")
-if(XSPE_TOOLS_CC STREQUAL "xcc")
-    message(STATUS "XSPE_TOOLS_CC=xcc: xcc and ctil are built by xcc, through tools/cbcaot")
-endif()
-xspe_kit_cc_aot(xspe_kit_cc_aot_here "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}" "${WIN32}")
-xspe_default_host(xspe_kit_cc_writes "${CMAKE_SYSTEM_PROCESSOR}")
-if(NOT XSPE_HOST STREQUAL xspe_kit_cc_writes)
-    set(xspe_kit_cc_aot_here OFF)  # a kit for another CPU: no twin of it by cbcaot either
-endif()
-xspe_kit_cc_cbcaot_target(xspe_cbcaot_host_target "${CMAKE_SYSTEM_PROCESSOR}")
-xspe_kit_cc_obj_format(xspe_cbcaot_obj_format "${XSPE_PLATFORM}" "${APPLE}" "${WIN32}")
+# xspe_cc_option(OPTION WHOSE DOC): the cache entry OPTION with its default, and the line that says which compiler it is
+macro(xspe_cc_option option whose doc)
+    xspe_cc_default(xspe_cc_usual "${CMAKE_C_COMPILER_ID}")
+    set(${option} ${xspe_cc_usual} CACHE STRING "${doc}")
+    set_property(CACHE ${option} PROPERTY STRINGS cc xcc)
+    if(${option} STREQUAL xspe_cc_usual)
+        message(STATUS "${whose} compiler: ${${option}}")
+    else()
+        # a build folder from before xcc was the default has cc in its cache, as one where the user gave it
+        message(STATUS "${whose} compiler: ${${option}}, as given or as this build folder had it; the default is "
+            "${xspe_cc_usual} (-U${option} takes it)")
+    endif()
+endmacro()
+
+# xspe_tools_cc_option(): XSPE_TOOLS_CC, before tools/ctil. The tools run here, so the machine that builds decides, not the
+# kit's platform. In a cross build they are another project's (tools/ctil/host.cmake)
+macro(xspe_tools_cc_option)
+    xspe_cc_option(XSPE_TOOLS_CC "The tools'"
+        "the compiler of xcc and ctil: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler)")
+    if(NOT CMAKE_CROSSCOMPILING) # else tools/ctil/host.cmake says what it takes
+        xspe_cc_check(XSPE_TOOLS_CC "${XSPE_TOOLS_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_HOST_SYSTEM_PROCESSOR}" unix
+            "${CMAKE_HOST_WIN32}" "${CMAKE_C_COMPILER}" "" "${CMAKE_HOST_APPLE}")
+    endif()
+    xspe_kit_cc_cbcaot_target(xspe_tools_cbcaot "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+    xspe_kit_cc_obj_format(xspe_tools_obj_format unix "${CMAKE_HOST_APPLE}" "${CMAKE_HOST_WIN32}")
+endmacro()
+
+# xspe_kit_cc_option(): XSPE_KIT_CC and XSPE_XCC_SHARED_KIT, once the kit's platform and hosts are known (cmake/kit.cmake)
+macro(xspe_kit_cc_option)
+    xspe_cc_option(XSPE_KIT_CC "The kit's"
+        "the compiler of the kit's C: xcc (tools/xcc and tools/cbcaot, the default) or cc (the build's C compiler)")
+    option(XSPE_XCC_SHARED_KIT "xcc links the kit as a shared library that a loader runs (--run-kit, the Android app's form)" OFF)
+    xspe_cc_check(XSPE_KIT_CC "${XSPE_KIT_CC}" "${XSPE_BUILD_XCC}" "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}"
+        "${WIN32}" "${CMAKE_C_COMPILER}" "${XSPE_HOST}" "${APPLE}")
+    xspe_kit_cc_hosts_check("${XSPE_KIT_CC}" "${CMAKE_C_COMPILER_ID}" "${XSPE_GPU}" "${XSPE_AUDIO_HOST_IS}"
+        "${XSPE_WINDOW_HOST_IS}" "${XSPE_INPUT_HOST_IS}" "${XSPE_MEDIA_HOST_IS}" "${XSPE_ON_WINDOWS}"
+        "${XSPE_XCC_SHARED_KIT}")
+    xspe_kit_cc_aot(xspe_kit_cc_aot_here "${CMAKE_SYSTEM_PROCESSOR}" "${XSPE_PLATFORM}" "${WIN32}")
+    xspe_default_host(xspe_kit_cc_writes "${CMAKE_SYSTEM_PROCESSOR}")
+    if(APPLE OR NOT XSPE_HOST STREQUAL xspe_kit_cc_writes)
+        set(xspe_kit_cc_aot_here OFF)  # macOS, or a kit for another CPU: no twin of it by cbcaot either
+    endif()
+    xspe_kit_cc_cbcaot_target(xspe_cbcaot_host_target "${CMAKE_SYSTEM_PROCESSOR}")
+    xspe_kit_cc_obj_format(xspe_cbcaot_obj_format "${XSPE_PLATFORM}" "${APPLE}" "${WIN32}")
+endmacro()
