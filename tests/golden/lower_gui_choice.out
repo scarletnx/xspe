@@ -1,16 +1,17 @@
 the wave fits: 1: 1 100 1
 the waves fit: 0 1: 2 100 1
-three quarters: 0 0 1: 2 75 1
-two thirds: 0 0 1: 2 66 1
-half: 0 0 1: 2 50 1
-three quarters do not do: 0 0 0 1: 2 66 1
-the scale is asked for: 0 1: 2 75 1
+flat fits: 0 0 1: 4 100 1
+three quarters: 0 0 0 1: 4 75 1
+two thirds: 0 0 0 1: 4 66 1
+half: 0 0 0 1: 4 50 1
+three quarters do not do: 0 0 0 0 1: 4 66 1
+the scale is asked for: 0 0 1: 4 75 1
 the ground is asked for: 0 1: 1 50 1
 both are: 1: 4 100 1
-kept: 0 0 1: 2 50 1
+kept: 0 0 0 1: 4 50 1
 xmb: what was measured
-1 29 51
-the same: 2 50 1 1 2 50
+1 29 50
+the same: 2 50 1 1 4 50
 another window: 2 50 1 0 0 100
 another program: 2 50 1 0 0 100
 a tree with changes: 2 50 1 0 0 100
@@ -31,11 +32,11 @@ no file: 2 50 1 0 0 100
 100 0 100 0 0
 894791428
 2156502273
-894791428
-2020161805
-1148220358
-2288209390
-2288209390
+383750511
+2522511052
+1033559701
+1033559701
+1058858092
 180 180
 360 360
 720 720

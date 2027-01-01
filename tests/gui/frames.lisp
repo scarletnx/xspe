@@ -90,7 +90,7 @@
     (xmb-event ui key-right) (xmb-event ui key-enter)
     (setq *system* (system-number "unix"))
     ;; a window with more dots than the room has: the smaller picture is said, with both shares
-    (screen-size 3840 2160)
+    (screen-size 5120 2880)
     (xmb-init *reloaded* root 9 conf 19)
     (host-write-udec (ui-games *reloaded*)) (host-newline)
     ;; where the log is, a path wider than a line: every byte of it is drawn, and the Messages page's picture

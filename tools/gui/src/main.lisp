@@ -742,6 +742,8 @@
               ((logbitp 5 edge) (setq *pad-input* 1) (xmb-event ui 79))
               ((logbitp 6 edge) (setq *pad-input* 1) (xmb-event ui 81))
               ((logbitp 7 edge) (setq *pad-input* 1) (xmb-event ui 80))
+              ((logbitp 10 edge) (setq *pad-input* 1) (xmb-event ui key-tab-prev))
+              ((logbitp 11 edge) (setq *pad-input* 1) (xmb-event ui key-tab-next))
               ((logbitp 13 edge) (setq *pad-input* 1) (xmb-event ui 41))
               ((logbitp 14 edge) (setq *pad-input* 1) (xmb-event ui 40))
               (t (xmb-pointer-kind ui down kind tx ty))))

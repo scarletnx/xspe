@@ -1,20 +1,20 @@
-sub 41245 1608665085
-scan-test 41245 2719720545
+sub 57600 1815117492
+scan-test 57600 3940040217
 2 2
-A 42109 2189780399
-B 42109 360607200
-PlayStation of the tests 42865 419845284
-Game Boy Advance of the tests 42841 3376236771
-Make it again 41245 4135273856
-Make it again 183606 2523625424
-the cartridge's save memory in a file 183606 3984531575
-B.gba 34437 29972850
+A 57600 3453067039
+B 57600 2293154607
+PlayStation of the tests 57600 593296688
+Game Boy Advance of the tests 57600 3128109663
+Make it again 57600 2910779337
+Make it again 230400 3125426636
+the cartridge's save memory in a file 230400 997293831
+B.gba 57600 81238007
 1 5
-Play a game 41245 3403002423
-Jobs at once 41245 1012531534
-B 57600 3289981531
-xmb: the window of 3840x2160 gets a picture of 1996x1123, 52% of it each way and not 100%: a picture has at most 2304000 dots and 2048 columns
+Play a game 57600 1328605015
+Jobs at once 57600 2459418665
+B 57600 439737947
+xmb: the window of 5120x2880 gets a picture of 3840x2160, 75% of it each way and not 100%: a picture has at most 8294400 dots and 4096 columns
 2
 122 122
-Clear messages 41633 2855998686
+Clear messages 57600 310952621
 [exit 0]
