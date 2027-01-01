@@ -1,5 +1,7 @@
 ok TYPER: 224 ids, 4 CPUs, security extensions
 ok ITARGETSR0-7 read the reading CPU
+ok the highest of each CPU, in one pass as by itself: 800 of 800
+ok and mostly there is one
 ok no line: no FIQ
 ok line high: FIQ on CPU 0 (group 0, FIQEn), not IRQ, not CPU 1
 ok HPPIR secure: 64
