@@ -170,6 +170,8 @@
              (case op
                (+ (format nil "(~a)" (mg-join args " + ")))
                (- (if (cdr args) (format nil "(~a)" (mg-join args " - ")) (format nil "(-~a)" (car args))))
+               (1+ (format nil "(~a + INT64_C(1))" (first args)))
+               (1- (format nil "(~a - INT64_C(1))" (first args)))
                (* (format nil "(~a)" (mg-join args " * ")))
                (floor (format nil "mfmt_div(b, ~a, ~a)" (first args) (second args)))
                (mod (format nil "mfmt_mod(b, ~a, ~a)" (first args) (second args)))
