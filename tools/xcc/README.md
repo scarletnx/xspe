@@ -1207,7 +1207,10 @@ Clang ([options.md](options.md)):
   `#include "FILE"`, and in `-MD`'s list); `-imacros FILE` (read after `-D`
   and `-U` and before `-include`, keeping its macro definitions and
   dependencies while discarding any output tokens); `-iquote DIR` (searched
-  before `-I` for `"..."` includes only); `-isystem DIR` (searched after
+  before `-I` for `"..."` includes only); `-I DIR` (searched before the
+  built-in headers, so a project's own `<locale.h>` is read and its
+  `#include_next` gives the built-in one; `-I/usr/include` is the system's,
+  after them); `-isystem DIR` (searched after
   the `-I` directories for both `"..."` and non-builtin `<...>` headers,
   with missing `<...>` diagnosed, `xcc_ccline`); `-l`, `-L` and `.a` (the
   link); `@FILE` (the arguments in FILE, as ctil reads them,

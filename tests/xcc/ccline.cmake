@@ -316,6 +316,19 @@ if(NOT rc EQUAL 0 OR NOT o_mm STREQUAL ""
     string(APPEND bad "C6 -MM -MP -MQ -MF gave ${rc}:\nout=${o_mm}\nerr=${e}\ndep=${d_mm}\n")
 endif()
 
+# a project's own <locale.h> in a -I directory, whose #include_next is the built-in one, as gnulib's are; the same
+# directory given twice; one of -isystem is after the built-in headers, and so is /usr/include by -I
+file(MAKE_DIRECTORY ${OUT}/own)
+file(WRITE ${OUT}/own/locale.h "#ifdef IN\n#include_next <locale.h>\n#else\n#define IN\n#include_next <locale.h>\n#undef IN\n\
+enum { OWN = LC_ALL + 1 };\n#endif\n")
+file(WRITE ${OUT}/own.c "#include <stdio.h>\n#include <locale.h>\nint x = LC_ALL;\n#ifndef SYS\nint y = OWN;\n#else\nint OWN;\n#endif\n")
+foreach(f "-I${OUT}/own" "-I${OUT}/own;-I${OUT}/./own" "-isystem${OUT}/own;-DSYS" "-I/usr/include;-DSYS")
+    execute_process(COMMAND ${XCC} ${f} -c ${OUT}/own.c -o ${OUT}/own.o ERROR_VARIABLE e RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "own.c ${f} gave ${rc}:\n${e}\n")
+    endif()
+endforeach()
+
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()

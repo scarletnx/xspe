@@ -81,12 +81,13 @@
     (if (or (has-any) (and (= (pp cxx) 1) (pp-has-cxx-builtin-p sym))) 1 0)))
 
 (defun pp-probe-dirs (p ns nl quote-p start-dir)
-  "1 when NAME (NL bytes at NS of scratch) exists in incdirs from START-DIR on, else 0"
+  "1 when NAME (NL bytes at NS of scratch) exists in incdirs from START-DIR on, else 0; QUOTE-P 1 in those of -iquote
+   too, 2 in those of -I alone"
   (declare (type (unsigned-byte 32) p ns nl quote-p) (type (signed-byte 32) start-dir))
   (let ((k (if (< start-dir 0) 0 start-dir)) (found 0))
     (declare (type (unsigned-byte 32) k) (type (unsigned-byte 8) found))
     (loop while (and (= found 0) (< k (pp nincdirs)) (not (and (> nl 0) (= (tx scr ns) 47))))
-          do (when (or (= quote-p 1) (/= (pp incdir-sys k) 2))
+          do (when (case quote-p (1 t) (2 (= (pp incdir-sys k) 0)) (t (/= (pp incdir-sys k) 2)))
                (setf (tx nscr) p)
                (let ((left 1023) (dstart (pp incdir-nstart k)) (dlen (pp incdir-nlen k)))
                  (declare (type (unsigned-byte 32) left dstart dlen))
@@ -524,10 +525,20 @@
   "#include <NAME> (NEXT-P 0) or #include_next <NAME> (NEXT-P 1) at token AT, NAME the scratch's NL bytes at NS"
   (declare (type (unsigned-byte 32) at ns nl next-p))
   (let* ((k (if (= (pp nostdinc) 1) #xFFFFFFFF (prelude-find-scr ns nl)))
+(defun include-before-builtin-p (at p ns nl)
+  "does a -I directory have NAME (NL bytes at NS of scratch), which is a built-in header's too: the directories of -I
+   are searched before the system's ([GCC16-CPP], \"Search Path\"), so a project's own <locale.h> is read, whose
+   #include_next gives the built-in one. Not for a token AT of a built-in header. P: the scratch's top, kept"
+  (declare (type (unsigned-byte 32) at p ns nl))
+  (if (or (= (pp force-builtin) 1) (>= (pp f-incdir (tk file at)) 1000000))
+      nil
+      (prog1 (= (pp-probe-dirs p ns nl 2 0) 1) (setf (tx nscr) p))))
+
          (cur-dir (if (= next-p 1) (pp f-incdir (tk file at)) -1))
          (start-dir (if (= next-p 1) (+ cur-dir 1) 0)))
     (declare (type (unsigned-byte 32) k) (type (signed-byte 32) cur-dir start-dir))
-    (cond ((and (= next-p 0) (or (= (pp win-p) 0) (= (pp force-builtin) 1)) (/= k #xFFFFFFFF))
+    (cond ((and (= next-p 0) (or (= (pp win-p) 0) (= (pp force-builtin) 1)) (/= k #xFFFFFFFF)
+                (not (include-before-builtin-p at (tx nscr) ns nl)))
            ;; <assert.h> is read at each inclusion: it defines assert anew, by NDEBUG then ([C23] 7.2)
            (when (or (= (pp known-hdr k) 0) (= k #.(position "assert.h" *preludes* :key #'first :test #'string=)))
              (setf (pp known-hdr k) 1)

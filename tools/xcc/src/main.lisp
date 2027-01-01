@@ -2056,7 +2056,8 @@
     (each)))
 
 (defun incdir-add (h sys)
-  "string H as a directory of #include \"...\" and non-builtin <...> (pp.lisp); SYS 0 -I, 1 -isystem, 2 -iquote"
+  "string H as a directory of #include \"...\" and <...> (pp.lisp); SYS 0 -I, 1 -isystem, 2 -iquote. -I/usr/include is
+   the system's directory and not before it ([GCC16-CPP], \"Search Path\"): the built-in headers stand for its own"
   (declare (type (unsigned-byte 32) h sys))
   (let ((s (tx nscr)))
     (declare (type (unsigned-byte 32) s))
@@ -2064,7 +2065,7 @@
     (when (< (pp nincdirs) +incdirs-cap+)
       (setf (pp incdir-nstart (pp nincdirs)) (fname-from-scr s (- (tx nscr) s))
             (pp incdir-nlen (pp nincdirs)) (- (tx nscr) s)
-            (pp incdir-sys (pp nincdirs)) sys
+            (pp incdir-sys (pp nincdirs)) (if (and (= sys 0) (or (st-is h "/usr/include") (st-is h "/usr/include/"))) 1 sys)
             (pp nincdirs) (+ (pp nincdirs) 1)))
     (setf (tx nscr) s)))
 
