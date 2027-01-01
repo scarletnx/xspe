@@ -95,6 +95,7 @@ int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *ds
 int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);
 int32_t CTIL_N(host_blobcache_kit_get)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap);
 int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);
+int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);
 /* unified growable DOA graphics cache & retire-queue table (tools/ctil/resolute/common/gfx_cache.h, src/core/gfx/gfxcache.lisp) */
 uint64_t CTIL_N(host_ram_bytes)(void);
 uint32_t CTIL_N(host_gfxcache_open)(uint32_t u64_stride, uint32_t u32_stride, uint32_t n_ht,

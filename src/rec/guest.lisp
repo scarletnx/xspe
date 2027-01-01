@@ -1136,7 +1136,7 @@
                                &optional (guard -1) call-hook call-hook-if stop-p explore no-chain devirt pred-hooks idiom
                                  probe keyed step-pos (link-ctx -1) emit-mem no-probe-in prelink-attach trace-info
                                  mode mode-past flag-track heat emit-stack stack-after-native flag-branch
-                                 entry-guard)
+                                 entry-guard kept)
     "a guest's translator and lookup: in block.lisp's table (TABLE :address,
      PC a guest address), or in its local code table (:local, lcode.lisp:
      INST its instance, MEM its memory, PC an address in it, wrapping); with
@@ -1240,6 +1240,8 @@
                 *rec-blk-key-hi* ,(if mode `(logxor pc ,base-pc) 0)
                 *rec-blk-key-past* ,(if mode-past 1 0)
                 *rec-blk-inline-flush* 0 *rec-blk-cfg-epoch0* *rec-cfg-epoch* *rec-reg-secondary* 0)
+          ,@(when (and kept compile)
+              `((when (rec-kept-take pc ,kept) (return-from ,compile nil))))
           ,@(when p-cwidth
               `((setq ,p-now (ldb (byte ,p-cwidth ,p-abits) pc)
                       ,p-slot ,p-now)))
@@ -1925,6 +1927,7 @@
             `((defun ,commit ,args
                 "allocate link cells, repatch *rec-code*, and publish the compiled block under rec-lock -> slot"
                 ,decl
+                ,@(when kept '((rec-kept-note)))
                 (let ((cell ,(if chain
                                  (if local
                                      `(if (= *rec-blk-need-cell* 1)
@@ -2151,7 +2154,7 @@
                                        (table :address) chain chain-guard no-chain-p call-hook call-hook-if stop-p asm
                                        probe keyed step-pos link-ctx emit-mem emit-stack no-probe-in-p prelink-attach mode
                                        live-flags
-                                       weak-call entry-guard)
+                                       weak-call entry-guard kept)
   "GUEST's interface for the recompiler (the file's header). In a build with the explore switch, the guest of
    block.lisp's table gets the explorer's translator and tables too (explore.lisp): ASM, a form evaluated at
    build time, gives its assembler's entries (nil: it has none in the kit). PROBE, with CHAIN on the address
@@ -2162,7 +2165,9 @@
    instruction whose word P answers 1 for runs only while SLOT of the state, 32 bits that no block writes, is 0
    (REC-ENTRY-GUARD): the state's links need no part that tells the two apart. MODE: its code changes
    its float mode, which its
-   blocks' keys hold (REC-MODE-FIELDS)"
+   blocks' keys hold (REC-MODE-FIELDS). KEPT, a form of 64 bits: its translations are kept on disk, under the address
+   they are asked for (PC in the form) and this, which is all that decides a block's code beside them and the guest's
+   words; FETCH tells each word it reads (kept.lisp, REC-KEPT-SAW)"
   ;; its blocks link, and its lookup and its counters are of the region's owner
   (when (rec-second-p)
     (error "define-rec-guest: ~S cannot be a kit's second recompiler, whose guest goes through block.lisp's hooks" guest))
@@ -2691,6 +2696,7 @@
                              (setq *rec-cfg-root-pc* s-rpc)
                              (when (= auto-tr 1) (rec-track-clear))
                              nil))))))))
+         ,@(when kept `((define-rec-kept ,fetch)))
          ,@(rec-guest-translator table chain prefix begin translate lookup fetch hook native ends step-address ib
                                  ;; a byte of the state that must be 0 for an exit to follow its link
                                  (if chain-guard `(slot-offset ,state ,chain-guard) -1)
@@ -2720,7 +2726,8 @@
                                                                         `(if (rec-host-be-p) (+ (slot-offset ,state ,slot) 4)
                                                                              (slot-offset ,state ,slot))
                                                                         `(slot-offset ,state ,slot))))
-                                                          (list pred off mask expect)))))))
+                                                          (list pred off mask expect))))))
+                                 kept)
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))

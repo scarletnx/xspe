@@ -1549,6 +1549,9 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
              (say 1 "run: blocks " (udec ,(s "*REC-BLOCKS*")) ", entered " (udec (,(s "REC-ENTERED")))
                   ", native " (udec ,(s "*REC-NATIVE*")) ", interpreted " (udec ,(s "*REC-FALLBACK*")))
              (say 1 "run: instructions in blocks " (udec (,(s "REC-RAN"))) ", native " (udec (,(s "REC-RAN-NATIVE"))))
+             ;; a guest whose translations are kept on disk (src/rec/kept.lisp): what is not there yet goes there now
+             ,@(let ((take (s "REC-KEPT-TAKE")))
+                 (when (and take (fboundp take)) `((,(s "REC-KEPT-SAVE")) (when (>= *fmt-verbose* 1) (,(s "REC-KEPT-SAY"))))))
              ,@(when (and top (fboundp top))
                  `((when (>= *fmt-verbose* 1) (,top))))))))))
 

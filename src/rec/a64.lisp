@@ -292,9 +292,10 @@
              (declare (type u64 addr))
              (let ((pa (logior *rec-a57-pa-page* (logand addr #xFFC))))
                (declare (type u64 pa))
-               (if (/= *rec-a57-direct* 0)
-                   (wmem-read 32 pa :le)
-                   (a64-bus-read32 pa *rec-a57-ns*))))
+               (,(if (macro-function 'rec-kept-saw) 'rec-kept-saw 'progn) addr
+                (if (/= *rec-a57-direct* 0)
+                    (wmem-read 32 pa :le)
+                    (a64-bus-read32 pa *rec-a57-ns*)))))
 
            (defun rec-a57-fp-insn-p (insn)
              "1 when decoded INSN reads or writes VREG (derived from DEFINSN canonical semantics; no encoding masks)"
@@ -372,7 +373,10 @@
            :hook-p a64-hook-p :step a64-step-body :step-default rec-step
            :stop-p rec-stop-p :keyed t :step-pos t
            :chain ,(not (rec-i386-p)) :probe ,(rec-links-host-p)
-           :link-ctx isa.a64::link-ctx :entry-guard (rec-a57-fp-insn-p isa.a64::fp-trapped)))
+           :link-ctx isa.a64::link-ctx :entry-guard (rec-a57-fp-insn-p isa.a64::fp-trapped)
+           ;; beside its words a block's code depends on where a short one ends
+           ,@(when (macro-function 'define-rec-kept)
+               '(:kept (if (= *rec-a57-prefix-end* 0) 0 (wrap 64 (- *rec-a57-prefix-end* pc)))))))
       (let ((weak-call (and (find-package :os.horizon.kernel)
                             (find-symbol "OS-WEAK-CALL" :os.horizon.kernel)))
             (use-stack (and (macro-function 'define-rec-stack-subspace)

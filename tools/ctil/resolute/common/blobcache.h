@@ -80,6 +80,11 @@ int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t k
 	return CTIL_N(host_blobcache_put)(key_lo, key_hi, src, len);
 }
 
+int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+{
+	return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
+}
+
 #else /* Win32 + POSIX */
 
 #include <stddef.h>
@@ -1103,6 +1108,87 @@ int32_t CTIL_N(host_blobcache_kit_put)(uint64_t kit, uint64_t key_lo, uint64_t k
 		blobcache_maint_start(NULL, dir, NULL, 0, 1);
 	return 1;
 }
+
+/* host_blobcache_kit_put on a host thread of its own, SRC copied first -> 1 once it is on its way (whether it got
+ * there shows at the next get). One at a time: a second one waits for the first, and the process's exit for the last.
+ * Its callers take turns (the translation lock). Where a thread cannot be had, or under CTIL_ONE_THREAD, it is the
+ * plain put. */
+#ifndef CTIL_ONE_THREAD
+static struct {
+	uint64_t kit, key_lo, key_hi;
+	uint8_t *src;
+	uint32_t len;
+	int has_thr, registered;
+#ifdef _WIN32
+	HANDLE thr;
+#else
+	pthread_t thr;
+#endif
+} blobcache_beside;
+
+#ifdef _WIN32
+static DWORD WINAPI blobcache_beside_main(LPVOID arg)
+#else
+static void *blobcache_beside_main(void *arg)
+#endif
+{
+	(void)arg;
+	(void)CTIL_N(host_blobcache_kit_put)(blobcache_beside.kit, blobcache_beside.key_lo, blobcache_beside.key_hi,
+	                                     blobcache_beside.src, blobcache_beside.len);
+	return 0;
+}
+
+static void blobcache_beside_wait(void)
+{
+	if (!blobcache_beside.has_thr)
+		return;
+#ifdef _WIN32
+	WaitForSingleObject(blobcache_beside.thr, INFINITE);
+	CloseHandle(blobcache_beside.thr);
+#else
+	pthread_join(blobcache_beside.thr, NULL);
+#endif
+	blobcache_beside.has_thr = 0;
+	free(blobcache_beside.src);
+	blobcache_beside.src = NULL;
+}
+
+int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+{
+	if (!src || len == 0 || len > BLOBCACHE_MAX_LEN)
+		return 0;
+	blobcache_beside_wait();
+	if (!blobcache_beside.registered) {
+		blobcache_beside.registered = 1;
+		(void)atexit(blobcache_beside_wait);
+	}
+	blobcache_beside.src = (uint8_t *)malloc(len);
+	if (!blobcache_beside.src)
+		return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
+	memcpy(blobcache_beside.src, src, len);
+	blobcache_beside.kit = kit;
+	blobcache_beside.key_lo = key_lo;
+	blobcache_beside.key_hi = key_hi;
+	blobcache_beside.len = len;
+#ifdef _WIN32
+	blobcache_beside.thr = CreateThread(NULL, 0, blobcache_beside_main, NULL, 0, NULL);
+	blobcache_beside.has_thr = blobcache_beside.thr != NULL;
+#else
+	blobcache_beside.has_thr = pthread_create(&blobcache_beside.thr, NULL, blobcache_beside_main, NULL) == 0;
+#endif
+	if (!blobcache_beside.has_thr) {
+		free(blobcache_beside.src);
+		blobcache_beside.src = NULL;
+		return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
+	}
+	return 1;
+}
+#else
+int32_t CTIL_N(host_blobcache_kit_put_beside)(uint64_t kit, uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+{
+	return CTIL_N(host_blobcache_kit_put)(kit, key_lo, key_hi, src, len);
+}
+#endif
 
 int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
 {

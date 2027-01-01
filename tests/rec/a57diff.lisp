@@ -1083,16 +1083,21 @@
         (report-diff "fp-trap cptr_el3" na nb (cpu-hash *a*) (cpu-hash *b*) da db))))
   nil)
 
-(defun test-fp-trap-at-a-link ()
-  ;; two blocks that go round for ever, the second with a SIMD instruction, linked while none traps. With CPACR_EL1.FPEN 0
-  ;; the link stands, and the second block lets nothing of it run; with it on again the same link leads in
-  (rec-reset)
+(defun put-two-blocks ()
+  "two blocks at +ORG+ that go round for ever, X1 and X2 their turns, the second with a SIMD instruction"
   (setup-pt +org+)
   (put-word +org+        (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
   (put-word (+ +org+ 4)  (a64w isa.a64::b-uncond :imm26 3))
   (put-word (+ +org+ 16) (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 1 :sh 0))
   (put-word (+ +org+ 20) (a64w isa.a64::add-advsimd-single-simd :q 1 :size 2 :rm 2 :rn 1 :rd 0))
   (put-word (+ +org+ 24) (a64w isa.a64::b-uncond :imm26 (wrap 26 -6)))
+  nil)
+
+(defun test-fp-trap-at-a-link ()
+  ;; two blocks that go round for ever, the second with a SIMD instruction, linked while none traps. With CPACR_EL1.FPEN 0
+  ;; the link stands, and the second block lets nothing of it run; with it on again the same link leads in
+  (rec-reset)
+  (put-two-blocks)
   (init-el1-mmu *b* +org+ 1)
   (dotimes (i 6) (isa.a64::a64-rec-burst *b* 65))
   (setf (a64-pc *b*) +org+ (a64-npc *b*) +org+)
@@ -1112,6 +1117,46 @@
       (unless ok (setq *fail-count* (+ *fail-count* 1)))
       (format t "a link to a block with a SIMD instruction: a burst of ~D, ~D while it traps, ~D after; one context ~D ~A~%"
               with off then same (if ok "ok" "WRONG"))))
+  nil)
+
+;;; ---- translations kept (kept.lisp) ------------------------------------------------------------
+(defun kept-empty ()
+  (dotimes (i +rec-kept-index+) (setf (aref *rec-kept-index* i) 0))
+  (setq *rec-kept-ready* 1 *rec-kept-used* +rec-kept-head+ *rec-kept-n* 0 *rec-kept-dirty* 0)
+  nil)
+
+(defun kept-run ()
+  "the program at +ORG+ afresh, no block there: what it leaves in X1, X2"
+  (rec-reset)
+  (init-el1-mmu *b* +org+ 1)
+  (dotimes (i 6) (isa.a64::a64-rec-burst *b* 65))
+  (wrap 64 (+ (aref (a64-x *b*) 1) (* 65536 (aref (a64-x *b*) 2)))))
+
+(defun test-kept ()
+  ;; the loop of two blocks above: translated, taken from the records, taken after a part went out and came in, checked;
+  ;; then one word of the second block is another, and a part that was cut is refused
+  (setq *rec-kept-on* 1)
+  (kept-empty)
+  (put-two-blocks)
+  (let* ((first (kept-run)) (made *rec-kept-n*) (hits0 *rec-kept-hits*) (again (kept-run)) (hits (- *rec-kept-hits* hits0))
+         (bytes *rec-kept-used*) (in 0) (cut 0) (from-part 0) (differ 0) (other 0) (new 0))
+    (declare (type u64 first again hits0 hits from-part new) (type u32 made bytes in cut differ other))
+    (rec-kept-part-out 0 bytes)
+    (kept-empty)
+    (setq cut (if (rec-kept-part-in 0 (- bytes 1)) 1 0) in (if (rec-kept-part-in 0 bytes) *rec-kept-n* 0)
+          hits0 *rec-kept-hits* from-part (kept-run) hits0 (- *rec-kept-hits* hits0))
+    (setq *rec-kept-on* 2 *rec-kept-differ* 0)
+    (kept-run)
+    (setq differ (wrap 32 *rec-kept-differ*) *rec-kept-on* 1 *rec-kept-other* 0)
+    (put-word (+ +org+ 16) (a64w isa.a64::add-addsub-imm-64 :rd 2 :rn 2 :imm12 3 :sh 0))
+    (setq new (kept-run) other (wrap 32 *rec-kept-other*))
+    (let ((ok (and (> made 1) (= first again from-part) (= hits made) (= hits0 made) (= in made) (= cut 0) (= differ 0)
+                   (> other 0) (/= new first))))
+      (unless ok (setq *fail-count* (+ *fail-count* 1)))
+      (format t "kept translations: ~D made, ~D taken, ~D after a part came in, a cut part ~A, ~D differ, another word ~A ~A~%"
+              made hits hits0 (if (= cut 0) "refused" "TAKEN") differ (if (and (> other 0) (/= new first)) "seen" "MISSED")
+              (if ok "ok" "WRONG"))))
+  (setq *rec-kept-on* 0)
   nil)
 
 ;;; ---- 7. Plan-covered SIMD must NEVER use *REC-FALLBACK* ------------------------------------
@@ -2033,6 +2078,7 @@
   (test-upper-half-not-global)
   (test-fp-trap)
   (test-fp-trap-at-a-link)
+  (test-kept)
   (test-simd-zero-fallback)
   (test-data-pages)
   (test-spaces)
