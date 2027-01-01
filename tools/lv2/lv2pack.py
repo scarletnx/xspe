@@ -157,11 +157,12 @@ def debug_self(elf, content_id=None):
 
 
 def signed_self(elf, tools, content_id=None):
-    """the SELF of ELF as ps3dev's programs in TOOLS sign it; with CONTENT_ID the kind a package installs"""
+    """the SELF of ELF as ps3dev's programs in TOOLS sign it; with CONTENT_ID the kind a package installs, as its EBOOT.BIN:
+    that name is signed too, so the program is told to write a file of that name (a console refuses another, 80029533)"""
     elf, _ = program(elf)
     tool = os.path.join(tools, 'make_self_npdrm' if content_id else 'make_self')
     with tempfile.TemporaryDirectory() as d:
-        src, dst = os.path.join(d, 'program.elf'), os.path.join(d, 'program.self')
+        src, dst = os.path.join(d, 'program.elf'), os.path.join(d, 'EBOOT.BIN' if content_id else 'program.self')
         with open(src, 'wb') as f:
             f.write(elf)
         r = subprocess.run([tool, src, dst] + ([content_id] if content_id else []), capture_output=True, text=True, errors='replace')

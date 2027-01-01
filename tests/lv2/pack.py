@@ -104,8 +104,10 @@ def main(pack, out):
     os.makedirs(tools, exist_ok=True)
     for tool, mark in (('make_self', b'plain'), ('make_self_npdrm', b'store')):
         with open(os.path.join(tools, tool), 'w') as f:
-            f.write(f"#!{sys.executable}\nimport struct, sys\nhead = b'SCE\\0' + struct.pack('>IHH', 2, 1, 1) + bytes(0x3c)\n"
-                    f"open(sys.argv[2], 'wb').write(head + struct.pack('>Q', 0x290) + {mark!r} + ' '.join(sys.argv[3:]).encode())\n")
+            # a store program's signature is over its file's name too: EBOOT.BIN
+            f.write(f"#!{sys.executable}\nimport os, struct, sys\nhead = b'SCE\\0' + struct.pack('>IHH', 2, 1, 1) + bytes(0x3c)\n"
+                    f"open(sys.argv[2], 'wb').write(head + struct.pack('>Q', 0x290) + {mark!r} + "
+                    f"(os.path.basename(sys.argv[2]) if len(sys.argv) > 3 else '').encode() + ' '.join(sys.argv[3:]).encode())\n")
         os.chmod(os.path.join(tools, tool), 0o755)
     with open(os.path.join(tools, 'bad'), 'w') as f:
         f.write('no tool')
@@ -120,7 +122,7 @@ def main(pack, out):
     rc, err, p = run('two', elf(), *pkg, '--file', f'bar.self={second}')
     check(rc == 0 and holds(p, run('plain', elf(), 'self')[2]), f'a second program: no debug SELF of it in the package: {err}')
     rc, err, p = run('signed', elf(), *pkg, '--sign', tools, '--file', f'bar.self={second}', '--file', f'raw.elf={second}')
-    check(rc == 0 and holds(p, b'storeUP0001-XSPE00001_00-0000000000000000') and holds(p, b'plain') and holds(p, elf()),
+    check(rc == 0 and holds(p, b'storeEBOOT.BINUP0001-XSPE00001_00-0000000000000000') and holds(p, b'plain') and holds(p, elf()),
           f'signed: {err}')
     for name, data, args, why in (
             ('notool', elf(), (*pkg, '--sign', os.path.join(out, 'none')), 'none/make_self_npdrm'),
