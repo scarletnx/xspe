@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# fast-check: does a change leave a machine without a name that it loads? (tools/ci/check-changed-names.py, docs/tests.md)
+# fast-check: does a change leave a machine without a name that it loads, or break the Unix resolute under GCC? (tools/ci/check-changed-names.py, docs/tests.md)
 #
 # Half a minute to two minutes for most pull requests that are ready, no kit and no test. The text of the changed files points at up to three machine
 # cases, and ctil loads those. Only when it refuses one does a second job load it without the change, and only that job is ever red: refused with the
@@ -73,6 +73,11 @@ jobs:
           path: kept
           key: names-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: ./.github/actions/ctil
+      # ubuntu-24.04 ships GCC 13 (< 16): catches -Wall -Wextra -Werror (including -Wtype-limits on widened uint32_t vs SIZE_MAX); GCC 16-only warnings stay local
+      - name: Resolute C syntax (GCC)
+        run: |
+          gcc -std=c99 -fsyntax-only -Wall -Wextra -Werror -Itools/ctil/resolute/unix -Itools/ctil/resolute/common \
+            tools/ctil/resolute/unix/unix.c tools/ctil/resolute/unix/media.c
 
   change:
     name: with the change
@@ -87,6 +92,11 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      # ubuntu-24.04 ships GCC 13 (< 16): catches -Wall -Wextra -Werror (including -Wtype-limits on widened uint32_t vs SIZE_MAX); GCC 16-only warnings stay local
+      - name: Resolute C syntax (GCC)
+        run: |
+          gcc -std=c99 -fsyntax-only -Wall -Wextra -Werror -Itools/ctil/resolute/unix -Itools/ctil/resolute/common \
+            tools/ctil/resolute/unix/unix.c tools/ctil/resolute/unix/media.c
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: kept
