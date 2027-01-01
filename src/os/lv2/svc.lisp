@@ -78,12 +78,15 @@
 (defsvc-decl 403 sys-tty-write "sys_tty_write" :ret s32 :args ((ch s32) (buf u32) (len u32) (pwritelen u32)))
 (defsvc-decl 668 sys-rsx-memory-allocate "sys_rsx_memory_allocate" :ret s32
   :args ((mem-handle u32) (mem-addr u32) (size u64) (flags u64) (a5 u64) (a6 u64) (a7 u64)))
+(defsvc-decl 669 sys-rsx-memory-free "sys_rsx_memory_free" :ret s32 :args ((mem-handle u32)))
 (defsvc-decl 670 sys-rsx-context-allocate "sys_rsx_context_allocate" :ret s32
   :args ((context-id u32) (lpar-dma-control u32) (lpar-driver-info u32) (lpar-reports u32) (mem-ctx u64)
          (system-mode u64)))
 (defsvc-decl 671 sys-rsx-context-free "sys_rsx_context_free" :ret s32 :args ((context-id u32)))
 (defsvc-decl 672 sys-rsx-context-iomap "sys_rsx_context_iomap" :ret s32
   :args ((context-id u32) (io u64) (ea u64) (size u64) (flags u64)))
+(defsvc-decl 673 sys-rsx-context-iounmap "sys_rsx_context_iounmap" :ret s32
+  :args ((context-id u32) (io u64) (size u64)))
 (defsvc-decl 674 sys-rsx-context-attribute "sys_rsx_context_attribute" :ret s32
   :args ((context-id u32) (package-id u32) (a3 u64) (a4 u64) (a5 u64) (a6 u64)))
 (defsvc-decl 675 sys-rsx-device-map "sys_rsx_device_map" :ret s32 :args ((dev-addr u32) (a2 u32) (dev-id u32)))

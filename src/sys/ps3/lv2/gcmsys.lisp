@@ -1992,7 +1992,7 @@
            (mem-write 64 mem-addr rsx-local-base)
            cell_ok)))
 
-(deflv2 669 "sys_rsx_memory_free" ((mem-handle u32))
+(deflv2 "sys_rsx_memory_free" ; mem-handle
   (cond ((= *rsx-mem-handle* 0) cell_enomem)
         (t (setq *rsx-mem-handle* 0)
            cell_ok)))
@@ -2090,7 +2090,7 @@
           (t (gcm-map (ldb (byte 32 0) ea) (ldb (byte 32 0) io) (ldb (byte 32 0) size))
              cell_ok))))
 
-(deflv2 673 "sys_rsx_context_iounmap" ((context-id u32) (io u64) (size u64))
+(deflv2 "sys_rsx_context_iounmap" ; context-id io size
   (let ((max-io (ash (gcm-io-pages) 20)))
     (declare (type (unsigned-byte 64) max-io))
     (cond ((or (= *rsx-ctx-id* 0) (/= context-id *rsx-ctx-id*)) cell_einval)

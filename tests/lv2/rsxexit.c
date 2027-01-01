@@ -1,4 +1,4 @@
-/* rsxexit.c - clean RSX teardown (bounded idle wait + sys_rsx_context_free) on normal and fatal/exit-70 paths.
+/* rsxexit.c - clean RSX teardown (bounded idle wait, then all that was taken given back) on normal and fatal/exit-70 paths.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "check.h"
 #include "winlv2.h"
@@ -15,6 +15,12 @@ static void verify_rsx_closed(void)
 	if (lv2rsx_host_vram(&off, &len) != 0 || lv2rsx_host_io(&off, &len) != 0 ||
 	    lv2rsx_host_submit(noop_cmd, 4) != -1) {
 		lv2_puts("rsxexit: RSX still open at exit\n");
+		return;
+	}
+	/* LV2 refuses to take the local memory back a second time, whatever the handle. A call of the teardown that it refused
+	 * is a line between PASS and the next one, which the expected output has no place for */
+	if ((int32_t)LV2_SC(sys_rsx_memory_free, 0) == 0) {
+		lv2_puts("rsxexit: LV2 still had the RSX's local memory for this program\n");
 		return;
 	}
 	lv2_puts("rsxexit: closed ok\n");

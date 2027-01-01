@@ -71,6 +71,7 @@ enum { INFO_VERSION = 0, INFO_CHANNEL = 0x0C, INFO_HEADS = 0x10B8, INFO_HEAD_BYT
 	INFO_LAST_ERROR = 0x12F4 };        /* what the graphics handler is given [RPCS3] (sys_rsx.h, RsxDriverInfo) */
 enum { DUMPS = 8 };                     /* the failures that are written out; the presenter counts them all */
 
+static uint32_t memory;                 /* the handle of the local memory that LV2 gave */
 static uint32_t context, info, control, io, slot, local_base, host_io_idx, host_fence;
 static uint32_t reports_base, flip_gen;
 static int host_timed_out;              /* 1: a list was not done in time, and is not known to be done since */
@@ -111,7 +112,6 @@ static int map(const char *what, uint32_t bytes)
 uint32_t lv2win_open(uint32_t *bytes)
 {
 	uint64_t device = 0, unused = 0, local = 0, dma = 0, driver = 0, report = 0;
-	uint32_t memory = 0;
 	if (context && local_base) {
 		*bytes = LOCAL_BYTES;
 		return local_base;
@@ -362,24 +362,32 @@ int lv2win_idle(void)
 	return lv2rsx_wait_idle();
 }
 
-/* Hand the RSX context cleanly back to LV2 on process exit (normal, fatal/exit-70, or exitspawn) after a bounded
- * FIFO/flip idle wait so the console never stays hung with a live context. */
+/* All that the program has of the RSX given back to LV2 at its end (normal, fatal/exit-70, or exitspawn), after a bounded
+ * wait for the commands and the flip: the main memory mapped for it, the context, its local memory. A call that LV2 refuses
+ * is a line of the log: the next program can only start when the console has the RSX again. */
 static void lv2rsx_close(void)
 {
 	uint32_t ctx = __atomic_exchange_n(&context, 0u, __ATOMIC_ACQ_REL);
+	int64_t refused = 0;
 	if (!ctx)
 		return;
 	lv2_step("gives the RSX context back to LV2");
-	if (control && !host_timed_out)
-		lv2rsx_wait_idle();
-	LV2_SC(sys_rsx_context_free, ctx);
+	if (control && !host_timed_out && lv2rsx_wait_idle() != 0)
+		lv2_puts("rsx: not idle a second after the run's end\n");
+	while (areas) {
+		areas--;
+		refused |= LV2_CALL(0, "main memory back from the RSX", sys_rsx_context_iounmap, ctx, area[areas].offset, area[areas].bytes);
+	}
+	refused |= LV2_CALL(0, "the RSX's context back", sys_rsx_context_free, ctx);
+	refused |= LV2_CALL(0, "the RSX's memory back", sys_rsx_memory_free, memory);
+	lv2_step(refused ? "LV2 refused a part of the RSX" : "the RSX is LV2's again");
+	memory = 0;
 	info = 0;
 	control = 0;
 	io = 0;
 	slot = 0;
 	local_base = 0;
 	reports_base = 0;
-	areas = 0;
 	used = 0;
 	host_io_idx = 0;
 	host_timed_out = 0;
