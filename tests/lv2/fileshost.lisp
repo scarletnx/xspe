@@ -16,5 +16,6 @@
 (define-entry files-replace "host_file_replace" (path len ea n) (declare (type u32 path len ea n)) (host-file-replace path len ea n))
 (define-entry files-user-dir "host_user_dir" (which ea max) (declare (type u32 which ea max)) (host-user-dir which ea max))
 (define-entry files-mkdir "host_file_mkdir" (path len) (declare (type u32 path len)) (host-file-mkdir path len))
+(define-entry files-remove "host_file_remove" (path len) (declare (type u32 path len)) (host-file-remove path len))
 (define-entry files-child-start "host_child_start" (slot ea len) (declare (type u32 slot ea len)) (host-child-start slot ea len))
 (define-entry files-exec-run "host_exec_run" (ea len) (declare (type u32 ea len)) (host-exec-run ea len))

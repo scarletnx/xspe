@@ -126,6 +126,11 @@ static void more_files(void)
 	CHECK(w > 1766000000, w);
 	CHECK(CTIL_N(host_file_time)(NAME, guest_put(NAME, "fs/u/new/y")) == -1, 0);
 	CHECK(CTIL_N(host_file_replace)(NAME, guest_put(NAME, "fs/u/new/x"), BUF, 3) == -3, 0);
+	/* the file removed: gone, and no longer there to be removed; one of a folder that is not there */
+	CHECK(CTIL_N(host_file_remove)(NAME, guest_put(NAME, "fs/u/new/x")) == 0, 0);
+	CHECK(CTIL_N(host_file_time)(NAME, guest_put(NAME, "fs/u/new/x")) == -1, 0);
+	CHECK(CTIL_N(host_file_remove)(NAME, guest_put(NAME, "fs/u/new/x")) == -1, 0);
+	CHECK(CTIL_N(host_file_remove)(NAME, guest_put(NAME, "fs/none/x")) == -1, 0);
 	CHECK(CTIL_N(host_user_dir)(0, BUF, 100) == -1 && CTIL_N(host_user_dir)(1, BUF, 100) == -1, 0);
 	CHECK(CTIL_N(host_child_start)(0, NAME, 4) == -3, 0);
 	r = CTIL_N(host_self_dir)(BUF, 100);
