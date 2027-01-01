@@ -943,10 +943,6 @@
       (th1x-incr *host1x* (ldb (byte 8 0) v))))
   nil)
 
-(defun soc-uart-active-p (u)
-  (declare (type tegra-uart u))
-  (not (tuart-idle-p u)))
-
 (defmacro soc-sdmmc-each (h &body body)
   "BODY for each SDMMC controller H with a transfer on its bus"
   `(progn ,@(mapcar (lambda (s) `(let ((,h ,s)) (declare (type tegra-sdmmc ,h)) (when (/= (sdhci-due-bits ,h) 0) ,@body)))
@@ -963,12 +959,10 @@
     (let ((to-frame (- *soc-next-frame* *soc-us*)))
       (declare (type u64 to-frame))
       (when (< to-frame k) (setq k to-frame)))
-    ;; Serial/APBDMA: any active UART or APBDMA channel needs per-us ticks
-    (when (or (/= (tapb-active *apbdma*) 0)
-              (soc-uart-active-p *uarta*) (soc-uart-active-p *uartb*)
-              (soc-uart-active-p *uartc*) (soc-uart-active-p *uartd*)
-              (soc-uart-active-p *uarte*))
-      (return-from soc-next-event-us 0))
+    ;; the UARTs, and the APB DMA's channels that have a request
+    (setq k (tuart-next-us *uarta* (tuart-next-us *uartb* (tuart-next-us *uartc* (tuart-next-us *uartd*
+              (tuart-next-us *uarte* k))))))
+    (when (or (= k 0) (soc-apbdma-due-p)) (return-from soc-next-event-us 0))
     (when (and (= (bt-held *bt*) 0) (> (bt-inq-left *bt*) 0))
       (let ((rem (- (bt-inq-left *bt*) 1)))
         (declare (type u64 rem))
@@ -1543,6 +1537,18 @@
                        (udec req) " never comes")
            nil)))
 
+(defun soc-apbdma-moves-p (ch)
+  "true when the active channel CH moves bytes now: some are left, and its request is up when it waits for one"
+  (declare (type u32 ch))
+  (and (logbitp 31 (dev-reg *apbdma* (+ #x1000 (* ch #x40)))) (> (tapb-left *apbdma* ch) 0)
+       (or (not (tapb-flow-p *apbdma* ch))
+           (soc-apbdma-dreq (tapb-req *apbdma* ch) (tapb-to-device-p *apbdma* ch)))))
+
+(defun soc-apbdma-due-p ()
+  "true when a channel moves bytes at the next microsecond"
+  (let ((act (tapb-active *apbdma*)))
+    (and (/= act 0) (dotimes (ch 32 nil) (when (and (logbitp ch act) (soc-apbdma-moves-p ch)) (return t))))))
+
 (defun soc-apbdma-run ()
   "the APB DMA's active channels move what their requests let them: memory (through the SMMU, the MC's client
    PPCS, MC_SMMU_PPCS_ASID 270h, [AMS] tegra_mc.hpp) to the APB register, or back; then the lines move"
@@ -1550,12 +1556,10 @@
     (unless (= act 0)
       (dotimes (ch 32)
         (when (logbitp ch act)
-          (let ((to-dev (tapb-to-device-p *apbdma* ch)) (flow (tapb-flow-p *apbdma* ch))
-                (req (tapb-req *apbdma* ch)) (apb (tapb-apb *apbdma* ch)) (guard 0)
+          (let ((to-dev (tapb-to-device-p *apbdma* ch)) (apb (tapb-apb *apbdma* ch)) (guard 0)
                 (vp #xFFFFFFFFFFFFFFFF) (pp 0))         ; the page last translated, and where it is
             (declare (type u32 guard) (type u64 vp pp))
-            (loop while (and (logbitp 31 (dev-reg *apbdma* (+ #x1000 (* ch #x40)))) (> (tapb-left *apbdma* ch) 0)
-                             (< guard 8192) (or (not flow) (soc-apbdma-dreq req to-dev)))
+            (loop while (and (< guard 8192) (soc-apbdma-moves-p ch))
                   do (let* ((n (min (tapb-unit *apbdma* ch) (tapb-left *apbdma* ch)))
                             (ahb (tapb-ahb *apbdma* ch))
                             (pa +tmc-fault+))

@@ -187,14 +187,25 @@
           (tuart-taken u) (+ (tuart-taken u) 1)))
   nil)
 
+(defun tuart-sends-p (u)
+  "true when the TX FIFO's next byte goes out now: CTS lets it, and in loopback the RX FIFO has room"
+  (declare (type tegra-uart u))
+  (and (> (tuart-txn u) 0)
+       (or (not (logbitp 5 (tuart-r u #x10))) (= (tuart-cts-in u) 1))
+       (or (not (tuart-loop-p u)) (< (tuart-rxn u) (tuart-depth u)))))
+
+(defun tuart-takes-p (u)
+  "true when a byte of the device comes in now: one waits, RTS lets it and the RX FIFO has room"
+  (declare (type tegra-uart u))
+  (and (< (tuart-rxn u) (tuart-depth u)) (= (serial-host-ready (tuart-link u)) 1)))
+
 (defun tuart-pump (u)
   "the line moved: the TX FIFO's bytes out while CTS lets them, the device's bytes in while RTS and room let
    them; the modem lines seen; the interrupt"
   (declare (type tegra-uart u))
-  (let ((l (tuart-link u)) (cts-en (logbitp 5 (tuart-r u #x10))) (lp (tuart-loop-p u)))
+  (let ((l (tuart-link u)) (lp (tuart-loop-p u)))
     ;; the transmitter
-    (loop while (and (> (tuart-txn u) 0) (or (not cts-en) (= (tuart-cts-in u) 1))
-                     (or (not lp) (< (tuart-rxn u) (tuart-depth u)))) do
+    (loop while (tuart-sends-p u) do
       (let* ((b (aref (tuart-tx u) (tuart-txr u)))
              (out (if (logbitp 1 (tuart-r u #x20)) (logxor b #xFF) b)))
         (setf (tuart-txr u) (mod (+ (tuart-txr u) 1) +tuart-fifo+) (tuart-txn u) (- (tuart-txn u) 1)
@@ -205,7 +216,7 @@
     ;; the receiver
     (unless lp
       (setf (sl-rts l) (tuart-rts u))
-      (loop while (and (< (tuart-rxn u) (tuart-depth u)) (= (serial-host-ready l) 1)) do
+      (loop while (tuart-takes-p u) do
         (tuart-rx-push u (serial-host-take l))
         (setf (sl-rts l) (tuart-rts u))))
     ;; THR empty: latched when a write's bytes leave room enough
@@ -237,10 +248,21 @@
   (setf (dev-irq u) (if (= (tuart-iir-id u) 1) 0 1))
   nil)
 
-(defun tuart-idle-p (u)
-  "true when TUART-TICK is a no-op (no TX, no RX, no upstream serial bytes, not streaming)"
-  (declare (type tegra-uart u))
-  (and (= (tuart-txn u) 0) (= (sl-up-n (tuart-link u)) 0) (= (tuart-rxn u) 0) (= (tuart-stream u) 0)))
+;; the line has no speed here: a pump moves all that can move. What is left waits for a register's write, for the device
+;; or for the receiver's quiet, and only that comes with time alone
+(defun tuart-next-us (u us)
+  "of the next US microseconds, how many can pass in one TUART-TICK as in one each: up to the one before the receiver has
+   been quiet for long enough; 0 when a byte or a line moves at the next tick"
+  (declare (type tegra-uart u) (type u64 us))
+  (let ((l (tuart-link u)) (quiet (tuart-quiet u)))
+    (declare (type u64 quiet))
+    (cond ((or (tuart-sends-p u)
+               (and (not (tuart-loop-p u)) (> (sl-up-n l) 0)
+                    (or (/= (sl-rts l) (tuart-rts u)) (tuart-takes-p u))))
+           0)
+          ((and (or (> (tuart-rxn u) 0) (= (tuart-stream u) 1)) (< quiet +tuart-quiet-us+))
+           (min us (- +tuart-quiet-us+ quiet 1)))
+          (t us))))
 
 (defun tuart-tick (u us)
   "US microseconds pass: quiet on the receiver brings the RX timeout and the end of the data"

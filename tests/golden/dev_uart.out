@@ -14,7 +14,10 @@ ok RTS_EN: 4 bytes taken (the trigger), then RTS drops; 1 waits on the device
 ok RX data at the trigger: IIR 44h, LSR RDR, RX FIFO not empty
 ok the 4 bytes read
 ok RTS up again, the 5th byte in, below the trigger: no RX data interrupt
+ok nothing to do for 9 µs, as the 10th is the timeout's
 ok 9 µs of quiet: no timeout yet
+ok the next µs brings it
+ok told once, a byte that nobody reads asks for no more
 ok 10 µs: RX_TIMEOUT (IIR 4Ch) before EORD
 ok the byte read
 ok RX_TIMEOUT cleared by the read: EORD (IIR 48h)
@@ -26,6 +29,7 @@ ok FCR RX_CLR: the RX FIFO empty, the third byte in
 ok the device drops its RTS: MSR CTS 0, DCTS
 ok DCTS cleared by the read
 ok CTS_EN with CTS off: the bytes wait; THRE, TMTY 0; TX count 3
+ok bytes that CTS holds ask for no tick, until it lets them
 ok 32 bytes: TX_FIFO_FULL
 ok a 33rd: dropped, TX_OVERRUN
 ok CTS on: the 32 bytes go, in order

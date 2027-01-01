@@ -54,6 +54,32 @@
          '(0 0 0 0))
   (check "ONCE test unmapped count is 0" *soc-unmapped* 0))
 
+(defun test-apbdma-waits ()
+  (soc-reset)
+  (w32 (+ +dma+ #x000) #x80000000)
+  ;; channel 0 takes UART-A's received bytes, 16 of them, by its request: FCR's FIFO, DMA mode and a trigger of 1
+  (w32 #x70006008 #x09)
+  (w32 (+ +dma-ch0+ #x10) #x80100000)
+  (w32 (+ +dma-ch0+ #x18) #x70006000)
+  (w32 (+ +dma-ch0+ #x14) #xA6000000)
+  (w32 (+ +dma-ch0+ #x1C) 0)
+  (w32 (+ +dma-ch0+ #x20) 12)
+  (w32 (+ +dma-ch0+ #x00) #xC8280000)
+  (soc-advance 1)
+  (check "a channel that waits for its request is active and not due"
+         (list (ldb (byte 1 0) (tapb-active *apbdma*)) (soc-next-event-us 50)) '(1 50))
+  (let ((l (tuart-link *uarta*)))
+    (w32 #x70006010 2)                       ; MCR: RTS
+    (dotimes (i 4) (serial-dev-put l (+ 65 i)))
+    (check "bytes at the line are due" (soc-next-event-us 50) 0)
+    (soc-advance 1)
+    (check "they are in memory, and the channel waits for the rest"
+           (list (soc-read32 #x80100000) (soc-read32 (+ +dma-ch0+ #x08)) (ldb (byte 1 0) (tapb-active *apbdma*)))
+           '(#x44434241 4 1))
+    (check "the receiver's quiet is next, 10 us after the last byte" (<= 8 (soc-next-event-us 50) 9) t)
+    (soc-advance 20)
+    (check "after it nothing is due" (soc-next-event-us 50) 50)))
+
 (defun test-apbdma-pingpong ()
   (soc-reset)
   (w32 (+ +dma+ #x000) #x80000000)
@@ -163,6 +189,7 @@
          '(#x3B3A393C 1 3 (#x3D #x3E #x3F))))
 
 (test-apbdma-once-irq)
+(test-apbdma-waits)
 (test-apbdma-pingpong)
 (test-apbdma-pages)
 (test-apbdma-blocks)

@@ -70,9 +70,12 @@
     (check "the 4 bytes read" (loop repeat 4 collect (ur u 0)) '(4 #x0E 4 1))
     (check "RTS up again, the 5th byte in, below the trigger: no RX data interrupt" (list (sl-up-n l) (ur u #x08))
            '(0 #x41))
+    (check "nothing to do for 9 µs, as the 10th is the timeout's" (list (tuart-next-us u 64) (tuart-next-us u 5)) '(9 5))
     (tuart-tick u 9)
     (check "9 µs of quiet: no timeout yet" (ur u #x08) #x41)
+    (check "the next µs brings it" (tuart-next-us u 64) 0)
     (tuart-tick u 1)
+    (check "told once, a byte that nobody reads asks for no more" (tuart-next-us u 64) 64)
     (check "10 µs: RX_TIMEOUT (IIR 4Ch) before EORD" (list (ur u #x08) (dev-irq u)) '(#x4C 1))
     (check "the byte read" (ur u 0) 3)
     (check "RX_TIMEOUT cleared by the read: EORD (IIR 48h)" (ur u #x08) #x48)
@@ -101,6 +104,8 @@
     (dolist (b '(#x11 #x22 #x33)) (uw u 0 b))
     (check "CTS_EN with CTS off: the bytes wait; THRE, TMTY 0; TX count 3"
            (list (sl-down-n l) (logand (ur u #x14) #x60) (ldb (byte 6 24) (ur u #x2C))) '(0 0 3))
+    (check "bytes that CTS holds ask for no tick, until it lets them"
+           (list (tuart-next-us u 64) (progn (setf (sl-cts l) 1) (prog1 (tuart-next-us u 64) (setf (sl-cts l) 0)))) '(64 0))
     (dotimes (i 29) (uw u 0 i))
     (check "32 bytes: TX_FIFO_FULL" (logand (ur u #x14) #x100) #x100)
     (uw u 0 #xFF)
