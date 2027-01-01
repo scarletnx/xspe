@@ -352,11 +352,17 @@
       (sched-threads-reset-body (and (build-has :threads-host) (/= *sched-host* 0))))
   nil)
 
-(defun sched-notice-reset ()
-  "clear any pending notice-driven periodic-handler deferral across all thread slots"
-  (setq *sched-notice-defer-until* 0 *sched-notice-count* 0 *sched-notice-handler-until* 0)
+(defun sched-notice-window-clear ()
+  "clear the deferral window and its grants; a waiting handler keeps its deadline"
+  (setq *sched-notice-defer-until* 0 *sched-notice-count* 0)
   (dotimes (i thread-max)
     (setf (aref *sched-notice-grant* i) 0))
+  nil)
+
+(defun sched-notice-reset ()
+  "clear any pending notice-driven periodic-handler deferral across all thread slots"
+  (sched-notice-window-clear)
+  (setq *sched-notice-handler-until* 0)
   nil)
 
 (defun sched-notice-active-p ()

@@ -1424,7 +1424,7 @@
   (when (and (sched-host-mode-p) (> cap-us 0) (> insns 0)
              (or (= *sched-notice-handler-until* 0) (< now *sched-notice-handler-until*)))
     (when (and (/= *sched-notice-defer-until* 0) (<= *sched-notice-defer-until* now))
-      (sched-notice-reset))
+      (sched-notice-window-clear))
     (let ((cap (cond ((/= *sched-notice-defer-until* 0) *sched-notice-defer-until*)
                      ((= *sched-notice-handler-until* 0) (+ now cap-us))
                      (t (min (+ now cap-us) *sched-notice-handler-until*))))

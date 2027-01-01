@@ -266,6 +266,28 @@
       (host-exit-status 1))
     (sched-lock-leave))
 
+  ;;   6d: a notice with a shorter cap, then one after its window expired: clearing that window must not
+  ;;       forget the waiting handler's deadline.
+  (sched-threads-reset)
+  (let ((t0 800000) (insns 64))
+    (declare (type (unsigned-byte 64) t0 insns))
+    (sched-lock-enter +sched-lc-loop+)
+    (setf (aref *thr-state* 1) thread-ready)
+    (sched-unit-notice-published t0 2000 insns 8 8)
+    (unless (sched-periodic-handler-defer-p t0 8 8)
+      (host-write-string "FAIL case6d-first-wait") (host-newline)
+      (host-exit-status 1))
+    (sched-notice-consume 1 insns)
+    (sched-unit-notice-published (+ t0 100) 500 insns 8 8)
+    (sched-unit-notice-published (+ t0 700) 2000 insns 8 8)
+    (unless (= (sched-periodic-defer-deadline) (+ t0 2000))
+      (host-write-string "FAIL case6d-deadline-forgotten") (host-newline)
+      (host-exit-status 1))
+    (when (sched-periodic-handler-defer-p (+ t0 2000) 8 8)
+      (host-write-string "FAIL case6d-cap") (host-newline)
+      (host-exit-status 1))
+    (sched-lock-leave))
+
   (host-write-string "lower_sched_notice_periodic: PASS")
   (host-newline)
   nil)
