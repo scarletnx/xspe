@@ -158,7 +158,7 @@
                (op-1 (y)
                  (cond ((equal y pc) nil)
                        ((eq (car y) 'quote) nil)
-                       ((eq (car y) :reg) (not (= (length y) 2)))
+                       ((eq (car y) :reg) (/= (length y) 2))
                        ((eq (car y) :rf) (not (and (= (length y) 2) (symbolp (second y)))))
                        ((member (car y) '(:flag :slot :unknown)) t)
                        ((some #'dv-cpu-sym-p (cdr y)) t)

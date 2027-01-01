@@ -57,7 +57,7 @@
     ;; 2. Quad-list & quad-strip line-mode perimeter expansion (8 u32 indices per quad, no diagonals)
     (setf (pr-upload p) 0)
     (let ((at (present-draw-expand-quad-lines p g 0 0 4 4 10)))
-      (check "quad-list line alloc" (not (= at #xFFFFFFFF)) t)
+      (check "quad-list line alloc" (/= at #xFFFFFFFF) t)
       (check "quad-list line count" *present-draw-idx-count* 8)
       (check "quad-list line type u32" *present-draw-idx-type* (gfx-code index-type uint32))
       (check "quad-list line bytes" (- (pr-upload p) at) 32))
@@ -69,7 +69,7 @@
     ;; 3. Polygon line-mode expansion (closed outline, min-run=3)
     (setf (pr-upload p) 0)
     (let ((at (present-draw-expand-lineloop p g 0 4 4 5 3)))
-      (check "polygon line alloc" (not (= at #xFFFFFFFF)) t)
+      (check "polygon line alloc" (/= at #xFFFFFFFF) t)
       (check "polygon line count" *present-draw-idx-count* 5))
     (check "polygon < 3 vertices is empty"
            (present-draw-expand-lineloop p g 0 4 2 0 3) #xFFFFFFFE)
@@ -86,7 +86,7 @@
           (gfx-ref g draw first) 0)
     (test-put-guest-u16s 0 '(0 1 2 8 3 4 5 #xFFFF))
     (let ((at (present-draw-indices p g 1)))
-      (check "u16 custom restart alloc" (not (= at #xFFFFFFFF)) t)
+      (check "u16 custom restart alloc" (/= at #xFFFFFFFF) t)
       (check "u16 custom restart widened to u32" *present-draw-idx-type* (gfx-code index-type uint32))
       (check "u16 custom restart count" *present-draw-idx-count* 8)
       (check "u16 custom restart bytes" (- (pr-upload p) at) 32))
@@ -96,7 +96,7 @@
           (gfx-ref g draw count) 6)
     (test-put-guest-u32s 0 '(0 1 2 8 3 4))
     (let ((at (present-draw-indices p g 1)))
-      (check "u32 custom restart alloc" (not (= at #xFFFFFFFF)) t)
+      (check "u32 custom restart alloc" (/= at #xFFFFFFFF) t)
       (check "u32 custom restart type u32" *present-draw-idx-type* (gfx-code index-type uint32))
       (check "u32 custom restart count" *present-draw-idx-count* 6))
 
@@ -114,7 +114,7 @@
           (gfx-ref g vertex-buffer 0 offset) 0)
     (test-put-guest-u32s 64 '(10 20 30 40 50 60 70 80 90 100 110 120))
     (present-draw-expand-divisors p g)
-    (check "divisor=3 staged buffer" (not (= (gfx-ref g vertex-buffer 0 buffer) 0)) t)
+    (check "divisor=3 staged buffer" (/= (gfx-ref g vertex-buffer 0 buffer) 0) t)
     (check "divisor=3 expanded bytes" (- (pr-upload p) (gfx-ref g vertex-buffer 0 offset)) 144)
 
     (setf (pr-upload p) 0
@@ -124,7 +124,7 @@
           (gfx-ref g vertex-buffer 0 buffer) 0
           (gfx-ref g vertex-buffer 0 offset) 0)
     (present-draw-expand-divisors p g)
-    (check "divisor=3 first-instance=3 staged buffer" (not (= (gfx-ref g vertex-buffer 0 buffer) 0)) t)
+    (check "divisor=3 first-instance=3 staged buffer" (/= (gfx-ref g vertex-buffer 0 buffer) 0) t)
     (check "divisor=3 first-instance=3 expanded bytes" (- (pr-upload p) (gfx-ref g vertex-buffer 0 offset)) 64)
 
     (setf (pr-upload p) 0
@@ -134,7 +134,7 @@
           (gfx-ref g vertex-buffer 0 buffer) 0
           (gfx-ref g vertex-buffer 0 offset) 0)
     (present-draw-expand-divisors p g)
-    (check "divisor=0 staged buffer" (not (= (gfx-ref g vertex-buffer 0 buffer) 0)) t)
+    (check "divisor=0 staged buffer" (/= (gfx-ref g vertex-buffer 0 buffer) 0) t)
     (check "divisor=0 expanded bytes" (- (pr-upload p) (gfx-ref g vertex-buffer 0 offset)) 64)
 
     ;; 6. Upload headroom auto-flush in present-frame
@@ -455,14 +455,14 @@
                        (gfx-ref g draw count) 40000
                        (gfx-ref g draw first) 0)
                  (let ((at (present-draw-indices p g 1)))
-                   (check "non-scratch u16 IB > 64 KiB alloc" (not (= at #xFFFFFFFF)) t)
+                   (check "non-scratch u16 IB > 64 KiB alloc" (/= at #xFFFFFFFF) t)
                    (check "non-scratch u16 IB > 64 KiB count" *present-draw-idx-count* 40000))
                  (setf (gfx-ref g primitive topology) (gfx-code topology quad-list))
-                 (check "quad-list IB > 64 KiB gpu repack" (not (= (present-draw-indices p g 1) #xFFFFFFFF)) t)
+                 (check "quad-list IB > 64 KiB gpu repack" (/= (present-draw-indices p g 1) #xFFFFFFFF) t)
                  (setf (gfx-ref g primitive topology) (gfx-code topology triangle-strip)
                        (gfx-ref g primitive restart) 1
                        (gfx-ref g primitive restart-index) 8)
-                 (check "u16 custom restart IB > 64 KiB gpu repack" (not (= (present-draw-indices p g 1) #xFFFFFFFF)) t)
+                 (check "u16 custom restart IB > 64 KiB gpu repack" (/= (present-draw-indices p g 1) #xFFFFFFFF) t)
                  (setf (symbol-function 'present-gpu-idxrepack)
                        (lambda (pr mode lanes out-bytes src-gva src-bytes flags const-a aux)
                          (declare (ignorable pr mode lanes out-bytes src-gva src-bytes flags const-a aux))
@@ -756,7 +756,7 @@
              (up1 (pr-upload p))
              (at2 (present-draw-indices p g 1))
              (up2 (pr-upload p)))
-        (check "u8 widen first alloc ok" (not (= at1 #xFFFFFFFF)) t)
+        (check "u8 widen first alloc ok" (/= at1 #xFFFFFFFF) t)
         (check "u8 widen second hits vrepack" at2 at1)
         (check "u8 widen second zero upload growth" up2 up1))
       (setf (gfx-ref g raster depth-negative-one) 1

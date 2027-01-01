@@ -599,7 +599,7 @@
       (format t "an inexact flag toward zero: ~(~S~)~%" (fexact-inexact-test test))
       (show "  the flag = the two directed sums differ, not both zeros"
             (prove-same `(b2i ,test)
-                        '(b2i (and (not (= (fadd :f64 :rup d e) (fadd :f64 :rdn d e)))
+                        '(b2i (and (/= (fadd :f64 :rup d e) (fadd :f64 :rdn d e))
                                    (not (and (fzero-p :f64 (fadd :f64 :rup d e)) (fzero-p :f64 (fadd :f64 :rdn d e))))))
                         :fields fields :assume finite)))
     (format t "NaN tests by their bits:~{ ~(~S~)~}~%"
@@ -613,7 +613,7 @@
     ;; the zero clause is needed: x + -x is an exact +0 upward and -0 downward
     (let* ((e `(fadd :f64 :rtz ,*wide-x* (fneg :f64 ,*wide-x*)))
            (r (fexact-differences (list (list `(b2i (/= (logand (fflags ,@e) 16) 0))
-                                              `(b2i (not (= ,(fexact-in-mode e 2 :rup) ,(fexact-in-mode e 2 :rdn)))))))))
+                                              `(b2i (/= ,(fexact-in-mode e 2 :rup) ,(fexact-in-mode e 2 :rdn))))))))
       (format t "  without its zero clause, on x + -x: ~D of ~D differ~%" (car r) (cdr r)))
     (dolist (name (list "NaN bits" *fexact-mode-case* *fexact-inexact-case*))
       (let ((c (assoc name (fexact-check) :test #'string=)))

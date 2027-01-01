@@ -201,7 +201,7 @@
                 (t (let ((v (xwreg-hex u)))
                      (declare (type u32 v))
                      (cond ((= v 255) (setq good 0))
-                           ((= (mod nib 2) 0) (setq hi v) (setq nib (1+ nib)))
+                           ((evenp nib) (setq hi v) (setq nib (1+ nib)))
                            (t (setf (aref *xwreg-tb* (floor nib 2)) (wrap 8 (+ (* hi 16) v)))
                               (setq nib (1+ nib))))))))))
     (cond ((= good 1)

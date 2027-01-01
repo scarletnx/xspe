@@ -93,7 +93,7 @@
              `(wrap 128 ,abs-old) `(wrap 128 ,abs-new)
              :isa 'isa.vu::vu-upper
              :fields '((isa.vu::dest . 4) (isa.vu::fs . 5) (isa.vu::ft . 5))
-             :assume '(not (= isa.vu::ft 0))))
+             :assume '(/= isa.vu::ft 0)))
 
 (let* ((mv-insn (find-insn 'isa.vu::vu-lower 'isa.vu::move))
        (mv-eff (guest-effects 'isa.vu::vu-lower mv-insn nil :memory-model #'identity))
@@ -111,7 +111,7 @@
              `(wrap 128 ,mv-old) `(wrap 128 ,mv-new)
              :isa 'isa.vu::vu-lower
              :fields '((isa.vu::dest . 4) (isa.vu::fs . 5) (isa.vu::ft . 5))
-             :assume '(not (= isa.vu::ft 0))))
+             :assume '(/= isa.vu::ft 0)))
 
 ;; 1c. Dropping redundant (if (= m 0) 0 ...) under vu-dest-merge / vu-mac-group on VF/ACC, MAC, STATUS
 (flet ((old-mac-group-form (f)

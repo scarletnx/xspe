@@ -609,7 +609,7 @@
         ((< n 19) (logior n 1))
         (t (let ((c n))
              (declare (type u32 c))
-             (loop while (or (= (mod c 2) 0) (= (mod c 3) 0) (= (mod c 5) 0) (= (mod c 7) 0) (= (mod c 11) 0)
+             (loop while (or (evenp c) (= (mod c 3) 0) (= (mod c 5) 0) (= (mod c 7) 0) (= (mod c 11) 0)
                              (= (mod c 13) 0) (= (mod c 17) 0))
                    do (setq c (1+ c)))
              c))))

@@ -82,7 +82,7 @@
 ;; differ (the PS1's 16.16 span steps against the card's exact edge test), at most 1 in 200
 (dotimes (k 20)
   (let ((c (rnd #x1000000)) (x (+ 300 (rnd 200))) (y (rnd 200)))
-    (if (= (mod k 2) 0)
+    (if (evenp k)
         (progn (put (logior #x20000000 c))
                (put (xy x y)) (put (xy (+ x (rnd 50)) (+ y (rnd 50)))) (put (xy (- (+ x (rnd 50)) 25) (+ y (rnd 50)))))
         (progn (put (logior #x28000000 c))

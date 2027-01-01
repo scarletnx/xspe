@@ -1264,7 +1264,7 @@
                       `(logand ,v ,(logior page past)))))
         `(let* ((,v ,va) (,e (wrap 64 (+ ,at (logand (ash ,v ,(- 4 page-bits)) ,row)))))
            ,(if guard
-                `(if (not (= (wmem-read 64 ,e :le) ,tag)) (core::raise :address-map) ,access)
+                `(if (/= (wmem-read 64 ,e :le) ,tag) (core::raise :address-map) ,access)
                 access)))))
 
   (defun guest-address-map-sample (maps)

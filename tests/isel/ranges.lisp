@@ -116,7 +116,7 @@
   (format t "x or wmask against x or (wrap 64 wmask): ~S~%"
           (prove-same `(logior (wrap 64 (:reg 1)) ,wmask) `(logior (wrap 64 (:reg 1)) (wrap 64 ,wmask))
                       :fields '((n . 1) (immr . 6) (imms . 6))
-                      :assume `(and (= n 1) (not (= (logand imms (ones ,len)) (ones ,len)))))))
+                      :assume `(and (= n 1) (/= (logand imms (ones ,len)) (ones ,len))))))
 ;; a rotate of a power of two bits by a static count that may pass the width (A64's 32-bit UBFM rotates by
 ;; immr's 6 bits): also the rotate by the count's low bits, which a host's rotate by an immediate reads
 (let ((*print-pretty* nil) (*field-widths* '((immr . 6) (sh . 5))))

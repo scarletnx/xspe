@@ -335,7 +335,7 @@
                (setq line-ptr next-line))))))
       ;; Deposit highest collided sprite ID at SCB + COLLOFF
       (when (and (= no-coll 0) (not (logbitp 5 *suzy-sprsys*))
-                 (not (= spr-type 0)) (not (= spr-type 1)) (not (= spr-type 5)))
+                 (/= spr-type 0) (/= spr-type 1) (/= spr-type 5))
         (let ((dep (wrap 16 (+ scb-addr (suzy-reg16 #x24)))))
           (declare (type u16 dep))
           (ram-wr8 dep max-hit))))

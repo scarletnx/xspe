@@ -90,7 +90,7 @@
   (let* ((m1 (ov-med (sdhci-card *sdmmc1*))) (m4 (ov-med (ov-card)))
          (n1 (dev.storage.blk::blk-no m1)) (n4 (dev.storage.blk::blk-no m4)))
     (when (>= n1 0) (dev.storage.blk::blk-close m1))
-    (when (and (>= n4 0) (not (= n4 n1))) (dev.storage.blk::blk-close m4)))
+    (when (and (>= n4 0) (/= n4 n1)) (dev.storage.blk::blk-close m4)))
   (ov-clear-map +sd-overlay-base+ 8192)
   (ov-clear-map +emmc-overlay-base+ 8192)
   nil)

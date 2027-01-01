@@ -94,7 +94,7 @@
                            (unless (<= -128 d 127) (st-asm-error form "rel8 ~D out of range" d))
                            (split2 (first args) (second args) (ldb (byte 8 0) d))))
               (:pcrel12a (let ((d (- v (+ pc 2))))
-                           (unless (= (mod d 2) 0) (st-asm-error form "rel12a ~D not even" d))
+                           (unless (evenp d) (st-asm-error form "rel12a ~D not even" d))
                            (let ((s (floor d 2)))
                              (unless (<= -1024 s 1023) (st-asm-error form "rel12a ~D out of range" d))
                              (let ((u (ldb (byte 11 0) s)))

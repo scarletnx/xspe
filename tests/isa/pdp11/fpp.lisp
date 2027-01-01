@@ -60,10 +60,10 @@
   (let ((c (fis-r6-probe 'fsub)))
     (fp-check "fis fsub keeps (R6)-2" (mem-read 16 #o3776 :le) #xBEEF))
   (let ((c (fis-r6-probe 'fmul)))
-    (fp-check "fis fmul clobbers (R6)-2" (not (= (mem-read 16 #o3776 :le) #xBEEF)) t)
+    (fp-check "fis fmul clobbers (R6)-2" (/= (mem-read 16 #o3776 :le) #xBEEF) t)
     (fp-check "fis fmul keeps R6" (aref (pdp11-r c) 6) #o4000))
   (let ((c (fis-r6-probe 'fdiv)))
-    (fp-check "fis fdiv clobbers (R6)-2" (not (= (mem-read 16 #o3776 :le) #xBEEF)) t)
+    (fp-check "fis fdiv clobbers (R6)-2" (/= (mem-read 16 #o3776 :le) #xBEEF) t)
     (fp-check "fis fdiv keeps R6" (aref (pdp11-r c) 6) #o4000)))
 
 ;; ---- FP11 on :j11 -------------------------------------------------------------------

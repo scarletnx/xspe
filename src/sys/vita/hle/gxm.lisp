@@ -569,7 +569,7 @@
 (defun gxm-float-int (f)
   "F toward zero as an integer (two's complement in 32 bits), out of range saturated"
   (declare (type single-float f))
-  (cond ((not (= f f)) 0)
+  (cond ((/= f f) 0)
         ((>= f 2147483647.0) #x7FFFFFFF)
         ((<= f -2147483648.0) #x80000000)
         ((< f 0.0) (wrap 32 (- (floor (- f)))))

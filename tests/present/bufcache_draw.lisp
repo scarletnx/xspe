@@ -34,7 +34,7 @@
            (up1 (pr-upload p))
            (at2 (present-stage p #x100000 512))
            (up2 (pr-upload p)))
-      (check "stage miss allocates" (not (= at1 #xFFFFFFFF)) t)
+      (check "stage miss allocates" (/= at1 #xFFFFFFFF) t)
       (check "stage hit returns identical offset" at2 at1)
       (check "stage hit does not advance upload cursor" up2 up1)
       (check "stage hit skips guest copy" *test-put-calls* 1)
@@ -43,7 +43,7 @@
 
     ;; 2. Surgical dirty-range invalidation: non-overlapping keeps cache hot, overlapping invalidates
     (let ((at-b (present-stage p #x200000 1024)))
-      (check "second buffer staged" (not (= at-b #xFFFFFFFF)) t)
+      (check "second buffer staged" (/= at-b #xFFFFFFFF) t)
       (check "two active entries" (pbc-active *present-bufcache*) 2)
       ;; Non-overlapping write
       (present-stage-invalidate-range #x300000 4096)
@@ -60,14 +60,14 @@
         (check "unaffected second buffer still hits" (present-stage p #x200000 1024) at-b)
         (check "second buffer hit did zero copies" *test-put-calls* puts-before)
         (let ((at1-new (present-stage p #x100000 512)))
-          (check "invalidated first buffer re-staged" (not (= at1-new #xFFFFFFFF)) t)
+          (check "invalidated first buffer re-staged" (/= at1-new #xFFFFFFFF) t)
           (check "invalidated first buffer copied once" *test-put-calls* (+ puts-before 1)))))
 
     ;; 3. Upload epoch bump invalidates all cached entries
     (let ((puts-before *test-put-calls*))
       (setf (pr-uploads p) (+ (pr-uploads p) 1))
       (let ((at-ep (present-stage p #x200000 1024)))
-        (check "upload epoch change triggers re-stage" (not (= at-ep #xFFFFFFFF)) t)
+        (check "upload epoch change triggers re-stage" (/= at-ep #xFFFFFFFF) t)
         (check "upload epoch change copied once" *test-put-calls* (+ puts-before 1))))
 
     ;; 4. present-stage-vertices reuses exact (buffer, offset) across consecutive draws
@@ -128,7 +128,7 @@
         (multiple-value-bind (ok3 at3)
             (present-stage-cbufs p g #x10000000000 #x10000 3 1 0 0 0 0 0 0)
           (check "cbuf draw 3 ok after invalidate" ok3 1)
-          (check "cbuf draw 3 allocated fresh offset" (not (= at3 at1)) t)
+          (check "cbuf draw 3 allocated fresh offset" (/= at3 at1) t)
           (check "cbuf draw 3 re-staged 1 dirty bank" *test-put-calls* (+ puts-before 3)))))
 
     ;; 6. Dynamic-state dirty bitmask skipping
@@ -177,8 +177,8 @@
                 (symbol-value ups-sym) 0)
           (let ((at-det (present-reserve-upload p 0 1 1024 4096 0))
                 (at-lin (present-reserve-upload p 0 0 512 2048 0)))
-            (check "reserve-upload detile allocates" (not (= at-det #xFFFFFFFF)) t)
-            (check "reserve-upload linear allocates" (not (= at-lin #xFFFFFFFF)) t)
+            (check "reserve-upload detile allocates" (/= at-det #xFFFFFFFF) t)
+            (check "reserve-upload linear allocates" (/= at-lin #xFFFFFFFF) t)
             (check "reserve-upload accounts bytes-a only" (symbol-value bytes-sym) 1536)
             (check "reserve-upload count" (symbol-value ups-sym) 2))
           (setf (symbol-value en-sym) saved-en
@@ -200,9 +200,9 @@
           (present-stage-cbufs p g #x10000000000 #x10000 0 0 0 0 1 0 0 0)
         (setq *present-stage-record-wb* 0)
         (check "gfx ssbo wb stage ok" ok-wb 1)
-        (check "gfx ssbo wb nonzero offset" (not (= at-wb #xFFFFFFFF)) t)
+        (check "gfx ssbo wb nonzero offset" (/= at-wb #xFFFFFFFF) t)
         (check "gfx ssbo wb recorded" (gfx-win-wb-count) 1)
-        (check "gfx ssbo wb locates range" (not (= (gfx-win-wb-locate #x700000 1024) #xFFFFFFFF)) t)
+        (check "gfx ssbo wb locates range" (/= (gfx-win-wb-locate #x700000 1024) #xFFFFFFFF) t)
         (check "gfx ssbo wb invalidates overlapping SO hi" (aref *gfx-so-hi* so-slot) 0)
         (check "gfx ssbo wb clears overlapping SO dirty" (aref *gfx-so-dirty* so-slot) 0)))
     (gfx-win-wb-reset)

@@ -439,7 +439,7 @@
     (spu2-write16 s #x792 #x7FFF)
     (dotimes (c 2)
       (dotimes (v 8)
-        (let ((ssa (if (= (mod v 2) 0) #x4000 #x4100))
+        (let ((ssa (if (evenp v) #x4000 #x4100))
               (pitch (if (< v 4) #x0200 #x3800)))
           (s2o-setup-voice s c v ssa pitch #x000F #x1FC0 #x3000 #x2800)))
       (s2o-key-on-all s c #x00FF)

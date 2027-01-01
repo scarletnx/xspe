@@ -267,4 +267,4 @@
 
 (deffrv notcr (:doc "CR boolean NOT")
   (declare (ignore p))
-  (frv-cr-write cpu crk (not (= (frv-cr-read cpu crj) 3))))
+  (frv-cr-write cpu crk (/= (frv-cr-read cpu crj) 3)))

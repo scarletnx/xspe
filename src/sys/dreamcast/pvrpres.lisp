@@ -434,7 +434,7 @@
   "Pack one PowerVR2 screen-space vertex into *DC-VERTS* at vertex slot VIDX (24 u32 words)."
   (declare (type u32 vidx col off-col w h) (type u8 vfog-en) (type single-float x y z u v))
   (let* ((at (* vidx +dc-vwords+))
-         (inv-w (cond ((not (= z z)) 0.000001)
+         (inv-w (cond ((/= z z) 0.000001)
                       ((> z 100000.0) 100000.0)
                       ((< z 0.000001) 0.000001)
                       (t z)))

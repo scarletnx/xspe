@@ -4,7 +4,7 @@
 (in-package :core)
 
 (let* ((samples8 (flagcc-int-samples 8 :nrand 8 :seed 1))
-       (fa-closed (or (flagcc-free-atoms '(and (= %pa %pb) (not (= (bit-at %pa 0) 0))) '(%pa %pb))
+       (fa-closed (or (flagcc-free-atoms '(and (= %pa %pb) (/= (bit-at %pa 0) 0)) '(%pa %pb))
                       (flagcc-free-atoms '(let* ((a %pa) (b (+ a 1))) (= b %pb)) '(%pa %pb))))
        (fa-open (flagcc-free-atoms '(and (= %pa (:flag cr lt)) (= %pb :unknown)) '(%pa %pb)))
        ;; Toy 8-bit subtractor flag semantics: ZF = (a == b), CF = (a < b unsigned), SF = sign(a - b)

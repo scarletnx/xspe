@@ -93,11 +93,11 @@
   ;; #6123: assume-implies-p matches stronger conjunctions for *prove-write-memo* reuse
   ;; while preserving nested NIL inside (and ...) as a false conjunct
   (set-check "assume-implies-p matches superset conjunctions"
-             (list (core::assume-implies-p '(and (not (= fs 0)) (not (= ft 0))) '(not (= fs 0)))
-                   (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) (not (= ft 0))))
-                   (core::assume-implies-p '(not (= fs 0)) nil)
+             (list (core::assume-implies-p '(and (/= fs 0) (/= ft 0)) '(/= fs 0))
+                   (core::assume-implies-p '(/= fs 0) '(and (/= fs 0) (/= ft 0)))
+                   (core::assume-implies-p '(/= fs 0) nil)
                    (core::assume-implies-p '(and) '(and nil))
-                   (core::assume-implies-p '(not (= fs 0)) '(and (not (= fs 0)) nil)))
+                   (core::assume-implies-p '(/= fs 0) '(and (/= fs 0) nil)))
              '(t nil t nil nil))
   ;; #6123: *prove-write-memo* isolates proofs across distinct host float modes
   (let ((*prove-write-memo* (make-hash-table :test #'equal))

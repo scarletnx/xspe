@@ -92,7 +92,7 @@
     (1 (min x 1.0))
     (2 (- x (float (floor x) 1.0)))
     (3 (let ((i (truncate x))) (declare (type u32 i))
-         (if (= (mod i 2) 0) (- x (float i 1.0)) (- 1.0 (- x (float i 1.0))))))
+         (if (evenp i) (- x (float i 1.0)) (- 1.0 (- x (float i 1.0))))))
     (4 (if (<= x 0.5) 0.0 1.0))
     (otherwise x)))
 

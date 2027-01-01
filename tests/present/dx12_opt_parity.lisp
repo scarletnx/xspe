@@ -651,7 +651,7 @@
            (off1 (multiple-value-bind (h s) (present-bufcache-lookup p #x700000 512)
                    (declare (ignore h))
                    (present-bufcache-store p #x700000 512 at s))))
-      (check "dx12 bufcache prefix base staged" (not (= off1 #xFFFFFFFF)) t)
+      (check "dx12 bufcache prefix base staged" (/= off1 #xFFFFFFFF) t)
       (multiple-value-bind (hit-off hit-slot) (present-bufcache-lookup p #x700000 128)
         (check "dx12 bufcache prefix smaller range hits" hit-off off1)
         (multiple-value-bind (grow-off grow-slot) (present-bufcache-lookup p #x700000 1024)

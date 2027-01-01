@@ -456,7 +456,7 @@
   (declare (type (unsigned-byte 32) bits))
   (let ((v (bits-f32 bits)))
     (declare (type single-float v))
-    (cond ((or (not (= v v)) (<= v 0.0)) 0)
+    (cond ((or (/= v v) (<= v 0.0)) 0)
           ((>= v 1.0) 255)
           (t (min 255 (max 0 (truncate (+ (* v 255.0) 0.5))))))))
 
@@ -486,7 +486,7 @@
   (mx-model-case
    (:ga10f
     (let* ((v (bits-f32 dilate))
-           (bloat (cond ((or (not (= v v)) (<= v 0.0)) 0)
+           (bloat (cond ((or (/= v v) (<= v 0.0)) 0)
                         ((<= v 0.25) 1)
                         ((<= v 0.50) 2)
                         (t 3))))

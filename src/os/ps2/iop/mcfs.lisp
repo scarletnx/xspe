@@ -349,7 +349,7 @@
          (idx *mcf-maxent*))
     (declare (type (unsigned-byte 32) pe dcl len idx))
     (when (= idx len)
-      (when (= (mod len 2) 0)
+      (when (evenp len)
         (let ((last dcl) (new (mcfs-find-free slot)))
           (declare (type (unsigned-byte 32) last) (type (signed-byte 32) new))
           (when (< new 0) (return-from mcfs-new-entry new))

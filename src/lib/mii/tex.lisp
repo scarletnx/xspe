@@ -82,7 +82,7 @@
          ;; the outline, its upper lid twice as thick as its lower
          (all (mm-cover (- d (mm-mix 0.035 0.075 (mm-smooth cy (- cy (* 0.6 ry)) y))) aa)))
     (declare (type single-float cx cy rx ry tilt ir d lid iris pupil glint all))
-    (when (= (mod v 2) 1)                         ; a lash at the outer corner
+    (when (oddp v)                         ; a lash at the outer corner
       (let ((ex (- cx (* rx (cos tilt)))) (ey (- cy (* rx (sin tilt)))))
         (declare (type single-float ex ey))
         (setq all (max all (mm-cover (mm-sd-capsule x y (+ ex 0.03) ey (- ex 0.09) (- ey 0.10) 0.022) aa)))))

@@ -125,7 +125,7 @@
     (t (let ((c (chip-at p)) (r (logand (ash p -2) #xF)))
          (cond ((/= (logand p #x80000) 0) 0)            ; broadcast: writes only
                ((or (= c 3) (>= r 10)) 0)
-               ((and (logbitp 0 r) (not (= 1 (devfield mi mode rdram-registers)))) 0)
+               ((and (logbitp 0 r) (/= 1 (devfield mi mode rdram-registers))) 0)
                (t (let ((v (chip-reg c r)))
                     ;; Delay: each byte holds a 3-bit delay in bits 5:3, above its field's fixed width
                     (when (= r rr-delay) (setq v (logior (logand v #x38383838) #x03020303)))

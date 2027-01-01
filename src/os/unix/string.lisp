@@ -69,7 +69,7 @@
   (let ((u i) (bit 1))
     (declare (type libc-uint u) (type libc-int bit))
     (when (= u 0) (ret 0))
-    (loop while (= (rem u 2) 0) do
+    (loop while (evenp u) do
       (setq u (truncate u 2))
       (setq bit (1+ bit)))
     bit))

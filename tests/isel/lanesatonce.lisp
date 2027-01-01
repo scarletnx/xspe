@@ -35,7 +35,7 @@
                   (> (sext ,w a) (sext ,w b)) (< (sext ,w a) (sext ,w b)) (<= (sext ,w a) (sext ,w b)) (>= (sext ,w a) (sext ,w b))
                   (> (sext ,w a) ,(- half)) (< (sext ,w a) -1) (<= (sext ,w a) ,(1- half)) (>= 0 (sext ,w a))
                   ,@(loop for k in (cons 0 ks) collect `(logbitp ,k a))
-                  (not (> a b)) (and (> a b) (= b c)) (or (> a b) (= b c)) (and (> a b) (/= b c) (logbitp 0 c)) (or (not (= a b)) (< c a)))))
+                  (not (> a b)) (and (> a b) (= b c)) (or (> a b) (= b c)) (and (> a b) (/= b c) (logbitp 0 c)) (or (/= a b) (< c a)))))
     (append
      `(a 0 ,ones ,half (logand a b) (logior a b c) (logxor a b)
        (wrap ,w a) (wrap ,w (+ a b)) (wrap ,w (+ a b c)) (wrap ,w (+ a ,(- half))) (wrap ,w (- a b)) (wrap ,w (- a b c)) (wrap ,w (- a)) (wrap ,w (- 0 a))

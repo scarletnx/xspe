@@ -866,7 +866,7 @@
           (when (and (/= d2 0) (= d3 0))
             (let* ((c2-2 d2)
                    (c1-2 (- (* 2 d1) d2))
-                   (ir (if (= (mod d2 2) 0)
+                   (ir (if (evenp d2)
                            (let ((a2 (floor d2 2))
                                  (a1 (- d1 (floor d2 2))))
                              (consttab-ir-add
@@ -879,7 +879,7 @@
               (when (consttab-verify-ir vec ir idx :target-bits target-bits)
                 (push (list :strategy :mod-poly :ir ir :degree 2 :note "exact quadratic polynomial") cands))))
           ;; Degree 3 (when 6 divides d3): Horner form c0 + x*(c1 + x*(c2 + x*c3))
-          (when (and (/= d3 0) (= (mod d3 6) 0) (= (mod (- d2 d3) 2) 0))
+          (when (and (/= d3 0) (= (mod d3 6) 0) (evenp (- d2 d3)))
             (let* ((a3 (floor d3 6))
                    (a2 (floor (- d2 d3) 2))
                    (a1 (- d1 a2 a3))

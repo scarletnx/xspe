@@ -71,7 +71,7 @@
   ;; the 15 bits of the 4-bit noise, twice, each held 18 or 13 clocks in turn
   (let ((want (make-string 465)) (at 0))
     (dotimes (k 30)
-      (dotimes (i (if (= (mod k 2) 0) 18 13))
+      (dotimes (i (if (evenp k) 18 13))
         (setf (char want at) (char *poly4-row* (mod k 15)) at (+ at 1))))
     (let ((got (wave 2 0 1400)))
       (chk "AUDC 2 repeats after 465 clocks" (repeat got) 465)

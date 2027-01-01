@@ -86,7 +86,7 @@
                      (+ (aref *mod-data* m) (aref *mod-data-size* m))))
          (mod0 (wr32 (+ base 4))) (hash 0) (gnu 0))
     (declare (type u64 hash gnu))
-    (if (or (> (+ mod0 #x18) image) (not (= (wr32 (+ base mod0)) #x30444F4D)))   ; "MOD0"
+    (if (or (> (+ mod0 #x18) image) (/= (wr32 (+ base mod0)) #x30444F4D))   ; "MOD0"
         fmt-ok
         (let ((dyn (mod0-field base mod0 4 0))
               (bss-s (mod0-field base mod0 8 0))

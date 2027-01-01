@@ -2216,7 +2216,7 @@ Returns the number of packed items."
 (defun gfx-barrier-needed-p (before after)
   "T when transitioning a resource or image from state/layout BEFORE to AFTER requires a barrier."
   (declare (type (unsigned-byte 32) before after))
-  (not (= before after)))
+  (/= before after))
 
 (defun gfx-barrier-batch-flush-p (pending-count max-count &optional same-resource-p stage-change-p)
   "T when a pending barrier batch must flush before appending another transition:

@@ -48,7 +48,7 @@
       (when (= x 0) (ret (tcall "__digits" (T))))
       (let ((v x) (n 0))
         (declare (type T v) (type :int n))
-        (loop while (= (rem v 2) 0) do
+        (loop while (evenp v) do
           (setq v (truncate v 2))
           (setq n (1+ n)))
         (ret n)))

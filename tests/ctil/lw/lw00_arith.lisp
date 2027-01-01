@@ -15,7 +15,7 @@
   (+ (if (zerop x) 1 0)
      (if (plusp x) 2 0)
      (if (minusp x) 4 0)
-     (if (not (= x 0)) 8 0)
+     (if (/= x 0) 8 0)
      (if (and (> x -10) (< x 10)) 16 0)
      (if (or (= x -5) (= x 5)) 32 0)))
 

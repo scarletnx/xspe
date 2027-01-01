@@ -888,7 +888,7 @@
             (when (and at (member fmt '(:f32 :f64)) (not (eq (car op) 'fcvt-to-int))) ; past its range both are the bound
               (let ((inex (or (and (eq fmt :f64) (= at 2) (fexact-exact-inexact op at))
                               (let* ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn)))
-                                `(and (not (= ,up ,down)) (not (and (fzero-p ,fmt ,up) (fzero-p ,fmt ,down))))))))
+                                `(and (/= ,up ,down) (not (and (fzero-p ,fmt ,up) (fzero-p ,fmt ,down))))))))
                 (if (eq (car test) '/=)
                     inex
                     (if (and (consp inex) (eq (car inex) 'not)) (second inex) `(not ,inex))))))))))
@@ -961,7 +961,7 @@
                                    *fexact-overflow-case*)))
                       (8 (when (eq (second tail) :before)
                            (let ((up (fexact-in-mode op at :rup)) (down (fexact-in-mode op at :rdn)))
-                             (list `(and (not (= ,up ,down))
+                             (list `(and (/= ,up ,down)
                                            (not (and ,(fexact-class-test :zero fmt up) ,(fexact-class-test :zero fmt down)))
                                            (or ,(fexact-class-test :exp0 fmt up) ,(fexact-class-test :exp0 fmt down)))
                                      *fexact-underflow-case*)))))))

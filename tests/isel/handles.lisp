@@ -258,7 +258,7 @@
 ;; Direct unit checks of core:static-field-form-p and core:reg-write-cond
 (let ((fields '(rd mask lc)))
   (assert (core:static-field-form-p '(= mask 15) fields))
-  (assert (core:static-field-form-p '(and (not (= lc 1)) (>= (logcount mask) 2)) fields))
+  (assert (core:static-field-form-p '(and (/= lc 1) (>= (logcount mask) 2)) fields))
   (assert (core:static-field-form-p '(core:bit-field rd 0 4) fields))
   (assert (not (core:static-field-form-p '(setf rd 1) fields)))
   (assert (not (core:static-field-form-p '(when (= rd 1) rd) fields)))
@@ -274,9 +274,9 @@
   ;; reg-write-cond: never, negated, nested, conjunct intersection, unconditional branch, runtime cond, max-nodes
   (assert (null (core:reg-write-cond 'rd '(:reg rd) fields)))
   (assert (equal (core:reg-write-cond 'rd '(if (= mask 0) (:reg rd) 42) fields)
-                 '(not (= mask 0))))
+                 '(/= mask 0)))
   (assert (equal (core:reg-write-cond 'rd '(if (= lc 1) (:reg rd) (if (= mask 15) 42 (:reg rd))) fields)
-                 '(and (not (= lc 1)) (= mask 15))))
+                 '(and (/= lc 1) (= mask 15))))
   (assert (equal (core:reg-write-cond 'rd
                                       '(if (= rd 1)
                                            (if (= mask 15) 1 (:reg rd))

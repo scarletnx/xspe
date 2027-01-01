@@ -19,17 +19,17 @@
 ;;; ---- Pack, pick, interleave: J's elements above K's -----------------------
 
 (def-la-vec vpackev :bhwd (j k) "Pack the Even Elements in Pairs"
-  (vlanes-le w n (i) (if (= (mod i 2) 0) (la-u w k i) (la-u w j (- i (mod i 2))))))
+  (vlanes-le w n (i) (if (evenp i) (la-u w k i) (la-u w j (- i (mod i 2))))))
 (def-la-vec vpackod :bhwd (j k) "Pack the Odd Elements in Pairs"
-  (vlanes-le w n (i) (if (= (mod i 2) 0) (la-u w k (+ i 1 (- (mod i 2)))) (la-u w j i))))
+  (vlanes-le w n (i) (if (evenp i) (la-u w k (+ i 1 (- (mod i 2)))) (la-u w j i))))
 (def-la-vec vpickev :bhwd (j k) "Pick the Even Elements"
   (vlanes-le w n (i) (if (< i nn) (la-u w k (mod (* 2 i) n)) (la-u w j (mod (* 2 i) n)))))
 (def-la-vec vpickod :bhwd (j k) "Pick the Odd Elements"
   (vlanes-le w n (i) (if (< i nn) (la-u w k (+ (mod (* 2 i) n) 1)) (la-u w j (+ (mod (* 2 i) n) 1)))))
 (def-la-vec vilvl :bhwd (j k) "Interleave the Low Halves"
-  (vlanes-le w n (i) (if (= (mod i 2) 0) (la-u w k (floor i 2)) (la-u w j (floor i 2)))))
+  (vlanes-le w n (i) (if (evenp i) (la-u w k (floor i 2)) (la-u w j (floor i 2)))))
 (def-la-vec vilvh :bhwd (j k) "Interleave the High Halves"
-  (vlanes-le w n (i) (if (= (mod i 2) 0) (la-u w k (+ (floor i 2) nn)) (la-u w j (+ (floor i 2) nn)))))
+  (vlanes-le w n (i) (if (evenp i) (la-u w k (+ (floor i 2) nn)) (la-u w j (+ (floor i 2) nn)))))
 
 ;;; ---- Shuffles -------------------------------------------------------------
 ;;;

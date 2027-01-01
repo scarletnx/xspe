@@ -167,7 +167,7 @@
   (dotimes (i 600)
     (let* ((k (+ i 1))
            (exact (floor (* k 1000000) 60))
-           (jitter (if (= (mod k 2) 0) 250 100)))
+           (jitter (if (evenp k) 250 100)))
       (w3-clear-ev *w3-vsync*)
       (os.horizon.service::vi-tick (+ exact jitter))
       (when (string= (poll (list *w3-vsync*)) "0, index 0")
@@ -199,7 +199,7 @@
   (dotimes (i 600)
     (let* ((k (+ i 1))
            (exact (floor (* k 1000000) 60))
-           (jitter (if (= (mod k 2) 0) 250 100)))
+           (jitter (if (evenp k) 250 100)))
       (os.horizon.service::hid-tick (+ exact jitter))))
   (check "hid-tick 600 ticks sample 600 times"
          (- os.horizon.service::*hid-samples* s0) 600)

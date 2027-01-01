@@ -235,7 +235,7 @@
   (let ((a (address-of p)) (k 1))
     (declare (type libc-size a k))
     (when (= a 0) (ret 0))
-    (loop while (= (rem a 2) 0) do
+    (loop while (evenp a) do
       (setq a (truncate a 2))
       (setq k (+ k k)))
     k))

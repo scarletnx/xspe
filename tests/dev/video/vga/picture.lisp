@@ -111,7 +111,7 @@
           ;; blank: the last picture's size, black
           (when (and (< k 24) (= (mod k 3) 2))
             (vga-size *v*)
-            (when (= (mod k 2) 0) (cr-w 1 (random-below 20)))
+            (when (evenp k) (cr-w 1 (random-below 20)))
             (vga-port-read *v* #x3DA 1)
             (pw #x3C0 0)))
   :line ((y)
