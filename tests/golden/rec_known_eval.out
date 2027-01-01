@@ -1,4 +1,5 @@
 ppc-known: OK
 a64-known: OK
+a64-pass1-xzr: OK
 mips-pass1: OK
 [exit 0]

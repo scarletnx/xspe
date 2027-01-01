@@ -13,7 +13,7 @@
 (defun test-ppc-known ()
   ;; Pure PPC integer/shift/rotate/count instructions (rc=0) must derive fold expressions
   (dolist (nm '("ADDI" "ADDIS" "ORI" "ORIS" "XORI" "XORIS"
-                "ADD" "SUBF" "OR" "AND" "XOR" "NEG"
+                "ADD" "SUBF" "OR" "AND" "ANDC" "XOR" "NEG"
                 "RLWINM" "RLDICR" "RLDICL" "RLDIMI" "CNTLZD" "CNTLZW"))
     (let* ((i (find-isa-insn 'isa.ppc::ppu nm))
            (has-rc (find "RC" (core:insn-fields i) :key (lambda (f) (symbol-name (first f))) :test #'string=))
@@ -99,6 +99,26 @@
     (assert (and (logbitp 0 *rec-kn*) (= (aref *rec-kv* 0) 0))))
   (format t "mips-pass1: OK~%"))
 
+(define-rec-known testa64 :isa 'isa.a64::a64 :decode isa.a64::a64-decode :pc-width 64)
+
+(defun test-a64-pass1-xzr ()
+  ;; Verify define-rec-known honors wz (write-z = 31) on conditional-zero/SP guests:
+  ;; MOVZ X8, #0x1234 -> X8 = #x1234; ADD SP, X8, #0x10 -> SP (reg 31) = #x1244;
+  ;; MOVZ XZR, #0x9999 and ORR XZR, X1, X2 must leave SP (reg 31) untouched and known.
+  (testa64-fold-begin)
+  (testa64-fold (core:isa-encode 'isa.a64::a64 'isa.a64::movz-64 :rd 8 :imm16 #x1234 :hw 0))
+  (assert (and (logbitp 8 *rec-kn*) (= (aref *rec-kv* 8) #x1234)))
+  (testa64-fold (core:isa-encode 'isa.a64::a64 'isa.a64::add-addsub-imm-64 :rd 31 :rn 8 :imm12 #x10 :sh 0))
+  (assert (and (logbitp 31 *rec-kn*) (= (aref *rec-kv* 31) #x1244)))
+  ;; MOVZ XZR, #0x9999 (rd=31, wz=31): must NOT overwrite SP (#x1244)
+  (testa64-fold (core:isa-encode 'isa.a64::a64 'isa.a64::movz-64 :rd 31 :imm16 #x9999 :hw 0))
+  (assert (and (logbitp 31 *rec-kn*) (= (aref *rec-kv* 31) #x1244)))
+  ;; ORR XZR, X1, X2 (unknown inputs, rd=31, wz=31): must NOT clear SP bit in *rec-kn*
+  (testa64-fold (core:isa-encode 'isa.a64::a64 'isa.a64::orr-log-shift-64 :rd 31 :rn 1 :rm 2 :shift 0 :imm6 0))
+  (assert (and (logbitp 31 *rec-kn*) (= (aref *rec-kv* 31) #x1244)))
+  (format t "a64-pass1-xzr: OK~%"))
+
 (test-ppc-known)
 (test-a64-known)
+(test-a64-pass1-xzr)
 (test-mips-pass1)

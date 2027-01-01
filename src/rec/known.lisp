@@ -166,8 +166,9 @@
           (when (and raw (= (length raw) 1)
                      (consp (caar raw)) (eq (caaar raw) :reg)
                      (let ((rd (second (caar raw))))
-                       (or (and (symbolp rd) (member rd field-names :test #'eq))
-                           (and (integerp rd) (<= 0 rd) (< rd gcnt)))))
+                       (and (not (and hard-z (eql rd hard-z)))
+                            (or (and (symbolp rd) (member rd field-names :test #'eq))
+                                (and (integerp rd) (<= 0 rd) (< rd gcnt))))))
             (let ((rd (second (caar raw))))
               (multiple-value-bind (val write-z) (cfold-unwrap-zreg-write rd (cdr (first raw)) gw)
                 (when (and (null write-z) (symbolp rd) hard-z)
@@ -200,7 +201,7 @@
                                  (second (first a)))
                                 ((member nm '("LOGIOR" "LOGXOR" "LOGAND") :test #'string=)
                                  (let ((ws (mapcar #'uwidth a)))
-                                   (when (every #'integerp ws)
+                                   (when (and ws (every #'integerp ws))
                                      (if (string= nm "LOGAND") (reduce #'min ws) (reduce #'max ws)))))
                                 (t nil))))))
                        (walk (e mod-p)
@@ -236,9 +237,14 @@
                            (t
                             (let ((op (car e)) (nm (symbol-name (car e))) (args (cdr e)))
                               (cond
-                                ((member nm '("+" "-" "*" "LOGAND" "LOGANDC2" "LOGIOR" "LOGXOR" "LOGNOT" "1+" "1-")
+                                ((member nm '("+" "-" "*" "LOGAND" "LOGIOR" "LOGXOR" "LOGNOT" "1+" "1-")
                                          :test #'string=)
                                  (cons op (mapcar (lambda (a) (walk a mod-p)) args)))
+                                ((string= nm "LOGANDC2")
+                                 ;; prelude %defun LOGANDC2 lowers in exact mode; rewrite to lw_mod-compatible LOGAND/LOGNOT
+                                 (if (= (length args) 2)
+                                     `(logand ,(walk (first args) mod-p) (lognot ,(walk (second args) mod-p)))
+                                     (fail)))
                                 ((member nm '("WRAP" "SEXT" "ZEXT") :test #'string=)
                                  ;; SEXT/ZEXT both wrap their input to N bits (ldb (byte n 0) x) in core:bits.lisp
                                  (if (and (= (length args) 2) (integerp (first args)) (<= 1 (first args) 64))
@@ -248,12 +254,14 @@
                                  (if (and (= (length args) 3) (integerp (first args)) (member (first args) '(8 16 32 64)))
                                      (list op (first args) (walk (second args) t) (walk (third args) nil))
                                      (fail)))
-                                ((member nm '("CLZ" "CTZ" "POPCNT" "BSWAP") :test #'string=)
-                                 (if (and (= (length args) 2) (integerp (first args))
-                                          (if (string= nm "BSWAP")
-                                              (member (first args) '(16 32 64))
-                                              (<= 1 (first args) 64)))
+                                ((member nm '("CLZ" "CTZ" "POPCNT") :test #'string=)
+                                 (if (and (= (length args) 2) (integerp (first args)) (<= 1 (first args) 64))
                                      (list op (first args) (walk (second args) t))
+                                     (fail)))
+                                ((string= nm "BSWAP")
+                                 ;; core:bits.lisp expands (bswap n x) without an inner wrap, so ctil lowers x in exact mode
+                                 (if (and (= (length args) 2) (member (first args) '(16 32 64)))
+                                     (list op (first args) (walk (second args) nil))
                                      (fail)))
                                 ((string= nm "ONES")
                                  (cond
@@ -275,7 +283,8 @@
                                                 (list op (walk (first args) (and mod-p (>= k 0))) k)
                                                 (fail))))
                                          (mod-p
-                                          (list op (walk (first args) t) (walk k nil)))
+                                          ;; Variable-count ASH lowers its first operand in exact mode in btil/lower.c
+                                          (list op (walk (first args) nil) (walk k nil)))
                                          (t (fail))))
                                      (fail)))
                                 ((string= nm "BYTE")
@@ -376,21 +385,22 @@
         (multiple-value-bind (rd regs expr egw wz)
             (unless (and skp (funcall skp i))
               (rec-known-insn-expr i :read-val-fn (lambda (r) `(aref *rec-kv* ,r)) :pc-var nil))
-          (declare (ignore egw wz))
+          (declare (ignore egw))
           (if rd
-              (push `(,(insn-index i)
-                      (let ,fields
-                        (declare (ignorable ,@(mapcar #'first fields)))
-                        (if (and ,@(mapcar (lambda (rz)
-                                             (if (cdr rz)
-                                                 `(or (= ,(car rz) ,(cdr rz)) (logbitp ,(car rz) *rec-kn*))
-                                                 `(logbitp ,(car rz) *rec-kn*)))
-                                           regs))
-                            (progn
-                              (setf (aref *rec-kv* ,rd) (wrap ,gw ,expr))
-                              (setq *rec-kn* (logior *rec-kn* (ash (the u64 1) ,rd))))
-                            (setq *rec-kn* (logandc2 *rec-kn* (ash (the u64 1) ,rd))))))
-                    cases)
+              (let ((update `(if (and ,@(mapcar (lambda (rz)
+                                                  (if (cdr rz)
+                                                      `(or (= ,(car rz) ,(cdr rz)) (logbitp ,(car rz) *rec-kn*))
+                                                      `(logbitp ,(car rz) *rec-kn*)))
+                                                regs))
+                                 (progn
+                                   (setf (aref *rec-kv* ,rd) (wrap ,gw ,expr))
+                                   (setq *rec-kn* (logior *rec-kn* (ash (the u64 1) ,rd))))
+                                 (setq *rec-kn* (logandc2 *rec-kn* (ash (the u64 1) ,rd))))))
+                (push `(,(insn-index i)
+                        (let ,fields
+                          (declare (ignorable ,@(mapcar #'first fields)))
+                          ,(if wz `(unless (= ,rd ,wz) ,update) update)))
+                      cases))
               (multiple-value-bind (gprs all) (rec-known-written-gprs i)
                 (cond
                   (all (push `(,(insn-index i) (setq *rec-kn* ,zmask)) cases))

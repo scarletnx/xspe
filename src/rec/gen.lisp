@@ -7207,7 +7207,7 @@
                                       (has-call (some (lambda (w) (eq (caar w) :call)) (third v)))
                                       (keep-const (and pure-v (not has-call)))
                                       (post-const (append (cond (prod-rd
-                                                                 `((rec-note-const-gpr ,prod-rd (wrap 64 ,prod-expr) ,zero-gpr)))
+                                                                 `((rec-note-const-gpr ,prod-rd (wrap ,(or isa-gw 64) ,prod-expr) ,zero-gpr)))
                                                                 (keep-const
                                                                  (if (fits-store-write (third v))
                                                                      '((unless (rec-const-sure-p) (rec-clear-store-fwd)))
