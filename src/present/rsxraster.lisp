@@ -1402,10 +1402,16 @@
       (setf (aref *rsxr-sf-cpu* j) 0)))
   nil)
 
+(defun rsxr-color-room-p (slot)
+  "1 where *SW-COLOR* can hold colour surface SLOT's pixels at its base. A surface without a part of its own
+   (*SW-SF-CAP* 0) shares base 0 with the others, where the pool is large enough for it; else it lives in VRAM alone"
+  (declare (type u32 slot))
+  (if (> (+ (aref *sw-sf-base* slot) (* 4 (aref *sw-sf-width* slot) (aref *sw-sf-height* slot))) +sw-color-words+) 0 1))
+
 (defun rsxr-upload-color (slot)
   "Upload CPU float surface SLOT (*SW-COLOR*) into RSX VRAM A8R8G8B8 mirror."
   (declare (type u32 slot))
-  (when (= (aref *sw-sf-cap* slot) 0)
+  (when (= (rsxr-color-room-p slot) 0)
     (setf (aref *rsxr-sf-gpu* slot) 1 (aref *rsxr-sf-cpu* slot) 0)
     (return-from rsxr-upload-color nil))
   (when (> *rsxr-sw-fifo-pos* 0)
@@ -1442,7 +1448,7 @@
                (= (aref *sw-sf-used* j) 1)
                (= (aref *sw-sf-depth* j) 0)
                (= (aref *sw-sf-base* j) 0)
-               (/= (aref *sw-sf-cap* j) 0)
+               (= (rsxr-color-room-p j) 1)
                (= (aref *rsxr-sf-gpu* j) 0))
       (when (= (rsxr-ensure-surface j 0) 1)
         (when (= (aref *rsxr-sf-gpu* j) 0)
@@ -1454,7 +1460,7 @@
   "Download RSX VRAM A8R8G8B8 mirror into CPU float surface SLOT (*SW-COLOR*), using M2MF DMA on LV2.
    Keeps *RSXR-SF-GPU*[SLOT] = 1 so a read-only download leaves the VRAM surface valid."
   (declare (type u32 slot))
-  (when (or (= (aref *sw-sf-cap* slot) 0) (= (aref *rsxr-sf-gpu* slot) 0) (= (aref *rsxr-sf-cpu* slot) 1))
+  (when (or (= (rsxr-color-room-p slot) 0) (= (aref *rsxr-sf-gpu* slot) 0) (= (aref *rsxr-sf-cpu* slot) 1))
     (return-from rsxr-download-color nil))
   (rsxr-sw-flush)
   (when (= (rsxr-ensure-ready) 0)
