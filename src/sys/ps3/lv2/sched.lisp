@@ -168,6 +168,10 @@
         (aref *thr-weak-usleep-ok* slot) (if (and (= *plat-vb-deferred-until* 0) (not (sched-notice-active-p))) 1 0))
   t)
 
+(defun os-notices ()
+  "the RSX's own: a label, semaphore or report written in the middle of a unit's turn"
+  (rsx-notices *gcm-rsx*))
+
 (defun os-setup (slot)
   "the registers of a thread that starts (ppu-thread-setup-cpu); it has made no call yet"
   (declare (type (unsigned-byte 32) slot))

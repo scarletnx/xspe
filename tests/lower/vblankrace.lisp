@@ -77,12 +77,11 @@
             (show-word "defer deadline uses cap" d-cap-dl)
             (show-word "released at defer cap" (if (= d-cap 0) 1 0))
             (show-word "next vblank not deferred" (if (= d-vb2 0) 1 0)))))))
-  ;; Direct LV2 pull check (#6745): plat-handlers pulls (rsx-notices *gcm-rsx*) on demand:
-  ;; 1. A notice written far from the next vblank (> +plat-vb-defer-max-us+, no periodic handler owed)
-  ;;    updates *plat-last-rsx-notices* without arming deferral or capping thread turns.
-  ;; 2. A notice written MID-BATCH in the RSX FIFO (label 64 = 2 followed by unread trailing NOPs so
-  ;;    get /= put and rsx-work-run-fifo has not finished) is still seen by plat-handlers when a
-  ;;    vblank falls due, deferring the vblank handler until the short-sleeping thread reads label 64.
+  ;; Direct LV2 check (#6745): a label that the RSX writes in the middle of a unit's turn is a notice (OS-NOTICES):
+  ;; 1. with no periodic handler owed, nothing waits;
+  ;; 2. label 64 = 2 followed by unread trailing NOPs (get /= put, rsx-work-run-fifo has not finished): the owed vblank
+  ;;    handler waits until the expired sleeper has woken and had its turn, and reads the label;
+  ;; 3. the handler's end is a notice too: the next owed one waits for the ready thread, until that thread ends.
   (let* ((l64 (mem-read 32 (+ prog-data #x440)))
          (ctrl (mem-read 32 (+ prog-data #x448)))
          (cur (mem-read 32 ctrl))
@@ -91,16 +90,14 @@
     (declare (type (unsigned-byte 32) l64 ctrl cur base) (type (unsigned-byte 64) w0))
     (host-sched-lock)
     (plat-reset)
-    ;; Make sure next vblank is far away (> +plat-vb-defer-max-us+) and no periodic handler is owed
+    ;; no periodic handler is owed
     (let ((now (clock-now)))
       (declare (type (unsigned-byte 64) now))
-      (loop while (<= (vblank-time (+ *plat-vblanks* 1)) (+ now +plat-vb-defer-max-us+ 1000))
-            do (setq *plat-vblanks* (+ *plat-vblanks* 1)))
       (setq *gcm-vblank-handler* (+ prog-data #x410)
             *gcm-vblank-handlers* 0
             *gcm-second-v-handlers* 0
             *gcm-vblanks-queued* 0)
-      ;; 1. Far-from-vblank notice: emit semaphore release + 32 trailing NOPs, run only the release.
+      ;; 1. A notice: emit semaphore release + 32 trailing NOPs, run only the release.
       (mem-write 32 l64 0)
       (mem-write 32 (+ base cur) #x00081D6C)
       (mem-write 32 (+ base cur 4) #x400)
@@ -111,13 +108,13 @@
       (rsx-run *gcm-rsx* 1)
       (setf (aref *thr-state* 1) thread-waiting
             (aref *thr-wait* 1) wait-sleep
-            (aref *thr-deadline* 1) (+ now 30))
+            (aref *thr-deadline* 1) now)
       (plat-handlers)
       (let ((far-no-defer (if (not (sched-notice-active-p)) 1 0)))
         (declare (type (unsigned-byte 8) far-no-defer))
         ;; Drain the trailing NOPs from batch 1
         (rsx-run *gcm-rsx* 64)
-        ;; 2. Mid-batch notice + vblank due: emit semaphore release + 32 trailing NOPs, execute only
+        ;; 2. Mid-batch notice + a handler owed: emit semaphore release + 32 trailing NOPs, execute only
         ;;    the release so get /= put (mid-batch!), then raise a due vblank handler.
         (mem-write 32 l64 0)
         (mem-write 32 (+ base cur) #x00081D6C)
@@ -136,48 +133,46 @@
                                        (sched-notice-active-p)
                                        (= *sched-notice-waited* (+ w0 1))) 1 0)))
             (declare (type (unsigned-byte 8) deferred-mid))
-            ;; Thread 1 wakes, takes its post-notice turn, reads label 64 == 2, finishes its turn.
-            (sched-resume 1)
+            ;; Thread 1 was woken by the wait; it takes its turn, reads label 64 == 2, ends its turn.
             (sched-notice-begin-turn 1)
-            (let ((saw-two (if (= (mem-read 32 l64) 2) 1 0)))
+            (let ((saw-two (if (and (= (aref *thr-state* 1) thread-ready) (= (mem-read 32 l64) 2)) 1 0)))
               (declare (type (unsigned-byte 8) saw-two))
               (sched-notice-consume 1 +thr-woke-insns+)
               (plat-handlers)
               (let ((ran-after (if (/= *plat-handler* ppu-thread-max) 1 0))
                     (hslot *plat-handler*))
                 (declare (type (unsigned-byte 8) ran-after) (type (unsigned-byte 32) hslot))
-                ;; Handler slot exiting while another vblank handler is owed must NOT grant
-                ;; itself a notice turn (slot is freed first and excluded), while ready slot 1
-                ;; receives the grant; then slot 1 exiting as a joinable zombie must clear it.
                 (setq *gcm-vblank-handlers* 1)
                 (setf (aref *thr-state* 1) thread-ready
                       (aref *thr-join* 1) join-joinable)
                 (when (/= hslot ppu-thread-max)
                   (thread-release hslot))
-                (let ((h-self-clean (if (and (/= hslot ppu-thread-max)
-                                             (= (aref *thr-state* hslot) thread-free)
-                                             (= (aref *sched-notice-grant* hslot) 0)
-                                             (/= (aref *sched-notice-grant* 1) 0)
-                                             (sched-notice-active-p))
-                                        1 0)))
-                  (declare (type (unsigned-byte 8) h-self-clean))
+                (plat-handlers)
+                (let ((h-end-waits (if (and (/= hslot ppu-thread-max)
+                                            (= *plat-handler* ppu-thread-max)
+                                            (sched-notice-active-p))
+                                       1 0)))
+                  (declare (type (unsigned-byte 8) h-end-waits))
                   (thread-exit 1 0)
+                  (plat-handlers)
                   (let ((zombie-clean (if (and (= (aref *thr-state* 1) thread-zombie)
-                                               (= (aref *sched-notice-grant* 1) 0)
+                                               (/= *plat-handler* ppu-thread-max)
                                                (not (sched-notice-active-p)))
                                           1 0)))
                     (declare (type (unsigned-byte 8) zombie-clean))
+                    (when (/= *plat-handler* ppu-thread-max)
+                      (thread-release *plat-handler*))
                     (setq *hle-stop* hle-stop-none
                           *gcm-vblank-handler* 0 *gcm-vblank-handlers* 0)
                     (setf (aref *thr-state* 1) thread-free (aref *thr-join* 1) join-detached)
                     (rsx-run *gcm-rsx* 64)
                     (host-sched-unlock)
-                    (show-word "far notice skips deferral" far-no-defer)
+                    (show-word "no handler owed, no wait" far-no-defer)
                     (show-word "mid-batch label visible before fifo end" mid-batch)
                     (show-word "mid-batch vblank handler deferred" deferred-mid)
                     (show-word "mid-batch sleeper saw label 2" saw-two)
                     (show-word "mid-batch vblank handler ran after turn" ran-after)
-                    (show-word "handler release skips self grant" h-self-clean)
-                    (show-word "joinable zombie exit clears grant" zombie-clean)))))))))))
+                    (show-word "handler end is a notice" h-end-waits)
+                    (show-word "thread exit ends the wait" zombie-clean)))))))))))
 
 #-ctil (main)

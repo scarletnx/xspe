@@ -31,19 +31,16 @@
 ;; Bounded so a stalled thread cannot freeze vblank delivery or hold up more than one vblank.
 (defconstant +plat-vb-defer-max-us+ 2000)
 
-(declaim (type (unsigned-byte 64) *plat-vblanks* *plat-rate-vblank* *plat-rate-time* *plat-vb-deferred-until*)
-         (type (unsigned-byte 32) *plat-last-rsx-notices*))
+(declaim (type (unsigned-byte 64) *plat-vblanks* *plat-rate-vblank* *plat-rate-time* *plat-vb-deferred-until*))
 (defparameter *plat-vblanks* 0)             ; vblanks raised since the reset
 (defparameter *plat-rate-vblank* 0)         ; the vblank the mode's rate counts from
 (defparameter *plat-rate-time* 0)           ; ... and its time
 (defparameter *plat-vb-deferred-until* 0)   ; cap deadline while a vblank waits on due sleepers (0: none)
-(defparameter *plat-last-rsx-notices* 0)    ; last observed RSX notice counter (plat-handlers pull)
 ;; *plat-handler*, the slot of the running handler thread, is thread.lisp's: the thread's end clears it
 
 (defun plat-reset ()
   (setq *plat-vblanks* 0 *plat-rate-vblank* 0 *plat-rate-time* 0 *plat-vb-deferred-until* 0
-        *plat-handler* ppu-thread-max
-        *plat-last-rsx-notices* (rsx-notices *gcm-rsx*))
+        *plat-handler* ppu-thread-max)
   (sched-notice-reset)
   (dotimes (i ppu-thread-max)
     (setf (aref *thr-woke-deadline* i) no-deadline)))
@@ -120,28 +117,18 @@
 
 (defun plat-handlers ()
   "start the next owed handler call when none is running (the running one's
-   end is its thread's: thread-release). Pulls RSX's notice counter here so
-   mid-batch label/semaphore/reference/report writes are seen immediately when a
-   periodic handler is owed or due within +PLAT-VB-DEFER-MAX-US+, while notices
-   far from any periodic event incur no thread scan or turn cap."
+   end is its thread's: thread-release). A periodic one waits for the turns
+   that notices owe, at the latest until the next vblank's time from now"
   (when (= *plat-handler* ppu-thread-max)
-    (let ((now (clock-now))
-          (cur (rsx-notices *gcm-rsx*))
-          (periodic-due (or (> *gcm-vblank-handlers* 0) (> *gcm-second-v-handlers* 0))))
-      (declare (type (unsigned-byte 64) now) (type (unsigned-byte 32) cur))
-      (when (/= cur *plat-last-rsx-notices*)
-        (setq *plat-last-rsx-notices* cur)
-        (when (or periodic-due
-                  (> *gcm-vblanks-queued* 0)
-                  (and (gcm-vblank-needed-p)
-                       (<= (vblank-time (+ *plat-vblanks* 1)) (+ now +plat-vb-defer-max-us+))))
-          (sched-unit-notice-published now +plat-vb-defer-max-us+ +thr-woke-insns+
-                                       ppu-thread-max *plat-handler*)))
-      (let* ((defer (and periodic-due
-                         (sched-periodic-handler-defer-p now ppu-thread-max *plat-handler*)))
-             (opd (gcm-next-handler-defer-p defer)))
-        (unless (= opd 0)
-          (setq *plat-handler* (handler-start opd *gcm-handler-arg*)))))))
+    (let* ((now (clock-now))
+           (defer (and (or (> *gcm-vblank-handlers* 0) (> *gcm-second-v-handlers* 0))
+                       (sched-periodic-handler-defer-p
+                        now (+ now (- (vblank-time (+ *plat-vblanks* 1)) (vblank-time *plat-vblanks*)))
+                        (floor (host-wait-late) 1000) +thr-woke-insns+ ppu-thread-max *plat-handler*)))
+           (opd (gcm-next-handler-defer-p defer)))
+      (declare (type (unsigned-byte 64) now))
+      (unless (= opd 0)
+        (setq *plat-handler* (handler-start opd *gcm-handler-arg*))))))
 
 (defun plat-vblank-defer-p (now vb-at)
   "Host-thread mode (#3892): T when a vblank due at VB-AT should wait briefly for PPU threads

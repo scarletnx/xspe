@@ -2357,7 +2357,7 @@ if(xspe_word_wait_layer)
         set_tests_properties(lower_wordwait_unlocked_broadcast PROPERTIES TIMEOUT 60)
     endif()
 endif()
-# Bounded periodic-handler deferral after async unit notices (#6745)
+# A periodic handler waits for the turns that notices owe (#6745)
 xspe_lower_test(sched_notice_periodic WORD_WAIT ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
