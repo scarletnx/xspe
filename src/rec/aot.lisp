@@ -3715,7 +3715,7 @@
     "the liveness's view of each instruction (the section's header), a line each"
     (rec-lv-describe *aot-vn-isa* *aot-vn-abi* :exits isa.cbc::+cbc-exits+)))
 
-(define-rec-liveness aot-lv *aot-vn-isa* *aot-vn-abi* :exits isa.cbc::+cbc-exits+)
+(define-rec-liveness aot-lv *aot-vn-isa* *aot-vn-abi* :exits isa.cbc::+cbc-exits+ :trust-abi t)
 
 (defconstant +aot-live-max+ #x400000 "the most words of a function its liveness holds: (+aot-out+ - +aot-live+) / 32")
 (declaim (type u64 *aot-live-lo* *aot-live-hi*))
