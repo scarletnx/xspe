@@ -639,17 +639,23 @@ foreach(area ${xspe_areas})
         endif()
         list(REMOVE_DUPLICATES XSPE_LISP)
     elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
+        set(xspe_area_exists FALSE)
+        if(DEFINED XSPE_${AREA})
+            set(xspe_area_exists TRUE)
+        endif()
         set(before ${XSPE_LISP})
         include(${CMAKE_CURRENT_LIST_DIR}/${area}/files.cmake)
         xspe_area_added(added before XSPE_LISP ${XSPE_CORE_ACCESSCOST} ${XSPE_CORE_FLAGCC} ${XSPE_CORE_DEVREG} ${XSPE_CORE_DOD} ${XSPE_CORE_PATHNAME} ${XSPE_CORE_BUSMAP} ${XSPE_CORE_COMMANDS} ${XSPE_CORE_ERRATA} ${XSPE_CORE_UNIT}
             ${XSPE_DEV_GPU_NVGPU_GMMUFMT})
         list(REMOVE_DUPLICATES XSPE_LISP)
-        # an area with an ISA's name (dev/audio/spu, the sound chips' voices, beside isa/spu, the Cell's SPU)
-        # takes its folder's name in front, XSPE_DEV_AUDIO_SPU: XSPE_SPU stays the ISA's files
-        if(name IN_LIST XSPE_ISAS)
-            get_filename_component(parent ${area} DIRECTORY)
-            string(REPLACE "/" "_" parent "${parent}")
-            string(TOUPPER ${parent}_${name} AREA)
+        # a nested area whose short name collides with an ISA (dev/audio/spu beside isa/spu),
+        # a top-level area (core/lib/present/isel/rec/run), or any already-defined XSPE_<NAME>
+        # (dev/usb/core beside XSPE_CORE, */hle beside the XSPE_HLE build switch, or an earlier
+        # area with the same basename) takes its full path, XSPE_<PATH>, instead of overwriting it
+        if(area MATCHES "/" AND (name IN_LIST XSPE_ISAS OR xspe_area_exists
+                OR name MATCHES "^(core|lib|present|isel|rec|run)$"))
+            string(REPLACE "/" "_" full_area "${area}")
+            string(TOUPPER "${full_area}" AREA)
         endif()
         set(XSPE_${AREA} ${added})
     endif()

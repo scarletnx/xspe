@@ -1601,6 +1601,9 @@ endforeach()
 # Each description area adds its own tests in tests/<area>/tests.cmake, using
 # xspe_eval_test(name files...) with ${XSPE_CORE} or ${XSPE_LISP} first.
 # Every ISA's tests run, whatever role the build gives it (XSPE_ISAS).
+# nested areas whose basename collides with an ISA or existing XSPE_<NAME> take XSPE_<PATH> (src/files.cmake)
+add_test(NAME cmake_area_vars COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+         -DBIN=${CMAKE_CURRENT_BINARY_DIR}/area_vars -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/area_vars.cmake)
 # XSPE_ENABLE_TESTING itself (cmake/testing.cmake): a new tree OFF, a tree given ON, a tree from before the option
 add_test(NAME cmake_enable_testing COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -DBIN=${CMAKE_CURRENT_BINARY_DIR}/enable_testing -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/enable_testing.cmake)
