@@ -1231,7 +1231,7 @@ xspe_eval_test(rec_aotvn ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotvn.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotvn.lisp)
 # a function's liveness (src/rec/aot.lisp, E3) read from the same description: where each instruction goes on, what
 # it reads and writes; aotopt dropping a copy no path of its function reads, keeping one outside a function and
 # before a call; a compare dead past the branch that reads it
@@ -1240,14 +1240,14 @@ xspe_eval_test(rec_aotlive ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotlive.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotlive.lisp)
 # mem2reg, SP-addr folding, hook inlining, and CBCVOL01/CBCREL01 guards (src/rec/aot.lisp)
 xspe_eval_test(rec_aotm2r ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE}
     ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotm2r.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotm2r.lisp)
 # its registers numbered again by live range (tools/cbcaot/recolour.lisp), over that liveness: small functions, each
 # word before and after, then random ones run both ways, each read finding the value it did
 xspe_eval_test(rec_aotrecolour ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE}
@@ -1255,7 +1255,7 @@ xspe_eval_test(rec_aotrecolour ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/recolour.lisp ${CMAKE_CURRENT_LIST_DIR}/aotrecolour.lisp)
 # a tree of compares as a jump by a table (tools/cbcaot/switch.lisp): small switches, then random ones run both ways
 xspe_eval_test(rec_aotswitch ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE}
@@ -1263,7 +1263,7 @@ xspe_eval_test(rec_aotswitch ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CO
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/switch.lisp ${CMAKE_CURRENT_LIST_DIR}/aotswitch.lisp)
 # DEFABI two-ABI bridge (plan-abi-bridge), derived thunk frames (plan-thunk-frame), and A64 AOT thunk/hcall execution (#3674)
 set(rec_aotthunk_regmap)
@@ -1275,7 +1275,7 @@ xspe_eval_test(rec_aotthunk ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_EL0} ${XSPE_ISEL
     ${rec_aotthunk_regmap} ${PROJECT_SOURCE_DIR}/src/rec/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/emit.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/emitcore.lisp ${PROJECT_SOURCE_DIR}/src/rec/emita64.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotthunk.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotthunk.lisp)
 xspe_eval_test(rec_aotthunk_bad_fp EXPECT_NONZERO ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/aotthunk_bad_fp.lisp)
 xspe_eval_test(rec_aotthunk_bad_spill EXPECT_NONZERO ${XSPE_CORE} ${XSPE_CBC} ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64}
     ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp
@@ -1284,7 +1284,7 @@ xspe_eval_test(rec_aotthunk_bad_spill EXPECT_NONZERO ${XSPE_CORE} ${XSPE_CBC} ${
     ${rec_aotthunk_regmap} ${PROJECT_SOURCE_DIR}/src/rec/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/emit.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/emitcore.lisp ${PROJECT_SOURCE_DIR}/src/rec/emita64.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/elfout.lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotthunk_bad_spill.lisp)
+    ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_LIST_DIR}/aotthunk_bad_spill.lisp)
 
 # The C bitcode recompiled onto x86-64 (src/rec/cbcx86.lisp, cbcx86m.lisp) against its interpreter (cbcdiff.lisp),
 # in any build on an x86-64 machine: 256 registers, the first 64 held in host registers and the rest in the state
@@ -1634,7 +1634,7 @@ xspe_eval_test(rec_rv64_idiom ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSP
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitsolv.lisp ${rec_core}/emitrv64.lisp ${rec_gen} ${rec_core}/genrv64.lisp
-    ${rec_core}/elfout.lisp ${rec_core}/aoteh.lisp ${rec_core}/aotehno.lisp ${rec_core}/aot.lisp
+    ${rec_core}/elfout.lisp ${rec_core}/aoteh.lisp ${rec_core}/aotehno.lisp ${rec_core}/frame.lisp ${rec_core}/aot.lisp
     ${rec_core}/idiom.lisp ${PROJECT_SOURCE_DIR}/tools/cbcaot/idiom.lisp ${rec_t}/rv64idiom.lisp)
 # singles and doubles in RV64's 64-bit float registers (tools/cbcaot/fpreg.lisp): random float words on isa.rv64's
 # interpreter against isa.cbc's
@@ -1644,7 +1644,7 @@ xspe_eval_test(rec_rv64_float ${XSPE_CORE} ${XSPE_CBC} ${rec_rv64emit_isa} ${XSP
     ${rec_core}/package.lisp ${rec_core}/regmap.lisp
     ${rec_rv64emit_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_core}/emitcore.lisp
     ${rec_core}/emitsolv.lisp ${rec_core}/emitrv64.lisp ${rec_gen} ${rec_core}/genrv64.lisp
-    ${rec_core}/elfout.lisp ${rec_core}/aoteh.lisp ${rec_core}/aotehno.lisp ${rec_core}/aot.lisp
+    ${rec_core}/elfout.lisp ${rec_core}/aoteh.lisp ${rec_core}/aotehno.lisp ${rec_core}/frame.lisp ${rec_core}/aot.lisp
     ${PROJECT_SOURCE_DIR}/tools/cbcaot/fpreg.lisp ${rec_t}/rv64float.lisp)
 # PPC64 host emitter (src/rec/emitppc.lisp) and plan generator (src/rec/genppc.lisp): executes emitted PPC64
 # big-endian machine words through isa.ppc's own interpreter (ppu-step/ppu-run)
@@ -1794,6 +1794,11 @@ xspe_eval_test(rec_known_eval
     ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp
     ${rec_core}/package.lisp ${rec_core}/known.lisp
     ${rec_t}/known_eval.lisp)
+# guest-neutral per-function liveness (DEFINE-REC-LIVENESS on PPC and A64) and shared frame planner (#6700)
+xspe_eval_test(rec_frame_eval
+    ${XSPE_CORE} ${XSPE_PPC} ${XSPE_A64} ${XSPE_ISEL_CORE}
+    ${rec_core}/package.lisp ${rec_core}/frame.lisp
+    ${rec_t}/frame_eval.lisp)
 # fewer instances in the table than the machine runs: refused, both counts said
 xspe_eval_test(rec_lcodemach EXPECT_NONZERO ${rec_lisp_pinned_mode} ${rec_t}/lcodemach.lisp)
 # the SPU plan search these three share

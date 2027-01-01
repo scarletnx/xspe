@@ -128,7 +128,8 @@ function(xspe_cbcaot_backend target host)
     else()
         list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp)
     endif()
-    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
+    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/frame.lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp
+        ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
         ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp)
     if(CB_HAS_OPT)
         list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp ${PROJECT_SOURCE_DIR}/src/rec/idiom.lisp
