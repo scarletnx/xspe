@@ -1393,6 +1393,9 @@ add_test(NAME cmake_vklimits_auto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURC
 # Metal/Vulkan limits are neither queried nor logged when the API is absent on the target/host
 add_test(NAME cmake_gpu_limits_absent COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/gpu_limits_absent -P ${xspe_tests}/cmake/gpu_limits_absent.cmake)
+# Multi-GPU discovery: FreeBSD pciconf/sysctl, discrete-before-iGPU ordering, Intel PCI IDs, and Vulkan auto pick / multi-ICD unpinning
+add_test(NAME cmake_multigpu_discovery COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/multigpu_discovery -P ${xspe_tests}/cmake/multigpu_discovery.cmake)
 # the flags of the C programs that write float reference cases from the host's
 # floats (tests/core/fltcases.cmake): strict IEEE semantics
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")

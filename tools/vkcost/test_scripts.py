@@ -302,7 +302,10 @@ for keys, want in (
           "driver-id": "turnip (VkDriverId 18)"}, "qualcomm/adreno6/adreno610/sm6115/turnip/v1"),
         ({"vkcost": "version 1, cases 1", "device": "Intel(R) UHD Graphics 630 (CFL GT2)",
           "ids": "vendorID 0x8086, deviceID 0x3e92, revision 0x02, integrated"},
-         "intel/unknown/8086-3e92/3e92-02/unknown/v1")):
+         "intel/gen9/cfl_gt2/3e92-02/unknown/v1"),
+        ({"vkcost": "version 1, cases 1", "device": "Intel(R) UHD Graphics 630 (CFL GT2)",
+          "ids": "vendorID 0x8086, deviceID 0x3fff, revision 0x02, integrated"},
+         "intel/unknown/8086-3fff/3fff-02/unknown/v1")):
     got = aggregate.result_folder(keys, table)
     check(f"folder of {keys['device']}", got == want, f"{got}, wanted {want}")
 

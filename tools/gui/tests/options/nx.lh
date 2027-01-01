@@ -392,7 +392,7 @@ XSPE_VK_API:STRING
 XSPE_VK_DRIVER:STRING
 // Vulkan extensions taken as absent from the headers, as VK_KHR_shader_fma (a test of the paths compiled out)
 XSPE_VK_EXT_OFF:STRING
-// the GPU (vulkaninfo's index) a device build takes its limits from: among XSPE_VK_ICD's devices when that is set
+// the GPU (vulkaninfo's index, or auto: first discrete GPU, else integrated, else 0) a device build takes its limits from: among XSPE_VK_ICD's devices when that is set
 XSPE_VK_GPU:STRING
 // the Vulkan ICD manifest (JSON) of the build's GPU: probes and tests see this driver alone, XSPE_VK_GPU counts its devices
 XSPE_VK_ICD:FILEPATH

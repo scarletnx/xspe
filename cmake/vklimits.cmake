@@ -31,8 +31,8 @@
 # cmake/vkdevice.cmake).
 include_guard(GLOBAL)
 set(XSPE_VK_API "1.3" CACHE STRING "the Vulkan core version the build targets (its spec requirements apply)")
-set(xspe_vk_gpu_doc "the GPU (vulkaninfo's index) a device build takes its limits from: among XSPE_VK_ICD's devices when that is set")
-set(XSPE_VK_GPU 0 CACHE STRING "${xspe_vk_gpu_doc}")
+set(xspe_vk_gpu_doc "the GPU (vulkaninfo's index, or auto: first discrete GPU, else integrated, else 0) a device build takes its limits from: among XSPE_VK_ICD's devices when that is set")
+set(XSPE_VK_GPU auto CACHE STRING "${xspe_vk_gpu_doc}")
 set(XSPE_VK_DRIVER "" CACHE STRING
     "the driver the Vulkan bans are matched against, \"NAME VERSION\" (nvidia 621.01); empty: the build's device's")
 # the driver of the build's GPU (cmake/vkgpuid.cmake): every probe, build step and test sees it alone
@@ -129,6 +129,11 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGU
 # Resolve XSPE_VK_LIMITS -> XSPE_VK_LIMITS_IS (device, spec, profile, or dynamic).
 # When host Vulkan probing is disabled or Vulkan is absent, settle auto on spec without running vulkaninfo.
 set(XSPE_VK_LIMITS_IS ${XSPE_VK_LIMITS})
+set(XSPE_VK_PROBE_ICD "${XSPE_VK_ICD}")
+set(XSPE_VK_PROBE_GPU "${XSPE_VK_GPU}")
+if(XSPE_VK_PROBE_GPU STREQUAL "auto")
+    set(XSPE_VK_PROBE_GPU 0)
+endif()
 if(NOT xspe_vk_probe_host OR NOT XSPE_VULKAN_PRESENT)
     if(XSPE_VK_LIMITS STREQUAL "auto")
         set(XSPE_VK_LIMITS_IS spec)
@@ -137,6 +142,11 @@ elseif(XSPE_VK_LIMITS STREQUAL "auto")
     set(xspe_vk_auto_why "")
     set(xspe_vk_try_icd "${XSPE_VK_ICD}")
     set(xspe_vk_try_gpu "${XSPE_VK_GPU}")
+    set(xspe_vk_picked_gpu "${XSPE_VK_GPU}")
+    if(xspe_vk_picked_gpu STREQUAL "auto")
+        set(xspe_vk_picked_gpu 0)
+    endif()
+    set(xspe_vk_hw_count 0)
     set(xspe_vk_try_pin "")
     set(xspe_vk_try_pin_index "")
     set(xspe_vk_try_pin_name "")
@@ -146,40 +156,55 @@ elseif(XSPE_VK_LIMITS STREQUAL "auto")
         xspe_vk_summary(xspe_vk_probe ${XSPE_VULKANINFO} "${xspe_vk_try_icd}")
         if(NOT xspe_vk_probe_ok)
             set(xspe_vk_auto_why "vulkaninfo --summary failed (${xspe_vk_probe_rc})")
-        elseif(xspe_vk_probe_count EQUAL 0 OR NOT xspe_vk_try_gpu LESS xspe_vk_probe_count)
-            set(xspe_vk_auto_why "vulkaninfo found ${xspe_vk_probe_count} GPU(s), XSPE_VK_GPU=${xspe_vk_try_gpu}")
         else()
-            if(NOT xspe_vk_try_icd AND NOT WIN32 AND NOT APPLE)
-                xspe_vk_icd_manifests(xspe_vk_manifests)
-                xspe_vk_pin_find(${XSPE_VULKANINFO} ${xspe_vk_try_gpu} "${xspe_vk_manifests}"
-                    xspe_vk_try_pin xspe_vk_try_pin_index xspe_vk_try_pin_name)
-                if(xspe_vk_try_pin)
-                    set(xspe_vk_try_icd "${xspe_vk_try_pin}")
-                    set(xspe_vk_try_gpu "${xspe_vk_try_pin_index}")
-                endif()
+            xspe_vk_pick_primary(xspe_vk_probe xspe_vk_auto_idx xspe_vk_hw_count)
+            if(xspe_vk_try_gpu STREQUAL "auto")
+                set(xspe_vk_try_gpu "${xspe_vk_auto_idx}")
+                set(xspe_vk_picked_gpu "${xspe_vk_auto_idx}")
             endif()
-            set(xspe_vk_try_args -DMODE=device -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
-                -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${XSPE_GEN_DIR}
-                -DVULKANINFO=${XSPE_VULKANINFO} -DGPU=${xspe_vk_try_gpu} "-DICD=${xspe_vk_try_icd}"
-                ${xspe_vk_bans_args} "-DDRIVER=${XSPE_VK_DRIVER}"
-                -P ${CMAKE_CURRENT_LIST_DIR}/vkdevice.cmake)
-            execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_vk_try_args}
-                RESULT_VARIABLE xspe_vk_try_rc ERROR_VARIABLE xspe_vk_try_err)
-            if(xspe_vk_try_rc EQUAL 0)
-                set(XSPE_VK_LIMITS_IS device)
-                if(xspe_vk_try_pin)
-                    message(STATUS "Vulkan GPU: GPU ${XSPE_VK_GPU} of all drivers, ${xspe_vk_try_pin_name}, is GPU "
-                        "${xspe_vk_try_pin_index} of ${xspe_vk_try_pin}: XSPE_VK_ICD and XSPE_VK_GPU pinned to it")
-                    set(XSPE_VK_ICD "${xspe_vk_try_pin}" CACHE FILEPATH "${xspe_vk_icd_doc}" FORCE)
-                    set(XSPE_VK_GPU ${xspe_vk_try_pin_index} CACHE STRING "${xspe_vk_gpu_doc}" FORCE)
-                elseif(NOT XSPE_VK_ICD AND NOT WIN32 AND NOT APPLE)
-                    message(WARNING "Vulkan GPU: GPU ${XSPE_VK_GPU} (${xspe_vk_try_pin_name}) is in none of the ICD manifests "
-                        "${xspe_vk_manifests}; the probes and the tests see every driver (-DXSPE_VK_ICD=<manifest> pins one)")
-                endif()
+            if(xspe_vk_probe_count EQUAL 0 OR NOT xspe_vk_try_gpu LESS xspe_vk_probe_count)
+                set(xspe_vk_auto_why "vulkaninfo found ${xspe_vk_probe_count} GPU(s), XSPE_VK_GPU=${xspe_vk_try_gpu}")
             else()
-                string(STRIP "${xspe_vk_try_err}" xspe_vk_try_err)
-                string(REPLACE "\n" " " xspe_vk_try_err "${xspe_vk_try_err}")
-                set(xspe_vk_auto_why "device probe failed (${xspe_vk_try_err})")
+                if(NOT xspe_vk_try_icd AND NOT WIN32 AND NOT APPLE)
+                    xspe_vk_icd_manifests(xspe_vk_manifests)
+                    xspe_vk_pin_find(${XSPE_VULKANINFO} ${xspe_vk_try_gpu} "${xspe_vk_manifests}"
+                        xspe_vk_try_pin xspe_vk_try_pin_index xspe_vk_try_pin_name)
+                    if(xspe_vk_try_pin)
+                        set(xspe_vk_try_icd "${xspe_vk_try_pin}")
+                        set(xspe_vk_try_gpu "${xspe_vk_try_pin_index}")
+                    endif()
+                endif()
+                set(xspe_vk_try_args -DMODE=device -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
+                    -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${XSPE_GEN_DIR}
+                    -DVULKANINFO=${XSPE_VULKANINFO} -DGPU=${xspe_vk_try_gpu} "-DICD=${xspe_vk_try_icd}"
+                    ${xspe_vk_bans_args} "-DDRIVER=${XSPE_VK_DRIVER}"
+                    -P ${CMAKE_CURRENT_LIST_DIR}/vkdevice.cmake)
+                execute_process(COMMAND ${CMAKE_COMMAND} -DSAY=ON ${xspe_vk_try_args}
+                    RESULT_VARIABLE xspe_vk_try_rc ERROR_VARIABLE xspe_vk_try_err)
+                if(xspe_vk_try_rc EQUAL 0)
+                    set(XSPE_VK_LIMITS_IS device)
+                    set(XSPE_VK_PROBE_ICD "${xspe_vk_try_icd}")
+                    set(XSPE_VK_PROBE_GPU "${xspe_vk_try_gpu}")
+                    if(xspe_vk_try_pin)
+                        if(xspe_vk_hw_count GREATER 1)
+                            message(STATUS "Vulkan GPU: ${xspe_vk_hw_count} hardware GPUs detected; primary GPU "
+                                "${xspe_vk_picked_gpu} (${xspe_vk_try_pin_name}) probed via ${xspe_vk_try_pin} "
+                                "(GPU ${xspe_vk_try_pin_index}); XSPE_VK_ICD left unpinned for multi-GPU")
+                        else()
+                            message(STATUS "Vulkan GPU: GPU ${xspe_vk_picked_gpu} of all drivers, ${xspe_vk_try_pin_name}, is GPU "
+                                "${xspe_vk_try_pin_index} of ${xspe_vk_try_pin}: XSPE_VK_ICD and XSPE_VK_GPU pinned to it")
+                            set(XSPE_VK_ICD "${xspe_vk_try_pin}" CACHE FILEPATH "${xspe_vk_icd_doc}" FORCE)
+                            set(XSPE_VK_GPU ${xspe_vk_try_pin_index} CACHE STRING "${xspe_vk_gpu_doc}" FORCE)
+                        endif()
+                    elseif(NOT XSPE_VK_ICD AND NOT WIN32 AND NOT APPLE)
+                        message(WARNING "Vulkan GPU: GPU ${xspe_vk_picked_gpu} (${xspe_vk_try_pin_name}) is in none of the ICD manifests "
+                            "${xspe_vk_manifests}; the probes and the tests see every driver (-DXSPE_VK_ICD=<manifest> pins one)")
+                    endif()
+                else()
+                    string(STRIP "${xspe_vk_try_err}" xspe_vk_try_err)
+                    string(REPLACE "\n" " " xspe_vk_try_err "${xspe_vk_try_err}")
+                    set(xspe_vk_auto_why "device probe failed (${xspe_vk_try_err})")
+                endif()
             endif()
         endif()
     endif()
@@ -191,26 +216,42 @@ elseif(XSPE_VK_LIMITS STREQUAL "auto")
             if(NOT XSPE_VULKANINFO)
                 set(xspe_vk_gone WARNING)
             endif()
-            message(${xspe_vk_gone} "XSPE_VK_LIMITS=auto: this build's GPU is GPU ${XSPE_VK_GPU} of XSPE_VK_ICD=${XSPE_VK_ICD}, and "
+            message(${xspe_vk_gone} "XSPE_VK_LIMITS=auto: this build's GPU is GPU ${xspe_vk_picked_gpu} of XSPE_VK_ICD=${XSPE_VK_ICD}, and "
                 "there is none now (${xspe_vk_auto_why}). Is its device hidden (/dev/dri), or its driver gone? For another "
                 "GPU: -UXSPE_VK_ICD -UXSPE_VK_GPU; for the spec's limits: -DXSPE_VK_LIMITS=spec")
         endif()
         set(XSPE_VK_LIMITS_IS spec)
         message(STATUS "Vulkan limits: XSPE_VK_LIMITS=auto falls back to spec (${xspe_vk_auto_why})")
     endif()
-elseif(XSPE_VK_LIMITS_IS STREQUAL "device" AND NOT XSPE_VK_ICD AND NOT WIN32 AND NOT APPLE)
-    # no driver pinned: GPU XSPE_VK_GPU of all the drivers, found in one manifest and pinned to it, so that this
-    # configure is the last to enumerate every driver's GPUs (the build's vk_limits and the tests see that one)
-    xspe_vk_icd_manifests(xspe_vk_manifests)
-    xspe_vk_pin_find(${XSPE_VULKANINFO} ${XSPE_VK_GPU} "${xspe_vk_manifests}" xspe_vk_pin xspe_vk_pin_index xspe_vk_pin_name)
-    if(xspe_vk_pin)
-        message(STATUS "Vulkan GPU: GPU ${XSPE_VK_GPU} of all drivers, ${xspe_vk_pin_name}, is GPU ${xspe_vk_pin_index} of "
-            "${xspe_vk_pin}: XSPE_VK_ICD and XSPE_VK_GPU pinned to it")
-        set(XSPE_VK_ICD "${xspe_vk_pin}" CACHE FILEPATH "${xspe_vk_icd_doc}" FORCE)
-        set(XSPE_VK_GPU ${xspe_vk_pin_index} CACHE STRING "${xspe_vk_gpu_doc}" FORCE)
-    else()
-        message(WARNING "Vulkan GPU: GPU ${XSPE_VK_GPU} (${xspe_vk_pin_name}) is in none of the ICD manifests "
-            "${xspe_vk_manifests}; the probes and the tests see every driver (-DXSPE_VK_ICD=<manifest> pins one)")
+elseif(XSPE_VK_LIMITS_IS STREQUAL "device" AND XSPE_VULKANINFO)
+    xspe_vk_summary(xspe_vk_probe ${XSPE_VULKANINFO} "${XSPE_VK_ICD}")
+    xspe_vk_pick_primary(xspe_vk_probe xspe_vk_auto_idx xspe_vk_hw_count)
+    set(xspe_vk_picked_gpu "${XSPE_VK_GPU}")
+    if(xspe_vk_picked_gpu STREQUAL "auto")
+        set(xspe_vk_picked_gpu "${xspe_vk_auto_idx}")
+    endif()
+    set(XSPE_VK_PROBE_GPU "${xspe_vk_picked_gpu}")
+    if(NOT XSPE_VK_ICD AND NOT WIN32 AND NOT APPLE)
+        # no driver pinned: GPU xspe_vk_picked_gpu of all the drivers, found in one manifest
+        xspe_vk_icd_manifests(xspe_vk_manifests)
+        xspe_vk_pin_find(${XSPE_VULKANINFO} ${xspe_vk_picked_gpu} "${xspe_vk_manifests}" xspe_vk_pin xspe_vk_pin_index xspe_vk_pin_name)
+        if(xspe_vk_pin)
+            set(XSPE_VK_PROBE_ICD "${xspe_vk_pin}")
+            set(XSPE_VK_PROBE_GPU "${xspe_vk_pin_index}")
+            if(xspe_vk_hw_count GREATER 1)
+                message(STATUS "Vulkan GPU: ${xspe_vk_hw_count} hardware GPUs detected; primary GPU "
+                    "${xspe_vk_picked_gpu} (${xspe_vk_pin_name}) probed via ${xspe_vk_pin} "
+                    "(GPU ${xspe_vk_pin_index}); XSPE_VK_ICD left unpinned for multi-GPU")
+            else()
+                message(STATUS "Vulkan GPU: GPU ${xspe_vk_picked_gpu} of all drivers, ${xspe_vk_pin_name}, is GPU ${xspe_vk_pin_index} of "
+                    "${xspe_vk_pin}: XSPE_VK_ICD and XSPE_VK_GPU pinned to it")
+                set(XSPE_VK_ICD "${xspe_vk_pin}" CACHE FILEPATH "${xspe_vk_icd_doc}" FORCE)
+                set(XSPE_VK_GPU ${xspe_vk_pin_index} CACHE STRING "${xspe_vk_gpu_doc}" FORCE)
+            endif()
+        else()
+            message(WARNING "Vulkan GPU: GPU ${xspe_vk_picked_gpu} (${xspe_vk_pin_name}) is in none of the ICD manifests "
+                "${xspe_vk_manifests}; the probes and the tests see every driver (-DXSPE_VK_ICD=<manifest> pins one)")
+        endif()
     endif()
 endif()
 
@@ -220,7 +261,7 @@ if(XSPE_VK_LIMITS_IS STREQUAL "device")
 endif()
 set(xspe_vkdevice_args -DMODE=${XSPE_VK_LIMITS_IS} -DSPEC=${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
     -DAPI=${XSPE_VK_API} -DPREFIX=${XSPE_PREFIX} -DOUT=${XSPE_GEN_DIR}
-    -DVULKANINFO=${XSPE_VULKANINFO} -DGPU=${XSPE_VK_GPU} "-DICD=${XSPE_VK_ICD}" ${xspe_vk_bans_args} "-DDRIVER=${XSPE_VK_DRIVER}"
+    -DVULKANINFO=${XSPE_VULKANINFO} -DGPU=${XSPE_VK_PROBE_GPU} "-DICD=${XSPE_VK_PROBE_ICD}" ${xspe_vk_bans_args} "-DDRIVER=${XSPE_VK_DRIVER}"
     ${xspe_vk_profile_args}
     -P ${CMAKE_CURRENT_LIST_DIR}/vkdevice.cmake)
 
@@ -238,7 +279,7 @@ endfunction()
 if(XSPE_VULKAN_PRESENT)
     set(xspe_vk_gpu_note "")
     if(XSPE_VK_LIMITS_IS STREQUAL "device")
-        set(xspe_vk_gpu_note ", GPU ${XSPE_VK_GPU}")
+        set(xspe_vk_gpu_note ", GPU ${XSPE_VK_PROBE_GPU}")
     elseif(XSPE_VK_LIMITS_IS STREQUAL "profile")
         set(xspe_vk_gpu_note ", profile ${XSPE_VK_PROFILE}")
     endif()

@@ -53,7 +53,7 @@
 (gpu-case #x10de #x1eff "NVIDIA GeForce RTX 2080" generic "deviceID 10de:1eff is not in src/isa/vk/gpus.lisp; no chip of src/isa/vk/gpus.lisp in the name \"NVIDIA GeForce RTX 2080\" -> generic")
 (gpu-case #x10de #x1eff "NVIDIA GeForce RTX 2080 (NVK TU104)" sm75 "deviceID 10de:1eff is not in src/isa/vk/gpus.lisp; name \"NVIDIA GeForce RTX 2080 (NVK TU104)\" -> chip TU104 (no model) -> family Turing -> model sm75")
 (gpu-case #x1002 #x7fff "AMD Radeon Vega 3 Graphics (RADV RAVEN2)" raven "deviceID 1002:7fff is not in src/isa/vk/gpus.lisp; name \"AMD Radeon Vega 3 Graphics (RADV RAVEN2)\" -> chip RAVEN2 (no model) -> family GCN5 -> model raven")
-(gpu-case #x8086 #x3e92 "Intel(R) UHD Graphics 630 (CFL GT2)" generic "deviceID 8086:3e92 is not in src/isa/vk/gpus.lisp; no chip of src/isa/vk/gpus.lisp in the name \"Intel(R) UHD Graphics 630 (CFL GT2)\" -> generic")
+(gpu-case #x8086 #x3fff "Intel(R) UHD Graphics 630 (CFL GT2)" generic "deviceID 8086:3fff is not in src/isa/vk/gpus.lisp; no chip of src/isa/vk/gpus.lisp in the name \"Intel(R) UHD Graphics 630 (CFL GT2)\" -> generic")
 (gpu-case #x10005 #x0 "llvmpipe (LLVM 22.1.8, 256 bits)" generic "deviceID 10005:0000 is not in src/isa/vk/gpus.lisp; no chip of src/isa/vk/gpus.lisp in the name \"llvmpipe (LLVM 22.1.8, 256 bits)\" -> generic")
 ;; a name with no deviceID, as the mapping by name before the table took it
 (gpu-case #x10de nil "NVIDIA GeForce GT 1030" gp108 "no deviceID; name \"NVIDIA GeForce GT 1030\" -> chip GP108 -> model gp108")
@@ -77,6 +77,8 @@
 ;; phones: Qualcomm's own driver and Turnip give the same chip id
 (gpu-case #x5143 #x44050001 "Adreno (TM) 830" generic "deviceID 5143:44050001 -> chip ADRENO830 (no model) -> family Adreno8 (no model) -> generic")
 (gpu-case #x5143 #x6010000 "Turnip Adreno (TM) 610" generic "deviceID 5143:6010000 -> chip ADRENO610 (no model) -> family Adreno6 (no model) -> generic")
+(gpu-case #x8086 #x3e98 "Intel(R) UHD Graphics 630 (CFL GT2)" generic "deviceID 8086:3e98 -> chip CFL_GT2 (no model) -> family Gen9 (no model) -> generic")
+(gpu-case #x8086 #x3e92 "Intel(R) UHD Graphics 630 (CFL GT2)" generic "deviceID 8086:3e92 -> chip CFL_GT2 (no model) -> family Gen9 (no model) -> generic")
 (gpu-case #x8086 #x5921 "Intel(R) HD Graphics 620 (KBL GT2F)" generic "deviceID 8086:5921 -> chip KBL_GT2 (no model) -> family Gen9 (no model) -> generic")
 (gpu-case #x8086 #x1616 "Intel(R) HD Graphics 5500 (BDW GT2)" generic "deviceID 8086:1616 -> chip BDW_GT2 (no model) -> family Gen8 (no model) -> generic")
 (gpu-case #x8086 #xa780 "Intel(R) Graphics (RPL-S)" generic "deviceID 8086:a780 -> chip RPL (no model) -> family Gen12 (no model) -> generic")
