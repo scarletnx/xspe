@@ -1125,7 +1125,14 @@ xspe_eval_test(core_gpusync ${XSPE_CORE} ${xspe_gpusync} ${xspe_tests}/core/gpus
 xspe_eval_test(core_gpusync_plan ${XSPE_CORE} ${xspe_gpusync} ${xspe_tests}/core/gpusync_plan.lisp)
 # declarative raw GPU state-shadow, context-roll elimination, draw-batch grouping & fast-clear metadata
 # state machine across all six backend profiles (:rdna, :adreno, :i915, :d3dkmt-nvidia, :mali, :rsx)
-xspe_eval_test(core_gpustate ${XSPE_CORE} ${xspe_tests}/core/gpustate.lisp)
+set(xspe_gpustate_profiles
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gpustate.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/adreno/gpustate.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/gpustate.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/d3dkmt/gpustate.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/mali/gpustate.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rsx/gpustate.lisp)
+xspe_eval_test(core_gpustate ${XSPE_CORE} ${xspe_gpustate_profiles} ${xspe_tests}/core/gpustate.lisp)
 # the contention models and the scheduler of jobs that share resources (src/core/contend.lisp)
 xspe_eval_test(core_contend ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/contend.lisp ${xspe_tests}/core/contend.lisp)
 # ... a build of one slot loads none of it (zero cost), and auto on the dynamic build model is CI's (cmake/gpuslots.cmake)
@@ -2476,7 +2483,7 @@ xspe_lower_test(rsx_stream ${XSPE_CORE} ${XSPE_RSX} ${CMAKE_CURRENT_SOURCE_DIR}/
 xspe_lower_test(cell_dispatch ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_RSX}
     ${XSPE_LV2_CELLPLAN} ${PROJECT_SOURCE_DIR}/src/sys/ps3/cellplan.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/cell_dispatch.lisp)
 # the zero-allocation Data-Oriented raw GPU state-shadow & fast-clear metadata state machine (src/core/gfx/gpustate.lisp), lowered to C99
-xspe_lower_test(gpustate ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gpustate.lisp)
+xspe_lower_test(gpustate ${XSPE_CORE} ${xspe_gpustate_profiles} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gpustate.lisp)
 # the zero-allocation table-driven register-placement chooser (src/core/regplace.lisp), lowered to C99
 xspe_lower_test(regplace ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/regplace.lisp)
 # keywords as run-time values: compared, stored, specialised on (lower_keyword)

@@ -38,4 +38,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/defformats.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/formats.lisp
     ${CMAKE_CURRENT_LIST_DIR}/formats.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)

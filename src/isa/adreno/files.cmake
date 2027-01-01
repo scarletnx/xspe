@@ -35,4 +35,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp
     ${CMAKE_CURRENT_LIST_DIR}/compute.lisp
     ${CMAKE_CURRENT_LIST_DIR}/draw.lisp ${CMAKE_CURRENT_LIST_DIR}/tex.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)

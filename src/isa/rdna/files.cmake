@@ -102,7 +102,7 @@ list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/cost.lisp ${CMAKE_CURRENT_LIST_D
 list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/rop.lisp
     ${CMAKE_CURRENT_LIST_DIR}/kmd.lisp ${CMAKE_CURRENT_LIST_DIR}/sgpu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/pm4.lisp ${CMAKE_CURRENT_LIST_DIR}/gfx.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/gpustate.lisp ${CMAKE_CURRENT_LIST_DIR}/abi.lisp)
 # where RDNA is the ROCm host's: the HSA runtime's calls a kit dispatches with (host.lisp; resolute hsa). The raw
 # host (XSPE_GPU=amdgpu) has kmd.lisp's steps and the amdgpu resolute instead
 if(XSPE_GPU STREQUAL "vk-rocm" OR XSPE_GPU STREQUAL "rocm")

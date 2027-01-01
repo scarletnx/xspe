@@ -160,6 +160,7 @@ set(XSPE_PRESENT_DX12_GRV
 set(XSPE_PRESENT_I9
     ${XSPE_CORE_ERRATA}
     ${CMAKE_CURRENT_LIST_DIR}/../isa/i915/errata.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/i915/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
@@ -180,6 +181,7 @@ set(XSPE_PRESENT_I9
 # solver (../core/gfx/bufplan.lisp, the facts in amraster.lisp)
 set(XSPE_PRESENT_AMPKG ${XSPE_CORE_ERRATA}
     ${CMAKE_CURRENT_LIST_DIR}/../isa/rdna/errata.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpucard.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../hostisa/amdgpu/package.lisp ${CMAKE_CURRENT_LIST_DIR}/../hostisa/amdgpu/card.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp)
@@ -201,6 +203,7 @@ set(XSPE_PRESENT_AM
 # them (a8raster.lisp), shared 4 KiB page/range tracker and N-in-flight ring (../core/gfx/gputrack.lisp), the pictures shown
 # through KGSL by the 2D engine into the window's scanout buffers (a8hosts.lisp in vdhosts.lisp's place)
 set(XSPE_PRESENT_A8
+    ${PROJECT_SOURCE_DIR}/src/isa/adreno/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp

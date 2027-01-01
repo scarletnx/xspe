@@ -10,4 +10,5 @@ set(XSPE_HOSTISA_D3DKMT_NV
     ${XSPE_HOSTISA_NVRM_CORE}
     ${CMAKE_CURRENT_LIST_DIR}/../nvrm/cls3d.lisp
     ${XSPE_HOSTISA_D3DKMT}
+    ${CMAKE_CURRENT_LIST_DIR}/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nv.lisp)

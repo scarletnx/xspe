@@ -7,7 +7,7 @@
   * [Compile-time planners and draw reordering](#compile-time-planners-and-draw-reordering)
   * [Zero-allocation C99 runtime shadow](#zero-allocation-c99-runtime-shadow)
 * [Fast-clear and compression metadata state machine](#fast-clear-and-compression-metadata-state-machine)
-  * [Built-in backend profiles](#built-in-backend-profiles)
+  * [Backend profiles](#backend-profiles)
   * [Bounded soundness verification](#bounded-soundness-verification)
 * [Presenter wiring](#presenter-wiring)
 * [Tests](#tests)
@@ -59,16 +59,18 @@ Per-surface slots in `gpumeta-table` follow the `0 = invalid` convention (handle
 - `gpumeta-on-clear` decides whether a clear is a zero-bandwidth metadata fast-clear (`+gm-act-meta-fast-clear+`) or falls back to a full shader/BLT clear (`+gm-act-fallback-clear+`) when partial (`full-rect = 0`), non-compressible/linear, outside `0.0/1.0` on `:zero-one-only` hardware, or overflowing a bounded ZBC table.
 - `gpumeta-on-use` selects the minimal transition (`+gm-act-none+`, `+gm-act-fast-clear-color-update+`, `+gm-act-partial-resolve+`, `+gm-act-full-resolve+`, or `+gm-act-decompress+`) for each consumer (`:render-target`, `:texture-sample`, `:compute-read`, `:compute-write`, `:cpu-readback`, `:scanout`, `:copy-src`, `:copy-dst`), respecting per-surface format/modifier flags (`+gm-flag-sample-comp+`, `+gm-flag-scanout-comp+`) and never issuing redundant resolves.
 
-### Built-in backend profiles
+### Backend profiles
 
-| Profile | Architecture | Roll / stall model | Colour metadata | Depth metadata |
-|---|---|---|---|---|
-| `:rdna` | IMR (8-deep context FIFO) | `SET_CONTEXT_REG` rolls; `SET_SH_REG` / `SET_UCONFIG_REG` zero-roll | `DCC` + `CMASK` (arbitrary clear-color reg, partial resolve on DCC scanout) | `HTILE` (0/1 fast-clear, full resolve on sample) |
-| `:adreno` | TBDR | PM4 `TYPE4` context vs `TYPE7` / HLSQ state | `UBWC` (tile fast-clear, direct UBWC sample/scanout, decompress on CPU/non-UBWC) | `LRZ` (arbitrary depth clear, resolve on sample) |
-| `:i915` | IMR | `PIPELINE_SELECT` / `STATE_BASE_ADDRESS` / `3DSTATE_*` stall vs push constants | `CCS_E` / `CCS_D` (partial resolve on sample -> compressed, full resolve on CPU) | `HiZ` (arbitrary depth clear, full resolve on sample/CPU) |
-| `:d3dkmt-nvidia` | IMR | 3D class methods vs `LOAD_CONSTANT_BUFFER` inline updates | `ZBC` (16-entry clear table, hit/miss fallback, direct sample, decompress on pitch copy/CPU) | `ZBC` depth (16-entry table) |
-| `:mali` | TBDR | Framebuffer descriptor pass split vs stateless draw descriptors | `AFBC` (tile clear, direct sample/scanout, decompress on CPU) | `AFBC` depth |
-| `:rsx` | IMR | NV4097 surface/depth FIFO flushes vs VP/FP constants | Tiled-region fast-clear | `ZCULL` fast-clear |
+Each backend declares its own profile in its ISA/host directory (keeping `XSPE_CORE` free of backend-specific profiles):
+
+| Profile | File | Architecture | Roll / stall model | Colour metadata | Depth metadata |
+|---|---|---|---|---|---|
+| `:rdna` | `src/isa/rdna/gpustate.lisp` | IMR (8-deep context FIFO) | `SET_CONTEXT_REG` rolls; `SET_SH_REG` / `SET_UCONFIG_REG` zero-roll | `DCC` + `CMASK` (arbitrary clear-color reg, partial resolve on DCC scanout) | `HTILE` (0/1 fast-clear, full resolve on sample) |
+| `:adreno` | `src/isa/adreno/gpustate.lisp` | TBDR | PM4 `TYPE4` context vs `TYPE7` / HLSQ state | `UBWC` (tile fast-clear, direct UBWC sample/scanout, decompress on CPU/non-UBWC) | `LRZ` (arbitrary depth clear, resolve on sample) |
+| `:i915` | `src/isa/i915/gpustate.lisp` | IMR | `PIPELINE_SELECT` / `STATE_BASE_ADDRESS` / `3DSTATE_*` stall vs push constants | `CCS_E` / `CCS_D` (partial resolve on sample -> compressed, full resolve on CPU) | `HiZ` (arbitrary depth clear, full resolve on sample/CPU) |
+| `:d3dkmt-nvidia` | `src/hostisa/d3dkmt/gpustate.lisp` | IMR | 3D class methods vs `LOAD_CONSTANT_BUFFER` inline updates | `ZBC` (16-entry clear table, hit/miss fallback, direct sample, decompress on pitch copy/CPU) | `ZBC` depth (16-entry table) |
+| `:mali` | `src/isa/mali/gpustate.lisp` | TBDR | Framebuffer descriptor pass split vs stateless draw descriptors | `AFBC` (tile clear, direct sample/scanout, decompress on CPU) | `AFBC` depth |
+| `:rsx` | `src/isa/rsx/gpustate.lisp` | IMR | NV4097 surface/depth FIFO flushes vs VP/FP constants | Tiled-region fast-clear | `ZCULL` fast-clear |
 
 ### Bounded soundness verification
 
