@@ -198,10 +198,15 @@
     (host-newline))
 
   ;; 4. Machine-code verification: 0 [ctx + cr_off] refs when CR0 dead-out, >0 when live-out,
-  ;;    and strictly fewer host bytes than unfused (cmpw; addi; blt)
+  ;;    and strictly fewer host bytes than unfused (cmpw; addi; blt).
+  ;;    Disable superblock extension here so *rec-pos* isolates the 2-insn cmpw+bc block
+  ;;    without pulling the fall-through CR0-killer into the same byte slice.
   (let ((cr-off (slot-offset isa.ppc::ppu isa.ppc::cr))
+        (saved-sblk *rec-sblk-enabled*)
         (dead-bytes 0) (dead-refs 0) (live-bytes 0) (live-refs 0) (unfused-bytes 0))
-    (declare (type u32 cr-off dead-bytes dead-refs live-bytes live-refs unfused-bytes))
+    (declare (type u32 cr-off dead-bytes dead-refs live-bytes live-refs unfused-bytes)
+             (type u8 saved-sblk))
+    (setq *rec-sblk-enabled* 0)
     ;; Dead-out fused: cmpw r4, r5; blt +16 (both targets kill CR0)
     (rec-reset)
     (mem-write 32 (+ +org+ 0) (ppcw (cmpw 4 5)))
@@ -238,7 +243,8 @@
     (mem-write 32 (+ +org+ 28) (ppcw (cmpw 8 7)))
     (mem-write 32 (+ +org+ 32) (ppcw (blr)))
     (rec-lookup +org+)
-    (setq unfused-bytes *rec-pos*)
+    (setq unfused-bytes *rec-pos*
+          *rec-sblk-enabled* saved-sblk)
     (host-write-string "4. codegen: dead-cr-refs=") (host-write-udec dead-refs)
     (host-write-string " live-cr-refs-ok=") (host-write-udec (if (> live-refs 0) 1 0))
     (host-write-string " smaller-dead=") (host-write-udec (if (< dead-bytes unfused-bytes) 1 0))

@@ -131,8 +131,11 @@
             *rec-sl-reg* *rec-sl-max-cost*
             *rec-blk-loop-dirty* *rec-blk-loop-vdirty*
             *rec-seed-ok-n* *rec-seed-ok-off* *rec-seed-ok-mask* *rec-seed-ok-exp* *rec-seed-ok-stub*
-            *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-uses-snap* *rec-tr-first-snap*
-            *rec-blk-cfg-dep-n* *rec-blk-cfg-dep-pg* *rec-blk-cfg-epoch0* *rec-cfg-root-pc*)
+            *rec-blk-trace* *rec-blk-tr-span* *rec-tr-pc* *rec-tr-word* *rec-tr-kind* *rec-tr-side*
+            *rec-tr-uses-snap* *rec-tr-first-snap*
+            *rec-blk-cfg-dep-n* *rec-blk-cfg-dep-pg* *rec-blk-cfg-epoch0* *rec-cfg-root-pc*
+            *rec-se-n* *rec-se-jmp* *rec-se-dirty* *rec-se-vdirty* *rec-se-fp* *rec-se-target*
+            *rec-se-count* *rec-se-nbefore* *rec-se-cimm* *rec-se-djmp* *rec-se-dmiss* *rec-se-dcmp* *rec-se-cell*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -402,7 +405,7 @@
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-image* *rec-blk-idiom*
                   *rec-blk-known* *rec-blk-dual-direct* *rec-blk-exit-n* *rec-blk-self-loop* *rec-blk-inline-flush*
                   *rec-blk-region* *rec-reg-secondary* *rec-reg-exit-n* *rec-blk-trace* *rec-sl-reg*)
-         (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word*)
+         (type (simple-array u64 (64)) *rec-tr-pc* *rec-tr-word* *rec-tr-side*)
          (type (simple-array u8 (64)) *rec-tr-kind* *rec-tr-first-snap*)
          (type (simple-array u32 (64)) *rec-tr-uses-snap*))
 (defconstant +rec-cfg-max-pages+ 8
@@ -419,17 +422,40 @@
   "reference guest PC for the active CFG flag-liveness query (block start PC during translation, or query root PC)")
 (defparameter *rec-blk-cfg-dep-pg* (make-array +rec-cfg-max-pages+ :element-type '(unsigned-byte 64) :initial-element 0)
   "distinct 4 KiB guest page numbers (pc >> 12) depended on by the compiled block's CFG exit flag-liveness")
-(defparameter *rec-blk-trace* 0 "1 when Pass 1 extended the block across a same-page direct jump or leaf call")
+(defconstant +rec-se-max+ 8 "maximum cold side-exits per superblock")
+(declaim (type u8 *rec-sblk-enabled* *rec-se-n*)
+         (type u64 *rec-sblks*)
+         (type (simple-array u32 (#.+rec-se-max+)) *rec-se-jmp* *rec-se-vdirty* *rec-se-fp*
+               *rec-se-count* *rec-se-nbefore* *rec-se-cimm* *rec-se-djmp* *rec-se-dmiss* *rec-se-dcmp* *rec-se-cell*)
+         (type (simple-array u64 (#.+rec-se-max+)) *rec-se-dirty* *rec-se-target*))
+(defparameter *rec-sblk-enabled* 1 "1: extend address-table blocks past forward conditional branches with cold side-exit stubs")
+(defparameter *rec-sblks* 0 "total committed superblocks with >= 1 cold side-exit stub")
+(defparameter *rec-se-n* 0 "number of queued cold side exits in the block being emitted")
+(defparameter *rec-se-jmp* (make-array +rec-se-max+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-se-dirty* (make-array +rec-se-max+ :element-type 'u64 :initial-element 0))
+(defparameter *rec-se-vdirty* (make-array +rec-se-max+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-se-fp* (make-array +rec-se-max+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-se-target* (make-array +rec-se-max+ :element-type 'u64 :initial-element 0))
+(defparameter *rec-se-count* (make-array +rec-se-max+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-se-nbefore* (make-array +rec-se-max+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-se-cimm* (make-array +rec-se-max+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-se-djmp* (make-array +rec-se-max+ :element-type 'u32 :initial-element #xFFFFFFFF))
+(defparameter *rec-se-dmiss* (make-array +rec-se-max+ :element-type 'u32 :initial-element 0))
+(defparameter *rec-se-dcmp* (make-array +rec-se-max+ :element-type 'u32 :initial-element #xFFFFFFFF))
+(defparameter *rec-se-cell* (make-array +rec-se-max+ :element-type 'u32 :initial-element #xFFFFFFFF))
+(defparameter *rec-blk-trace* 0 "1 when Pass 1 extended the block across a same-page direct jump, leaf call, or side-exit branch")
 (defparameter *rec-sl-reg* 0 "1 while emitting a diamond region exit eligible for intra-block self-loop")
 (defparameter *rec-sl-max-cost* 0 "maximum per-iteration cost across arms of a diamond self-loop, 0 for single-path")
 (defparameter *rec-blk-tr-span* 0 "packed same-page byte span (lo12 | (hi12 << 12)) of a traced block, 0 if contiguous")
-(defparameter *rec-traces* 0 "blocks compiled as linear traces across same-page jumps or leaf calls")
+(defparameter *rec-traces* 0 "blocks compiled as linear traces across same-page jumps, leaf calls, or side-exit branches")
 (defparameter *rec-tr-pc* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
   "per-instruction guest PC for linear trace superblocks")
 (defparameter *rec-tr-word* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
   "per-instruction guest instruction word for linear trace superblocks")
+(defparameter *rec-tr-side* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per-instruction cold side-exit target PC for superblock conditional branches (kind 4)")
 (defparameter *rec-tr-kind* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
-  "per-instruction trace kind: 0 normal, 1 elided B/RET, 2 inlined BL")
+  "per-instruction trace kind: 0 normal, 1 elided B/RET, 2 inlined BL, 4 forward conditional branch with cold side exit")
 (defparameter *rec-tr-uses-snap* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
   "scratch snapshot of *rec-uses* during speculative leaf-callee probing")
 (defparameter *rec-tr-first-snap* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -589,6 +615,17 @@
         (host-code-link-jmp (+ cell 1) joff2 (+ at *rec-blk-direct-miss2*)
                             (if (= *rec-blk-direct-cmp2* +code-full+) +code-full+ (+ at *rec-blk-direct-cmp2*))
                             (rec-link-chain-off) +rec-max-insns+))))
+  (dotimes (k *rec-se-n*)
+    (let ((sc (aref *rec-se-cell* k))
+          (dj (aref *rec-se-djmp* k)))
+      (declare (type u32 sc dj))
+      (when (and (/= sc +code-full+) (/= dj +code-full+))
+        (let ((dc (aref *rec-se-dcmp* k)))
+          (declare (type u32 dc))
+          (host-code-link-jmp sc (+ at dj) (+ at (aref *rec-se-dmiss* k))
+                              (if (= dc +code-full+) +code-full+ (+ at dc))
+                              (rec-link-chain-off) +rec-max-insns+)))
+      (setf (aref *rec-se-djmp* k) +code-full+)))
   (setq *rec-blk-direct-jmp* +code-full+ *rec-blk-direct-miss* 0 *rec-blk-direct-cmp* +code-full+
         *rec-blk-direct-jmp2* +code-full+ *rec-blk-direct-miss2* 0 *rec-blk-direct-cmp2* +code-full+)
   nil)
@@ -2237,7 +2274,7 @@
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
   (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-eh-n* 0
-        *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
+        *rec-scold-n* 0 *rec-tcold-n* 0 *rec-se-n* 0 *rec-fp-cur-word* *rec-fp-chain-word* *rec-pc-preloaded* 0
         *rec-br-capture* #xFFFFFFFF *rec-br-kept* 0 *rec-cell-imm* 0
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
         *rec-fused-mode* 0 *rec-fused-jcc* 0 *rec-fused-inv* 0 *rec-fused-cond-reg* +no-reg+
@@ -2395,9 +2432,17 @@
                 "zero-extend low 32 bits of [context + npc] into RESULT and branch forward when >= IMM -> patch pos"
                 (declare (type u32 imm))
                 (rec-load-npc-u32 ,result)
-                (rec-emit-cmp-u32-branch ,result imm 1)))
+                (rec-emit-cmp-u32-branch ,result imm 1))
+              (defun rec-emit-npc-ne-u32 (imm)
+                "zero-extend low 32 bits of [context + npc] into RESULT and branch forward when /= IMM -> patch pos"
+                (declare (type u32 imm))
+                (rec-load-npc-u32 ,result)
+                (rec-emit-cmp-u32-branch ,result imm 3)))
             `((defun rec-diamond-host-p () nil)
               (defun rec-emit-npc-ge-u32 (imm)
+                (declare (type u32 imm) (ignore imm))
+                0)
+              (defun rec-emit-npc-ne-u32 (imm)
                 (declare (type u32 imm) (ignore imm))
                 0)))
 
@@ -3234,16 +3279,44 @@
 
     (declaim (type u32 *rec-npool* *rec-nfix* *rec-vdirty* *rec-valias-slots*)
              (type u8 *rec-valias-n* *rec-vtemps-max*))
-    (define-tls *rec-npool* *rec-nfix* *rec-vdirty* *rec-valias-n* *rec-vtemps-max* *rec-valias-slots*)
+    (declaim (type u64 *rec-wf-gpr-lo* *rec-wf-gpr-hi*))
+    (define-tls *rec-npool* *rec-nfix* *rec-vdirty* *rec-valias-n* *rec-vtemps-max* *rec-valias-slots*
+                *rec-wf-gpr-lo* *rec-wf-gpr-hi*)
     (defparameter *rec-npool* 0 "the block's 128-bit constants (none)")
     (defparameter *rec-nfix* 0 "their reads (none)")
     (defparameter *rec-vdirty* 0 "the vector aliases written and not stored (none)")
     (defparameter *rec-valias-n* 0 "the block's active vector aliases (none)")
     (defparameter *rec-vtemps-max* 0 "peak vector scratch count for the current block (none)")
     (defparameter *rec-valias-slots* 0 "vector scratch slots held as aliases (none)")
+    (defparameter *rec-wf-gpr-lo* 0 "pass-1 write-first snapshot of *rec-gpr-first* [0..63]")
+    (defparameter *rec-wf-gpr-hi* 0 "pass-1 write-first snapshot of *rec-gpr-first* [64..127]")
 
     (defun rec-vbegin-block ()
       (dotimes (g *rec-gprs-held*) (setf (aref *rec-gpr-first* g) 0))
+      (setq *rec-wf-gpr-lo* 0 *rec-wf-gpr-hi* 0)
+      nil)
+    (defun rec-wf-snap ()
+      (let ((glo 0) (ghi 0) (ng *rec-gprs-held*))
+        (declare (type u64 glo ghi) (type u32 ng))
+        (dotimes (g (min ng 64))
+          (when (= (aref *rec-gpr-first* g) 2)
+            (setq glo (logior glo (ash (the u64 1) g)))))
+        (when (> ng 64)
+          (dotimes (g (min (- ng 64) 64))
+            (when (= (aref *rec-gpr-first* (+ g 64)) 2)
+              (setq ghi (logior ghi (ash (the u64 1) g))))))
+        (setq *rec-wf-gpr-lo* glo *rec-wf-gpr-hi* ghi))
+      nil)
+    (defun rec-wf-demote-since ()
+      (let ((ng *rec-gprs-held*))
+        (declare (type u32 ng))
+        (dotimes (g (min ng 64))
+          (when (and (= (aref *rec-gpr-first* g) 2) (not (logbitp g *rec-wf-gpr-lo*)))
+            (setf (aref *rec-gpr-first* g) 1)))
+        (when (> ng 64)
+          (dotimes (g (min (- ng 64) 64))
+            (when (and (= (aref *rec-gpr-first* (+ g 64)) 2) (not (logbitp g *rec-wf-gpr-hi*)))
+              (setf (aref *rec-gpr-first* (+ g 64)) 1)))))
       nil)
     (defun rec-need-vtemps (n) (declare (type u8 n) (ignore n)) nil)
     (defun rec-vcount (g) (declare (type u16 g) (ignore g)) nil)

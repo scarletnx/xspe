@@ -193,10 +193,15 @@
     (host-newline))
 
   ;; 4. Machine-code verification: 0 [ctx + nzcv_off] refs when dead-out, 1 store (0 loads) when live-out,
-  ;;    and strictly fewer host bytes than unfused (CMP; ADD; B.LT)
+  ;;    and strictly fewer host bytes than unfused (CMP; ADD; B.LT).
+  ;;    Disable superblock extension here so *rec-pos* isolates the 2-insn CMP+B.LT block
+  ;;    without pulling the fall-through NZCV-killer into the same byte slice.
   (let ((nz-off (slot-offset isa.a64::a64 isa.a64::nzcv))
+        (saved-sblk *rec-sblk-enabled*)
         (dead-bytes 0) (dead-refs 0) (live-bytes 0) (live-refs 0) (unfused-bytes 0))
-    (declare (type u32 nz-off dead-bytes dead-refs live-bytes live-refs unfused-bytes))
+    (declare (type u32 nz-off dead-bytes dead-refs live-bytes live-refs unfused-bytes)
+             (type u8 saved-sblk))
+    (setq *rec-sblk-enabled* 0)
     ;; Dead-out fused: CMP X1, X2; B.LT +16
     (rec-reset)
     (wmem-write 32 (+ +org+ 0) +p-cmp64-reg+)
@@ -227,7 +232,8 @@
     (wmem-write 32 (+ +org+ 20) +adds-kill-w+)
     (wmem-write 32 (+ +org+ 24) +brk-0+)
     (rec-lookup +org+)
-    (setq unfused-bytes *rec-pos*)
+    (setq unfused-bytes *rec-pos*
+          *rec-sblk-enabled* saved-sblk)
     (host-write-string "4. codegen: dead-nzcv-refs=") (host-write-udec dead-refs)
     (host-write-string " live-nzcv-refs=") (host-write-udec live-refs)
     (host-write-string " smaller-dead=") (host-write-udec (if (< dead-bytes unfused-bytes) 1 0))

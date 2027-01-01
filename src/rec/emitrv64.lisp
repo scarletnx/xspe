@@ -413,12 +413,12 @@
   nil)
 
 (defun rec-emit-cmp-u32-branch (r limit mode)
-  "compare 32-bit R against unsigned LIMIT and branch: MODE 0: <, 1: >=, 2: > -> patch pos"
+  "compare 32-bit R against unsigned LIMIT and branch: MODE 0: <, 1: >=, 2: >, 3: /= -> patch pos"
   (declare (type u8 r mode) (type u32 limit))
   (rec-mov-imm +rv64-ip0+ limit)
-  (cond ((= mode 0) (rec-rv64-branch-ltu r +rv64-ip0+))
-        ((= mode 1) (rec-rv64-branch-geu r +rv64-ip0+))
-        (t (rec-rv64-branch-ltu +rv64-ip0+ r))))
+  (case mode
+    (0 (rec-rv64-branch-ltu r +rv64-ip0+)) (1 (rec-rv64-branch-geu r +rv64-ip0+))
+    (3 (rec-rv64-branch-ne r +rv64-ip0+)) (t (rec-rv64-branch-ltu +rv64-ip0+ r))))
 
 (defun rec-emit-test-u32-nz (r mask)
   "branch out when ((u32)(R & MASK)) != 0 -> patch pos"

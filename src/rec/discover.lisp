@@ -1640,3 +1640,268 @@
                              (setq *rec-aot-cache-rec* 0)
                              (rec-prelink-resolve-all))))
                       done))))))))))
+
+;;; ---- Host- and ISA-neutral superblock / trace forming (used by DEFINE-REC-GUEST in guest.lisp) ----------
+;;; Single-entry, multiple-exit superblock forming derived purely from DEFINSN + DEFABI + DEFCONTROL:
+;;;   - kind 1: same-page unconditional direct jump folded into the linear piece
+;;;   - kind 2: same-page straight-line leaf direct call (BL .. RET) inlined when the body does not touch :link
+;;;   - kind 4: same-page forward conditional branch extended along fall-through with a cold side-exit stub
+;;; Backward conditional branches terminate the piece so loop headers compile cleanly as self-loops.
+;;; Short closed 1..8-insn pure if/then or if/else/join diamonds (tr-on = 0, se-hops = 0) yield to the
+;;; inline diamond emitter so both arms stay in the block with zero side exits.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-trace-strip-wrap (e)
+    (if (and (consp e) (symbolp (car e)) (string= (symbol-name (car e)) "WRAP") (= (length e) 3))
+        (rec-trace-strip-wrap (third e))
+        e))
+
+  (defun rec-trace-has-if-p (e)
+    (cond ((atom e) nil)
+          ((eq (car e) 'if) t)
+          (t (or (rec-trace-has-if-p (car e)) (rec-trace-has-if-p (cdr e))))))
+
+  (defun rec-trace-reads-reg-p (e)
+    "does E read a guest register or state place (not PC, which is the block's own address)?"
+    (cond ((atom e) nil)
+          ((eq (car e) :reg) t)
+          ((eq (car e) :place) nil)
+          (t (or (rec-trace-reads-reg-p (car e)) (rec-trace-reads-reg-p (cdr e))))))
+
+  (defun rec-trace-ret-addr-p (e pc-form ib)
+    (let ((x (rec-trace-strip-wrap e)))
+      (and (consp x) (symbolp (car x)) (string= (symbol-name (car x)) "+") (= (length x) 3)
+           (or (and (equal (second x) pc-form) (eql (third x) ib))
+               (and (equal (third x) pc-form) (eql (second x) ib))))))
+
+  (defun rec-trace-ret-reg (e link-num)
+    "If E reads a GPR (possibly guarded against a zero-reg /= LINK-NUM), return the GPR index or field symbol."
+    (let ((x (rec-trace-strip-wrap e)))
+      (loop
+        (cond
+          ((and (consp x) (eq (car x) 'logand) (= (length x) 3) (integerp (third x)))
+           (setq x (rec-trace-strip-wrap (second x))))
+          ((and (consp x) (eq (car x) 'if) (= (length x) 4)
+                (consp (second x)) (eq (car (second x)) '=) (= (length (second x)) 3)
+                (symbolp (second (second x))) (integerp (third (second x)))
+                (/= (third (second x)) link-num) (eql (third x) 0))
+           (setq x (rec-trace-strip-wrap (fourth x))))
+          (t (return))))
+      (when (and (consp x) (eq (car x) :reg) (= (length x) 2))
+        (second x))))
+
+  (defun rec-trace-jump-guards (insn npc-form)
+    "the tests on INSN's fields, a form each, under any of which it is a direct jump and nothing else, where its fields
+     alone say so (e.g. a branch with LK = 0): what it writes is the next pc, with no choice and no register in it"
+    (flet ((writes (i a) (isel::guest-writes i a)))
+      (loop for a in (isel::guest-variant-assumptions insn)
+            for w = (ignore-errors (writes insn a))
+            when (and w (null (rest w)) (equal (car (first w)) (list :place npc-form))
+                      (not (rec-trace-has-if-p (cdr (first w)))) (not (rec-trace-reads-reg-p (cdr (first w)))))
+              collect `(and ,@(sublis (loop for f in (core:insn-fields insn)
+                                            collect (cons (first f) `(ldb (byte ,(third f) ,(second f)) insn)))
+                                      (isel::guest-guards insn #'writes a))))))
+
+  (defun rec-trace-classify-info (isa state ib ends-block-p)
+    "Derive compile-time (LINK-NUM . CASES) for same-page direct-jump / leaf-call trace and superblock
+     forming from DEFINSN + DEFABI alone (zero guest ISA names)."
+    (let* ((ctrl (or (core:find-control isa nil) (core:find-control state nil)))
+           (pc-form (getf ctrl :pc))
+           (npc-form (getf ctrl :npc))
+           (abi-e (find (symbol-name isa) core::*abis*
+                        :key (lambda (e) (let ((x (getf (cdr e) :isa))) (and x (symbol-name x))))
+                        :test #'string=))
+           (abi-name (car abi-e))
+           (link-name (and abi-name (core:abi abi-name :link)))
+           (link-num (and link-name (ignore-errors (core:abi-reg-number abi-name link-name))))
+           (cases nil))
+      (when (and pc-form npc-form (eql (getf ctrl :delay 0) 0))
+        (dolist (i (core:isa-insn-list isa))
+          (when (funcall ends-block-p i)
+            (let* ((isel::*pure-fns* (isel::guest-readers isa))
+                   (isel::*field-widths* (isel::guest-field-widths isa i))
+                   (isel::*static-split-depth* 8)
+                   (raw (ignore-errors (isel::guest-writes i nil)))
+                   (fields (core:insn-fields i))
+                   (npc (and raw (find (list :place npc-form) raw :key #'car :test #'equal))))
+              (when npc
+                (let ((nrhs (cdr npc)))
+                  (cond
+                    ;; 1: pure unconditional direct jump (writes NPC only, no IF, no reg read)
+                    ((and (= (length raw) 1) (not (rec-trace-has-if-p nrhs))
+                          (not (rec-trace-ret-reg nrhs (or link-num -1))))
+                     (push `(,(core:insn-index i) 1) cases))
+                    ;; 3: pure direct return via ABI link GPR (writes NPC only from link GPR)
+                    ((and (= (length raw) 1) (integerp link-num))
+                     (let ((rr (rec-trace-ret-reg nrhs link-num)))
+                       (cond
+                         ((eql rr link-num)
+                          (push `(,(core:insn-index i) 3) cases))
+                         ((symbolp rr)
+                          (let ((fld (assoc rr fields)))
+                            (when fld
+                              (push `(,(core:insn-index i)
+                                      (if (= (ldb (byte ,(third fld) ,(second fld)) insn) ,link-num) 3 0))
+                                    cases)))))))
+                    ;; 2: direct call writing NPC (unconditional) + ABI link GPR = pc + ib
+                    ((and (= (length raw) 2) (integerp link-num) (not (rec-trace-has-if-p nrhs)))
+                     (let ((lw (find (list :reg link-num) raw :key #'car :test #'equal)))
+                       (when (and lw (not (rec-trace-has-if-p (cdr lw)))
+                                  (rec-trace-ret-addr-p (cdr lw) pc-form ib))
+                         (push `(,(core:insn-index i) 2) cases))))
+                    ;; 1 where the instruction's fields say it
+                    (t (let ((guards (rec-trace-jump-guards i npc-form)))
+                         (when guards
+                           (push `(,(core:insn-index i) (if (or ,@guards) 1 0)) cases)))))))))))
+      (values (or link-num 255) (nreverse cases))))
+
+  (defun rec-discover-superblock-pass1-forms (ib word hook ends stop-p no-chain try-nat tr-fn tr-link explore)
+    "Expand the host- and ISA-neutral Pass-1 trace/superblock forming step for DEFINE-REC-GUEST:
+     folds same-page unconditional jumps (kind 1), inlines same-page leaf calls (kind 2), and extends
+     past forward conditional branches with cold side-exit stubs (kind 4) for every address-table guest."
+    (let ((sh (- (integer-length (1- ib)))))
+      `((let ((nxt (wrap 64 (+ cpc ,ib))))
+          (declare (type u64 nxt))
+          (setq n (+ n 1))
+          (if (and end nat-ok (= *rec-aot* 0) (= first-hook 0)
+                   (rec-link-pc-only-p) (not (rec-prefix-exit-p))
+                   (= *rec-exit-ntargets* 1) (< tr-hops 16)
+                   (< n (- +rec-max-insns+ 1)))
+              (let ((tk (,tr-fn insn))
+                    (tgt *rec-exit-target0*)
+                    (pg0 (ash *rec-blk-start-pc* -12)))
+                (declare (type u8 tk) (type u64 tgt pg0))
+                (cond
+                  ;; Same-page unconditional direct jump folding
+                  ((and (= tk 1) (= (ash tgt -12) pg0) (= (ash cpc -12) pg0)
+                        (/= tgt *rec-blk-start-pc*) (/= tgt cpc)
+                        ,@(when stop-p `((not (,stop-p tgt)))))
+                   (setf (aref *rec-tr-kind* (- n 1)) 1)
+                   (setq tr-cur tgt end nil end-branch 0 tr-on 1 tr-hops (+ tr-hops 1)
+                         *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))
+                  ;; Same-page leaf direct call (BL .. RET) inlining
+                  ,@(when (< tr-link 64)
+                      `(((and (= tk 2) (= (ash tgt -12) pg0)
+                              (= (ash nxt -12) pg0)
+                              (/= tgt *rec-blk-start-pc*) (/= tgt cpc)
+                              (< (+ n 2) +rec-max-insns+)
+                              ,@(when stop-p `((not (,stop-p tgt)) (not (,stop-p nxt)))))
+                         (let ((maxc (min 16 (- +rec-max-insns+ n 1)))
+                               (clen 0) (cok 0) (ret-pc 0) (ret-w 0))
+                           (declare (type u32 maxc clen) (type u8 cok) (type u64 ret-pc ret-w))
+                           ;; Step 1: read-only structural scan for straight-line leaf ending in RET
+                           (loop while (< clen maxc) do
+                             (let* ((kpc (wrap 64 (+ tgt (* (the u64 clen) ,ib))))
+                                    (kw ,(funcall word 'kpc)))
+                               (when (or (/= (ash kpc -12) pg0) (,hook kw)
+                                         ,@(when stop-p `((,stop-p kpc))))
+                                 (return))
+                               (when (= (,tr-fn kw) 3)
+                                 (setq cok 1 ret-pc kpc ret-w (the u64 kw))
+                                 (return))
+                               (when (,ends kw) (return))
+                               (setq clen (+ clen 1))))
+                           ;; Step 2: verify all body insns are native and do not touch ABI :link GPR
+                           (when (= cok 1)
+                             (let ((tm0 *rec-temps-max*) (bf0 *rec-blk-feats*)
+                                   (l0 (aref *rec-uses* ,tr-link)) (gh (min *rec-gprs-held* 64)))
+                               (declare (type u32 bf0 l0 gh) (type u8 tm0))
+                               (dotimes (g gh)
+                                 (setf (aref *rec-tr-uses-snap* g) (aref *rec-uses* g)
+                                       (aref *rec-tr-first-snap* g) (aref *rec-gpr-first* g)))
+                               (dotimes (c clen)
+                                 (let* ((kpc (wrap 64 (+ tgt (* (the u64 c) ,ib))))
+                                        (kw ,(funcall word 'kpc)))
+                                   (setq *rec-insn-pc* kpc)
+                                   (unless (and ,(funcall try-nat 'kpc '(+ n c) 'kw 0 nil)
+                                                (= (aref *rec-uses* ,tr-link) l0))
+                                     (setq cok 0) (return))))
+                               (if (= cok 1)
+                                   (progn
+                                     (setf (aref *rec-tr-kind* (- n 1)) 2)
+                                     (dotimes (c clen)
+                                       (let* ((kpc (wrap 64 (+ tgt (* (the u64 c) ,ib))))
+                                              (kw ,(funcall word 'kpc)))
+                                         (setf (aref *rec-tr-pc* (+ n c)) kpc
+                                               (aref *rec-tr-word* (+ n c)) (the u64 kw)
+                                               (aref *rec-tr-kind* (+ n c)) 0)))
+                                     (setf (aref *rec-tr-pc* (+ n clen)) ret-pc
+                                           (aref *rec-tr-word* (+ n clen)) ret-w
+                                           (aref *rec-tr-kind* (+ n clen)) 1)
+                                     (setq n (+ n clen 1) tr-cur nxt end nil end-branch 0 tr-on 1 tr-hops (+ tr-hops 1)
+                                           *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))
+                                   (progn
+                                     (dotimes (g gh)
+                                       (setf (aref *rec-uses* g) (aref *rec-tr-uses-snap* g)
+                                             (aref *rec-gpr-first* g) (aref *rec-tr-first-snap* g)))
+                                     (setq *rec-temps-max* tm0 *rec-blk-feats* bf0 tr-cur nxt)
+                                     (rec-vmark-all-read)))))
+                           (when (= cok 0) (setq tr-cur nxt))))))
+                  (t (setq tr-cur nxt))))
+              ;; Forward conditional branch superblock extension with cold side-exit stub (kind 4).
+              ;; Backward branches end the piece so loop headers stay clean intra-block self-loops.
+              (if (and ,(not explore) end nat-ok (= *rec-aot* 0) (not (rec-aot-cache-recording-p)) (= first-hook 0)
+                       (= *rec-sblk-enabled* 1) (rec-diamond-host-p)
+                       (rec-link-pc-only-p) (not (rec-prefix-exit-p))
+                       (= *rec-exit-ntargets* 2)
+                       (/= *rec-exit-target0* *rec-exit-target1*)
+                       (= (ash *rec-exit-target0* -32) (ash *rec-exit-target1* -32))
+                       ,@(when no-chain `((not (,no-chain insn))))
+                       (< se-hops +rec-se-max+)
+                       (< n (- +rec-max-insns+ 1)))
+                  (let* ((t0 *rec-exit-target0*)
+                         (t1 *rec-exit-target1*)
+                         (tk (cond ((= t0 nxt) t1) ((= t1 nxt) t0) (t 0)))
+                         (pg0 (ash *rec-blk-start-pc* -12)))
+                    (declare (type u64 t0 t1 tk pg0))
+                    (if (and (> tk cpc)
+                             (/= nxt *rec-blk-start-pc*)
+                             (= (ash cpc -12) pg0)
+                             (= (ash nxt -12) pg0)
+                             (not (,hook ,(funcall word 'nxt)))
+                             ,@(when stop-p `((not (,stop-p nxt)))))
+                        (let ((dup 0) (dm-yield 0))
+                          (declare (type u8 dup dm-yield))
+                          (dotimes (k n)
+                            (when (= (aref *rec-tr-pc* k) nxt)
+                              (setq dup 1) (return)))
+                          ;; Read-only closed-diamond pre-check: for a small 1..8-insn single-entry
+                          ;; forward-skip or if/else/join diamond on the same page with no prior trace
+                          ;; hops, yield to the inline diamond emitter so both arms run with 0 side exits.
+                          (when (and (= dup 0) (= tr-on 0) (= se-hops 0)
+                                     (> tk nxt) (< (wrap 32 nxt) (wrap 32 tk))
+                                     (= (ash tk -12) pg0)
+                                     (= (logand (- tk nxt) ,(1- ib)) 0))
+                            (let ((sk (the u32 (ash (- tk nxt) ,sh))))
+                              (declare (type u32 sk))
+                              (when (and (>= sk 1) (<= sk 8) (< (+ n sk) +rec-max-insns+))
+                                (let ((dm-ok 1) (dm-el 0))
+                                  (declare (type u8 dm-ok dm-el))
+                                  (dotimes (a sk)
+                                    (let* ((apc (wrap 64 (+ nxt (* (the u64 a) ,ib))))
+                                           (aw ,(funcall word 'apc)))
+                                      (declare (type u64 apc))
+                                      (when (or (/= (ash apc -12) pg0) (,hook aw)
+                                                ,@(when stop-p `((,stop-p apc))))
+                                        (setq dm-ok 0) (return))
+                                      (when (,ends aw)
+                                        (if (and (= (+ a 1) sk) (= (,tr-fn aw) 1))
+                                            (setq dm-el 1)
+                                            (progn (setq dm-ok 0) (return))))))
+                                  (when (= dm-ok 1)
+                                    (let ((tw ,(funcall word 'tk)))
+                                      (when (or (,hook tw)
+                                                ,@(when stop-p `((,stop-p tk)))
+                                                (and (= dm-el 1) (,ends tw)))
+                                        (setq dm-ok 0))))
+                                  (when (= dm-ok 1) (setq dm-yield 1))))))
+                          (if (and (= dup 0) (= dm-yield 0))
+                              (progn
+                                (when (= se-hops 0) (rec-wf-snap))
+                                (setf (aref *rec-tr-kind* (- n 1)) 4
+                                      (aref *rec-tr-side* (- n 1)) tk)
+                                (setq tr-cur nxt end nil end-branch 0 tr-on 1 se-hops (+ se-hops 1)
+                                      *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0))
+                              (setq tr-cur nxt)))
+                        (setq tr-cur nxt)))
+                  (setq tr-cur nxt))))))))

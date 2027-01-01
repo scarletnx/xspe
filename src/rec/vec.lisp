@@ -63,8 +63,8 @@
 (defconstant +rec-vconst-max+ 32 "max distinct 128-bit constants tracked per block for constant aliasing")
 
 (declaim (type u32 *rec-vfree* *rec-npool* *rec-nfix*
-               *rec-valias-slots* *rec-vdirty*)
-         (type u64 *rec-valias-mask*)
+               *rec-valias-slots* *rec-vdirty* *rec-wf-vslot*)
+         (type u64 *rec-valias-mask* *rec-wf-gpr-lo* *rec-wf-gpr-hi* *rec-wf-vlo* *rec-wf-vhi*)
          (type u8 *rec-vtemps-max* *rec-valias-n* *rec-kfree* *rec-kpinned* *rec-vrp-n*
                *rec-vslot-n* *rec-vban-n* *rec-vconst-n*)
          (type u16 *rec-vloop-scale* *rec-vcalls*)
@@ -90,6 +90,7 @@
             *rec-vban-n* *rec-vban-off*
             *rec-vconst-n* *rec-vconst-hi* *rec-vconst-lo* *rec-vconst-uses* *rec-vconst-reg*
             *rec-valias-n* *rec-valias-slots* *rec-valias-mask* *rec-vdirty*
+            *rec-wf-gpr-lo* *rec-wf-gpr-hi* *rec-wf-vlo* *rec-wf-vhi* *rec-wf-vslot*
             *rec-pool* *rec-npool* *rec-nfix*)
 (defparameter *rec-vfree* 0 "bitmask of free *rec-vscratch* indices for the current instruction")
 (defparameter *rec-kfree* #xFE "bitmask of predicate/mask registers k1..k7 that are free (unused on hosts without them)")
@@ -153,6 +154,11 @@
 (defparameter *rec-valias-slots* 0 "bitmask of *rec-vscratch* indices reserved for vector aliases")
 (defparameter *rec-valias-mask* 0 "bitmask of host vector register numbers reserved for vector aliases")
 (defparameter *rec-vdirty* 0 "bitmask of active vector alias slots written since last flush")
+(defparameter *rec-wf-gpr-lo* 0 "pass-1 write-first snapshot of *rec-gpr-first* [0..63]")
+(defparameter *rec-wf-gpr-hi* 0 "pass-1 write-first snapshot of *rec-gpr-first* [64..127]")
+(defparameter *rec-wf-vlo* 0 "pass-1 write-first snapshot of *rec-vfirst* [0..63]")
+(defparameter *rec-wf-vhi* 0 "pass-1 write-first snapshot of *rec-vfirst* [64..127]")
+(defparameter *rec-wf-vslot* 0 "pass-1 write-first snapshot of *rec-vslot-first* [0..15]")
 (defparameter *rec-pool* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
   "the block's 128-bit constants: low u64, high u64")
 (defparameter *rec-npool* 0)
@@ -162,13 +168,72 @@
   "reset per-block GPR first-touch, 128-bit register, state-slot, and constant use counts and vector scratch peak"
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-gpr-first* g) 0))
   (setq *rec-vtemps-max* 0 *rec-wide* 0 *rec-vcalls* 0 *rec-vloop-scale* 1 *rec-vrp-n* 0
-        *rec-vslot-n* 0 *rec-vban-n* 0 *rec-vconst-n* 0 *rec-vknown-at* 0)
+        *rec-vslot-n* 0 *rec-vban-n* 0 *rec-vconst-n* 0 *rec-vknown-at* 0
+        *rec-wf-gpr-lo* 0 *rec-wf-gpr-hi* 0 *rec-wf-vlo* 0 *rec-wf-vhi* 0 *rec-wf-vslot* 0)
   (when (= *rec-gpr-bytes* 16)
     (dotimes (g (min *rec-vgprs* 128))
       (setf (aref *rec-vuses* g) 0
             (aref *rec-vfirst* g) 0
             (aref *rec-vreads* g) 0
             (aref *rec-vwrites* g) 0)))
+  nil)
+
+(defun rec-wf-snap ()
+  "Snapshot write-first (= 2) bits across all guest register files (scalar GPRs, 128-bit vector GPRs, and
+   non-GPR FP/VMX/SIMD vector state slots) before probing instructions past a conditional branch or side exit."
+  (let ((glo 0) (ghi 0) (vlo 0) (vhi 0) (vs 0)
+        (ng *rec-gprs-held*))
+    (declare (type u64 glo ghi vlo vhi) (type u32 vs ng))
+    (dotimes (g (min ng 64))
+      (when (= (aref *rec-gpr-first* g) 2)
+        (setq glo (logior glo (ash (the u64 1) g)))))
+    (when (> ng 64)
+      (dotimes (g (min (- ng 64) 64))
+        (when (= (aref *rec-gpr-first* (+ g 64)) 2)
+          (setq ghi (logior ghi (ash (the u64 1) g))))))
+    (when (= *rec-gpr-bytes* 16)
+      (let ((nv (min *rec-vgprs* 128)))
+        (declare (type u32 nv))
+        (dotimes (g (min nv 64))
+          (when (= (aref *rec-vfirst* g) 2)
+            (setq vlo (logior vlo (ash (the u64 1) g)))))
+        (when (> nv 64)
+          (dotimes (g (- nv 64))
+            (when (= (aref *rec-vfirst* (+ g 64)) 2)
+              (setq vhi (logior vhi (ash (the u64 1) g))))))))
+    (dotimes (s *rec-vslot-n*)
+      (when (= (aref *rec-vslot-first* s) 2)
+        (setq vs (logior vs (ash (the u32 1) s)))))
+    (setq *rec-wf-gpr-lo* glo *rec-wf-gpr-hi* ghi
+          *rec-wf-vlo* vlo *rec-wf-vhi* vhi *rec-wf-vslot* vs))
+  nil)
+
+(defun rec-wf-demote-since ()
+  "Demote every register across all guest register files (GPR, 128-bit vector GPR, and FP/VMX/SIMD state slots)
+   that became write-first (= 2) AFTER the last REC-WF-SNAP to read-first (= 1), so prologues load it and
+   side-exits / skipped diamond arms never read or flush an uninitialized host alias."
+  (let ((ng *rec-gprs-held*))
+    (declare (type u32 ng))
+    (dotimes (g (min ng 64))
+      (when (and (= (aref *rec-gpr-first* g) 2) (not (logbitp g *rec-wf-gpr-lo*)))
+        (setf (aref *rec-gpr-first* g) 1)))
+    (when (> ng 64)
+      (dotimes (g (min (- ng 64) 64))
+        (when (and (= (aref *rec-gpr-first* (+ g 64)) 2) (not (logbitp g *rec-wf-gpr-hi*)))
+          (setf (aref *rec-gpr-first* (+ g 64)) 1))))
+    (when (= *rec-gpr-bytes* 16)
+      (let ((nv (min *rec-vgprs* 128)))
+        (declare (type u32 nv))
+        (dotimes (g (min nv 64))
+          (when (and (= (aref *rec-vfirst* g) 2) (not (logbitp g *rec-wf-vlo*)))
+            (setf (aref *rec-vfirst* g) 1)))
+        (when (> nv 64)
+          (dotimes (g (- nv 64))
+            (when (and (= (aref *rec-vfirst* (+ g 64)) 2) (not (logbitp g *rec-wf-vhi*)))
+              (setf (aref *rec-vfirst* (+ g 64)) 1))))))
+    (dotimes (s *rec-vslot-n*)
+      (when (and (= (aref *rec-vslot-first* s) 2) (not (logbitp s *rec-wf-vslot*)))
+        (setf (aref *rec-vslot-first* s) 1))))
   nil)
 
 (defun rec-vmark-all-read ()

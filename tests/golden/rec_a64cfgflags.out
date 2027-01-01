@@ -1,5 +1,5 @@
 1. diamond: dead-both=11 dead-one=2 smaller=1 bad=0
-2. multihop: dead-same=11 dead-xpg=11 xpg-deps=4 bad=0
+2. multihop: dead-same=11 dead-xpg=11 xpg-deps=3 bad=0
 3. loops: dead-cycle=0 dead-kill-loop=11 bad=0
 4. stops: ok=1
 5. memo-mode: ok=1

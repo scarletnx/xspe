@@ -3174,6 +3174,7 @@
                 (setq *rec-pos* clen
                       *rec-blk-tr-span* 0
                       *rec-blk-cfg-dep-n* dep-n
+                      *rec-se-n* 0
                       *rec-blk-direct-jmp* djmp
                       *rec-blk-direct-miss* dmiss
                       *rec-blk-direct-cmp* dcmp
@@ -3633,15 +3634,20 @@
   (setq *rec-fields-elided* t)
   `(progn
      (declaim (type (simple-array u32 (,+rec-max-insns+)) *rec-dead-fields-at*)
-              (type (simple-array u32 (,(* 4 +rec-max-insns+))) *rec-dead-fields-at-v*)
+              (type (simple-array u32 (,(* 4 +rec-max-insns+))) *rec-dead-fields-at-v* *rec-fields-side-live-v*)
               (type (simple-array u32 (4)) *rec-fields-exit-live* *rec-fields-live-in-v* *rec-fields-killed-v*)
-              (type u32 *rec-fields-live-in*))
-     (define-tls *rec-dead-fields-at* *rec-dead-fields-at-v*
+              (type u32 *rec-fields-live-in*)
+              (type u8 *rec-fields-has-side*))
+     (define-tls *rec-dead-fields-at* *rec-dead-fields-at-v* *rec-fields-side-live-v* *rec-fields-has-side*
                  *rec-fields-exit-live* *rec-fields-live-in-v* *rec-fields-killed-v* *rec-fields-live-in*)
      (defparameter *rec-dead-fields-at* (make-array ,+rec-max-insns+ :element-type 'u32 :initial-element 0)
        "the followed fields of slot 0 dead after each instruction of the block (REC-FIELDS-BACKWARD)")
      (defparameter *rec-dead-fields-at-v* (make-array ,(* 4 +rec-max-insns+) :element-type 'u32 :initial-element 0)
        "the followed fields of each tracked slot dead after each instruction of the block (s * +REC-MAX-INSNS+ + i)")
+     (defparameter *rec-fields-side-live-v* (make-array ,(* 4 +rec-max-insns+) :element-type 'u32 :initial-element 0)
+       "per-tracked-slot bits live at cold side-exit of instruction i (s * +REC-MAX-INSNS+ + i)")
+     (defparameter *rec-fields-has-side* 0
+       "1 when *REC-FIELDS-SIDE-LIVE-V* holds side-exit live-out masks for the current superblock")
      (defparameter *rec-fields-exit-live* (make-array 4 :element-type 'u32 :initial-element 0)
        "per-tracked-slot bits live on exit from the block")
      (defparameter *rec-fields-live-in-v* (make-array 4 :element-type 'u32 :initial-element 0)
@@ -3662,6 +3668,8 @@
                (loop
                  (when (= i 0) (return))
                  (setq i (- i 1))
+                 (when (/= *rec-fields-has-side* 0)
+                   (setq live (logior live (logand (aref *rec-fields-side-live-v* i) (rec-field-mask)))))
                  (let* ((dead (logand (rec-field-mask) (lognot live)))
                         (native (progn
                                   (setq *rec-noted-mem* 0)
@@ -3697,9 +3705,14 @@
                  (rec-noted-clear)
                  (dotimes (s *rec-track-n*)
                    (let* ((ms (aref *rec-track-masks* s))
-                          (ds (logand ms (lognot (aref *rec-fields-live-in-v* s)))))
-                     (declare (type u32 ms ds))
-                     (setf (aref *rec-dead-fields-v* s) ds
+                          (lv (if (/= *rec-fields-has-side* 0)
+                                  (logior (aref *rec-fields-live-in-v* s)
+                                          (logand (aref *rec-fields-side-live-v* (+ (* s ,+rec-max-insns+) i)) ms))
+                                  (aref *rec-fields-live-in-v* s)))
+                          (ds (logand ms (lognot lv))))
+                     (declare (type u32 ms lv ds))
+                     (setf (aref *rec-fields-live-in-v* s) lv
+                           (aref *rec-dead-fields-v* s) ds
                            (aref *rec-dead-fields-at-v* (+ (* s ,+rec-max-insns+) i)) ds)
                      (when (= s 0) (setf (aref *rec-dead-fields-at* i) ds))))
                  (let* ((dead0 (aref *rec-dead-fields-v* 0))

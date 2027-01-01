@@ -952,17 +952,15 @@
   nil)
 
 (defun rec-emit-cmp-u32-branch (r imm cond)
-  "branch out when R's low 32 bits, unsigned, stand to IMM as COND says (0: <, 1: >=, 2: >) -> patch pos"
+  "branch out when R's low 32 bits, unsigned, stand to IMM as COND says (0: <, 1: >=, 2: >, 3: /=) -> patch pos"
   (declare (type u8 r cond) (type u32 imm))
   (if (< imm #x10000)
       (rec-ppc (ppcw cmpli :bf 0 :l 0 :ra r :ui imm))
       (progn
         (rec-mov-imm32 +ppc-ip0+ imm)
         (rec-ppc (ppcw cmpl :bf 0 :l 0 :ra r :rb +ppc-ip0+))))
-  (case cond
-    (0 (rec-ppc-bc +ppc-bo-true+ +ppc-bi-lt+ 0))
-    (1 (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0))
-    (t (rec-ppc-bc +ppc-bo-true+ +ppc-bi-gt+ 0)))
+  (rec-ppc-bc (if (or (= cond 1) (= cond 3)) +ppc-bo-false+ +ppc-bo-true+)
+              (case cond ((0 1) +ppc-bi-lt+) (3 +ppc-bi-eq+) (t +ppc-bi-gt+)) 0)
   *rec-pos*)
 
 (defun rec-emit-sext32-guard (k0 k1)

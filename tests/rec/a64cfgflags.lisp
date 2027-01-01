@@ -431,17 +431,18 @@
     (rec-cfg-liveness-query (+ +org+ #x7000 (* 10 8)) 0 0)
     (unless (and (= (aref *rec-cfg-out-live* 0) 0) (= *rec-cfg-out-cap* 0)) (setq ok 0))
 
-    ;; 4g: Leaf BL..RET trace inline followed immediately by a hook (SVC #0) at return site:
+    ;; 4g: Leaf BL..RET trace inline followed immediately by SVC #0 at return site
+    ;;     (5 insns: ADDS, BL, callee ADDS, RET, SVC — A64 has no hook-p, SVC ends the block):
     ;;     must NOT query stale *rec-exit-target0* (callee) and falsely kill NZCV before SVC #0!
     (put-i (+ +org+ #x8000) (enc-adds-imm 1 1 1))
     (put-i (+ +org+ #x8004) (enc-bl #x3C))          ; bl +0x8040 (same-page leaf callee)
-    (put-i (+ +org+ #x8008) +svc-0+)                ; hook at return site nxt
+    (put-i (+ +org+ #x8008) +svc-0+)                ; block-ending SVC at return site nxt
     (put-i (+ +org+ #x8040) (enc-adds-imm 2 2 1))   ; callee writes NZCV (would look dead if re-queried!)
     (put-i (+ +org+ #x8044) +ret+)
     (rec-reset)
     (rec-lookup (+ +org+ #x8000))
     (unless (and (= *rec-blk-trace* 1)
-                 (= (aref *rec-len* (rec-slot (+ +org+ #x8000))) 4)
+                 (= (aref *rec-len* (rec-slot (+ +org+ #x8000))) 5)
                  (= (aref *rec-dead-fields-at* 2) 0))
       (setq ok 0))
 

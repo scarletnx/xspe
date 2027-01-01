@@ -8,3 +8,4 @@ if and else, warm: r6 00000000006FC23A same, entered 1, new traces 0, new region
 calls: r6 00000000000000B4 same, entered 6, new traces 0, new regions 0, whole drops 0
 another piece: r6 0000000000000327 same, entered 1, new traces 1, new regions 0, whole drops 0
 if and else, still there: r6 00000000006FC23A same, entered 1, new traces 0, new regions 0, whole drops 0
+superblock: all ok

@@ -1756,6 +1756,248 @@
        (run-diamond-selfloop-case 1 20  9     0 0)
        (run-diamond-selfloop-case 1 20  10    0 0)))
 
+(defmacro define-cond-sblk-words ()
+  (flet ((w (name &rest fields) (apply #'isa-encode 'isa.a64::a64 name fields))
+         (rel (from to bits) (ldb (byte bits 0) (- to from))))
+    ;; Program A: 3-exit self-loop superblock (tk = 4 forward branches with distance > 8 so not diamond)
+    ;;  0: SUBS  X9, X1, #5          ; sets NZCV (read by exit0, overwritten at word 2 on hot path!)
+    ;;  1: CBZ   X2, exit0 (word 13) ; tk=4 side-exit 0
+    ;;  2: SUBS  X10, X3, #3         ; sets NZCV (read by exit1, overwritten at word 4 on hot path!)
+    ;;  3: CBZ   X4, exit1 (word 15) ; tk=4 side-exit 1
+    ;;  4: SUBS  X11, X5, #7         ; overwrites NZCV (read by exit2 only after SMC test!)
+    ;;  5: CBZ   X6, exit2 (word 17) ; tk=4 side-exit 2
+    ;;  6: ADD   V4.4S, V1.4S, V2.4S ; write-first SIMD V4 after all 3 side-exits (uses >= 2)
+    ;;  7: ADD   V4.4S, V4.4S, V1.4S
+    ;;  8: FADD  D5, D1, D2          ; write-first FP D5 after all 3 side-exits (uses >= 2)
+    ;;  9: FADD  D5, D5, D1
+    ;; 10: SUB   X4, X4, #1          ; decrements X4 each iter so iter N can trigger exit1!
+    ;; 11: SUB   X0, X0, #1
+    ;; 12: CBNZ  X0, loop (word 0)   ; backward branch -> self-loop!
+    ;; 13: CSINC X7, XZR, XZR, EQ    ; exit0: reads NZCV from word 0 (1 if X1 != 5, 0 if X1 == 5)
+    ;; 14: BRK   #0
+    ;; 15: CSINC X7, XZR, XZR, LT    ; exit1: reads NZCV from word 2 (1 if X3 >= 3, 0 if X3 < 3)
+    ;; 16: BRK   #0
+    ;; 17: ADD   X7, X7, #33         ; exit2 (patched to CSINC X7, XZR, XZR, EQ during SMC test!)
+    ;; 18: BRK   #0
+    ;; 19: BRK   #0                  ; normal loop exit (word 12 falls through? Wait: word 12 is CBNZ, word 13 is fallthrough!)
+    ;; Put normal exit BRK at word 13 and shift exit0/1/2 to words 14/16/18 so word 12 falls through cleanly!
+    (let ((sblk
+            (list
+              (w 'isa.a64::subs-addsub-imm-64 :rd 9 :rn 1 :imm12 5 :sh 0)         ; 0
+              (w 'isa.a64::cbz-64 :rt 2 :imm19 (rel 1 15 19))                     ; 1  -> exit0 (15)
+              (w 'isa.a64::subs-addsub-imm-64 :rd 10 :rn 3 :imm12 3 :sh 0)        ; 2
+              (w 'isa.a64::cbz-64 :rt 4 :imm19 (rel 3 17 19))                     ; 3  -> exit1 (17)
+              (w 'isa.a64::subs-addsub-imm-64 :rd 11 :rn 5 :imm12 7 :sh 0)        ; 4
+              (w 'isa.a64::cbz-64 :rt 6 :imm19 (rel 5 19 19))                     ; 5  -> exit2 (19)
+              (w 'isa.a64::subs-addsub-imm-64 :rd 12 :rn 5 :imm12 1 :sh 0)        ; 6  kills NZCV on hot path
+              (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rm 2 :rn 1 :rd 4); 7  write-first V4
+              (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rm 1 :rn 4 :rd 4); 8  2nd use V4
+              (w 'isa.a64::fadd-float :ftype 1 :rm 2 :rn 1 :rd 5)                 ; 9  write-first D5
+              (w 'isa.a64::fadd-float :ftype 1 :rm 1 :rn 5 :rd 5)                 ; 10 2nd use D5
+              (w 'isa.a64::sub-addsub-imm-64 :rd 4 :rn 4 :imm12 1 :sh 0)          ; 11 X4 -= 1
+              (w 'isa.a64::sub-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)          ; 12 X0 -= 1
+              (w 'isa.a64::cbnz-64 :rt 0 :imm19 (rel 13 0 19))                    ; 13 self-loop
+              (w 'isa.a64::brk :imm16 0)                                          ; 14 normal exit
+              (w 'isa.a64::csinc-64 :rd 7 :rn 31 :rm 31 :cond 0)                  ; 15 exit0: reads NZCV(word 0)
+              (w 'isa.a64::brk :imm16 1)                                          ; 16
+              (w 'isa.a64::csinc-64 :rd 7 :rn 31 :rm 31 :cond 11)                 ; 17 exit1: reads NZCV(word 2)
+              (w 'isa.a64::brk :imm16 2)                                          ; 18
+              (w 'isa.a64::subs-addsub-imm-64 :rd 12 :rn 7 :imm12 1 :sh 0)        ; 19 exit2: kills NZCV -> SMC->CSINC!
+              (w 'isa.a64::brk :imm16 3)))                                        ; 20
+          ;; Program B: exception/fault strictly mid-superblock behind a tk=4 branch
+          (fault
+            (list
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 11 :sh 0)         ; 0
+              (w 'isa.a64::cbz-64 :rt 2 :imm19 (rel 1 12 19))                     ; 1  -> exit_ok (12, sk=10 > 8)
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 22 :sh 0)         ; 2
+              #x00000000                                                          ; 3  UDF #0 (mid-block fault!)
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 44 :sh 0)         ; 4  must NOT run on fault
+              (w 'isa.a64::brk :imm16 0)                                          ; 5
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 0 :sh 0)          ; 6..11 pad
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 0 :sh 0)
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 0 :sh 0)
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 0 :sh 0)
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 0 :sh 0)
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 0 :sh 0)
+              (w 'isa.a64::add-addsub-imm-64 :rd 8 :rn 8 :imm12 77 :sh 0)         ; 12 exit_ok
+              (w 'isa.a64::brk :imm16 4)))                                        ; 13
+          ;; Program C: forward-skip diamond writing SIMD V4 and FP D5 only in the skipped arm
+          (dmwf
+            (list
+              (w 'isa.a64::cbz-64 :rt 1 :imm19 (rel 0 5 19))                      ; 0  skip arm when X1 == 0
+              (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rm 2 :rn 1 :rd 4); 1  write-first V4
+              (w 'isa.a64::add-advsimd-single-simd :q 1 :size 2 :rm 1 :rn 4 :rd 4); 2
+              (w 'isa.a64::fadd-float :ftype 1 :rm 2 :rn 1 :rd 5)                 ; 3  write-first D5
+              (w 'isa.a64::fadd-float :ftype 1 :rm 1 :rn 5 :rd 5)                 ; 4
+              (w 'isa.a64::add-addsub-imm-64 :rd 0 :rn 0 :imm12 1 :sh 0)          ; 5  join
+              (w 'isa.a64::b-uncond :imm26 (rel 6 7 26))                          ; 6  native join end
+              (w 'isa.a64::brk :imm16 0))))                                       ; 7
+      `(progn
+         (defconstant +csblk-nwords+ ,(length sblk))
+         (defconstant +csblk-alt-w0+ ,(w 'isa.a64::subs-addsub-imm-64 :rd 9 :rn 1 :imm12 6 :sh 0))
+         (defconstant +csblk-alt-w4+ ,(w 'isa.a64::subs-addsub-imm-64 :rd 11 :rn 5 :imm12 9 :sh 0))
+         (defconstant +csblk-alt-w18+ ,(w 'isa.a64::csinc-64 :rd 7 :rn 31 :rm 31 :cond 0))
+         (declaim (type (simple-array u32 (,(length sblk))) *csblk-words*))
+         (defparameter *csblk-words*
+           (make-array ,(length sblk) :element-type '(unsigned-byte 32) :initial-contents ',sblk))
+         (defconstant +cfault-nwords+ ,(length fault))
+         (declaim (type (simple-array u32 (,(length fault))) *cfault-words*))
+         (defparameter *cfault-words*
+           (make-array ,(length fault) :element-type '(unsigned-byte 32) :initial-contents ',fault))
+         (defconstant +cdmwf-nwords+ ,(length dmwf))
+         (declaim (type (simple-array u32 (,(length dmwf))) *cdmwf-words*))
+         (defparameter *cdmwf-words*
+           (make-array ,(length dmwf) :element-type '(unsigned-byte 32) :initial-contents ',dmwf))))))
+
+(define-cond-sblk-words)
+
+(defun csblk-init (cpu x0 x1 x2 x3 x4 x5 x6)
+  (declare (type isa.a64::a64 cpu) (type u64 x0 x1 x2 x3 x4 x5 x6))
+  (hot-zero-cpu cpu +hot-org+)
+  (setf (aref (isa.a64::a64-x cpu) 0) x0
+        (aref (isa.a64::a64-x cpu) 1) x1
+        (aref (isa.a64::a64-x cpu) 2) x2
+        (aref (isa.a64::a64-x cpu) 3) x3
+        (aref (isa.a64::a64-x cpu) 4) x4
+        (aref (isa.a64::a64-x cpu) 5) x5
+        (aref (isa.a64::a64-x cpu) 6) x6
+        (aref (isa.a64::a64-x cpu) 7) 100
+        (aref (isa.a64::a64-v cpu) 1) #x3FF00000000000003FF0000000000000
+        (aref (isa.a64::a64-v cpu) 2) #x40000000000000004000000000000000
+        (aref (isa.a64::a64-v cpu) 4) #x99AABBCCDDEEFF051122334455667788
+        (aref (isa.a64::a64-v cpu) 5) #xCAFEBABE12345678FEEDFACE87654321)
+  nil)
+
+(defun csblk-run-one (x0 x1 x2 x3 x4 x5 x6 budget stop)
+  (declare (type u64 x0 x1 x2 x3 x4 x5 x6 stop) (type u32 budget))
+  (let ((na 0) (nb 0))
+    (declare (type u32 na nb))
+    (csblk-init *ha* x0 x1 x2 x3 x4 x5 x6)
+    (setq na (a64-run *ha* stop 10000))
+    (csblk-init *hb* x0 x1 x2 x3 x4 x5 x6)
+    (loop
+      (when (or (/= (isa.a64::a64-exc *hb*) 0) (= (isa.a64::a64-pc *hb*) stop) (>= nb 10000)) (return))
+      (setq nb (+ nb (rec-run *hb* stop budget))))
+    (unless (and (= na nb) (hot-same-p *ha* *hb*))
+      (host-write-string "FAIL cond-sblk x0=") (host-write-udec x0)
+      (host-write-string " x2=") (host-write-udec x2)
+      (host-write-string " x4=") (host-write-udec x4)
+      (host-write-string " x6=") (host-write-udec x6)
+      (host-write-string " bud=") (host-write-udec budget)
+      (host-write-string " stop=") (host-write-hex stop 8)
+      (host-write-string " na=") (host-write-udec na)
+      (host-write-string " nb=") (host-write-udec nb) (host-newline)
+      (return-from csblk-run-one nil)))
+  t)
+
+(defun run-cond-superblock ()
+  "Verify multi-exit A64 forward conditional superblocks (tk = 4):
+   (a) 3 cold side-exits inside a self-loop, taken on iter 1 & iter N, with write-first SIMD V4 + FP D5
+       after the branches and NZCV live only at side-exit targets;
+   (b) every budget 1..14 and stop address inside every piece;
+   (c) SMC invalidation in piece 0, piece 2, and side-exit target lookahead span (0 full resets);
+   (d) mid-superblock exception behind a tk=4 branch;
+   (e) diamond forward-skip write-first SIMD+FP regression."
+  (rec-reset)
+  (dotimes (i +csblk-nwords+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *csblk-words* i)))
+  (let ((sb0 *rec-sblks*) (sl0 *rec-self-loops*))
+    (declare (type u64 sb0 sl0))
+    ;; (a1) Hot path (10 iters) -> must form superblock + self-loop!
+    (unless (csblk-run-one 10 5 1 2 20 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+    (when (or (= (- *rec-sblks* sb0) 0) (= (- *rec-self-loops* sl0) 0))
+      (host-write-string "FAIL cond-sblk not formed sb=") (host-write-udec (- *rec-sblks* sb0))
+      (host-write-string " sl=") (host-write-udec (- *rec-self-loops* sl0)) (host-newline)
+      (return-from run-cond-superblock nil))
+    ;; (a2) Side-exit 0 on iter 1 (EQ and NE -> checks NZCV from word 0 AND preserves canary V4/D5!)
+    (unless (csblk-run-one 5 5 0 2 5 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+    (unless (csblk-run-one 5 6 0 2 5 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+    ;; (a3) Side-exit 1 on iter 1 (LT and GE -> checks NZCV from word 2 despite word 4 overwrite!)
+    (unless (csblk-run-one 5 5 1 2 0 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+    (unless (csblk-run-one 5 5 1 4 0 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+    ;; (a4) Side-exit 1 on iter 4 (X4=3 decrements 3->2->1->0, takes exit1 on iter 4!)
+    (unless (csblk-run-one 10 5 1 2 3 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+    (unless (csblk-run-one 10 5 1 4 3 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+    ;; (a5) Side-exit 2 on iter 1
+    (unless (csblk-run-one 5 5 1 2 5 7 0 10000 +hot-none+) (return-from run-cond-superblock nil))
+    ;; (b1) Every budget 1..14 on both hot multi-iter and iter-N side-exit paths
+    (dotimes (b 14)
+      (let ((bud (+ b 1)))
+        (declare (type u32 bud))
+        (unless (csblk-run-one 4 5 1 2 10 7 1 bud +hot-none+) (return-from run-cond-superblock nil))
+        (unless (csblk-run-one 6 5 1 2 2 7 1 bud +hot-none+) (return-from run-cond-superblock nil))))
+    ;; (b2) Stop address inside every piece (word 2, word 4, word 6, word 11)
+    (unless (csblk-run-one 5 5 1 2 10 7 1 10000 (+ +hot-org+ 8))  (return-from run-cond-superblock nil))
+    (unless (csblk-run-one 5 5 1 2 10 7 1 10000 (+ +hot-org+ 16)) (return-from run-cond-superblock nil))
+    (unless (csblk-run-one 5 5 1 2 10 7 1 10000 (+ +hot-org+ 24)) (return-from run-cond-superblock nil))
+    (unless (csblk-run-one 5 5 1 2 10 7 1 10000 (+ +hot-org+ 44)) (return-from run-cond-superblock nil))
+    ;; (c) SMC invalidation in piece 0 (word 0), piece 2 (word 4), and side-exit 2 lookahead target (word 18)
+    (let ((g0 *rec-gen*))
+      (declare (type u32 g0))
+      (host-wmem-write32 (+ +hot-org+ 0) +csblk-alt-w0+)
+      (os.horizon.kernel::os-code-gone (+ +hot-org+ 0) 4)
+      (when (/= *rec-stale* 0) (rec-drop-stale))
+      (unless (csblk-run-one 5 6 0 2 5 7 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+      (host-wmem-write32 (+ +hot-org+ 16) +csblk-alt-w4+)
+      (os.horizon.kernel::os-code-gone (+ +hot-org+ 16) 4)
+      (when (/= *rec-stale* 0) (rec-drop-stale))
+      (unless (csblk-run-one 4 5 1 2 10 9 1 10000 +hot-none+) (return-from run-cond-superblock nil))
+      ;; Patch exit2 (word 19, +76) from SUBS (killed NZCV!) to CSINC X7,XZR,XZR,EQ (reads NZCV from word 4!)
+      (host-wmem-write32 (+ +hot-org+ 76) +csblk-alt-w18+)
+      (os.horizon.kernel::os-code-gone (+ +hot-org+ 76) 4)
+      (when (/= *rec-stale* 0) (rec-drop-stale))
+      (unless (csblk-run-one 5 5 1 2 5 9 0 10000 +hot-none+) (return-from run-cond-superblock nil))
+      (unless (csblk-run-one 5 5 1 2 5 8 0 10000 +hot-none+) (return-from run-cond-superblock nil))
+      (when (/= *rec-gen* g0)
+        (host-write-string "FAIL cond-sblk SMC full reset gen=") (host-write-udec (- *rec-gen* g0)) (host-newline)
+        (return-from run-cond-superblock nil))))
+  ;; (d) Mid-superblock fault behind a tk=4 branch (UDF #0 at word 3)
+  (rec-reset)
+  (dotimes (i +cfault-nwords+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *cfault-words* i)))
+  (dotimes (c 2)
+    (let ((x2 (if (= c 0) 1 0)) (na 0) (nb 0))
+      (declare (type u64 x2) (type u32 na nb))
+      (hot-zero-cpu *ha* +hot-org+)
+      (setf (aref (isa.a64::a64-x *ha*) 2) x2 (aref (isa.a64::a64-x *ha*) 8) 100)
+      (setq na (a64-run *ha* +hot-none+ 1000))
+      (hot-zero-cpu *hb* +hot-org+)
+      (setf (aref (isa.a64::a64-x *hb*) 2) x2 (aref (isa.a64::a64-x *hb*) 8) 100)
+      (setq nb (rec-run *hb* +hot-none+ 1000))
+      (unless (and (= na nb) (hot-same-p *ha* *hb*))
+        (host-write-string "FAIL cond-sblk fault c=") (host-write-udec c) (host-newline)
+        (return-from run-cond-superblock nil))))
+  ;; (e) Diamond forward-skip write-first SIMD V4 + FP D5 regression (arm skipped when X1 == 0)
+  (rec-reset)
+  (dotimes (i +cdmwf-nwords+)
+    (host-wmem-write32 (+ +hot-org+ (* 4 i)) (aref *cdmwf-words* i)))
+  (let ((rg0 *rec-regions*))
+    (declare (type u64 rg0))
+    (dotimes (c 2)
+      (let ((x1 (if (= c 0) 0 1)) (na 0) (nb 0))
+        (declare (type u64 x1) (type u32 na nb))
+        (hot-zero-cpu *ha* +hot-org+)
+        (setf (aref (isa.a64::a64-x *ha*) 1) x1
+              (aref (isa.a64::a64-v *ha*) 1) #x3FF00000000000003FF0000000000000
+              (aref (isa.a64::a64-v *ha*) 2) #x40000000000000004000000000000000
+              (aref (isa.a64::a64-v *ha*) 4) #x99AABBCCDDEEFF051122334455667788
+              (aref (isa.a64::a64-v *ha*) 5) #xCAFEBABE12345678FEEDFACE87654321)
+        (setq na (a64-run *ha* +hot-none+ 1000))
+        (hot-zero-cpu *hb* +hot-org+)
+        (setf (aref (isa.a64::a64-x *hb*) 1) x1
+              (aref (isa.a64::a64-v *hb*) 1) #x3FF00000000000003FF0000000000000
+              (aref (isa.a64::a64-v *hb*) 2) #x40000000000000004000000000000000
+              (aref (isa.a64::a64-v *hb*) 4) #x99AABBCCDDEEFF051122334455667788
+              (aref (isa.a64::a64-v *hb*) 5) #xCAFEBABE12345678FEEDFACE87654321)
+        (setq nb (rec-run *hb* +hot-none+ 1000))
+        (unless (and (= na nb) (hot-same-p *ha* *hb*))
+          (host-write-string "FAIL diamond-wf-vec c=") (host-write-udec c) (host-newline)
+          (return-from run-cond-superblock nil))))
+    (when (= (- *rec-regions* rg0) 0)
+      (host-write-string "FAIL diamond-wf-vec not formed") (host-newline)
+      (return-from run-cond-superblock nil)))
+  t)
+
 (defun run-a64-zbranch-idiom ()
   "Verify A64 SUBS+B.NE memcpy and memset loop idioms vectorize (*REC-IDIOM-BLOCKS* > 0) with exact NZCV/mem parity."
   (let ((ok t)
@@ -2038,6 +2280,8 @@
   (unless (run-trace-superblock) (return-from main 1))
   ;; 0e. Two-way if/else/join diamond + forward-skip diamond inside hot self-loops
   (unless (run-diamond-selfloop) (return-from main 1))
+  ;; 0e2. Multi-exit forward conditional superblocks (tk=4: live FP/SIMD/NZCV, budgets 1..14, stops, SMC, fault)
+  (unless (run-cond-superblock) (return-from main 1))
   ;; 0f. A64 SUBS+B.NE zero-flag memcpy/memset idiom vectorization + NZCV/mem parity
   (unless (run-a64-zbranch-idiom)
     (host-write-string "FAIL a64-zbranch-idiom") (host-newline)

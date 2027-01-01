@@ -889,7 +889,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" AND XSPE_HOST STREQU
         list(APPEND rec_a64_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_a64_lisp "${rec_auto_gen}" a64 a64)
-    foreach(f hosts emit emitcore emita64 vec space stack known gen merge gena64 block lcode guest discover a64)
+    foreach(f hosts emit emitcore emita64 vec space stack known gen merge gena64 block lcode discover guest a64)
         list(APPEND rec_a64_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64_a64
@@ -916,7 +916,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_x86_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode emitflagbranch flagbranch discover guest devirt idiom emitidiom place a64)
         list(APPEND rec_a64_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64_x86
@@ -1014,7 +1014,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_fastmem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_fastmem_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode discover guest devirt idiom emitidiom place a64)
         list(APPEND rec_fastmem_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_fastmem_fault
@@ -1044,7 +1044,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
         list(APPEND rec_a64space_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64space_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack known gen merge genx86 block lcode discover guest devirt idiom emitidiom place a64)
         list(APPEND rec_a64space_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64space
@@ -1226,7 +1226,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_BYTES)
         list(APPEND rec_a64_fb_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     xspe_rec_auto_regmap(rec_a64_fb_lisp "${rec_auto_gen}" a64 x86)
-    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack gen merge genx86 block lcode emitflagbranch flagbranch guest devirt idiom emitidiom place discover a64)
+    foreach(f hosts emit emitcore ../isa/x86/shortwords emitx86 vec space stack gen merge genx86 block lcode emitflagbranch flagbranch discover guest devirt idiom emitidiom place a64)
         list(APPEND rec_a64_fb_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
     endforeach()
     add_test(NAME rec_a64flagbranch
@@ -1736,7 +1736,7 @@ foreach(_ppcwalk_model broadway cell cellhv espresso xenon)
         ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
-        ${rec_core}/guest.lisp ${rec_core}/memwin.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp
+        ${rec_core}/discover.lisp ${rec_core}/guest.lisp ${rec_core}/memwin.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp
         ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppcwalk.lisp)
 endforeach()
@@ -1751,7 +1751,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
         ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
-        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/discover.lisp ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/fpcold.lisp)
     xspe_search_fixture(rec_fpcold_search TESTS rec_fpcold INPUT ${rec_fpcold_plans})
     # PowerPC backward flag liveness (CR, FPSCR FR/FI/FPRF via :stale-at-fault, XER.CA) with fault-map active (#6632)
@@ -1762,7 +1762,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
         ${rec_core}/package.lisp ${rec_core}/regmap.lisp ${rec_ppcwalk_regmap} ${rec_core}/hosts.lisp ${rec_core}/emit.lisp
         ${rec_emitx86} ${rec_core}/vec.lisp ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp
         ${rec_core}/block.lisp ${rec_core}/lcode.lisp ${PROJECT_SOURCE_DIR}/src/isel/liveness.lisp
-        ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
+        ${rec_core}/discover.lisp ${rec_core}/guest.lisp ${rec_core}/devirt.lisp ${rec_core}/idiom.lisp ${rec_core}/emitidiom.lisp ${rec_core}/place.lisp
         ${rec_core}/ppc.lisp ${rec_t}/ppcflags.lisp)
     xspe_search_fixture(rec_ppcflags_search TESTS rec_ppcflags INPUT ${rec_ppcflags_plans})
 endif()

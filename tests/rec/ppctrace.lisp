@@ -16,6 +16,9 @@
   (defconstant +piece+ #x10200)
   (defconstant +ifelse+ #x12000)        ; a loop of an if, an else and what follows both
   (defconstant +calls+ #x13000)         ; a loop with a call
+  (defconstant +sblk+ #x14000)          ; 3-exit forward conditional superblock self-loop
+  (defconstant +sblk-fault+ #x15000)    ; mid-superblock exception behind a tk=4 branch
+  (defconstant +dmwf+ #x16000)          ; forward-skip diamond writing FPR/VR only in skipped arm
   (defconstant +stop+ #x3FFF0))
 
 (defparameter *a* (make-ppu))
@@ -50,7 +53,64 @@
                           (bl one) (addi 4 4 1) (cmpw 4 5) (blt again)
                           (mtlr 26) (blr)
                           one
-                          (addi 6 6 9) (blr))))))
+                          (addi 6 6 9) (blr)))
+       ;; 3-exit PPU forward conditional superblock inside a self-loop:
+       ;; - CR0 written by add. before exit0/exit1 and overwritten on hot path, read by mfcr at exit0/exit1
+       ;; - XER.CA written by addic before exit1 and overwritten on hot path, read by adde at exit1
+       ;; - write-first f4 (FPR) and v4 (VMX) after all 3 side-exits (uses >= 2)
+       ,@(words +sblk+ '(loop
+                         (add. 14 11 12)
+                         (cmpwi 1 3 0)
+                         (beq 1 exit0)
+                         (addic 15 11 -5)
+                         (add. 16 11 13)
+                         (cmpwi 2 4 0)
+                         (beq 2 exit1)
+                         (addic 17 11 1)
+                         (add. 18 12 13)
+                         (cmpwi 3 5 0)
+                         (beq 3 exit2)
+                         (fadd 4 1 2)
+                         (fadd 4 4 1)
+                         (vaddfp 4 1 2)
+                         (vaddfp 4 4 1)
+                         (addi 4 4 -1)
+                         (addi 10 10 -1)
+                         (cmpwi 7 10 0)
+                         (bne 7 loop)
+                         (blr)
+                         exit0
+                         (mfcr 6)
+                         (blr)
+                         exit1
+                         (mfcr 6)
+                         (adde 7 14 15)
+                         (blr)
+                         exit2
+                         (cmpwi 0 6 0)
+                         (blr)))
+       ;; Mid-superblock illegal word (0) strictly behind a tk=4 forward branch (sk > 8 -> not diamond)
+       ,@(words +sblk-fault+ '((addi 6 6 11)
+                               (cmpwi 1 3 0)
+                               (beq 1 ok)
+                               (addi 6 6 22)
+                               (addi 6 6 0)
+                               (addi 6 6 44)
+                               (blr)
+                               (addi 6 6 0) (addi 6 6 0) (addi 6 6 0) (addi 6 6 0) (addi 6 6 0)
+                               ok
+                               (addi 6 6 77)
+                               (blr)))
+       ;; Forward-skip diamond writing FPR f4 and VMX v4 only in the skipped arm
+       ,@(words +dmwf+ '((cmpwi 3 0)
+                         (beq join)
+                         (fadd 4 1 2)
+                         (fadd 4 4 1)
+                         (vaddfp 4 1 2)
+                         (vaddfp 4 4 1)
+                         join
+                         (addi 6 6 1)
+                         (blr))))))
 
 (defmacro guest-word (insn) (aref (coerce (ppu-assemble (list insn) 0) 'vector) 0))
 
@@ -121,6 +181,142 @@
   (sys.ps3.lv2::os-code-gone +piece+ 4)
   nil)
 
+(defun sblk-init-cpu (cpu pc r3 r4 r5 r10 r11 r12 r13)
+  (declare (type ppu cpu) (type u32 pc) (type u64 r3 r4 r5 r10 r11 r12 r13))
+  (dotimes (i 32)
+    (setf (aref (ppu-gpr cpu) i) 0
+          (aref (ppu-fpr cpu) i) 0
+          (aref (ppu-vr cpu) i) 0))
+  (setf (aref (ppu-gpr cpu) 3) r3
+        (aref (ppu-gpr cpu) 4) r4
+        (aref (ppu-gpr cpu) 5) r5
+        (aref (ppu-gpr cpu) 6) 100
+        (aref (ppu-gpr cpu) 7) 200
+        (aref (ppu-gpr cpu) 10) r10
+        (aref (ppu-gpr cpu) 11) r11
+        (aref (ppu-gpr cpu) 12) r12
+        (aref (ppu-gpr cpu) 13) r13
+        (aref (ppu-fpr cpu) 1) #x3FF0000000000000
+        (aref (ppu-fpr cpu) 2) #x4000000000000000
+        (aref (ppu-fpr cpu) 4) #xCAFEBABE12345678
+        (aref (ppu-vr cpu) 1) #x3F8000003F8000003F8000003F800000
+        (aref (ppu-vr cpu) 2) #x40000000400000004000000040000000
+        (aref (ppu-vr cpu) 4) #x99AABBCCDDEEFF051122334455667788
+        (ppu-cr cpu) 0
+        (ppu-xer cpu) 0
+        (ppu-fpscr cpu) 0
+        (ppu-vscr cpu) #x10000
+        (ppu-exc cpu) 0
+        (ppu-lr cpu) +stop+
+        (ppu-pc cpu) pc
+        (ppu-npc cpu) pc)
+  nil)
+
+(defun sblk-same-p (a b)
+  (declare (type ppu a b))
+  (let ((ok t))
+    (dotimes (i 32)
+      (unless (= (aref (ppu-gpr a) i) (aref (ppu-gpr b) i)) (setq ok nil))
+      (unless (= (aref (ppu-fpr a) i) (aref (ppu-fpr b) i)) (setq ok nil))
+      (unless (= (aref (ppu-vr a) i) (aref (ppu-vr b) i)) (setq ok nil)))
+    (and ok
+         (= (ppu-cr a) (ppu-cr b))
+         (= (ppu-xer a) (ppu-xer b))
+         (= (ppu-lr a) (ppu-lr b))
+         (= (ppu-pc a) (ppu-pc b))
+         (= (ppu-exc a) (ppu-exc b)))))
+
+(defun sblk-run-case (pc r3 r4 r5 r10 r11 r12 r13 turn stop)
+  (declare (type u32 pc turn stop) (type u64 r3 r4 r5 r10 r11 r12 r13))
+  (sblk-init-cpu *a* pc r3 r4 r5 r10 r11 r12 r13)
+  (sblk-init-cpu *b* pc r3 r4 r5 r10 r11 r12 r13)
+  (let ((na 0) (nb 0))
+    (declare (type u32 na nb))
+    (loop
+      (when (or (= (ppu-pc *a*) stop) (/= (ppu-exc *a*) 0) (>= na 5000)) (return))
+      (ppu-step *a*)
+      (setq na (+ na 1)))
+    (unless (= *rec-stale* 0) (rec-drop-stale))
+    (loop
+      (when (or (= (ppu-pc *b*) stop) (/= (ppu-exc *b*) 0) (>= nb 5000)) (return))
+      (setq nb (+ nb (rec-run *b* stop turn))))
+    (unless (and (= na nb) (sblk-same-p *a* *b*))
+      (host-write-string "FAIL ppc-sblk pc=") (host-write-hex pc 8)
+      (host-write-string " r3=") (host-write-udec r3)
+      (host-write-string " r4=") (host-write-udec r4)
+      (host-write-string " r5=") (host-write-udec r5)
+      (host-write-string " turn=") (host-write-udec turn)
+      (host-write-string " stop=") (host-write-hex stop 8)
+      (host-write-string " na=") (host-write-udec na)
+      (host-write-string " nb=") (host-write-udec nb)
+      (host-write-string " pca=") (host-write-hex (ppu-pc *a*) 8)
+      (host-write-string " pcb=") (host-write-hex (ppu-pc *b*) 8)
+      (host-newline)
+      (return-from sblk-run-case nil)))
+  t)
+
+(defun run-sblk-tests ()
+  "Multi-exit PPU superblock + diamond FP/VMX write-first differential suite."
+  (rec-reset)
+  (let ((sb0 *rec-sblks*))
+    (declare (type u64 sb0))
+    ;; (a) 3-exit self-loop hot path + iter-1 & iter-N side-exits (CR0/XER.CA + canary f4/v4!)
+    (unless (sblk-run-case +sblk+ 1 10 1 6 7 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+    (when (= (- *rec-sblks* sb0) 0)
+      (host-write-string "FAIL ppc-sblk not formed") (host-newline)
+      (return-from run-sblk-tests nil))
+    ;; exit0 on iter 1 (positive and zero/negative CR0)
+    (unless (sblk-run-case +sblk+ 0 5 1 5 7 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+    (unless (sblk-run-case +sblk+ 0 5 1 5 0 0 2 10000 +stop+) (return-from run-sblk-tests nil))
+    ;; exit1 on iter 1 (both CA=1 and CA=0 from addic r11,-5!)
+    (unless (sblk-run-case +sblk+ 1 0 1 5 7 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+    (unless (sblk-run-case +sblk+ 1 0 1 5 2 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+    ;; exit1 on iter 4 (r4=3 decrements to 0 -> takes exit1 on iter 4!)
+    (unless (sblk-run-case +sblk+ 1 3 1 8 7 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+    ;; exit2 on iter 1
+    (unless (sblk-run-case +sblk+ 1 5 0 5 7 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+    ;; (b) Every budget 1..20 + stop address inside every piece
+    (dotimes (b 20)
+      (let ((turn (+ b 1)))
+        (declare (type u32 turn))
+        (unless (sblk-run-case +sblk+ 1 8 1 4 7 3 2 turn +stop+) (return-from run-sblk-tests nil))
+        (unless (sblk-run-case +sblk+ 1 2 1 6 7 3 2 turn +stop+) (return-from run-sblk-tests nil))))
+    (unless (sblk-run-case +sblk+ 1 8 1 4 7 3 2 10000 (+ +sblk+ 12)) (return-from run-sblk-tests nil))
+    (unless (sblk-run-case +sblk+ 1 8 1 4 7 3 2 10000 (+ +sblk+ 28)) (return-from run-sblk-tests nil))
+    (unless (sblk-run-case +sblk+ 1 8 1 4 7 3 2 10000 (+ +sblk+ 44)) (return-from run-sblk-tests nil))
+    ;; (c) SMC invalidation in piece 0, piece 2, and side-exit 2 target (0 full resets)
+    (let ((g0 *rec-gen*))
+      (declare (type u32 g0))
+      (mem-write 32 (+ +sblk+ 0) (guest-word (add. 14 11 13)))
+      (sys.ps3.lv2::os-code-gone (+ +sblk+ 0) 4)
+      (unless (sblk-run-case +sblk+ 0 5 1 5 7 3 0 10000 +stop+) (return-from run-sblk-tests nil))
+      (mem-write 32 (+ +sblk+ 28) (guest-word (addic 17 11 9)))
+      (sys.ps3.lv2::os-code-gone (+ +sblk+ 28) 4)
+      (unless (sblk-run-case +sblk+ 1 8 1 4 7 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+      ;; Patch exit2 (word 25, +100) from cmpwi cr0 (killed CR0) to mfcr 6 (reads CR0 from word 8!)
+      (mem-write 32 (+ +sblk+ 100) (guest-word (mfcr 6)))
+      (sys.ps3.lv2::os-code-gone (+ +sblk+ 100) 4)
+      (unless (sblk-run-case +sblk+ 1 5 0 5 7 3 2 10000 +stop+) (return-from run-sblk-tests nil))
+      (when (/= *rec-gen* g0)
+        (host-write-string "FAIL ppc-sblk SMC full reset") (host-newline)
+        (return-from run-sblk-tests nil))))
+  ;; (d) Mid-superblock illegal instruction (word 0 at +16) behind tk=4 branch
+  (mem-write 32 (+ +sblk-fault+ 16) 0)
+  (sys.ps3.lv2::os-code-gone (+ +sblk-fault+ 16) 4)
+  (unless (sblk-run-case +sblk-fault+ 1 0 0 0 0 0 0 10000 +stop+) (return-from run-sblk-tests nil))
+  (unless (sblk-run-case +sblk-fault+ 0 0 0 0 0 0 0 10000 +stop+) (return-from run-sblk-tests nil))
+  ;; (e) Diamond forward-skip write-first FPR f4 + VMX v4 regression (arm skipped when r3 == 0)
+  (rec-reset)
+  (let ((rg0 *rec-regions*))
+    (declare (type u64 rg0))
+    (unless (sblk-run-case +dmwf+ 0 0 0 0 0 0 0 10000 +stop+) (return-from run-sblk-tests nil))
+    (unless (sblk-run-case +dmwf+ 1 0 0 0 0 0 0 10000 +stop+) (return-from run-sblk-tests nil))
+    (when (= (- *rec-regions* rg0) 0)
+      (host-write-string "FAIL ppc-diamond-wf not formed") (host-newline)
+      (return-from run-sblk-tests nil)))
+  (host-write-string "superblock: all ok") (host-newline)
+  t)
+
 (define-entry main "main" ()
   (rec-reset)
   (write-guest)
@@ -136,6 +332,7 @@
   (other-piece (guest-word (addi 6 6 11)))
   (run-case "another piece" (+ +jumps+ 16) 50 100000)
   (run-case "if and else, still there" +ifelse+ 20 100000)
+  (unless (run-sblk-tests) (return-from main 1))
   0)
 
 #-ctil (main)

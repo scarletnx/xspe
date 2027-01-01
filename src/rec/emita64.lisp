@@ -493,10 +493,10 @@
   (rec-a64-bcond (a64-cond :ne)))
 
 (defun rec-emit-cmp-u32-branch (r imm cond)
-  "compare 32-bit unsigned Wr against IMM and branch when COND holds (0: <, 1: >=, 2: >)"
+  "compare 32-bit unsigned Wr against IMM and branch when COND holds (0: <, 1: >=, 2: >, 3: /=)"
   (declare (type u8 r cond) (type u32 imm))
   (rec-a64-cmp-imm32 r imm)
-  (rec-a64-bcond (case cond (0 (a64-cond :lo)) (1 (a64-cond :hs)) (t (a64-cond :hi)))))
+  (rec-a64-bcond (case cond (0 (a64-cond :lo)) (1 (a64-cond :hs)) (3 (a64-cond :ne)) (t (a64-cond :hi)))))
 
 (defun rec-a64-test-u32 (r mask nz)
   "branch out when (Wr & MASK) != 0 (NZ 1) or == 0 (NZ 0): CBNZ/CBZ for #xFFFFFFFF, TST-imm + B.cond for

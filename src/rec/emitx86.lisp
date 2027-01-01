@@ -471,10 +471,10 @@
   *rec-pos*)
 
 (defun rec-emit-cmp-u32-branch (r imm cond)
-  "compare 32-bit unsigned R against IMM and branch when COND holds (0: <, 1: >=, 2: >)"
+  "compare 32-bit unsigned R against IMM and branch when COND holds (0: <, 1: >=, 2: >, 3: /=)"
   (declare (type u8 r cond) (type u32 imm))
   (rec-x86 (rec-form cmp.r/m32.imm32) 0 r 0 imm)
-  (rec-x86 (case cond (0 (rec-form jb.rel32)) (1 (rec-form jae.rel32)) (t (rec-form ja.rel32))) 0 0 0 0)
+  (rec-x86 (case cond (0 (rec-form jb.rel32)) (1 (rec-form jae.rel32)) (3 (rec-form jne.rel32)) (t (rec-form ja.rel32))) 0 0 0 0)
   *rec-pos*)
 
 (defun rec-x86-test-u32 (r mask nz)
