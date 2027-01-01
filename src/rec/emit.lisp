@@ -473,11 +473,27 @@
     (rec-fp-restore-chain))
   nil)
 
+(defun rec-entry-guard-ok-p (off mask exp)
+  "true when ((u32 at [context + OFF]) & MASK) == EXP was verified at block entry by REC-ENTRY-GUARD.
+   Entry-guarded bits are invariant across the block, so they hold across fallbacks and regions."
+  (declare (type u32 off mask exp))
+  (let ((gm 0) (ge 0))
+    (declare (type u32 gm ge))
+    (dotimes (k *rec-entry-guard-n*)
+      (when (= (aref *rec-entry-guard-off* k) off)
+        (setq gm (logior gm (aref *rec-entry-guard-mask* k))
+              ge (logior ge (aref *rec-entry-guard-exp* k)))))
+    (and (/= mask 0)
+         (= (logand gm mask) mask)
+         (= (logand ge mask) exp))))
+
 (defun rec-seed-ok-p (off mask exp)
   "true when ((u32 at [context + OFF]) & MASK) == EXP was already verified earlier in this block;
    marks the verifying cold stub (kind 2) to leave the block on mismatch so execution never falls
    through into this elided check with the wrong seed"
   (declare (type u32 off mask exp))
+  (when (rec-entry-guard-ok-p off mask exp)
+    (return-from rec-seed-ok-p t))
   (let ((ok nil))
     (dotimes (k *rec-seed-ok-n*)
       (when (and (= (aref *rec-seed-ok-off* k) off)
@@ -857,9 +873,17 @@
 (defparameter *rec-no-sync* 0
   "1: the next interpreter call's npc and nnpc are already the guest's (a
    delay slot after its branch, which set them): no rec-npc-sync")
-(declaim (type u32 *rec-entry-guard-jmp*))
-(define-tls *rec-entry-guard-jmp*)
-(defparameter *rec-entry-guard-jmp* 0 "the jump of the block's entry test (REC-ENTRY-GUARD), 0: it has none")
+(defconstant +rec-entry-guard-max+ 4 "maximum per-block entry guards (REC-ENTRY-GUARD)")
+(declaim (type u8 *rec-entry-guard-n*)
+         (type (simple-array u32 (4)) *rec-entry-guard-jmp*
+               *rec-entry-guard-off* *rec-entry-guard-mask* *rec-entry-guard-exp*))
+(define-tls *rec-entry-guard-n* *rec-entry-guard-jmp*
+            *rec-entry-guard-off* *rec-entry-guard-mask* *rec-entry-guard-exp*)
+(defparameter *rec-entry-guard-n* 0 "number of entry guards emitted at the start of the current block")
+(defparameter *rec-entry-guard-jmp* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-entry-guard-off* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-entry-guard-mask* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-entry-guard-exp* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *rec-slot-exit* 0
   "1: rec-seed-join's slow path runs a delay-slot fallback and exits the block
    directly instead of falling through to the branch's fast-path epilogue")
@@ -2249,7 +2273,7 @@
         *rec-store-end* 0 *rec-store-dead* 0
         *rec-blk-hook* 0 *rec-loop-body* 0 *rec-blk-self-loop* 0 *rec-blk-inline-flush* 0
         *rec-sl-reg* 0 *rec-sl-max-cost* 0
-        *rec-blk-loop-dirty* 0 *rec-blk-loop-vdirty* 0 *rec-seed-ok-n* 0 *rec-entry-guard-jmp* 0)
+        *rec-blk-loop-dirty* 0 *rec-blk-loop-vdirty* 0 *rec-seed-ok-n* 0 *rec-entry-guard-n* 0)
   (rec-fm-begin)
   (rec-choose-saved)
   (when (= *rec-aot* 0)
@@ -2720,20 +2744,29 @@
           (rec-patch-rel32 skip))
         nil)
 
-      (defun rec-entry-guard (off)
-        "the block runs only while the state's dword at OFF is 0: tested where its links come in, before anything of it
-         ran. Where it is not, the block is left with nothing run (REC-ENTRY-GUARD-FLUSH), and its guest says what
-         is next. A loop inside the block goes back behind the test: nothing in a block may write the dword"
-        (declare (type u32 off))
-        (setq *rec-entry-guard-jmp* (rec-seed-check off #xFFFFFFFF 0)
-              *rec-loop-body* *rec-pos* *rec-store-end* 0)
+      (defun rec-entry-guard (off &optional (mask #xFFFFFFFF) (expect 0))
+        "the block runs only while ((u32 at [context + OFF]) & MASK) == EXPECT: tested where its links come in,
+         before anything of it ran. Where it is not, the block is left with nothing run (REC-ENTRY-GUARD-FLUSH),
+         and its guest says what is next. A loop inside the block goes back behind the test: nothing in a block
+         may write the guarded bits, so REC-ENTRY-GUARD-OK-P holds for the whole block."
+        (declare (type u32 off mask expect))
+        (when (< *rec-entry-guard-n* +rec-entry-guard-max+)
+          (let ((k *rec-entry-guard-n*))
+            (declare (type u8 k))
+            (setf (aref *rec-entry-guard-jmp* k) (rec-seed-check off mask expect)
+                  (aref *rec-entry-guard-off* k) off
+                  (aref *rec-entry-guard-mask* k) mask
+                  (aref *rec-entry-guard-exp* k) (logand expect mask)
+                  *rec-entry-guard-n* (+ k 1))
+            (setq *rec-loop-body* *rec-pos* *rec-store-end* 0)))
         nil)
 
       (defun rec-entry-guard-flush ()
-        "the way out of REC-ENTRY-GUARD's test, behind the block: pc and npc are the block's start"
-        (when (/= *rec-entry-guard-jmp* 0)
-          (rec-patch-rel32 *rec-entry-guard-jmp*)
-          (setq *rec-entry-guard-jmp* 0 *rec-dirty* 0 *rec-vdirty* 0 *rec-fp-cur-word* *rec-fp-chain-word*)
+        "the way out of REC-ENTRY-GUARD's tests, behind the block: pc and npc are the block's start"
+        (when (> *rec-entry-guard-n* 0)
+          (dotimes (k *rec-entry-guard-n*)
+            (rec-patch-rel32 (aref *rec-entry-guard-jmp* k)))
+          (setq *rec-entry-guard-n* 0 *rec-dirty* 0 *rec-vdirty* 0 *rec-fp-cur-word* *rec-fp-chain-word*)
           (rec-store-pc (rec-pc-off) *rec-blk-start-pc*)
           (rec-store-pc (rec-npc-off) *rec-blk-start-pc*)
           (rec-exit-with 0))

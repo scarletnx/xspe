@@ -377,7 +377,7 @@
    values and reads the next instruction may add"
   (and (<= (+ *rec-pos* +rec-insn-max-bytes+ (* 15 (+ *rec-nalias* +rec-nscratch+ 32 (* 2 *rec-probe-room*)))
               (* 96 (+ *rec-scold-n* 1))
-              (if (= *rec-entry-guard-jmp* 0) 0 64)
+              (if (= *rec-entry-guard-n* 0) 0 64)
               (* +rec-tcold-bytes+ (+ *rec-tcold-n* +rec-insn-tcolds+))
               15 (* 16 (+ *rec-npool* (rec-pool-insn-room)))
               ;; and the stubs of the block's prefix exits, the next instruction's too (block.lisp)
@@ -1621,11 +1621,16 @@
                 (setq *rec-vdirty* 0 *rec-blk-idiom* 0
                       entry (rec-emit-prologue) mask 0 i 0 bnat 0 bfall 0)
                 ,@(when entry-guard
-                    ;; an instruction that the guest's dword may forbid: asked once, for the whole block
-                    `((dotimes (k n)
-                        (when (= (,(first entry-guard) ,(funcall word (funcall at 'k))) 1)
-                          (rec-entry-guard ,(second entry-guard))
-                          (return)))))
+                    ;; instructions that invariant guest bits may forbid: asked once per guard, for the whole block
+                    (loop for (pred off mask exp) in entry-guard
+                          collect `(dotimes (k n)
+                                     (when (= (,pred ,(if tr-fn
+                                                          `(if (= tr-on 1) (the ,tr-wt (aref *rec-tr-word* k))
+                                                               ,(funcall word (funcall at 'k)))
+                                                          (funcall word (funcall at 'k))))
+                                              1)
+                                       (rec-entry-guard ,off ,mask ,exp)
+                                       (return)))))
                 ,@(when mode
                     `((when (and (= *rec-mode-check* 1) (= *rec-aot* 0) (= (ash ,base-pc -32) 0))
                         (rec-emit-fallback ,base-pc 0 (ash *rec-blk-key-hi* -32) (entry-address ,mode)))))
@@ -2684,7 +2689,18 @@
                                  flag-track heat emit-stack
                                  (and emit-stack (getf (core::find-mem state nil) :fastmem) t)
                                  flag-branch
-                                 (and entry-guard (list (first entry-guard) `(slot-offset ,state ,(second entry-guard)))))
+                                 (and entry-guard
+                                      (let ((gs (if (consp (first entry-guard)) entry-guard (list entry-guard))))
+                                        (loop for g in gs
+                                              collect (destructuring-bind (pred slot &optional (mask #xFFFFFFFF) (expect 0)) g
+                                                        (let* ((rf (core::regs-file state slot nil))
+                                                               (w (and rf (let ((core::*isa-context* state))
+                                                                            (core::static-value (core::rf-width rf) nil))))
+                                                               (off (if (eql w 64)
+                                                                        `(if (rec-host-be-p) (+ (slot-offset ,state ,slot) 4)
+                                                                             (slot-offset ,state ,slot))
+                                                                        `(slot-offset ,state ,slot))))
+                                                          (list pred off mask expect)))))))
          ;; --explore (explore.lisp): the same translator on the explorer's words, in a build with the switch
          ;; that loads explore.lisp (a test of the recompiler alone does not)
          ,@(when (and (eq table :address) (member :explore (core::build-features)) (boundp '*rec-explore-guest*))
@@ -3165,7 +3181,9 @@
                                           (/= ,pc (wrap 64 (+ pc (* ,ib k)))))
                                   (return k)))))))
                  (declare (type u32 n))
-                 (setq total (+ total n)))))))
+                 (if (> n 0)
+                     (setq total (+ total n))
+                     (progn (,step cpu) (setq total (+ total 1)))))))))
 
        (defun rec-run (cpu stop max)
          "the interpreter's run contract (until pc = STOP, an exception is pending or MAX instructions ran
@@ -3178,7 +3196,11 @@
              (when (/= *rec-stale* 0) (rec-drop-stale))
              (if (= *rec-enabled* 0)
                  (progn (,step cpu) (setq n (+ n 1)))
-                 (setq n (+ n (rec-run-one cpu stop (- max n))))))))
+                 (let ((k (rec-run-one cpu stop (- max n))))
+                   (declare (type u32 k))
+                   (if (> k 0)
+                       (setq n (+ n k))
+                       (progn (,step cpu) (setq n (+ n 1)))))))))
 
        ,@(when weak-call
            `((defun rec-run-weak (cpu stop max)

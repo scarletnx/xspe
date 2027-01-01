@@ -6867,8 +6867,9 @@
                     `((let ((,off-v (+ (rec-state-off ,slot) ,(* 4 dword)))
                             (,need-chk 1) (,tcold 0) (,pd 0) (,pvd 0) (,pfp 0) (,slow 0))
                         (declare (type u32 ,off-v ,pvd ,pfp ,slow) (type u8 ,need-chk ,tcold) (type u64 ,pd))
-                        (when (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
-                                   (rec-seed-ok-p ,off-v ,mask ,expect))
+                        (when (or (rec-entry-guard-ok-p ,off-v ,mask ,expect)
+                                  (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
+                                       (rec-seed-ok-p ,off-v ,mask ,expect)))
                           (setq ,need-chk 0))
                         (when (/= ,need-chk 0)
                           (setq ,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)
@@ -6935,14 +6936,18 @@
                      ,@(loop for s in slows collect `(,s 0))
                      (,tcold (if (and (= *rec-tcold-on* 1) (= *rec-aot* 0) (= *rec-slot-exit* 0)) 1 0))
                      ,@(loop for need in needs for off in offs for (nil mask expect) in groups
-                             collect `(,need (if (and (= ,tcold 1) (rec-seed-ok-p ,off ,mask ,expect)) 0 1)))
+                             collect `(,need (if (or (rec-entry-guard-ok-p ,off ,mask ,expect)
+                                                     (and (= ,tcold 1) (rec-seed-ok-p ,off ,mask ,expect)))
+                                                 0 1)))
                      (,any (logior ,@needs)) (,pd 0) (,pvd 0) (,pfp 0))
                 (declare (type u32 ,@offs ,@slows ,pvd ,pfp) (type u8 ,tcold ,any ,@needs) (type u64 ,pd))
                 (when (> (+ *rec-tcold-n* +rec-insn-tcolds+) +rec-tcold-max+) (setq ,tcold 0))
                 (when (/= ,any 0)
                   (if (= ,tcold 0)
                       (progn
-                        (setq *rec-blk-inline-flush* 1 ,@(loop for need in needs append (list need 1)))
+                        (setq *rec-blk-inline-flush* 1
+                              ,@(loop for need in needs for off in offs for (nil mask expect) in groups
+                                      append (list need `(if (rec-entry-guard-ok-p ,off ,mask ,expect) 0 1))))
                         (rec-seed-clear)
                         (rec-flush-dirty)
                         (rec-fp-restore-chain))
