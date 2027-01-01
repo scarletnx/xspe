@@ -307,7 +307,11 @@ struct ctil_state_var {
 	size_t size;
 };
 
-#if defined(__GNUC__)
+#if defined(CTIL_HOST_CALLS_HERE)
+/* hostcall.c: each of them a function that other objects call */
+#define CTIL_INLINE
+#define CTIL_FORCE_INLINE
+#elif defined(__GNUC__)
 #define CTIL_INLINE static inline __attribute__((always_inline, unused))
 #define CTIL_FORCE_INLINE __attribute__((always_inline))
 #else
