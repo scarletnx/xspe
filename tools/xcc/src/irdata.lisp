@@ -232,9 +232,10 @@
   (when (or (>= (lw nhost) +hosts-cap+) (> (+ (lw nsigs) 4 +host-va-maxarg+) +sigs-cap+))
     (lw-full)
     (return-from ir-host-add 0))
-  (cond ((= star 1) (setf (lw sigs (lw nsigs)) 42 (lw sigs (+ (lw nsigs) 1)) 0))
-        ((= star 2) (setf (lw sigs (lw nsigs)) 38 (lw sigs (+ (lw nsigs) 1)) 0))
-        ((= star 3) (setf (lw sigs (lw nsigs)) 84 (lw sigs (+ (lw nsigs) 1)) 0)))
+  (case star
+    (1 (setf (lw sigs (lw nsigs)) 42 (lw sigs (+ (lw nsigs) 1)) 0))
+    (2 (setf (lw sigs (lw nsigs)) 38 (lw sigs (+ (lw nsigs) 1)) 0))
+    (3 (setf (lw sigs (lw nsigs)) 84 (lw sigs (+ (lw nsigs) 1)) 0)))
   (setf (lw hostname (lw nhost)) name (lw hostsig (lw nhost)) (lw nsigs)
         (lw nsigs) (+ (lw nsigs) (ir-sig-len (lw nsigs)) 1))
   (setf (lw nhost) (+ (lw nhost) 1))

@@ -292,8 +292,11 @@ interpreter and in C lowered from it. In that build, a system call that reads or
 (`clock`, `stat`, `wait`, `poll` and others, `src/isa/cbc/sys.lisp`) gets `-ENOSYS`.
 
 Big-endian `cbcaot` back ends (`cbcaot_ppc64`, `cbcaot_ppc32`, `cbcaot_m68k`) accept big-endian
-images (flags bit 6), emit native big-endian loads, stores, atomics and host-object relocations into
-`ELFDATA2MSB` objects, and keep little-endian `cbcaot` back ends refusing bit 6. `src/sys/cbc` still
+images (flags bit 6), emit native big-endian loads, stores and host-object relocations into
+`ELFDATA2MSB` objects, and keep little-endian `cbcaot` back ends refusing bit 6. `cbcaot_ppc64` also
+emits native big-endian atomics (1..8 bytes) and `lwsync` acquire/release barriers, while 32-bit
+back ends (`cbcaot_ppc32`, `cbcaot_m68k`) refuse CAS/AMO atomics (`#x24..#x29`) and 64-bit
+acquire/release (`lda64`/`stl64`) by name. `src/sys/cbc` still
 refuses bit 6, and no standalone executable links for big-endian targets yet. For `m68k`,
 `cbcaot_m68k` also has plans for only a few of the bitcode's instructions, and the other instructions
 call a runtime that needs a C cross compiler.

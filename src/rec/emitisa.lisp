@@ -30,6 +30,17 @@
     "find DEFINSN NAME in the active host ISA (package-independent)"
     (core::reloc-find-insn (rec-host-isa-sym) name))
 
+  (defun isa-acq-rel-fence-form ()
+    "compile-time form emitting an acquire/release barrier for the active host ISA, or NIL on strongly ordered hosts"
+    (let* ((sync-i (find "SYNC" (isa-insn-list (rec-host-isa-sym))
+                         :key (lambda (i) (symbol-name (insn-name i))) :test #'string-equal))
+           (ppc-pkg (find-package :isa.ppc)))
+      (cond
+        ((and sync-i ppc-pkg (eq (rec-host-isa-sym) (find-symbol "PPU" ppc-pkg)))
+         `(rec-isa-word ,(logior (insn-match sync-i) (ash 1 21))))
+        (sync-i `(rec-isa-word ,(insn-match sync-i)))
+        (t nil))))
+
   (defun rec-isa-pack-form (name &rest fields)
     "compile-time form packing DEFINSN NAME of the host ISA with keyword FIELDS (:field expr ...)"
     (let* ((i (isa-find-insn name))
@@ -722,21 +733,21 @@
   (when (= (rec-word-bytes) 4)
     (let ((hi-off (rec-gpr-off *rec-gpr-count*)))
       (declare (type u32 hi-off))
-      (cond
-        ((= mode 2)
-         (if (rec-host-be-p)
-             ;; 32-bit BE 64-bit return: ret0 holds high 32 bits, ret1 holds low 32 bits
-             (progn
-               (rec-isa-base-mem 4 0 +isa-ret0+ (rec-reg :context) hi-off)
-               (rec-isa-base-mem 4 0 +isa-ret1+ (rec-reg :context) (rec-gpr-off 0)))
-             ;; 32-bit LE 64-bit return: ret0 holds low 32 bits (already stored), ret1 holds high 32 bits
-             (rec-isa-base-mem 4 0 +isa-ret1+ (rec-reg :context) hi-off)))
-        ((= mode 1)
-         (rec-isa-srai +isa-ip0+ +isa-ret0+ 31)
-         (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off))
+      (case mode
+        (2
+          (if (rec-host-be-p)
+              ;; 32-bit BE 64-bit return: ret0 holds high 32 bits, ret1 holds low 32 bits
+              (progn
+                (rec-isa-base-mem 4 0 +isa-ret0+ (rec-reg :context) hi-off)
+                (rec-isa-base-mem 4 0 +isa-ret1+ (rec-reg :context) (rec-gpr-off 0)))
+              ;; 32-bit LE 64-bit return: ret0 holds low 32 bits (already stored), ret1 holds high 32 bits
+              (rec-isa-base-mem 4 0 +isa-ret1+ (rec-reg :context) hi-off)))
+        (1
+          (rec-isa-srai +isa-ip0+ +isa-ret0+ 31)
+          (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off))
         (t
-         (rec-mov-imm +isa-ip0+ 0)
-         (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off)))))
+          (rec-mov-imm +isa-ip0+ 0)
+          (rec-isa-base-mem 4 0 +isa-ip0+ (rec-reg :context) hi-off)))))
   nil)
 
 (defmacro define-isa-aot-jump ()
@@ -818,12 +829,15 @@
   (declare (type u8 op wc) (ignore wc))
   (= op #x2A))
 
-(define-rec-aot-mem-be
-  :pred (rec-host-be-p)
-  :base-mem rec-isa-base-mem
-  :ip0 +isa-ip0+ :ip1 +isa-ip1+
-  :add-reg rec-isa-add
-  :membase-p (rec-membase-active-p))
+(defmacro define-rec-isa-aot-mem-be ()
+  `(define-rec-aot-mem-be
+     :pred (rec-host-be-p)
+     :base-mem rec-isa-base-mem
+     :ip0 +isa-ip0+ :ip1 +isa-ip1+
+     :add-reg rec-isa-add
+     :fence ,(isa-acq-rel-fence-form)
+     :membase-p (rec-membase-active-p)))
+(define-rec-isa-aot-mem-be)
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)
   (declare (type u8 op wc rd ra rb) (ignore op wc rd ra rb))

@@ -1214,6 +1214,8 @@
        nil)))
 
 ;;; ---- shared native big-endian CBC load/store emitter (flags bit 6) --------------------------------
+;;; BY HAND: second lowering of CBC ld/st/lda/stl beside the derived little-endian one.
+;;; Wanted: image byte order as a fact of the CBC ISA declaration, with tilings proved for it.
 
 (defmacro define-rec-aot-mem-be (&key (pred t) base-mem ip0 ip1 add-reg add-imm fence
                                       (membase-p '(= *rec-mem-flat* 0)) fast-alias)
@@ -1292,27 +1294,31 @@
                  (when ,membase-p
                    ,(emit-add 'addr-r '(rec-reg :membase) 'addr-r))
                  (if (= load-p 1)
-                     (if (and (= sz 8) (= (rec-word-bytes) 4))
-                         (progn
-                           (,base-mem 4 1 ,ip0 addr-r 0)
-                           (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off (+ rd *rec-gpr-count*)))
-                           (,base-mem 4 1 ,ip0 addr-r 4)
-                           (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off rd)))
-                         (progn
-                           (,base-mem sz 1 ,ip0 addr-r 0)
-                           (rec-store-gpr rd ,ip0)
-                           (when (= (rec-word-bytes) 4)
-                             (rec-mov-imm ,ip0 0)
-                             (rec-store-gpr (+ rd *rec-gpr-count*) ,ip0))))
-                     (if (and (= sz 8) (= (rec-word-bytes) 4))
-                         (progn
-                           (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off (+ rb *rec-gpr-count*)))
-                           (,base-mem 4 0 ,ip0 addr-r 0)
-                           (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off rb))
-                           (,base-mem 4 0 ,ip0 addr-r 4))
-                         (progn
-                           (rec-load-gpr ,ip0 rb)
-                           (,base-mem sz 0 ,ip0 addr-r 0))))
+                     (progn
+                       (if (and (= sz 8) (= (rec-word-bytes) 4))
+                           (progn
+                             (,base-mem 4 1 ,ip0 addr-r 0)
+                             (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off (+ rd *rec-gpr-count*)))
+                             (,base-mem 4 1 ,ip0 addr-r 4)
+                             (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off rd)))
+                           (progn
+                             (,base-mem sz 1 ,ip0 addr-r 0)
+                             (rec-store-gpr rd ,ip0)
+                             (when (= (rec-word-bytes) 4)
+                               (rec-mov-imm ,ip0 0)
+                               (rec-store-gpr (+ rd *rec-gpr-count*) ,ip0))))
+                       ,@(when fence `((when (= op #x22) ,fence))))
+                     (progn
+                       ,@(when fence `((when (= op #x23) ,fence)))
+                       (if (and (= sz 8) (= (rec-word-bytes) 4))
+                           (progn
+                             (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off (+ rb *rec-gpr-count*)))
+                             (,base-mem 4 0 ,ip0 addr-r 0)
+                             (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off rb))
+                             (,base-mem 4 0 ,ip0 addr-r 4))
+                           (progn
+                             (rec-load-gpr ,ip0 rb)
+                             (,base-mem sz 0 ,ip0 addr-r 0)))))
                  (when (= load-p 1)
                    (let ((d (aref *rec-alias* rd)))
                      (declare (type u8 d))

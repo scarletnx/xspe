@@ -1132,6 +1132,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     if(TARGET cbcaot_ppc64)
         add_test(NAME xcc_ppc64_be
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_PPC64=$<TARGET_FILE:cbcaot_ppc64>
+                $<$<TARGET_EXISTS:cbcaot_ppc32>:-DCBCAOT_PPC32=$<TARGET_FILE:cbcaot_ppc32>>
                 $<$<TARGET_EXISTS:cbcaot>:-DCBCAOT_LE=$<TARGET_FILE:cbcaot>>
                 -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
                 "-DCORE=${XSPE_CORE}" "-DPPC=${XSPE_PPC}"

@@ -85,10 +85,14 @@ int main(void)
 	if (g_bf.a != 0xAu || g_bf.b != 0xBCDu || g_bf.c != 0xEF01u) return 13;
 	if (((const uint8_t *)&g_bf)[0] != 0xABu || ((const uint8_t *)&g_bf)[1] != 0xCDu) return 14;
 
-	/* 5. Acquire/release loads and stores (lda #x22, stl #x23) */
+	/* 5. Acquire/release loads and stores (32-bit and 64-bit lda #x22, stl #x23) + signed narrow loads */
 	__atomic_store_n(&g_u32, 0xA1B2C3D4u, __ATOMIC_RELEASE);
 	if (__atomic_load_n(&g_u32, __ATOMIC_ACQUIRE) != 0xA1B2C3D4u) return 15;
 	if (((const uint8_t *)&g_u32)[0] != 0xA1u) return 16;
+	__atomic_store_n(&g_u64, 0x8090A0B0C0D0E0F0ull, __ATOMIC_RELEASE);
+	if (__atomic_load_n(&g_u64, __ATOMIC_ACQUIRE) != 0x8090A0B0C0D0E0F0ull) return 17;
+	if (*(const volatile int8_t *)&g_u32 != (int8_t)-95) return 18;
+	if (*(const volatile int16_t *)&g_u32 != (int16_t)-24142) return 19;
 
 	/* 6. Native big-endian 1/2/4/8-byte atomics (CAS, fetch_add, fetch_and/or/xor, exchange) */
 	uint8_t e8 = 0x10u;
