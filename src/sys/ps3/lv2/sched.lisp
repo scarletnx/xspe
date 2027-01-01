@@ -416,7 +416,10 @@
   (if (< u spu-max)
       (if (and (spu-line-watch u) (spu-runnable-p u))
           unit-recheck-ready
-          (spu-recheck-usec u))
+          (let ((us (spu-recheck-usec u)))
+            (declare (type (unsigned-byte 64) us))
+            (when (= us unit-recheck-ready) (spu-line-unwatch u))
+            us))
       0))
 (defun os-unit-begin (u)
   (declare (type (unsigned-byte 32) u))

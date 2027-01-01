@@ -347,15 +347,16 @@
 
 (defun spu-line-watch (slot)
   "SLOT's SPU, not ready, is about to sleep (the machine lock held): when it
-   waits on SPU_RdEventStat with a reservation, the stores of its line wake
-   it from now on -> T when the line has changed already (the event is set:
-   it is ready)"
+   waits on SPU_RdEventStat (or has interrupts enabled) with SPU_EVENT_LR
+   unmasked and a valid reservation, the stores of its line wake it from now
+   on -> T when the line has changed already (the event is set: it is ready)"
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
     (cond ((and (= (aref *spu-state* slot) spu-running)
                 (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)
-                (= (isa.spu:spu-wait-ch cpu) 0)
-                (= (isa.spu:spu-llr-valid cpu) 1))
+                (or (= (isa.spu:spu-wait-ch cpu) 0) (= (isa.spu:spu-ie cpu) 1))
+                (= (isa.spu:spu-llr-valid cpu) 1)
+                (logtest (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-lr+))
            (let ((line (isa.spu:spu-llr-ea cpu)))
              (setf (aref *spu-line-looked* slot) (host-sched-usec))
              (spu-shared-stripe line
@@ -680,17 +681,47 @@
         (rsx-signal-due-check)))
   (= *rsx-spu-owed* 0))
 
+(defconstant spu-lr-recheck-usec 1000) ; fallback look for a PPU plain store breaking a watched reservation
+
+(defun spu-dec-recheck-usec (cpu)
+  "Microseconds until CPU's running decrementer underflows (at least 1), or
+   UNIT-RECHECK-READY when it has already passed 0. Pure (does not mutate CPU)."
+  (declare (type isa.spu:spu cpu))
+  (let* ((elapsed (wrap 64 (- (isa.spu:spu-timebase cpu) (isa.spu:spu-dec-tb cpu))))
+         (rem (wrap 64 (- (isa.spu:spu-dec cpu) elapsed))))
+    (declare (type (unsigned-byte 64) elapsed rem))
+    (if (/= (ash rem -32) 0)
+        unit-recheck-ready
+        (let* ((ticks (wrap 64 (+ rem 1)))
+               (num (wrap 64 (+ (wrap 64 (* ticks 1000000)) (- +ppu-timebase-hz+ 1))))
+               (us (floor num +ppu-timebase-hz+)))
+          (declare (type (unsigned-byte 64) ticks num us))
+          us))))
+
 (defun spu-recheck-usec (slot)
-  "SLOT's SPU waits on a channel: when it is SPU_RdEventStat, or the SPU
-   has its interrupts enabled, a lost reservation or the decrementer can
-   end the wait with nobody to wake it: look again after a millisecond;
-   otherwise only a wake ends the wait (0)"
+  "SLOT's SPU waits on a channel: when it is SPU_RdEventStat, or the SPU has
+   its interrupts enabled, ask for a deadline only when a decrementer runs
+   (TM unmasked and not frozen) or an active lock-line reservation is watched
+   (LR unmasked and valid, for a PPU plain store that wakes nobody). Returns
+   UNIT-RECHECK-READY when the decrementer already underflowed, the smallest
+   deadline in microseconds when either is active, or 0 otherwise."
   (declare (type (unsigned-byte 32) slot))
   (let ((cpu (spu-cpu slot)))
     (if (and (= (aref *spu-state* slot) spu-running)
              (logtest (isa.spu:spu-status cpu) isa.spu:+spu-waiting+)
              (or (= (isa.spu:spu-wait-ch cpu) 0) (= (isa.spu:spu-ie cpu) 1)))
-        1000
+        (let* ((mask (isa.spu:spu-event-mask cpu))
+               (tm-on (and (logtest mask isa.spu:+spu-event-tm+)
+                           (= (isa.spu:spu-dec-frozen cpu) 0)))
+               (lr-on (and (logtest mask isa.spu:+spu-event-lr+)
+                           (= (isa.spu:spu-llr-valid cpu) 1)))
+               (tm-us (if tm-on (spu-dec-recheck-usec cpu) 0)))
+          (declare (type (unsigned-byte 32) mask) (type (unsigned-byte 64) tm-us))
+          (cond ((= tm-us unit-recheck-ready) unit-recheck-ready)
+                ((and (> tm-us 0) lr-on) (min tm-us spu-lr-recheck-usec))
+                ((> tm-us 0) tm-us)
+                (lr-on spu-lr-recheck-usec)
+                (t 0)))
         0)))
 
 (defun spu-run-watched (slot budget)

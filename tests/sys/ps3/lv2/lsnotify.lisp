@@ -385,3 +385,84 @@
   (hle-retry-wake sched-rsx-control)
   (unless (= *hle-retry-waiting* 0)
     (error "*hle-retry-waiting* nonzero after synthetic key wakes")))
+
+;; Channel-0 / IE SPU waits ask for a deadline only when a decrementer runs or
+;; a watched lock-line reservation is active (#6488).
+(spu-reset)
+(let* ((slot (spu-alloc spu-owner-thread 0)) (cpu (spu-cpu slot))
+       (line #x400000) (now (isa.spu:spu-timebase cpu)))
+  (setf (aref *spu-state* slot) spu-running
+        (isa.spu:spu-status cpu) isa.spu:+spu-waiting+
+        (isa.spu:spu-wait-ch cpu) 0
+        (isa.spu:spu-ie cpu) 0
+        (isa.spu:spu-event-stat cpu) 0
+        (isa.spu:spu-llr-valid cpu) 0
+        (isa.spu:spu-dec-frozen cpu) 1)
+  ;; No active TM and no active LR: must return 0 (no 1 ms polling).
+  (dolist (m (list 0
+                   (logior isa.spu::+spu-event-tg+ isa.spu::+spu-event-sn+
+                           isa.spu::+spu-event-mb+ isa.spu::+spu-event-le+
+                           isa.spu::+spu-event-s1+ isa.spu::+spu-event-s2+)
+                   isa.spu:+spu-event-lr+
+                   isa.spu:+spu-event-tm+))
+    (setf (isa.spu:spu-event-mask cpu) m)
+    (unless (and (= (spu-recheck-usec slot) 0) (= (os-unit-recheck slot) 0) (= *spu-line-watching* 0))
+      (error "channel-0 wait with mask ~X and no active deadline returned ~D" m (spu-recheck-usec slot))))
+  ;; Active reservation with LR masked: still 0 and no line watch.
+  (setf (isa.spu:spu-event-mask cpu) isa.spu::+spu-event-s1+)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (unless (and (= (spu-recheck-usec slot) 0) (= (os-unit-recheck slot) 0) (= *spu-line-watching* 0))
+    (error "masked LR reservation unexpectedly requested a recheck or watch"))
+  ;; Active decrementer alone: exact ceiling microseconds across boundaries.
+  (setf (isa.spu:spu-llr-valid cpu) 0
+        (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-tm+
+        (isa.spu:spu-dec-frozen cpu) 0
+        (isa.spu:spu-dec-tb cpu) now)
+  (dolist (pair '((0 . 1) (78 . 1) (79 . 2) (79799 . 1000) (1595999 . 20000) (#xFFFFFFFF . 53821646)))
+    (setf (isa.spu:spu-dec cpu) (car pair))
+    (unless (= (spu-recheck-usec slot) (cdr pair))
+      (error "dec=~D gave ~D us, expected ~D" (car pair) (spu-recheck-usec slot) (cdr pair))))
+  ;; Already-underflowed decrementer returns UNIT-RECHECK-READY without mutating CPU state.
+  (setf (isa.spu:spu-dec cpu) 10
+        (isa.spu:spu-dec-tb cpu) (wrap 64 (- now 11)))
+  (unless (and (= (spu-recheck-usec slot) unit-recheck-ready)
+               (= (isa.spu:spu-event-stat cpu) 0)
+               (= (isa.spu:spu-dec-tb cpu) (wrap 64 (- now 11))))
+    (error "expired decrementer did not return pure unit-recheck-ready"))
+  ;; Active LR combined with active TM: takes min(tm-us, spu-lr-recheck-usec), and expired TM wins & unwatches.
+  (mem-write 32 line #x2468)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (setf (isa.spu:spu-event-mask cpu) (logior isa.spu:+spu-event-lr+ isa.spu:+spu-event-tm+)
+        (isa.spu:spu-dec-tb cpu) now
+        (isa.spu:spu-dec cpu) 15959)    ; 200 us < 1000 us
+  (unless (= (spu-recheck-usec slot) 200)
+    (error "LR + 200 us TM did not take shorter TM deadline"))
+  (setf (isa.spu:spu-dec cpu) 1595999)  ; 20000 us > 1000 us
+  (unless (= (spu-recheck-usec slot) spu-lr-recheck-usec)
+    (error "LR + 20000 us TM did not cap at spu-lr-recheck-usec"))
+  (setf (isa.spu:spu-dec cpu) 10
+        (isa.spu:spu-dec-tb cpu) (wrap 64 (- now 11)))
+  (unless (and (= (os-unit-recheck slot) unit-recheck-ready) (= *spu-line-watching* 0))
+    (error "LR + expired TM did not return unit-recheck-ready and clear line watch"))
+  ;; Non-ch0 wait: IE=0 always 0; IE=1 respects TM/LR and watches line when LR is active.
+  (setf (isa.spu:spu-wait-ch cpu) isa.spu::+spu-rdinmbox+
+        (isa.spu:spu-ie cpu) 0
+        (isa.spu:spu-dec-tb cpu) now
+        (isa.spu:spu-dec cpu) 15959)
+  (unless (= (os-unit-recheck slot) 0)
+    (error "non-ch0 wait with IE=0 unexpectedly requested recheck"))
+  (setf (isa.spu:spu-ie cpu) 1
+        (isa.spu:spu-event-mask cpu) isa.spu::+spu-event-mb+)
+  (unless (= (os-unit-recheck slot) 0)
+    (error "non-ch0 wait with IE=1 and only MB unmasked unexpectedly requested recheck"))
+  (setf (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-tm+)
+  (unless (= (os-unit-recheck slot) 200)
+    (error "non-ch0 wait with IE=1 and active TM did not return TM deadline"))
+  (setf (isa.spu:spu-event-mask cpu) isa.spu:+spu-event-lr+
+        (isa.spu:spu-event-stat cpu) 0)
+  (isa.spu::mfc-execute cpu #xD0 0 128 #x1000 line 0)
+  (unless (and (= (os-unit-recheck slot) spu-lr-recheck-usec) (= *spu-line-watching* 1))
+    (error "non-ch0 wait with IE=1 and active LR did not watch line"))
+  (mem-write 32 line #x1357)
+  (unless (and (= (os-unit-recheck slot) unit-recheck-ready) (= *spu-line-watching* 0))
+    (error "non-ch0 wait with IE=1 did not return unit-recheck-ready on changed line")))
