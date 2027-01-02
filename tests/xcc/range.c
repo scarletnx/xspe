@@ -68,6 +68,37 @@ unsigned long carried(void)
 	return s;
 }
 
+/* an index that cannot be negative, so that one compare checks it: 32 bits and a little, a product of two, what the check
+   of a top bit let by, what is above a number that is not negative */
+static inline long whole(unsigned long v)
+{
+	if (v >> 63) { miss(); return 0; }
+	return (long)v;
+}
+
+unsigned signs(unsigned x, unsigned long y, long z, int w)
+{
+	unsigned s = t[idx((long)((unsigned long)x + 3), 32)] + t[idx((long)((unsigned long)x * 65521), 32)];
+	s += u[idx(whole(y), 256)];
+	if (z > 4)
+		s += u[idx(z, 256)];
+	if (w < 1)
+		return s;
+	return s + t[idx(w, 32)];
+}
+
+/* and one that can: below a number, above one that is negative, a sum past 63 bits, a product of 64 */
+static unsigned maybe(long z, int w, unsigned long y, unsigned x)
+{
+	unsigned s = 0;
+	if (z < 256)
+		s += u[idx(z, 256)];
+	if (w > -3)
+		s += t[idx(w, 32)];
+	s += t[idx((long)(whole(y) + (unsigned long)x), 32)];
+	return s + t[idx((long)((y | 1) * (x | 1)), 32)];
+}
+
 /* here it may be: no bound, or one that the sum passes */
 static unsigned long carries(unsigned long from, unsigned long step)
 {
@@ -185,6 +216,13 @@ int main(void)
 	printf("narrow %u", narrow_sum(7));
 	printf(" %u", narrow_sum(~0u));
 	printf(" %u\n", bad);
+	for (i = 0; i < 6; i++) {
+		static const unsigned long y[6] = {0, 255, 256, ~0ul >> 1, ~0ul ^ ~0ul >> 1, ~0ul};
+		x = signs(i == 5 ? ~0u : 6u * i, y[i], (long)(y[i] - 1), (int)(y[i] >> 1) - 1);
+		printf("signs %u %u", x, bad);
+		x = maybe((long)(y[i] + 1), i - 5, y[i], i * 7u);
+		printf(" %u %u\n", x, bad);
+	}
 	past_the_end();
 	printf("past %u\n", bad);
 	from_below(-3);

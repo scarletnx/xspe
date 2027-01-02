@@ -56,7 +56,7 @@
 (defun inline-copy-offset (s)
   "The callee-owned copy of a by-value parameter, or zero for a pointer binding."
   (declare (type (unsigned-byte 32) s))
-  (when (> (lw ninl) 0)
+  (when (> (lw ninl) (lw nspl))
     (let* ((k (- (lw ninl) 1)) (fn (sy decl (lw inl-sym k))))
       (dotimes (i (ca d fn))
         (when (= s (ca lst (+ (ca c fn) i)))
@@ -184,6 +184,47 @@
     (ir-const32 (rr (+ d 1)) 0)
     (ir-fne (tw (ca ty n)) (rr d) (rr d) (rr (+ d 1))))
   0)
+
+(defun flag-p (n)
+  "is the value of the scalar N a comparison's or a logical operator's, 1 or 0?"
+  (declare (type (unsigned-byte 32) n))
+  (let ((k (ca kind n)) (op (ca iv n)))
+    (declare (type (unsigned-byte 32) k) (type (signed-byte 64) op))
+    (or (= k +ca-land+) (= k +ca-lor+) (= k +ca-lnot+)
+        (and (= k +ca-bin+)
+             (or (= op 60) (= op 62) (= op +co-le+) (= op +co-ge+) (= op +co-eq+) (= op +co-ne+))))))
+
+(defun cond-flag (a b c)
+  "1 where the arms B and C of A ? B : C are the integer constants 1 and 0, 2 where they are 0 and 1, else 0. An && or
+   || makes its own 1 and 0 with jumps: turning them over is one word more than the jumps to the arms"
+  (declare (type (unsigned-byte 32) a b c))
+  (let ((x 2) (y 2))
+    (declare (type (signed-byte 64) x y))
+    (when (and (ct-is-int (ct-unqual (ca ty b))) (= (const-int b) 1)) (setq x *cv*))
+    (when (and (<= 0 x 1) (ct-is-int (ct-unqual (ca ty c))) (= (const-int c) 1)) (setq y *cv*))
+    (unless (and (<= 0 x 1) (= y (- 1 x))) (return-from cond-flag 0))
+    (let ((turned (- 1 x)) (n a))
+      (declare (type (signed-byte 64) turned) (type (unsigned-byte 32) n))
+      (loop while (= (ca kind n) +ca-lnot+) do (setq n (ca a n) turned (- 1 turned)))
+      (cond
+        ((and (= turned 1) (or (= (ca kind n) +ca-land+) (= (ca kind n) +ca-lor+))) 0)
+        ((= x 1) 1)
+        (t 2)))))
+
+(defun flag (n inv d)
+  "1 or 0 to R(d): whether the scalar N is not zero, or with INV 1 whether it is; R(d + 1) is free"
+  (declare (type (unsigned-byte 32) n inv d))
+  (if (= (ca kind n) +ca-lnot+)
+      (flag (ca a n) (- 1 inv) d)
+      (let ((w (need (ca ty n) "a test")) (flt (isflt (ca ty n))))
+        (declare (type (signed-byte 32) w))
+        (when (lw-ok) (truth n d))
+        (when (and (lw-ok) (or (= inv 1) (not (or flt (flag-p n)))))
+          (ir-const32 (rr (+ d 1)) 0)
+          (if (= inv 1)
+              (ir-eq (if flt 2 w) (rr d) (rr d) (rr (+ d 1)))
+              (ir-ne w (rr d) (rr d) (rr (+ d 1)))))
+        0)))
 
 ;; a condition that only decides a jump: && and || and ! go to the label they decide, with no 1 or 0 made (an
 ;; expression's value of && makes one, and its test reads it again); R(d) up are free
@@ -1746,6 +1787,17 @@
                             (t 2)))
                (setq mask (< code (need tu "a mask")))
                (bail))
+             ;; a mask of 32 bits whose top one is set, in a type of 64: the operation of 32 bits, where it is a word's
+             ;; constant
+             (when (and mask (<= #x80000000 m #xFFFFFFFE) (= (need tu "a mask") 3))
+               (bail)
+               (setq ra (val x d))
+               (bail)
+               (setq ra (cv ra (rr d) (ca ty x) tu (rr (+ d 1))))
+               (ir-const32 (rr (+ d 1)) (s64 (sext32 (u64 m))))
+               (ir-and 2 (rr d) ra (rr (+ d 1)))
+               (conv (rr d) tu t0 (rr (+ d 1)))
+               (return-from gen 0))
              (unless (or (= m #xFF) (= m #xFFFF) (= m #xFFFFFFFF)) (setq mask nil)))
            (if mask
                (progn
@@ -1798,6 +1850,9 @@
          (bail)
          (conv (rr d) (ca ty (ca c n)) t0 (rr (+ d 1)))
          (ir-label l2))
+        ;; c ? 1 : 0 and c ? 0 : 1 are c's truth itself: no branch
+        ((and (= k +ca-cond+) (ct-is-int (ct-unqual t0)) (/= (setq w (cond-flag a b (ca c n))) 0))
+         (flag a (if (= w 1) 0 1) d))
         ((= k +ca-cond+)
          (setq l1 (ir-new-label) l2 (ir-new-label))
          (jump-false a l1 d)
