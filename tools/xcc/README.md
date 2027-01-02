@@ -245,10 +245,20 @@ library's name, so a call links as the library's own.
 `__builtin_choose_expr` are in the grammar (`cgram.lisp`).
 `__builtin_object_size` always says that the size is unknown.
 
-A call of a function the same file defines is lowered in place when the
-function has `always_inline`, is `static inline` with a body of at most 40
-nodes of the tree (`INL_SMALL`), or `static` with one of at most 40
-(`INL_STATIC`); `noinline` keeps the call. The arguments are worked out to the
+A `static` function that the program names once, in a direct call, is
+lowered at that call whatever its size, and is no function any more: its
+parameters and objects are then the caller's own, with registers as if they
+had been written there (`linl.lisp`, `splice-plan`; `xcc_onlycall_ir`). It
+stays one with `noinline`, `used`, `weak`, `constructor` or `noreturn`, with
+variable arguments, a cleanup or a variable length array, when it or its
+caller calls `setjmp`, when its caller is itself copied to its calls, and when
+its arrays and structs (more than 72 bytes of them) would be in every turn of
+a recursion that it is no part of.
+
+Any other call of a function the same file defines is lowered in place, as a
+copy, when the function has `always_inline`, is `static inline` with a body
+of at most 80 nodes of the tree (`+inl-small+`), or `static` with one of at
+most 60 (`+inl-static+`); `noinline` keeps the call. The arguments are worked out to the
 registers its parameters then are, its scalar objects take the next registers,
 a static object of the body stays one object, its labels and `goto`s are its
 own (a name the caller uses too is another place), and a `return` gives the

@@ -25,7 +25,7 @@
 (defun byref (s)
   "a struct or union parameter is the address of the caller's copy, in its slot"
   (declare (type (unsigned-byte 32) s))
-  (and (= (sy kind s) +cs-param+) (isagg (sy ty s))))
+  (and (= (sy kind s) +cs-param+) (isagg (sy ty s)) (= (lw itself s) 0)))
 
 ;;; ---- the data -------------------------------------------------------------------------------------------
 
