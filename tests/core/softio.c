@@ -295,7 +295,7 @@ static void test_chain_and_state(void)
 	check(CTIL_N(host_mem_read32)(0x30000000u) == 0x99AABBCCu, "chain B sees C");
 	CTIL_N(host_fmem_unalias)(0x09004000u, 0x1000u);
 
-	/* multi-slab (>64 pages) state save/load + fmem_forget */
+	/* multi-slab (more pages than one slab has) state save/load + fmem_forget */
 	check(*spath != 0, "--save-state given");
 	CTIL_N(host_fmem_alias)(0x0A000000u, 0x31000000u, 0x46000u);
 	CTIL_N(host_mem_write32)(0x0A000010u, 0x11223344u);
