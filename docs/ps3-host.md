@@ -245,6 +245,12 @@ commands, with no library between (`XSPE_WINDOW_HOST=lv2_rsx`, `lv2rsx.c`): it s
 memory into the display buffer and flips. On a console (system software 4.92) the picture comes back after the XMB's
 menu was open over it.
 
+The flips and the lists of `XSPE_GPU=rsx` are one ring of commands in that order, and nobody waits for a list that was
+handed over: each has a fence. The processor waits for a fence only before it writes, or reads, what that list still uses
+(`src/present/rsxraster.lisp`, "Lists in flight"): vertices and texels lie in a ring with fences of its own, and what
+changes in the RSX's memory changes by a copy in the list, between the draws. A list that is not done in a second is
+written out with the RSX's state, and no list is taken until the RSX is seen done with what it has.
+
 A module's function is declared where it is called (`LV2_PRX`, `tools/ctil/resolute/lv2/lv2prx.h`), and the build
 writes its import and its stub from the PS3's own description (`tools/lv2/lv2imp.lisp`).
 

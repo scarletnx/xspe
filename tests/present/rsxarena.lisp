@@ -40,17 +40,19 @@
                 (sw-vs-out w 1 2) b
                 (sw-vs-out w 1 3) 1.0)))
       ;; 100 triangles (300 vertices > 256):
-      ;;   tri 0..83: top-left 4x4 in red;
+      ;;   tri 0: top-left 4x4 in red, in the ring's first part, which the last chunk takes again;
       ;;   tri 84 (v252..254, last in first 255-vert packet): top-right 4x4 in blue;
       ;;   tri 85 (v255..257, first in second packet across seam): bottom-left 4x4 in yellow;
-      ;;   tri 86..98: degenerate;
-      ;;   tri 99 (v297..299, second IO chunk when io-len holds 90 tris): bottom-right 4x4 in green.
+      ;;   tri 1..83, 86..98: bottom-right 4x4 in red (the processor drops none of them);
+      ;;   tri 99 (v297..299, in the last chunk): bottom-right 4x4 in green.
       (let* ((ti (floor v 3))
              (c (mod v 3))
-             (x0 (cond ((= ti 84) 4.0) ((= ti 99) 4.0) (t 0.0)))
-             (x1 (cond ((= ti 84) 8.0) ((= ti 99) 8.0) ((and (> ti 85) (< ti 99)) 0.0) (t 4.0)))
-             (y0 (cond ((or (= ti 85) (= ti 99)) 4.0) (t 0.0)))
-             (y1 (cond ((or (= ti 85) (= ti 99)) 8.0) ((and (> ti 85) (< ti 99)) 0.0) (t 4.0)))
+             (right (and (/= ti 0) (/= ti 85)))
+             (low (and (/= ti 0) (/= ti 84)))
+             (x0 (if right 4.0 0.0))
+             (x1 (if right 8.0 4.0))
+             (y0 (if low 4.0 0.0))
+             (y1 (if low 8.0 4.0))
              (px (case c (0 x0) (1 x1) (t x0)))
              (py (case c (0 y0) (1 y0) (t y1)))
              (r  (cond ((or (= ti 84) (= ti 99)) 0.0) (t 1.0)))
@@ -222,27 +224,33 @@
     (check "z16-evict-roundtrip-right-lit" (= (present-sw-surface-pixel c0 6 6) #xFFFFFF00)))
   (format t "ok   post-eviction Z16 depth-tested draw round-trip under Z24S8 eviction~%")
 
-  ;; 4. Multi-IO-chunk + >255-vertex draw chunking (100 tris = 300 verts across tri 84/85 seam + 2 IO chunks)
+  ;; 4. Multi-IO-chunk + >255-vertex draw chunking (100 tris = 300 verts), once in small chunks and once across the
+  ;;    tri 84/85 seam
   (setq *rsxr-sf-limit* +rsxr-sf-limit+
         *rsxr-df-limit* +rsxr-df-limit+)
-  (let ((gfx *g*) (col-addr #x50000) (dep-addr #x60000) (saved-io *rsxr-io-len*))
-    ;; 90 triangles * 3 verts * 32 B = 8640 B -> chunk 1 has 90 tris (split 255 + 15 at tri 84/85),
-    ;; chunk 2 has the remaining 10 tris (tri 90..99).
-    (setq *rsxr-io-len* (+ +rsxr-vtx-io+ (* 90 3 32)))
-    (setup-pass col-addr dep-addr)
-    (setf (gs depth test) 0 (gs depth write) 0 (gs draw count) 300)
-    (gfx-clear *g* 1 0 0.0 0.0 0.0 1.0 1.0 0 0 0 8 8)
-    (present-sw-clear *g*)
-    (setq *tri-mode* 1)
-    (check "chunk-300v-draw" (= (present-sw-draw *g*) 1))
-    (setq *rsxr-io-len* saved-io)
-    (check "chunk-300v-early-tri" (= (present-sw-surface-pixel col-addr 0 0) #xFF0000FF))
-    (check "chunk-300v-tri84-pre-seam" (= (present-sw-surface-pixel col-addr 4 0) #xFFFF0000))
-    (check "chunk-300v-tri85-post-seam" (= (present-sw-surface-pixel col-addr 0 4) #xFF00FFFF))
-    (check "chunk-300v-tri99-chunk2" (= (present-sw-surface-pixel col-addr 4 4) #xFF00FF00)))
+  (let ((saved-io *rsxr-io-len*))
+    ;; The ring's parts hold 22 triangles each (88 * 3 verts * 32 B in 4 parts): the fifth chunk (tri 88..99) lies where
+    ;; the first one did, which the list handed over before it still reads. Then parts that hold all 100: split 255 + 45.
+    (dolist (io (list (+ +rsxr-vtx-io+ (* 88 3 32)) saved-io))
+      (let ((gfx *g*) (col-addr #x50000) (dep-addr #x60000))
+        (rsxr-sw-flush)
+        (rsxr-idle)
+        (rsxr-ring-reset)
+        (setq *rsxr-io-len* io)
+        (setup-pass col-addr dep-addr)
+        (setf (gs depth test) 0 (gs depth write) 0 (gs draw count) 300)
+        (gfx-clear *g* 1 0 0.0 0.0 0.0 1.0 1.0 0 0 0 8 8)
+        (present-sw-clear *g*)
+        (setq *tri-mode* 1)
+        (check "chunk-300v-draw" (= (present-sw-draw *g*) 1))
+        (check "chunk-300v-early-tri" (= (present-sw-surface-pixel col-addr 0 0) #xFF0000FF))
+        (check "chunk-300v-tri84-pre-seam" (= (present-sw-surface-pixel col-addr 4 0) #xFFFF0000))
+        (check "chunk-300v-tri85-post-seam" (= (present-sw-surface-pixel col-addr 0 4) #xFF00FFFF))
+        (check "chunk-300v-tri99-last-chunk" (= (present-sw-surface-pixel col-addr 4 4) #xFF00FF00))))
+    (rsxr-ring-reset))
   (format t "ok   300-vertex multi-IO-chunk + tri 84/85 seam RSX draw exact parity~%")
 
-  ;; 4b. 3D FIFO + IO vertex batching and FP constant-patch hazard flush
+  ;; 4b. 3D FIFO + IO vertex batching and FP constants that change between buffered draws
   (setq *tri-mode* 0 *fp-mode* 0)
   (let ((gfx *g*) (col-addr #xA0000) (dep-addr #xA1000))
     (rsxr-sw-flush)
@@ -262,8 +270,8 @@
         (let ((want (logior #xFF000000 (+ 10 (* col 30)))))
           (check "batch-col-pixel" (= (present-sw-surface-pixel col-addr col 3) want))))
       (check "batch-single-submit" (= *rsxr-submits* (+ s0 1))))
-    ;; FP constant-patch hazard flush: changing bank-1 constant on an in-batch FP flushes before patching;
-    ;; repeating the same constant writes 0 words and triggers 0 extra flushes.
+    ;; Another bank-1 constant for an FP that a buffered draw uses goes into the same list, between the draws;
+    ;; the same constant again sends 0 words.
     (setq *fp-mode* 1 *scale* 1.0)
     (let ((s1 *rsxr-submits*))
       (setup-pass col-addr dep-addr)
@@ -273,22 +281,24 @@
       (let ((*quad* (list 0 4 0.5 1.0 0.0 0.0)))
         (check "cbank-draw-1.0" (= (present-sw-draw *g*) 1)))
       (check "cbank-first-buffered" (= *rsxr-submits* s1))
-      ;; Change *scale* -> must flush the 1.0 draw before patching VRAM to 0.5
+      ;; Change *scale*: the 1.0 draw, buffered still, must not see 0.5
       (setq *scale* 0.5)
       (let ((*quad* (list 4 6 0.5 1.0 0.0 0.0)))
         (check "cbank-draw-0.5a" (= (present-sw-draw *g*) 1)))
-      (check "cbank-change-flushed-once" (= *rsxr-submits* (+ s1 1)))
-      ;; Repeat *scale* = 0.5 -> must stay buffered with 0 extra submits
-      (let ((*quad* (list 6 8 0.5 0.0 1.0 0.0)))
-        (check "cbank-draw-0.5b" (= (present-sw-draw *g*) 1)))
-      (check "cbank-same-const-no-flush" (= *rsxr-submits* (+ s1 1)))
-      ;; Readback submits the two 0.5 draws together -> exact 1.0 left, 0.5 mid-right, 0.5 far-right
+      (let ((words *rsxr-sw-fifo-pos*))
+        (check "cbank-change-buffered" (= *rsxr-submits* s1))
+        ;; Repeat *scale* = 0.5: one draw more, and no copy
+        (let ((*quad* (list 6 8 0.5 0.0 1.0 0.0)))
+          (check "cbank-draw-0.5b" (= (present-sw-draw *g*) 1)))
+        (check "cbank-same-const-no-copy" (= isa.rsx::*rsx-hd-dma-pending* 0))
+        (check "cbank-same-const-buffered" (and (= *rsxr-submits* s1) (> *rsxr-sw-fifo-pos* words))))
+      ;; Readback hands over all three -> exact 1.0 left, 0.5 mid-right, 0.5 far-right
       (check "cbank-left-1.0-preserved" (= (present-sw-surface-pixel col-addr 1 2) #xFF0000FF))
       (check "cbank-mid-0.5-exact" (= (present-sw-surface-pixel col-addr 5 2) #x80000080))
       (check "cbank-right-0.5-exact" (= (present-sw-surface-pixel col-addr 7 2) #x80008000))
-      (check "cbank-final-submit" (= *rsxr-submits* (+ s1 2))))
+      (check "cbank-final-submit" (= *rsxr-submits* (+ s1 1))))
     (setq *fp-mode* 0))
-  (format t "ok   3D FIFO/IO vertex batching and FP constant-patch hazard flush~%")
+  (format t "ok   3D FIFO/IO vertex batching and FP constants between buffered draws~%")
 
   ;; 4c. Multi-strip NV0039 M2MF colour and depth readback under constrained *RSXR-IO-LEN*
   ;;     (rb-room = 64 B -> 2-row strips for 8x8 surface; guard sentinel at +rsxr-rb-io+ + 64 untouched)

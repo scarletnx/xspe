@@ -10,6 +10,10 @@
  * of the device area is given 0 and the display gives it 1. LV2 has a syscall that flips too (package 0x102), but a
  * console shows nothing, whatever it counts, before a context's second flip with that wait (src/isa/rsx/README.md,
  * "When a flip is shown").
+ *
+ * The command ISA (docs/hostisa.md): issue = lv2rsx_host_submit and lv2win_flip, which wait for nothing but room; poll =
+ * lv2rsx_host_done, on a list's fence; wait = lv2rsx_host_wait on one, lv2win_idle for all that was given. What a list reads
+ * is the caller's to keep until its fence.
  */
 #include "winlv2.h"
 
@@ -28,7 +32,7 @@ enum {
 #define COMMAND(method) COMMAND_N(method, 1)
 #define JUMP(offset) (0x20000000u | (offset))
 enum {
-	SET_REFERENCE = 0x50,
+	SET_REFERENCE = 0x50, WAIT_FOR_IDLE = 0x110,
 	SET_LABELS = 0x60, LABEL_OFFSET = 0x64, LABEL_ACQUIRE = 0x68, LABEL_WRITE = 0x6C,
 	SET_DRIVER = 0xE000, DRIVER_FLIP = 0xE920, DRIVER_QUEUE = 0xE940, /* + 4 x head */
 	LABELS = 0x66616661, LABELS_RW = 0x66606660, DISPLAY = 0x56616661, DISPLAY_LABEL = 0x30,
@@ -54,13 +58,11 @@ enum {
 	DRIVER_VERSION = 0x211,
 	IO_BYTES = 0x100000, PAGE_1M = 0x400,   /* main memory is mapped for the RSX by the MiB */
 	COMMANDS = 0x1000,                      /* where the commands start in it, as libgcm_sys's do */
-	SLOT_BYTES = 0x200,                     /* a flip's commands, and the jump to the other slot */
-	HOST_FIFO_BASE = 0x2000,                /* host presenter FIFO slice inside the first MiB (56 KiB) */
-	HOST_FIFO_WORDS = 14336,
+	PICTURES = IO_BYTES / 2,                /* and end, where the pictures start */
+	LIST_WORDS = (PICTURES - COMMANDS) / 4 / 2 - 1, /* the longest list of them, less than half (ring_free) */
 	HOST_LABEL_OFF = 0x40,                  /* label slot 4 (offsets 0x00/0x10 are heads 0/1, 0x30 display) */
 	HOST_VRAM_OFF = 0x1000000,              /* 16 MiB above the display buffers */
 	HOST_IO_BYTES = 0x200000,               /* 2 MiB IO arena for host presenter vertices/readback */
-	PICTURES = 0x10000,                     /* where the pictures start in the first MiB */
 	AREAS = 8, BUFFERS = 2
 };
 #define IO_FLAGS 0xE000000000000800ull
@@ -72,7 +74,8 @@ enum { INFO_VERSION = 0, INFO_CHANNEL = 0x0C, INFO_HEADS = 0x10B8, INFO_HEAD_BYT
 enum { DUMPS = 8 };                     /* the failures that are written out; the presenter counts them all */
 
 static uint32_t memory;                 /* the handle of the local memory that LV2 gave */
-static uint32_t context, info, control, io, slot, local_base, host_io_idx, host_fence;
+static uint32_t context, info, control, io, head, local_base, host_io_idx;
+static uint32_t host_fence;             /* the last list's number, which the RSX writes into its label behind the list */
 static uint32_t reports_base, flip_gen;
 static int host_timed_out;              /* 1: a list was not done in time, and is not known to be done since */
 static uint32_t dumps;
@@ -84,7 +87,7 @@ static struct { uint32_t offset, pitch; } buffer[BUFFERS];
 static struct { uint32_t from, mem, pitch, in_x, in_w, w, h, rect[4]; } copy; /* the next flip's; W 0: none */
 
 static uint32_t word(uint32_t at) { return *(const volatile uint32_t *)(uintptr_t)at; }
-static int lv2rsx_wait_idle(void);
+static void set_word(uint32_t at, uint32_t to) { *(volatile uint32_t *)(uintptr_t)at = to; }
 static void lv2rsx_close(void);
 
 static int attribute(const char *what, uint32_t package, uint64_t a, uint64_t b, uint64_t c)
@@ -155,7 +158,9 @@ uint32_t lv2win_open(uint32_t *bytes)
 		return 0;
 	}
 	io = area[0].address;
+	head = COMMANDS;
 	used = PICTURES;
+	set_word(reports_base + HOST_LABEL_OFF, host_fence); /* of the lists of a context before this one, none is under way */
 	*bytes = LOCAL_BYTES;
 	return (uint32_t)local;
 }
@@ -240,7 +245,8 @@ static uint32_t step(uint32_t from, uint32_t to)
 	return (uint32_t)((((uint64_t)from << 20) + to - 1) / to);
 }
 
-/* the copy asked for, into buffer K */
+/* the copy asked for, into buffer K -> its words */
+enum { COPY_WORDS = 31 };
 static volatile uint32_t *put_copy(volatile uint32_t *to, uint32_t k)
 {
 	const uint32_t at = copy.rect[1] << 16 | copy.rect[0], size = copy.rect[3] << 16 | copy.rect[2], words[] = {
@@ -252,34 +258,86 @@ static volatile uint32_t *put_copy(volatile uint32_t *to, uint32_t k)
 		step(copy.w, copy.rect[2]), step(copy.h, copy.rect[3]),
 		COMMAND_N(SCALE_FROM, 4), copy.h << 16 | copy.in_w, FROM_CORNER | copy.pitch, copy.from, copy.in_x << 4,
 	};
+	_Static_assert(sizeof words / sizeof words[0] == COPY_WORDS, "the room that lv2win_flip asks for");
 	return PUT(to, words);
 }
 
-/* Two slots of commands, one flip each, that end with a jump to each other: PUT at the start of the next slot lets the
- * RSX run this one. The caller asks for a flip when the last one is done, so the RSX waits at this slot's start. */
+/* ---- the commands: one ring, [COMMANDS, PICTURES) of the first MiB, for the flips and the presenter's lists, which the RSX
+ * runs in the order they are given. HEAD is the offset where the next ones go, and what PUT says. They are in one piece:
+ * where they do not fit before the end, a jump to the start stands at HEAD and they are there. The RSX has the words from
+ * GET to HEAD still to read, and where the two are the same it has none. ---- */
+
+/* may N words be written now, with GET there? None of them, nor the new HEAD, comes to a word that is still to be read or to
+ * GET itself. One word more than N has to fit before the end: the jump's place. N is less than half of the ring (LIST_WORDS),
+ * so a list at the start never reaches the jump that led to it, and there is always room once GET is at HEAD */
+static int ring_free(uint32_t get, uint32_t n)
+{
+	if (head + (n + 1u) * 4u <= PICTURES)
+		return get <= head || get > head + n * 4u;
+	return get <= head && get > COMMANDS + n * 4u;
+}
+
+static int ring_has_room(uint32_t n) { return ring_free(word(control + 4), n); }
+
+/* until DONE(ARG), for about a second at most -> 0, or -1 */
+static int until(int (*done)(uint32_t), uint32_t arg)
+{
+	uint32_t waited;
+	for (waited = 0; waited < 256u; waited++)
+		if (done(arg))
+			return 0;
+	for (waited = 0; waited < 5000u; waited++) {
+		if (done(arg))
+			return 0;
+		LV2_SC(sys_timer_usleep, 200);
+	}
+	return -1;
+}
+
+static void late(const char *why, uint32_t want, uint32_t count);
+
+/* room for N words at HEAD, or behind a jump at the ring's start -> the offset where they go, or 0: the RSX did not read on */
+static uint32_t ring_room(uint32_t n)
+{
+	if (until(ring_has_room, n) != 0) {
+		late("no room in the ring", 0, n);
+		return 0;
+	}
+	if (head + (n + 1u) * 4u <= PICTURES)
+		return head;
+	set_word(io + head, JUMP(COMMANDS));
+	return COMMANDS;
+}
+
+/* the RSX told of the words before NEXT, once they and what they read are in memory */
+static void ring_go(uint32_t next)
+{
+	__asm__ __volatile__("sync" : : : "memory");
+	set_word(control, next);
+	head = next;
+}
+
+/* The caller asks for a flip when the last one is done. The lists behind a flip stand until the display has taken it. */
 int lv2win_flip(uint32_t k)
 {
-	const uint32_t next = COMMANDS + (slot ^ 1) * SLOT_BYTES, words[] = {
+	const uint32_t words[] = {
 		COMMAND(SET_LABELS), LABELS, COMMAND(SET_DRIVER), DRIVER,
 		COMMAND(DRIVER_QUEUE + 4 * HEAD), k,
 		COMMAND(SET_LABELS), DISPLAY, COMMAND(LABEL_OFFSET), DISPLAY_LABEL, COMMAND(LABEL_WRITE), 0,
 		COMMAND(LABEL_ACQUIRE), 1, COMMAND(SET_LABELS), LABELS,
 		COMMAND(LABEL_OFFSET), 16 * HEAD, COMMAND(LABEL_WRITE), 0xFFFFFFFFu,
 		COMMAND(DRIVER_FLIP + 4 * HEAD), 0x80000000u | word(info + INFO_CHANNEL) << 8 | k,
-		JUMP(next),
 	};
-	volatile uint32_t *to = (volatile uint32_t *)(uintptr_t)(io + COMMANDS + slot * SLOT_BYTES);
+	const uint32_t n = (copy.w ? COPY_WORDS : 0) + sizeof words / sizeof words[0], at = ring_room(n);
+	volatile uint32_t *to = (volatile uint32_t *)(uintptr_t)(io + at);
 	/* the head's flip bit cleared: LV2 sets it when the flip is done */
-	if (attribute("the flip status", CONTEXT_FLIP_STATUS, HEAD, ~FLIP_DONE, 0) != 0)
+	if (!at || attribute("the flip status", CONTEXT_FLIP_STATUS, HEAD, ~FLIP_DONE, 0) != 0)
 		return -1;
 	if (copy.w)
 		to = put_copy(to, k);
 	copy.w = 0;
 	PUT(to, words);
-	/* the picture and the commands are in memory before the RSX is told of them */
-	__asm__ __volatile__("sync" : : : "memory");
-	*(volatile uint32_t *)(uintptr_t)control = next;
-	slot ^= 1;
+	ring_go(at + n * 4u);
 	flip_gen++;
 	lv2_heartbeat();
 	return 0;
@@ -346,26 +404,26 @@ static void lv2rsx_dump_timeout(const char *why, uint32_t want_label, uint32_t c
 	}
 }
 
-/* Wait up to ~1 s for the RSX to reach PUT == GET and finish any queued flip (as tests/lv2/rsxprobe.h does). */
-static int lv2rsx_wait_idle(void)
+/* A wait that ran out: written out, and no list is taken until the RSX is known to be done with the ones it has. A ring that
+ * is not read is not written either (#4622). */
+static void late(const char *why, uint32_t want, uint32_t count)
 {
-	uint32_t waited;
-	for (waited = 0; waited < 256u; waited++)
-		if (word(control) == word(control + 4) && lv2win_flipped())
-			return 0;
-	for (waited = 0; waited < 5000u; waited++) {
-		if (word(control) == word(control + 4) && lv2win_flipped())
-			return 0;
-		LV2_SC(sys_timer_usleep, 200);
-	}
-	return -1;
+	lv2rsx_dump_timeout(why, want, count);
+	host_timed_out = 1;
+}
+
+/* has the RSX read all that it was given, and is the last flip over? */
+static int all_done(uint32_t unused)
+{
+	(void)unused;
+	return word(control) == word(control + 4) && lv2win_flipped();
 }
 
 int lv2win_idle(void)
 {
 	if (!context || !control || host_timed_out)
 		return 0;
-	return lv2rsx_wait_idle();
+	return until(all_done, 0);
 }
 
 /* All that the program has of the RSX given back to LV2 at its end (normal, fatal/exit-70, or exitspawn), after a bounded
@@ -378,7 +436,7 @@ static void lv2rsx_close(void)
 	if (!ctx)
 		return;
 	lv2_step("gives the RSX context back to LV2");
-	if (control && !host_timed_out && lv2rsx_wait_idle() != 0)
+	if (control && !host_timed_out && until(all_done, 0) != 0)
 		lv2_puts("rsx: not idle a second after the run's end\n");
 	while (areas) {
 		areas--;
@@ -391,7 +449,7 @@ static void lv2rsx_close(void)
 	info = 0;
 	control = 0;
 	io = 0;
-	slot = 0;
+	head = 0;
 	local_base = 0;
 	reports_base = 0;
 	used = 0;
@@ -431,83 +489,89 @@ uint32_t lv2rsx_host_io(uint32_t *offset_out, uint32_t *bytes_out)
 	return area[host_io_idx - 1].address;
 }
 
-/* Is the list that was not done in time done now? One look, without a wait: its fence is written, GET is at PUT and the
- * last flip is over. Only then may HOST_FIFO_BASE be written again (#4622). */
-static int lv2rsx_late_done(void)
+int lv2rsx_host_done(uint32_t fence)
 {
-	return (!host_fence || word(reports_base + HOST_LABEL_OFF) == host_fence) && word(control) == word(control + 4) && lv2win_flipped();
+	return !fence || (int32_t)(word(reports_base + HOST_LABEL_OFF) - fence) >= 0;
+}
+
+/* After a wait that ran out: is the RSX done now with all that it was given? One look, without a wait (#4622). */
+static int still_late(void)
+{
+	if (!host_timed_out)
+		return 0;
+	if (!lv2rsx_host_done(host_fence) || !all_done(0))
+		return 1;
+	lv2_puts("rsx: the list that was late is done; the RSX takes lists again\n");
+	host_timed_out = 0;
+	return 0;
+}
+
+uint32_t lv2rsx_host_fence(void) { return host_fence; }
+
+int32_t lv2rsx_host_wait(uint32_t fence)
+{
+	if (!reports_base)
+		return -1;
+	if (!lv2rsx_host_done(fence)) {
+		if (still_late())
+			return -2;
+		if (until(lv2rsx_host_done, fence) != 0) {
+			late("timeout", fence, 0);
+			return -2;
+		}
+	}
+	/* what the RSX wrote before the fence is not read before it */
+	__asm__ __volatile__("sync" : : : "memory");
+	lv2_heartbeat();
+	return 0;
+}
+
+int32_t lv2rsx_host_idle(void)
+{
+	if (!control)
+		return -1;
+	if (still_late())
+		return -2;
+	if (until(all_done, 0) != 0) {
+		late("idle timeout", 0, 0);
+		return -2;
+	}
+	return lv2rsx_host_wait(host_fence);
 }
 
 int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count)
 {
-	const uint32_t cur = COMMANDS + slot * SLOT_BYTES;
-	const uint32_t next = COMMANDS + (slot ^ 1) * SLOT_BYTES;
-	uint32_t k, fence, waited;
-	volatile uint32_t *to, *slot_p, *label_p;
-	if (!io || !reports_base || count == 0 || count + 12 > HOST_FIFO_WORDS) {
+	/* The list's work done, its copies too, then its number. Back-end semaphore release on label slot 4:
+	 * NV4097_SET_CONTEXT_DMA_SEMAPHORE (0x01A4) takes LABELS_RW (0x66606660), not NV406E's LABELS (0x66616661)
+	 * ([PS3GCMSYS], tests/lv2/rsxcode.lisp). NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE (0x1D70) swaps bytes 0 and 2;
+	 * NV406E_SET_REFERENCE (0x0050) records PFIFO progress. */
+	const uint32_t fence = host_fence + 1u ? host_fence + 1u : 1u, tail[] = {
+		COMMAND(WAIT_FOR_IDLE), 0,
+		COMMAND(0x01A4), LABELS_RW,
+		COMMAND(0x1D6C), HOST_LABEL_OFF,
+		COMMAND(0x1D70), ((fence & 0xFFu) << 16) | (fence & 0xFF00FF00u) | ((fence >> 16) & 0xFFu),
+		COMMAND(SET_REFERENCE), fence,
+	};
+	enum { TAIL_WORDS = sizeof tail / sizeof tail[0] };
+	uint32_t at;
+	if (!io || !reports_base || count == 0 || count > LIST_WORDS - TAIL_WORDS) {
 		if (dumps < DUMPS) {
 			dumps++;
 			lv2_puts(!io ? "rsx: refused: no memory is mapped for the RSX\n" : !reports_base ? "rsx: refused: no reports\n" : "rsx: refused: words ");
 			if (io && reports_base) {
 				CTIL_N(host_write_host_string)(CTIL_UDEC(count));
 				lv2_puts(", at least 1 and at most ");
-				CTIL_N(host_write_host_string)(CTIL_UDEC(HOST_FIFO_WORDS - 12));
+				CTIL_N(host_write_host_string)(CTIL_UDEC(LIST_WORDS - TAIL_WORDS));
 				lv2_putc('\n');
 			}
 		}
 		return -1;
 	}
-	if (host_timed_out) {
-		if (!lv2rsx_late_done())
-			return -2;
-		lv2_puts("rsx: the list that was late is done; the RSX takes lists again\n");
-		host_timed_out = 0;
-	}
-	if (lv2rsx_wait_idle() != 0) {
-		lv2rsx_dump_timeout("idle timeout", 0, count);
-		host_timed_out = 1;
+	if (still_late() || !(at = ring_room(count + TAIL_WORDS)))
 		return -2;
-	}
-	fence = ++host_fence;
-	if (!fence)
-		fence = ++host_fence;
-	label_p = (volatile uint32_t *)(uintptr_t)(reports_base + HOST_LABEL_OFF);
-	*label_p = 0;
-	to = (volatile uint32_t *)(uintptr_t)(io + HOST_FIFO_BASE);
-	for (k = 0; k < count; k++)
-		to[k] = words[k];
-	/* Back-end semaphore release on label slot 4: NV4097_SET_CONTEXT_DMA_SEMAPHORE (0x01A4) takes
-	 * LABELS_RW (0x66606660), not NV406E's LABELS (0x66616661) ([PS3GCMSYS], tests/lv2/rsxcode.lisp).
-	 * NV4097_BACK_END_WRITE_SEMAPHORE_RELEASE (0x1D70) swaps bytes 0 and 2; NV406E_SET_REFERENCE (0x0050)
-	 * records PFIFO progress before jumping to the next flip slot. */
-	to[k++] = COMMAND(0x01A4);
-	to[k++] = LABELS_RW;
-	to[k++] = COMMAND(0x1D6C);
-	to[k++] = HOST_LABEL_OFF;
-	to[k++] = COMMAND(0x1D70);
-	to[k++] = ((fence & 0xFFu) << 16) | (fence & 0xFF00FF00u) | ((fence >> 16) & 0xFFu);
-	to[k++] = COMMAND(SET_REFERENCE);
-	to[k++] = fence;
-	to[k++] = JUMP(next);
-	slot_p = (volatile uint32_t *)(uintptr_t)(io + cur);
-	slot_p[0] = JUMP(HOST_FIFO_BASE);
-	__asm__ __volatile__("sync" : : : "memory");
-	*(volatile uint32_t *)(uintptr_t)control = next;
-	slot ^= 1;
-	for (waited = 0; waited < 256u; waited++)
-		if (*label_p == fence && word(control + 4) == next) {
-			lv2_heartbeat();
-			return 0;
-		}
-	for (waited = 0; waited < 5000u; waited++) {
-		if (*label_p == fence && word(control + 4) == next) {
-			lv2_heartbeat();
-			return 0;
-		}
-		LV2_SC(sys_timer_usleep, 200);
-	}
-	/* Latch the timeout so no later submit overwrites HOST_FIFO_BASE while the RSX may still read it (#4622). */
-	lv2rsx_dump_timeout("timeout", fence, count);
-	host_timed_out = 1;
-	return -2;
+	PUT(put((volatile uint32_t *)(uintptr_t)(io + at), words, count), tail);
+	host_fence = fence;
+	ring_go(at + (count + TAIL_WORDS) * 4u);
+	lv2_heartbeat();
+	return 0;
 }

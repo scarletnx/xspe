@@ -23,6 +23,9 @@ void CTIL_N(host_rsx_io_write32)(uint32_t off, uint32_t val);
 uint32_t CTIL_N(host_rsx_io_read32)(uint32_t off);
 void CTIL_N(host_rsx_io_read_u16_le)(uint32_t off, uint16_t *dst, uint32_t dst_off, uint32_t count);
 int32_t CTIL_N(host_rsx_submit)(uint32_t io_off, uint32_t count);
+uint32_t CTIL_N(host_rsx_fence)(void);
+int32_t CTIL_N(host_rsx_wait)(uint32_t fence);
+int32_t CTIL_N(host_rsx_idle)(void);
 int32_t CTIL_N(host_rsx_present)(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32_t src_y,
 				 uint32_t w, uint32_t h);
 uint32_t CTIL_N(host_rsx_flip_gen)(void);

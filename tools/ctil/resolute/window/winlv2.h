@@ -38,10 +38,20 @@ int lv2win_idle(void);
 /* non-blocking atomic RSX context release via sys_rsx_context_free, for emergency/watchdog teardown */
 void lv2rsx_emergency_close(void);
 /* shared RSX host presenter hooks (XSPE_GPU=rsx on LV2): VRAM above the display buffers, a mapped IO region,
- * and FIFO submission on the same RSX context with a back-end semaphore wait */
+ * and FIFO submission on the same RSX context */
 uint32_t lv2rsx_host_vram(uint32_t *offset_out, uint32_t *bytes_out);
 uint32_t lv2rsx_host_io(uint32_t *offset_out, uint32_t *bytes_out);
 uint32_t lv2rsx_host_flip_gen(void);
+/* COUNT words given to the RSX behind all that it has, without a wait for them: the words are copied, and what they name is the
+ * caller's to leave as it is until their fence -> 0, -1 refused, or -2: the RSX is stuck, and takes none until it is done */
 int32_t lv2rsx_host_submit(const uint32_t *words, uint32_t count);
+/* the fence of the list given last (0: none was). A later list's is a later number */
+uint32_t lv2rsx_host_fence(void);
+/* 1 once the list of FENCE is done, and all that was given before it */
+int lv2rsx_host_done(uint32_t fence);
+/* the same waited for, about a second at most -> 0, or -2: the RSX is stuck */
+int32_t lv2rsx_host_wait(uint32_t fence);
+/* all that was given waited for, the flip and its copy of the picture too -> 0, or -2 */
+int32_t lv2rsx_host_idle(void);
 
 #endif

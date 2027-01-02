@@ -59,6 +59,9 @@
       (logior (ash (part 0) 24) (ash (part 96) 16) (ash (part 64) 8) (part 32)))))
 
 (defun got (u x y)
+  ;; the texels come by a copy in the list
+  (rsxr-sw-flush)
+  (rsxr-idle)
   (rsxr-vram-read32 (+ (- (aref isa.rsx::*rsx-hd-tex-u-off* u) *rsxr-vram-base*)
                        (* 4 (+ (* y (aref *sw-tx-width* u)) x)))))
 
