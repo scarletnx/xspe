@@ -21,20 +21,6 @@
 ;;; ---- capacities -----------------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *grown* nil "the capacities that CAP-GROW gave in a wide build")
-  (defun cap (name default)
-    "the capacity NAME: the build's --set xcc-NAME=N, else DEFAULT"
-    (let ((s (build-setting (format nil "xcc-~A" name))))
-      (if s (parse-integer s) default)))
-  (defconstant +image-bytes+ (ash 1 31) "an image's code and data lie below this (docs: small code model)")
-  (defun cap-grow (name default &optional (per 16))
-    "the capacity NAME of a list that grows with the program: the build's --set, else, where xcc-wide says that the host has
-     64-bit addresses, more than an image of +IMAGE-BYTES+ can come from: the room is addresses alone, and memory comes as it
-     is used (DEFINE-VALLOC). On a narrower host DEFAULT. Never a list that is cleared whole, or that a hash is sized by. PER:
-     an entry for so many of the image's bytes, more where its rows would pass an array's 2^31"
-    (if (build-setting "xcc-wide")
-        (let ((n (cap name (floor +image-bytes+ per)))) (pushnew n *grown*) n)
-        (cap name default)))
   (defun pow2-above (n)
     "the least power of two at least 2N (a hash table's size)"
     (let ((p 1)) (loop while (< p (* 2 n)) do (setq p (* p 2))) p)))
@@ -58,32 +44,7 @@
 (defconstant +io+ #x100000 "a chunk of a file read or written")
 (defconstant +io-max+ #x100000)
 
-;;; ---- the stores ----------------------------------------------------------------------------------
-
-(defmacro defaccess (name var)
-  "(NAME slot) the counter SLOT of the store in VAR, (NAME slot i) element I of its array SLOT, as
-   ctil's RDS and HPS"
-  `(defmacro ,name (slot &optional (index nil index-p))
-     (let ((reader (intern (format nil "~A-~A" ',name slot) :xcc)))
-       (if index-p `(aref (,reader ,',var) ,index) `(,reader ,',var)))))
-
-;; A store whose lists grow with the program (CAP-GROW) passes 2^32 bytes as one struct, which is more than a C compiler
-;; takes (this one's sizes and offsets have 32 bits, MSVC's 31). Its grown arrays are globals of their own then.
-(defmacro defstore-grown (name var &rest slots)
-  "DEFSTORE, but in a wide build each array with as many entries as a CAP-GROW capacity is the global *NAME-SLOT*, which
-   its reader NAME-SLOT gives"
-  (flet ((grown-p (s) (and (second s) *grown* (>= (symbol-value (second s)) (reduce #'min *grown*)))))
-    `(progn
-       (defstore ,name ,var ,@(remove-if #'grown-p slots))
-       ,@(mapcan (lambda (s)
-                   (destructuring-bind (slot size &optional (type '(unsigned-byte 32))) s
-                     (let ((array (intern (format nil "*~A-~A*" name slot) :xcc)) (n (symbol-value size)))
-                       `((declaim (type (simple-array ,type (,n)) ,array))
-                         (defparameter ,array (make-array ,n :element-type ',type :initial-element 0))
-                         (defmacro ,(intern (format nil "~A-~A" name slot) :xcc) (store)
-                           (declare (ignore store))
-                           ',array)))))
-                 (remove-if-not #'grown-p slots)))))
+;;; ---- the stores (core:defaccess, core:defstore, core:defstore-grown) --------------------------
 
 (defaccess tx *tx*)
 

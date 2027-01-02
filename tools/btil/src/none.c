@@ -7,9 +7,10 @@
 
 #include <string.h>
 
-/* bc.inc */
+/* bc.inc, eval.c */
 void bc_mark_proto(uint32_t id) { (void)id; }
 void bc_post_gc(void) {}
+void bc_release_all(void) {}
 
 /* natives.c: the prelude's (%native-eval 'name) leaves NAME its Lisp definition */
 native_fn native_of(L fn, int *values)
@@ -59,6 +60,8 @@ long ctil_form_begin(long seg, const void *bytes, size_t n)
 }
 void ctil_form_end(long prev) { (void)prev; }
 void ctil_form_def(L sym) { (void)sym; }
+void digest_set_forms_needed(int needed) { (void)needed; }
+void digest_release_forms(void) {}
 void runcache_wrote(const char *path) { (void)path; }
 
 /* worker.c, prof.c, timing.c */
@@ -68,6 +71,7 @@ volatile int prof_n;
 L prof_stack[PROF_DEPTH];
 int ctil_time_on;
 void ctil_memory_note(const char *step) { (void)step; }
+void ctil_committed_check(const char *step) { (void)step; }
 void ctil_time_note(const char *step, const char *what, uint64_t us) { (void)step, (void)what, (void)us; }
 
 /* pass.h: each form is lowered the plain way */
@@ -104,6 +108,7 @@ void pass_fn_pass(spec *s) { (void)s; }
 void pass_fn_done(spec *s) { (void)s; }
 void pass_fn_end(void) {}
 void pass_spec_done(spec *s) { (void)s; }
+int pass_spec_no_gpu_kern(const spec *s) { (void)s; return 1; }
 
 /* no fact is counted */
 static const pf_at nowhere;
@@ -140,6 +145,7 @@ int pass_in_state(const gvar *g) { (void)g; return 0; }
 /* one engine, as one C file */
 L pass_entries(void) { ctil_error(ABSENT, "btil lowers an engine alone (--engine)"); }
 void pass_program_begin(void) {}
+void pass_program_pre_lower(lowered *p) { (void)p; }
 int pass_program(FILE *out, lowered *p) { (void)out, (void)p; return 0; }
 void pass_mark(void) {}
 const char *pass_entry_abi(const lowered *p, int k) { (void)p, (void)k; return ""; }

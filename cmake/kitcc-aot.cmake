@@ -6,6 +6,7 @@
 # the object OUT, which cbcaot_lib runs.
 # cmake -DXCC=... -DCBCAOT=... -DKITC=kit.c [-DIMAGE=kit.img -DFMT=coff] -DOUT=kit.aot.o -DDEFS="A|B=1|..." -DINCS="dir|..."
 #       -P kitcc-aot.cmake
+# Without XCC the image is there already: ctil has written it (XSPE_KIT_CC=ctil)
 cmake_minimum_required(VERSION 3.28)
 string(REPLACE "|" ";" defs "${DEFS}")
 string(REPLACE "|" ";" incs "${INCS}")
@@ -18,11 +19,19 @@ foreach(i ${incs})
 endforeach()
 # the kit is for the build's CPU, as its own recompiler's code is (gen/hostcpu.lisp)
 if(IMAGE)
-    execute_process(COMMAND ${XCC} --native --exe ${IMAGE} ${args} ${KITC} RESULT_VARIABLE rc ERROR_VARIABLE err)
-    set(said "${err}")
-    set(step "xcc --native --exe on ${KITC}")
+    set(rc 0)
+    set(said "")
+    if(DEFINED XCC)
+        execute_process(COMMAND ${XCC} --native --exe ${IMAGE} ${args} ${KITC} RESULT_VARIABLE rc ERROR_VARIABLE err)
+        set(said "${err}")
+        set(step "xcc --native --exe on ${KITC}")
+    endif()
     if(rc EQUAL 0)
-        execute_process(COMMAND ${CBCAOT} --march=native --format=${FMT} ${IMAGE} OUTPUT_FILE ${OUT}.part
+        set(cbcaot_args --march=native)
+        if(DEFINED FMT AND NOT FMT STREQUAL "")
+            list(APPEND cbcaot_args "--format=${FMT}")
+        endif()
+        execute_process(COMMAND ${CBCAOT} ${cbcaot_args} ${IMAGE} OUTPUT_FILE ${OUT}.part
             RESULT_VARIABLE rc ERROR_VARIABLE err)
         string(APPEND said "${err}")
         set(step "cbcaot on ${IMAGE}")

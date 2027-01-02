@@ -23,7 +23,7 @@ int host_word_bits_now(void)
 	return 64;
 }
 
-static lt *host_type_parse(L spec, int wb, L form)
+lt *host_type_parse(L spec, int wb, L form)
 {
 	if (spec == NIL)
 		return NULL;
@@ -122,7 +122,7 @@ void os_externs_reset(void)
 	used_os_errno = 0;
 }
 
-static L os_plist_get(L plist, const char *kw)
+L os_plist_get(L plist, const char *kw)
 {
 	for (; CONSP(plist) && CONSP(CDR(plist)); plist = CDR(CDR(plist)))
 		if (is_keyword(CAR(plist)) && !strcmp(SYM_NAME(CAR(plist)), kw))
@@ -298,6 +298,39 @@ static L host_abi_entry(L sym)
 	}
 }
 
+/* the host function H, DEFHOST's entry, as the C of this host has it: a DEFHOST-ABI's word, types and name go before */
+void host_signature(L h, host_sig *s)
+{
+	L rest = CDR(CDR(CDR(h))), meta = CONSP(rest) ? CAR(rest) : NIL, abi = host_abi_entry(CAR(h)), wide[2], name;
+	const char *hn = SYM_NAME(CAR(h));
+	int i;
+	abi = abi != ABSENT ? CDR(abi) : NIL;
+	s->word_bits = host_word_bits_now();
+	wide[0] = meta != NIL ? os_plist_get(meta, ":WIDTH") : NIL;
+	wide[1] = abi != NIL ? os_plist_get(abi, ":WORD-BITS") : NIL;
+	for (i = 0; i < 2; i++)
+		if (INTP(wide[i]) && iv_fits_i64(INT_IV(wide[i]))) {
+			int64_t w = iv_to_i64(INT_IV(wide[i]));
+			if (w >= 8 && w <= 64)
+				s->word_bits = (int)w;
+		}
+	s->params = abi != NIL ? os_plist_get(abi, ":PARAMS") : NIL;
+	s->types_alone = s->params != NIL;
+	if (s->params == NIL)
+		s->params = car(CDR(h));
+	s->result = abi != NIL && os_plist_get(abi, ":HAS-RESULT") != NIL ? os_plist_get(abi, ":RESULT") : car(CDR(CDR(h)));
+	name = abi != NIL ? os_plist_get(abi, ":C-NAME") : NIL;
+	if (name != NIL && KIND(name) == K_STR)
+		s->name = fmt(PFX "%s", STR_P(name));
+	else
+		s->name = mangle(PFX "host_", !strncmp(hn, "HOST-", 5) ? make_symbol(hn + 5) : CAR(h));
+}
+
+lt *host_param_type(const host_sig *s, L param, L form)
+{
+	return host_type_parse(s->types_alone ? param : car(CDR(param)), s->word_bits, form);
+}
+
 /* ---- globals and data ------------------------------------------------------------- */
 
 lt *type_of_value(L v, L form)
@@ -440,65 +473,28 @@ int pass_host_call(fctx *c, L h, L form, cv *v, int n, cv *out)
 	if (c->sp && (text_host_p(CAR(h)) || !strcmp(SYM_NAME(CAR(h)), "HOST-WRITE-BUF")))
 		c->sp->has_text_host = 1;
 	{
-		L abi = host_abi_entry(CAR(h));
-		L abi_pl = abi != ABSENT ? CDR(abi) : NIL;
-		L abi_params = abi_pl != NIL ? os_plist_get(abi_pl, ":PARAMS") : NIL;
-		L abi_cname = abi_pl != NIL ? os_plist_get(abi_pl, ":C-NAME") : NIL;
-		L abi_wb_v = abi_pl != NIL ? os_plist_get(abi_pl, ":WORD-BITS") : NIL;
-		L meta_w_v = meta != NIL ? os_plist_get(meta, ":WIDTH") : NIL;
-		L eff_rt_spec = rt;
-		int eff_wb = host_word_bits_now();
-		if (INTP(meta_w_v) && iv_fits_i64(INT_IV(meta_w_v))) {
-			int64_t mw = iv_to_i64(INT_IV(meta_w_v));
-			if (mw >= 8 && mw <= 64)
-				eff_wb = (int)mw;
-		}
-		if (INTP(abi_wb_v) && iv_fits_i64(INT_IV(abi_wb_v))) {
-			int64_t aw = iv_to_i64(INT_IV(abi_wb_v));
-			if (aw >= 8 && aw <= 64)
-				eff_wb = (int)aw;
-		}
-		if (abi_pl != NIL && os_plist_get(abi_pl, ":HAS-RESULT") != NIL)
-			eff_rt_spec = os_plist_get(abi_pl, ":RESULT");
-		if (abi_cname != NIL && KIND(abi_cname) == K_STR) {
-			sb_printf(&b, PFX "%s(", STR_P(abi_cname));
-		} else {
-			const char *hn = SYM_NAME(CAR(h));
-			if (!strncmp(hn, "HOST-", 5))
-				sb_printf(&b, "%s(", mangle(PFX "host_", make_symbol(hn + 5)));
-			else
-				sb_printf(&b, "%s(", mangle(PFX "host_", CAR(h)));
-		}
-		if (abi_params != NIL) {
-			L ap;
-			if (list_length(abi_params) != n)
-				ctil_error(form, "DEFHOST-ABI %s has %d parameters, expected %d", SYM_NAME(CAR(h)),
-					   list_length(abi_params), n);
-			for (i = 0, ap = abi_params; i < n; i++, ap = CDR(ap)) {
-				lt *t = host_type_parse(CAR(ap), eff_wb, form);
-				if (i)
-					sb_add(&b, ", ");
-				if (!t)
-					ctil_error(form, "host ABI parameter without a type");
-				sb_add(&b, conv(c, v[i], t, form));
-			}
-		} else {
-			for (i = 0, p = params; i < n; i++, p = CDR(p)) {
-				lt *t = host_type_parse(car(CDR(CAR(p))), eff_wb, form);
-				if (i)
-					sb_add(&b, ", ");
-				if (!t)
-					ctil_error(form, "host parameter without a type");
-				sb_add(&b, conv(c, v[i], t, form));
-			}
+		host_sig s;
+		L p;
+		host_signature(h, &s);
+		if (list_length(s.params) != n)
+			ctil_error(form, "DEFHOST-ABI %s has %d parameters, expected %d", SYM_NAME(CAR(h)),
+				   list_length(s.params), n);
+		sb_printf(&b, "%s(", s.name);
+		for (i = 0, p = s.params; i < n; i++, p = CDR(p)) {
+			lt *t = host_param_type(&s, CAR(p), form);
+			if (i)
+				sb_add(&b, ", ");
+			if (!t)
+				ctil_error(form, "host parameter without a type");
+			sb_add(&b, conv(c, v[i], t, form));
 		}
 		sb_add(&b, ")");
-		if (eff_rt_spec == NIL) {
+		if (s.result == NIL) {
 			emit(c, "%s;", sb_take(&b));
 			*out = CV(NULL, lt_k(LT_NONE));
 			return 1;
 		}
-		*out = CV(sb_take(&b), host_type_parse(eff_rt_spec, eff_wb, form));
+		*out = CV(sb_take(&b), host_type_parse(s.result, s.word_bits, form));
 		return 1;
 	}
 }

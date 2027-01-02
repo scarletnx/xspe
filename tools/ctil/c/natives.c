@@ -579,12 +579,64 @@ static L native_search(L fn, L args, L form)
 	return NIL;
 }
 
+static L native_fill(L fn, L args, L form)
+{
+	static L kws[2];
+	L vals[2], seq, item;
+	size_t n, start = 0, end;
+	if (!CONSP(args) || !CONSP(CDR(args)))
+		return apply_lisp(fn, args);
+	seq = CAR(args);
+	item = CAR(CDR(args));
+	if (KIND(seq) != K_PVEC && KIND(seq) != K_VEC)
+		return apply_lisp(fn, args);
+	if (!kws[0]) {
+		kws[0] = intern(":START");
+		kws[1] = intern(":END");
+	}
+	if (!native_keys_syms(CDR(CDR(args)), kws, vals, 2))
+		return apply_lisp(fn, args);
+	n = arr_n(seq);
+	end = n;
+	if (vals[0] != NIL) {
+		if (!IMMP(vals[0]))
+			return apply_lisp(fn, args);
+		start = (size_t)ctil_imm_decode(vals[0]);
+	}
+	if (vals[1] != NIL) {
+		if (!IMMP(vals[1]))
+			return apply_lisp(fn, args);
+		end = (size_t)ctil_imm_decode(vals[1]);
+	}
+	if (start > end || end > n)
+		return apply_lisp(fn, args);
+	if (KIND(seq) == K_PVEC) {
+		size_t i;
+		if (start == 0 && end == n) {
+			pv_set_uniform(seq, item, form);
+			return seq;
+		}
+		if (start < end && !pv_fits(PVEC_TYPE(seq), item))
+			return apply_lisp(fn, args);
+		for (i = start; i < end; i++)
+			pv_put(seq, i, item);
+		return seq;
+	}
+	{
+		size_t i;
+		for (i = start; i < end; i++)
+			VEC_P(seq)[i] = item;
+		return seq;
+	}
+}
+
 static struct native {
 	const char *name;
 	native_fn fn;
 	int values; /* it sets its values itself (else it returns one) */
 	L def;      /* the Lisp definition it stands for: a later definition of the name is run as written */
 } natives[] = {{"ENDP", native_endp, 0, ABSENT},
+	       {"FILL", native_fill, 0, ABSENT},
 	       {"MEMBER", native_member, 0, ABSENT},
 	       {"ASSOC", native_assoc, 0, ABSENT},
 	       {"GETF", native_getf, 0, ABSENT},

@@ -104,15 +104,12 @@ typedef struct pkg pkg;
 #define SF_PRELUDE 4096u   /* SYM_FN is a pristine prelude CL definition eligible for VM inline */
 
 /* the objects' fields, by kind: index H_IDX(x) of each array of x's kind. Each array has its kind's bound
- * (config.h). Both Windows (VirtualAlloc, committing columns on demand) and POSIX (mmap via ctil_valloc)
- * reserve the layout at GC startup through g_objs_p. Elsewhere the linker fixes the base address, so
- * accesses need no base load. file and line record the source position of what the reader made (and what
- * took one from it) */
+ * (config.h). Demand-paged hosts (POSIX mmap, Windows VirtualAlloc, Cell LV2 sys_mmapper) reserve the layout
+ * at GC startup through g_objs_p and commit physical pages only as slots are touched. Source positions live
+ * in a sparse GC-swept table (one entry per top-level form, closure definition site, and quoted root). */
 struct ctil_objs {
 	struct {
 		L car[CTIL_MAX_CONS], cdr[CTIL_MAX_CONS];
-		unsigned short file[CTIL_MAX_CONS];
-		unsigned line[CTIL_MAX_CONS];
 	} cons;
 	struct {
 		nview nv[CTIL_MAX_SYMBOLS];   /* the name: a view into the pool of names (names.h) */
@@ -121,37 +118,25 @@ struct ctil_objs {
 		unsigned flags[CTIL_MAX_SYMBOLS];
 		unsigned id[CTIL_MAX_SYMBOLS]; /* stable order for emission */
 		pkg *home[CTIL_MAX_SYMBOLS];   /* NULL: uninterned */
-		unsigned short file[CTIL_MAX_SYMBOLS];
-		unsigned line[CTIL_MAX_SYMBOLS];
 	} sym;
 	struct {
 		iv v[CTIL_MAX_BIGNUMS]; /* the integers no immediate holds */
-		unsigned short file[CTIL_MAX_BIGNUMS];
-		unsigned line[CTIL_MAX_BIGNUMS];
 	} i;
 	struct {
 		double v[CTIL_MAX_FLOATS];
 		int dbl[CTIL_MAX_FLOATS];
-		unsigned short file[CTIL_MAX_FLOATS];
-		unsigned line[CTIL_MAX_FLOATS];
 	} f;
 	struct {
 		char *p[CTIL_MAX_STRINGS];
 		size_t n[CTIL_MAX_STRINGS];
-		unsigned short file[CTIL_MAX_STRINGS];
-		unsigned line[CTIL_MAX_STRINGS];
 	} str;
 	struct {
 		int code[CTIL_MAX_CHARS];
-		unsigned short file[CTIL_MAX_CHARS];
-		unsigned line[CTIL_MAX_CHARS];
 	} ch;
 	struct {
 		const char *name[CTIL_MAX_PRIMS];
 		prim_fn fn[CTIL_MAX_PRIMS];
 		int min[CTIL_MAX_PRIMS], max[CTIL_MAX_PRIMS]; /* max < 0: &rest */
-		unsigned short file[CTIL_MAX_PRIMS];
-		unsigned line[CTIL_MAX_PRIMS];
 	} prim;
 	struct {
 		L name[CTIL_MAX_CLOSURES];
@@ -162,21 +147,15 @@ struct ctil_objs {
 		L pkg[CTIL_MAX_CLOSURES];  /* *PACKAGE* where it was defined: macros in the body expand there, as
 					    * if compiled with its file */
 		uint32_t bc[CTIL_MAX_CLOSURES]; /* bytecode proto id (0: uncompiled, UINT32_MAX: use tree-walk eval) */
-		unsigned short file[CTIL_MAX_CLOSURES];
-		unsigned line[CTIL_MAX_CLOSURES];
 	} fn;
 	struct {
 		L *p[CTIL_MAX_VECTORS];
 		size_t n[CTIL_MAX_VECTORS];
-		unsigned short file[CTIL_MAX_VECTORS];
-		unsigned line[CTIL_MAX_VECTORS];
 	} vec;
 	struct {
 		L type[CTIL_MAX_STRUCTS]; /* symbol naming the defstruct */
 		L *slots[CTIL_MAX_STRUCTS];
 		size_t n[CTIL_MAX_STRUCTS];
-		unsigned short file[CTIL_MAX_STRUCTS];
-		unsigned line[CTIL_MAX_STRUCTS];
 	} st;
 	struct {
 		L *keys[CTIL_MAX_HASHES], *vals[CTIL_MAX_HASHES];
@@ -184,71 +163,43 @@ struct ctil_objs {
 											   * slots, still
 											   * probed */
 		int test[CTIL_MAX_HASHES]; /* 0 eq, 1 eql, 2 equal, 3 equalp */
-		unsigned short file[CTIL_MAX_HASHES];
-		unsigned line[CTIL_MAX_HASHES];
 	} h;
 	struct {
 		pkg *p[CTIL_MAX_PACKAGES];
-		unsigned short file[CTIL_MAX_PACKAGES];
-		unsigned line[CTIL_MAX_PACKAGES];
 	} pk;
 	struct {
-		void *p[CTIL_MAX_PVECS]; /* the elements, each of pv_size(type) bytes */
+		void *p[CTIL_MAX_PVECS]; /* NULL while lazy uniform (all elements hold init[i]) */
 		size_t n[CTIL_MAX_PVECS];
+		uint64_t init[CTIL_MAX_PVECS]; /* uniform initial element bits while p[i] == NULL */
 		signed char type[CTIL_MAX_PVECS]; /* PV_TYPE: see mk_pvec */
-		unsigned char dirty[CTIL_MAX_PVECS]; /* 1 once any non-zero byte may have been written */
-		unsigned short file[CTIL_MAX_PVECS];
-		unsigned line[CTIL_MAX_PVECS];
+		unsigned char dirty[CTIL_MAX_PVECS]; /* 1 once any non-zero byte may be present */
 	} pv;
 	struct {
 		FILE *f[CTIL_MAX_STREAMS];   /* NULL: string stream */
 		char *buf[CTIL_MAX_STREAMS]; /* string stream contents */
 		size_t n[CTIL_MAX_STREAMS], cap[CTIL_MAX_STREAMS], pos[CTIL_MAX_STREAMS];
 		int input[CTIL_MAX_STREAMS];
-		unsigned short file[CTIL_MAX_STREAMS];
-		unsigned line[CTIL_MAX_STREAMS];
 	} sm;
 };
 #ifdef CTIL_VALLOC_OBJS
 extern struct ctil_objs *g_objs_p;
 #define g_objs (*g_objs_p)
-/* each kind's file and line arrays, by kind (bound in objs_init after virtual-memory reservation) */
-extern unsigned short *g_obj_file[K_NKINDS];
-extern unsigned *g_obj_line[K_NKINDS];
 #else
 extern struct ctil_objs g_objs;
-/* each kind's file and line arrays, by kind */
-extern unsigned short *const g_obj_file[K_NKINDS];
-extern unsigned *const g_obj_line[K_NKINDS];
 #endif
 
 /* No object: what a lookup that found nothing returns, a slot never set. Not NIL, which is an object (the
  * empty list, false, the word 0): symbol 1, which is never made. */
 #define ABSENT ((L)1)
 
-/* Every field of an object is read and written through these, each an lvalue but KIND and INT_IV (an
- * immediate has neither a kind slot nor an iv slot). */
+/* Every field of an object is read and written through these, each an lvalue but KIND, OBJ_FILE, OBJ_LINE
+ * and INT_IV (positions live in obj.c's sparse position table, written via obj_set_pos). */
 static inline int KIND(L o) { return IMMP(o) ? K_INT : H_KIND(o); }
-static inline unsigned short *obj_file_p(L o)
-{
-	static unsigned short none;
-	if (IMMP(o)) {
-		none = 0;
-		return &none;
-	}
-	return &g_obj_file[H_KIND(o)][H_IDX(o)];
-}
-static inline unsigned *obj_line_p(L o)
-{
-	static unsigned none;
-	if (IMMP(o)) {
-		none = 0;
-		return &none;
-	}
-	return &g_obj_line[H_KIND(o)][H_IDX(o)];
-}
-#define OBJ_FILE(o) (*obj_file_p(o))
-#define OBJ_LINE(o) (*obj_line_p(o))
+unsigned short obj_file(L o);
+unsigned obj_line(L o);
+void obj_set_pos(L o, unsigned short file, unsigned line);
+#define OBJ_FILE(o) obj_file(o)
+#define OBJ_LINE(o) obj_line(o)
 #define CAR(x) (g_objs.cons.car[H_IDX(x)])
 #define CDR(x) (g_objs.cons.cdr[H_IDX(x)])
 #define SYM_NV(o) (g_objs.sym.nv[H_IDX(o)])
@@ -272,6 +223,11 @@ static inline unsigned *obj_line_p(L o)
 #define FN_NAME(o) (g_objs.fn.name[H_IDX(o)])
 #define FN_PARAMS(o) (g_objs.fn.params[H_IDX(o)])
 #define FN_BODY(o) (g_objs.fn.body[H_IDX(o)])
+/* Sentinel stored in FN_BODY(fn) once lowering releases a function's AST body.
+ * Distinct from NIL (an empty body evaluating to NIL) so any unexpected call
+ * or inspection fails closed instead of silently returning NIL. */
+#define FN_BODY_DROPPED ABSENT
+static inline int fn_body_dropped_p(L fn) { return KIND(fn) == K_FN && FN_BODY(fn) == FN_BODY_DROPPED; }
 #define FN_ENV(o) (g_objs.fn.env[H_IDX(o)])
 #define FN_FENV(o) (g_objs.fn.fenv[H_IDX(o)])
 #define FN_PKG(o) (g_objs.fn.pkg[H_IDX(o)])
@@ -280,6 +236,7 @@ static inline unsigned *obj_line_p(L o)
 #define VEC_N(o) (g_objs.vec.n[H_IDX(o)])
 #define PVEC_P(o) (g_objs.pv.p[H_IDX(o)])
 #define PVEC_N(o) (g_objs.pv.n[H_IDX(o)])
+#define PVEC_INIT(o) (g_objs.pv.init[H_IDX(o)])
 #define PVEC_TYPE(o) (g_objs.pv.type[H_IDX(o)])
 #define PVEC_DIRTY(o) (g_objs.pv.dirty[H_IDX(o)])
 #define STRUCT_TYPE(o) (g_objs.st.type[H_IDX(o)])
@@ -366,14 +323,19 @@ static inline L estk_cons(L a, L d)
 	ASAN_UNPOISON_MEMORY_REGION(&CAR(c), sizeof(L));
 	ASAN_UNPOISON_MEMORY_REGION(&CDR(c), sizeof(L));
 #endif
-	g_objs.cons.file[H_IDX(c)] = 0;
-	g_objs.cons.line[H_IDX(c)] = 0;
 	CAR(c) = a;
 	CDR(c) = d;
 	return c;
 }
 L estk_copy(L x); /* X with every cons of the evaluator's stack it reaches copied to the heap */
 void gc_init(void *stack_bottom);
+size_t ctil_os_page_size(void);
+void ctil_set_memory_budget(uint64_t bytes);
+size_t ctil_active_phase_limit(void);
+int ctil_has_memory_ceiling(void);
+void obj_sole_fn_callers(const L *entry_syms, int nentries, uint32_t **out_caller, uint8_t **out_sole_site,
+			 uint32_t **out_conses, uint8_t **out_pinned, uint32_t **out_fn_sym, uint32_t *out_fn_top,
+			 uint32_t *out_cap);
 void gc_root(L *p);               /* a static variable holding an object */
 void gc_root_fn(void (*fn)(void)); /* called at mark time; uses gc_mark */
 void gc_pre_fn(void (*fn)(void));  /* called before each collection (caches) */
@@ -429,6 +391,7 @@ L pv_ref(L v, size_t i);               /* element I as a Lisp value */
 iv pv_int(L v, size_t i);              /* element I of a vector of integers, no object made */
 double pv_float(L v, size_t i);        /* element I of a vector of floats, no object made */
 void pv_put(L v, size_t i, L x);       /* element I = X, which pv_fits */
+void pv_set_uniform(L v, L x, L form); /* reset whole packed vector V to lazy uniform element X (frees buffer) */
 int pv_zero_at(L v, size_t i);         /* whether element I's bytes are all zero (0, or +0.0) */
 
 /* A vector of either kind (K_VEC or K_PVEC), for the operations that take both: its length, element I, and
@@ -481,6 +444,7 @@ void pkg_use(pkg *p, pkg *u);
 void pkg_mark_export_deferred(pkg *p);
 L pkg_all(void);                        /* list of package objects */
 void pkg_seal_cl(L names);             /* strings: COMMON-LISP's external names */
+int cl_is_sealed(void);                /* 1 once COMMON-LISP's external names are sealed after prelude.lisp */
 L sym_in(const char *pkgname, const char *name); /* existing symbol or NULL */
 L make_symbol(const char *name);     /* uninterned (gensym) */
 L mk_prim(const char *name, prim_fn fn, int min, int max);
@@ -541,6 +505,8 @@ typedef struct reader {
 	const char *base;
 	int file;
 	unsigned line;
+	int depth;    /* list nesting depth (0 at top level) */
+	int quasi;    /* quasiquote template nesting depth (> 0 inside backquote, paused inside unquote) */
 	int suppress; /* *READ-SUPPRESS*: skipping a #+/#- form */
 	int no_pkg_note; /* 1 when deserializing %cache-read / worker IPC strings: skip deferred package noting */
 	L labels;     /* #n= labels of the form: an EQL table n -> object (the table while it is read), or NIL */
@@ -572,6 +538,7 @@ char *print_lisp(L x, int escape); /* the same for PRIN1, PRINC and FORMAT: *PRI
 /* ---- hash tables, equality, streams (builtin.c) ------------------------- */
 
 L mk_hash(int test);
+void hash_drop(L h);
 L hash_get(L h, L key, int *found);
 void hash_put(L h, L key, L val);
 int hash_rem(L h, L key);
@@ -649,6 +616,8 @@ void ctil_form_file_end(long seg);
 long ctil_form_begin(long seg, const void *bytes, size_t n);
 void ctil_form_end(long prev);
 void ctil_form_def(L sym);
+void digest_set_forms_needed(int needed);
+void digest_release_forms(void);
 struct ctil_opts;
 void digest_mux_record_start(void);
 void digest_mux_record_stop(void);
@@ -732,6 +701,9 @@ void eval_prims_init(void);
 extern uint32_t g_eval_epoch; /* bumped on defmacro / mark_special / mark_constant / builtin redef */
 void bc_mark_proto(uint32_t id);
 void bc_post_gc(void);
+void bc_release_all(void);
+void obj_clear_fn_bc(void);
+const char *eval_active_fn_name(void);
 L eval(L form, L env, L fenv);
 L eval_toplevel(L form);
 L eval_null_env(L form);
@@ -765,6 +737,7 @@ void load_file(const char *path);
 struct ctil_opts {
 	long workers;            /* --workers N: the most worker processes (WORKER-MAP); 1 when not given */
 	int memory;              /* --memory: what each step holds when it ends (timing.c) */
+	long max_committed_mib;  /* --max-committed-mib N: hard zero-overcommit ceiling in MiB (0: none) */
 	int gc_stats;            /* --gc-stats: each collection on stderr (obj.c) */
 	long gc_stress;          /* --gc-stress N: a collection every N allocations (0: none forced) */
 	const char *independent; /* --independent serial|workers|lanes|gpu|all: the plans an independent loop may have */
@@ -781,6 +754,7 @@ struct ctil_opts {
 	long profile_us;         /* --profile-us N: the samples' interval that ctil asks, microseconds (0: 1000) */
 	long emit_parts;         /* --emit-parts N: split lowered C into N parallel translation units (<=1: single file) */
 	int emit_parts_stable;   /* --emit-parts-stable: deterministic hash partitioning across parts for incremental builds */
+	int emit_cbc;            /* --emit-cbc: --emit's file is an image of C bitcode, not C (cbchost.c) */
 	int no_inline_shared;    /* --no-inline-shared: keep small function bodies out of <stem>_shared.h */
 	const char *emit_out_path; /* --emit's output path (for --emit-parts sibling files) */
 	const char *emit_host_h; /* --emit-host-h FILE: companion C header for DEFINE-HOST-VAR layouts and externs */
@@ -809,8 +783,9 @@ extern int ctil_time_on;
 uint64_t ctil_now_us(void);
 void ctil_time_note(const char *step, const char *what, uint64_t us);
 void ctil_time_report(void);
-/* --memory: what ctil holds when STEP ends, on stderr */
+/* --memory / --max-committed-mib: what ctil holds when STEP ends, on stderr; exits 2 past ceiling */
 void ctil_memory_note(const char *step);
+void ctil_committed_check(const char *step);
 extern size_t ctil_text_bytes, ctil_text_most;     /* what ctil_text gave in all, and the most of it at one time */
 extern size_t ctil_alloc_bytes, ctil_strdup_bytes; /* what ctil_alloc and ctil_strdup gave, which stays until ctil ends */
 size_t ctil_objects(void);                         /* the Lisp objects in use */

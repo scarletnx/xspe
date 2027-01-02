@@ -985,9 +985,12 @@ L btil_reverse(L x, L form)
 		size_t i, n = PVEC_N(x), w = pv_size(PVEC_TYPE(x));
 		char *dst;
 		const char *src;
-		if (!PVEC_DIRTY(x))
+		if (!PVEC_P(x)) {
+			PVEC_INIT(v) = PVEC_INIT(x);
+			PVEC_DIRTY(v) = PVEC_DIRTY(x);
 			return v;
-		PVEC_DIRTY(v) = 1;
+		}
+		PVEC_DIRTY(v) = PVEC_DIRTY(x);
 		dst = (char *)pv_buf(v);
 		src = (const char *)pv_buf(x);
 		for (i = 0; i < n; i++)
@@ -1017,7 +1020,7 @@ L btil_nreverse(L x, L form)
 	if (KIND(x) == K_PVEC) {
 		size_t i, n = PVEC_N(x), w = pv_size(PVEC_TYPE(x));
 		char *base;
-		if (!PVEC_DIRTY(x))
+		if (!PVEC_P(x) || !PVEC_DIRTY(x))
 			return x;
 		base = (char *)pv_buf(x);
 		for (i = 0; i < n / 2; i++) {
@@ -1660,7 +1663,12 @@ DEF(p_subseq)
 		if (start < 0 || end > (int)PVEC_N(x) || start > end)
 			ctil_error(form, "SUBSEQ bounds");
 		v = mk_pvec((size_t)(end - start), PVEC_TYPE(x));
-		if (PVEC_DIRTY(x)) {
+		if (!PVEC_P(x)) {
+			if (end > start) {
+				PVEC_INIT(v) = PVEC_INIT(x);
+				PVEC_DIRTY(v) = PVEC_DIRTY(x);
+			}
+		} else if (PVEC_DIRTY(x) && end > start) {
 			PVEC_DIRTY(v) = 1;
 			memcpy(pv_buf(v), (const char *)pv_buf(x) + (size_t)start * w, (size_t)(end - start) * w);
 		}
@@ -1807,13 +1815,12 @@ DEF(p_aref) { return btil_aref(A0, A1, form); }
 DEF(p_set_aref) { return btil_set_aref(A0, A1, A2, form); }
 
 /* (%make-packed n type init-p init): a packed vector of N elements of TYPE ((unsigned-byte k) or (signed-byte
- * k), k from 1 to 64, single-float or double-float; lisp.h), each INIT when INIT-P. No INIT, or one whose bytes
- * are all zero, leaves the memory as calloc gave it */
+ * k), k from 1 to 64, single-float or double-float; lisp.h), each INIT when INIT-P. Uniform initial elements
+ * (zero or non-zero) stay unmaterialised (PVEC_P == NULL) until an element is mutated to a different value. */
 DEF(p_make_packed)
 {
 	int n = small_int(A0, form), type = pv_parse_type(A1);
 	L init = A2 != NIL ? A3 : ABSENT, v;
-	size_t i, w;
 	if (n < 0)
 		ctil_error(form, "MAKE-ARRAY: %d elements", n);
 	if (!type)
@@ -1824,15 +1831,7 @@ DEF(p_make_packed)
 	v = mk_pvec((size_t)n, type);
 	if (init == ABSENT || !n)
 		return v;
-	pv_put(v, 0, init);
-	if (pv_zero_at(v, 0))
-		return v;
-	PVEC_DIRTY(v) = 1;
-	{
-		char *base = (char *)pv_buf(v);
-		for (w = pv_size(type), i = 1; i < (size_t)n; i++)
-			memcpy(base + i * w, base, w);
-	}
+	pv_set_uniform(v, init, form);
 	return v;
 }
 
@@ -2067,6 +2066,19 @@ L mk_hash(int test)
 	HASH_KEYS(h) = absent_slots(16);
 	HASH_VALS(h) = calloc(16, sizeof(L));
 	return h;
+}
+
+/* empty an internal hash table's backing arrays before dropping its handle, so a
+ * conservative stack word matching its slot index cannot retain its entries across GC */
+void hash_drop(L h)
+{
+	if (h == NIL || h == ABSENT || IMMP(h) || KIND(h) != K_HASH)
+		return;
+	free(HASH_KEYS(h));
+	free(HASH_VALS(h));
+	HASH_KEYS(h) = NULL;
+	HASH_VALS(h) = NULL;
+	HASH_CAP(h) = HASH_COUNT(h) = HASH_TOMBS(h) = 0;
 }
 
 static L TOMB;
@@ -2610,7 +2622,7 @@ DEF(p_close)
 		const char *path = STREAM_BUF(A0);
 		STREAM_F(A0) = NULL;
 		if (is_out)
-			bad = (fflush(f) != 0) | (ferror(f) != 0);
+			bad = (int)(fflush(f) != 0) | (int)(ferror(f) != 0);
 		if (fclose(f) != 0)
 			bad = 1;
 		if (is_out && bad)

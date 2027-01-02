@@ -13,7 +13,7 @@
 extern float *CTIL_N(lv2_block);
 
 void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames);
-static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
+CTIL_INLINE void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 {
 	float *p = CTIL_N(lv2_block) + 2u * i;
 	p[0] = (float)l * (1.0f / 32768.0f);

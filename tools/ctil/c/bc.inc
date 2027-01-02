@@ -245,6 +245,7 @@ typedef struct {
 	L fn;
 	L save_pkg;
 	L save_cur_form;
+	L save_user_form;
 	int save_pn;
 } bc_frame;
 
@@ -439,6 +440,7 @@ static void bc_mark_roots(void)
 		gc_mark(vm_frames[i].fn);
 		gc_mark(vm_frames[i].save_pkg);
 		gc_mark(vm_frames[i].save_cur_form);
+		gc_mark(vm_frames[i].save_user_form);
 		bc_mark_proto(vm_frames[i].proto_id);
 	}
 	for (i = 0; i < vm_mv_sp; i++)
@@ -506,9 +508,137 @@ static void bc_dedup_refs(bc_comp *c)
 	c->ngc_refs = k;
 }
 
+void bc_release_all(void)
+{
+	uint32_t i;
+	if (!bc_vm || vm_csp != 0 || bc_nactive_comp != 0)
+		return;
+	for (i = 1; i < bc_nprotos; i++)
+		if (bc_protos[i].in_use)
+			bc_proto_free(&bc_protos[i]);
+	ctil_vfree(bc_vm, sizeof *bc_vm);
+	bc_vm = NULL;
+	bc_nprotos = 1;
+	bc_nfree = 0;
+	bc_cache_gen++;
+	g_eval_epoch++;
+	obj_clear_fn_bc();
+}
+
+static void bc_reset_toplevel(void)
+{
+	bc_in_param_check = 0;
+	vm_csp = 0;
+	vm_vsp = 0;
+	vm_mv_sp = 0;
+}
+
+static const char *bc_active_fn_name(void)
+{
+	uint32_t i, n;
+	if (!bc_vm)
+		return NULL;
+	n = bc_in_param_check && vm_csp > 0 ? vm_csp - 1 : vm_csp;
+	for (i = n; i-- > 0;) {
+		L fn = vm_frames[i].fn;
+		if (KIND(fn) == K_FN && FN_NAME(fn) != ABSENT && SYMBOLP(FN_NAME(fn)) && FN_NAME(fn) != NIL &&
+		    SYM_HOME(FN_NAME(fn)) != pkg_cl && !(SYM_FLAGS(FN_NAME(fn)) & SF_MACRO))
+			return SYM_NAME(FN_NAME(fn));
+	}
+	return NULL;
+}
+
+static int bc_op_uses_form(uint8_t op, uint8_t a)
+{
+	switch (op) {
+	case OP_SET_GLOBAL:
+	case OP_GET_FN:
+	case OP_CALL_SYM:
+	case OP_TAIL_CALL_SYM:
+	case OP_CALL_LOCAL:
+	case OP_CALL_BOX:
+	case OP_CALL_UPVAL:
+	case OP_FUNCALL:
+	case OP_MAKE_CLOSURE:
+	case OP_LOCAL_CAR:
+	case OP_LOCAL_CDR:
+	case OP_BOX_CAR:
+	case OP_BOX_CDR:
+	case OP_CAR:
+	case OP_CDR:
+	case OP_CAAR:
+	case OP_CADR:
+	case OP_CDAR:
+	case OP_CDDR:
+	case OP_CADDR:
+	case OP_CDDDR:
+	case OP_CADDDR:
+	case OP_ENDP:
+	case OP_1P:
+	case OP_1M:
+	case OP_ZEROP:
+	case OP_ADD2:
+	case OP_SUB2:
+	case OP_MUL2:
+	case OP_MIN2:
+	case OP_MAX2:
+	case OP_NUMEQ2:
+	case OP_LT2:
+	case OP_LE2:
+	case OP_GT2:
+	case OP_GE2:
+	case OP_LOGAND2:
+	case OP_LOGIOR2:
+	case OP_LOGXOR2:
+	case OP_LOGNOT:
+	case OP_LOGBITP:
+	case OP_ASH2:
+	case OP_LDB2:
+	case OP_LDB3:
+	case OP_DPB4:
+	case OP_SVREF:
+	case OP_SET_SVREF:
+	case OP_AREF:
+	case OP_SET_AREF:
+	case OP_STRUCT_REF:
+	case OP_STRUCT_SET:
+	case OP_STRING_EQ:
+	case OP_GETHASH2:
+	case OP_GETHASH3:
+	case OP_GETHASH2_1:
+	case OP_GETHASH3_1:
+	case OP_PUTHASH:
+	case OP_SETF_GETHASH:
+	case OP_SETF_CAR:
+	case OP_SETF_CDR:
+	case OP_SETF_SVREF:
+	case OP_MAKE_HASH_TEST:
+	case OP_NTH:
+	case OP_LENGTH:
+	case OP_REVERSE:
+	case OP_NREVERSE:
+	case OP_MEMBER2:
+	case OP_ASSOC2:
+	case OP_GETF2:
+	case OP_GETF3:
+	case OP_LIST_N:
+	case OP_APPEND2:
+	case OP_CHECK_THE:
+	case OP_THROW:
+	case OP_ERR_CONST:
+		return 1;
+	case OP_CONS:
+		return a != 0;
+	default:
+		return 0;
+	}
+}
+
 static uint32_t bc_emit(bc_comp *c, uint8_t op, uint8_t a, uint16_t b, uint32_t imm, L form)
 {
 	uint32_t pc = c->ncode;
+	if (!bc_op_uses_form(op, a))
+		form = ABSENT;
 	if (c->ncode == c->code_cap) {
 		c->code_cap = c->code_cap ? c->code_cap * 2 : 64;
 		c->code = realloc(c->code, c->code_cap * sizeof(bc_ins));
@@ -946,7 +1076,7 @@ static int bc_try_compile_builtin(bc_comp *c, L op, L args, L form)
 	return 0;
 }
 
-static void bc_compile_qq(bc_comp *c, L x, int depth, L form)
+static void bc_compile_qq(bc_comp *c, L x, int depth, L form, int top)
 {
 	if (c->failed)
 		return;
@@ -974,8 +1104,8 @@ static void bc_compile_qq(bc_comp *c, L x, int depth, L form)
 		bc_add_ref(c, S_UNQUOTE);
 		bc_emit(c, OP_CONST, 0, 0, S_UNQUOTE, ABSENT);
 		c->eval_sp++;
-		bc_compile_qq(c, car(CDR(x)), depth - 1, form);
-		bc_emit(c, OP_LIST_N, 2, 0, 0, form);
+		bc_compile_qq(c, car(CDR(x)), depth - 1, form, 0);
+		bc_emit(c, OP_LIST_N, 2, 0, 0, top ? form : ABSENT);
 		c->eval_sp--;
 		return;
 	}
@@ -983,17 +1113,21 @@ static void bc_compile_qq(bc_comp *c, L x, int depth, L form)
 		bc_add_ref(c, S_QUASI);
 		bc_emit(c, OP_CONST, 0, 0, S_QUASI, ABSENT);
 		c->eval_sp++;
-		bc_compile_qq(c, car(CDR(x)), depth + 1, form);
-		bc_emit(c, OP_LIST_N, 2, 0, 0, form);
+		bc_compile_qq(c, car(CDR(x)), depth + 1, form, 0);
+		bc_emit(c, OP_LIST_N, 2, 0, 0, top ? form : ABSENT);
 		c->eval_sp--;
 		return;
 	}
 	{
 		L e = CAR(x), rest = CDR(x);
+		int has_loc = (OBJ_LINE(x) != 0 && OBJ_FILE(x) > 1) || top;
+		L loc = (OBJ_LINE(x) && OBJ_FILE(x) > 1) ? x : (top ? form : ABSENT);
 		if (CONSP(e) && CAR(e) == S_UNQUOTE_SPLICING && depth == 1) {
 			bc_compile_expr(c, car(CDR(e)));
-			bc_compile_qq(c, rest, depth, form);
-			bc_emit(c, OP_APPEND2, 0, 0, 0, form);
+			bc_compile_qq(c, rest, depth, form, 0);
+			if (loc != ABSENT)
+				bc_add_ref(c, loc);
+			bc_emit(c, OP_APPEND2, has_loc ? 1 : 0, 0, 0, loc);
 			c->eval_sp--;
 			return;
 		}
@@ -1001,14 +1135,16 @@ static void bc_compile_qq(bc_comp *c, L x, int depth, L form)
 			bc_add_ref(c, S_UNQUOTE_SPLICING);
 			bc_emit(c, OP_CONST, 0, 0, S_UNQUOTE_SPLICING, ABSENT);
 			c->eval_sp++;
-			bc_compile_qq(c, car(CDR(e)), depth - 1, form);
-			bc_emit(c, OP_LIST_N, 2, 0, 0, form);
+			bc_compile_qq(c, car(CDR(e)), depth - 1, form, 0);
+			bc_emit(c, OP_LIST_N, 2, 0, 0, ABSENT);
 			c->eval_sp--;
 		} else {
-			bc_compile_qq(c, e, depth, form);
+			bc_compile_qq(c, e, depth, form, 0);
 		}
-		bc_compile_qq(c, rest, depth, form);
-		bc_emit(c, OP_CONS, 0, 0, 0, form);
+		bc_compile_qq(c, rest, depth, form, 0);
+		if (loc != ABSENT)
+			bc_add_ref(c, loc);
+		bc_emit(c, OP_CONS, has_loc ? 1 : 0, 0, 0, loc);
 		c->eval_sp--;
 	}
 }
@@ -1793,7 +1929,7 @@ static void bc_compile_expr(bc_comp *c, L form)
 			return;
 		}
 		if (op == S_QUASI) {
-			bc_compile_qq(c, car(CDR(form)), 1, form);
+			bc_compile_qq(c, car(CDR(form)), 1, form, 1);
 			return;
 		}
 		/* S_MVCALL, S_DEFUN_, S_DEFMACRO_, S_SYMBOL_MACROLET: bail cleanly to tree-walk eval */
@@ -2371,6 +2507,8 @@ static uint32_t bc_compile_fn_inner(L name, L params, L body, L env, L fenv, L p
 	bc_comp *volatile cp;
 	L save_pkg = code_pkg;
 	L save_star_pkg = SYM_VALUE(S_STAR_PACKAGE);
+	int save_tw_sp = tw_fn_sp;
+	int save_in_param_check = bc_in_param_check;
 	jmp_buf *save_err = ctil_err_jmp;
 	jmp_buf comp_err;
 	uint32_t pid;
@@ -2420,6 +2558,8 @@ static uint32_t bc_compile_fn_inner(L name, L params, L body, L env, L fenv, L p
 	ctil_err_jmp = save_err;
 	code_pkg = save_pkg;
 	SYM_VALUE(S_STAR_PACKAGE) = save_star_pkg;
+	tw_fn_sp = save_tw_sp;
+	bc_in_param_check = save_in_param_check;
 	bc_nactive_comp--;
 	failed = c.failed;
 	free(c.code);
@@ -2436,6 +2576,7 @@ static uint32_t bc_compile_fn_inner(L name, L params, L body, L env, L fenv, L p
 static uint32_t bc_get_or_compile(L fn)
 {
 	uint32_t id = FN_BC(fn);
+	fn_require_body(fn, cur_call_form != ABSENT ? cur_call_form : fn);
 	if (id != 0) {
 		if (id == BC_UNCOMPILABLE)
 			return BC_UNCOMPILABLE;
@@ -2473,8 +2614,14 @@ static uint32_t bc_get_or_compile(L fn)
 				}
 			}
 		}
-		id = bc_compile_fn_inner(FN_NAME(fn), FN_PARAMS(fn), FN_BODY(fn), FN_ENV(fn), FN_FENV(fn), FN_PKG(fn),
-					 NULL, NULL);
+		{
+			L save_cf = ctil_cur_form;
+			if (OBJ_LINE(fn))
+				ctil_cur_form = fn;
+			id = bc_compile_fn_inner(FN_NAME(fn), FN_PARAMS(fn), FN_BODY(fn), FN_ENV(fn), FN_FENV(fn),
+						 FN_PKG(fn), NULL, NULL);
+			ctil_cur_form = save_cf;
+		}
 		FN_BC(fn) = id;
 		bc_body_cache[h].body = FN_BODY(fn);
 		bc_body_cache[h].params = FN_PARAMS(fn);
@@ -2483,8 +2630,14 @@ static uint32_t bc_get_or_compile(L fn)
 		bc_body_cache[h].gen = bc_cache_gen;
 		return id;
 	}
-	id = bc_compile_fn_inner(FN_NAME(fn), FN_PARAMS(fn), FN_BODY(fn), FN_ENV(fn), FN_FENV(fn), FN_PKG(fn), NULL,
-				 NULL);
+	{
+		L save_cf = ctil_cur_form;
+		if (OBJ_LINE(fn))
+			ctil_cur_form = fn;
+		id = bc_compile_fn_inner(FN_NAME(fn), FN_PARAMS(fn), FN_BODY(fn), FN_ENV(fn), FN_FENV(fn), FN_PKG(fn),
+					 NULL, NULL);
+		ctil_cur_form = save_cf;
+	}
 	FN_BC(fn) = id;
 	return id;
 }
@@ -2501,6 +2654,8 @@ static L vm_run_catch(L tag, uint32_t body_pc)
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.pn = prof_n;
+	fr.tw_sp = tw_fn_sp;
+	fr.in_param_check = bc_in_param_check;
 	fr.ents = fr.ents_end = NIL;
 	fr.tag = tag;
 	fr.stk = estk_top;
@@ -2508,16 +2663,20 @@ static L vm_run_catch(L tag, uint32_t body_pc)
 	fr.csp = vm_csp;
 	fr.pkg = code_pkg;
 	fr.cur_form = ctil_cur_form;
+	fr.user_form = user_cur_form;
 	top_frame = &fr;
 	if (CTIL_SETJMP(fr.jb)) {
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
 		prof_n = fr.pn;
+		tw_fn_sp = fr.tw_sp;
+		bc_in_param_check = fr.in_param_check;
 		estk_release(fr.stk);
 		vm_vsp = fr.vsp;
 		vm_csp = fr.csp;
 		code_pkg = fr.pkg;
 		ctil_cur_form = fr.cur_form;
+		user_cur_form = fr.user_form;
 		if (pending_target != &fr)
 			continue_unwind();
 		return pending_val;
@@ -2535,6 +2694,8 @@ static L vm_run_unwind(uint32_t prot_pc, uint32_t clean_pc)
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.pn = prof_n;
+	fr.tw_sp = tw_fn_sp;
+	fr.in_param_check = bc_in_param_check;
 	fr.stk = estk_top;
 	fr.tag = NIL;
 	fr.ents = fr.ents_end = NIL;
@@ -2542,6 +2703,7 @@ static L vm_run_unwind(uint32_t prot_pc, uint32_t clean_pc)
 	fr.csp = vm_csp;
 	fr.pkg = code_pkg;
 	fr.cur_form = ctil_cur_form;
+	fr.user_form = user_cur_form;
 	top_frame = &fr;
 	if (CTIL_SETJMP(fr.jb)) {
 		frame *target = pending_target;
@@ -2551,11 +2713,14 @@ static L vm_run_unwind(uint32_t prot_pc, uint32_t clean_pc)
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
 		prof_n = fr.pn;
+		tw_fn_sp = fr.tw_sp;
+		bc_in_param_check = fr.in_param_check;
 		estk_release(fr.stk);
 		vm_vsp = fr.vsp;
 		vm_csp = fr.csp;
 		code_pkg = fr.pkg;
 		ctil_cur_form = fr.cur_form;
+		user_cur_form = fr.user_form;
 		(void)vm_run(UINT32_MAX, clean_pc);
 		pending_target = target;
 		pending_val = val;
@@ -2577,8 +2742,11 @@ static L vm_run_unwind(uint32_t prot_pc, uint32_t clean_pc)
 
 static inline void bc_set_cur(L f)
 {
-	if (f != ABSENT && OBJ_LINE(f))
+	if (f != ABSENT && OBJ_LINE(f)) {
 		ctil_cur_form = f;
+		if (OBJ_FILE(f) > 1)
+			user_cur_form = f;
+	}
 }
 
 /* Slow-path entry binding for closures with &optional/&key/&rest/upvals/specials/boxes/tchecks.
@@ -2614,6 +2782,7 @@ static void vm_enter_slow(L fn, uint32_t pid, uint32_t arg_base, uint32_t argc, 
 		ctil_error(call_form, "evaluator call stack overflow");
 
 	/* Push frame before evaluating any init thunks so thunks can read earlier params & upvals! */
+	bc_in_param_check = 1;
 	{
 		bc_frame *fr = &vm_frames[vm_csp++];
 		fr->proto_id = pid;
@@ -2623,6 +2792,7 @@ static void vm_enter_slow(L fn, uint32_t pid, uint32_t arg_base, uint32_t argc, 
 		fr->fn = fn;
 		fr->save_pkg = code_pkg;
 		fr->save_cur_form = ctil_cur_form;
+		fr->save_user_form = user_cur_form;
 		fr->save_pn = prof_n;
 		bc_set_cur(call_form);
 		code_pkg = FN_PKG(fn);
@@ -2833,6 +3003,8 @@ static void vm_enter_slow(L fn, uint32_t pid, uint32_t arg_base, uint32_t argc, 
 				   val_buf, ty_buf);
 		}
 	}
+	bc_in_param_check = 0;
+	bc_set_cur(fn);
 }
 
 /* Build estk list from vm_stk[arg_base .. arg_base + argc - 1] for C primitives / natives / fallback */
@@ -3035,8 +3207,10 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 			_nfr->fn = _fn;                                                                                \
 			_nfr->save_pkg = code_pkg;                                                                     \
 			_nfr->save_cur_form = ctil_cur_form;                                                           \
+			_nfr->save_user_form = user_cur_form;                                                          \
 			_nfr->save_pn = prof_n;                                                                        \
 			bc_set_cur(_cform);                                                                            \
+			bc_set_cur(_fn);                                                                               \
 			code_pkg = FN_PKG(_fn);                                                                        \
 			if (prof_on && _fnm != ABSENT && SYMBOLP(_fnm) && _fnm != NIL && prof_n < PROF_DEPTH)          \
 				prof_stack[prof_n++] = _fnm;                                                           \
@@ -3107,7 +3281,8 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 			}                                                                                              \
 			{                                                                                              \
 				uint32_t _pid = FN_BC(_fn);                                                            \
-				if (_pid != 0 && _pid != BC_UNCOMPILABLE && bc_protos[_pid].epoch == g_eval_epoch) {   \
+				if (_pid != 0 && _pid != BC_UNCOMPILABLE && _pid < bc_nprotos &&                       \
+				    bc_protos[_pid].in_use && bc_protos[_pid].epoch == g_eval_epoch) {                 \
 					bc_proto *_np = &bc_protos[_pid];                                              \
 					if ((_np->fast_entry == 1 || _np->fast_entry == 2) ||                          \
 					    ((_np->fast_entry == 3 || _np->fast_entry == 4) &&                         \
@@ -3312,6 +3487,7 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 				unbind_to(fr->sp_mark);
 			code_pkg = fr->save_pkg;
 			ctil_cur_form = fr->save_cur_form;
+			user_cur_form = fr->save_user_form;
 			if (prof_on)
 				prof_n = fr->save_pn;
 			vm_csp--;
@@ -3415,8 +3591,8 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 					L fnm = FN_NAME(fn);
 					if (!(fnm != ABSENT && SYMBOLP(fnm) && (SYM_FLAGS(fnm) & SF_NATIVE))) {
 						uint32_t pid = FN_BC(fn);
-						if (pid != 0 && pid != BC_UNCOMPILABLE &&
-						    bc_protos[pid].epoch == g_eval_epoch) {
+						if (pid != 0 && pid != BC_UNCOMPILABLE && pid < bc_nprotos &&
+						    bc_protos[pid].in_use && bc_protos[pid].epoch == g_eval_epoch) {
 							bc_proto *np = &bc_protos[pid];
 							if (((np->fast_entry == 1 || np->fast_entry == 2) &&
 							     argc == np->nreq) ||
@@ -3513,10 +3689,8 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 				}
 			}
 			clo = obj_new(K_FN);
-			if (ctil_cur_form != ABSENT) {
-				OBJ_FILE(clo) = OBJ_FILE(ctil_cur_form);
-				OBJ_LINE(clo) = OBJ_LINE(ctil_cur_form);
-			}
+			if (ctil_cur_form != ABSENT && OBJ_LINE(ctil_cur_form))
+				obj_set_pos(clo, OBJ_FILE(ctil_cur_form), OBJ_LINE(ctil_cur_form));
 			ctil_cur_form = sf;
 			FN_PKG(clo) = d->pkg;
 			FN_NAME(clo) = d->name;
@@ -3776,12 +3950,17 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 			VM_DISPATCH();
 		}
 		VM_CASE(OP_CONS) {
-			L b = vm_stk[--vsp], a = vm_stk[vsp - 1], sf = ctil_cur_form;
+			L b = vm_stk[--vsp], a = vm_stk[vsp - 1], res;
 			vm_vsp = vsp;
 			VM_CLR_MV();
-			bc_set_cur(VM_CUR_FORM());
-			vm_stk[vsp - 1] = cons(a, b);
-			ctil_cur_form = sf;
+			res = cons(a, b);
+			if (ins.a) {
+				L qf = VM_CUR_FORM();
+				L pos = (qf != ABSENT && OBJ_LINE(qf)) ? qf : ctil_cur_form;
+				if (pos != ABSENT && OBJ_LINE(pos))
+					obj_set_pos(res, OBJ_FILE(pos), OBJ_LINE(pos));
+			}
+			vm_stk[vsp - 1] = res;
 			VM_DISPATCH();
 		}
 		VM_CASE(OP_EQ) {
@@ -4410,12 +4589,17 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 			VM_DISPATCH();
 		}
 		VM_CASE(OP_APPEND2) {
-			L b = vm_stk[--vsp], a = vm_stk[vsp - 1], sf = ctil_cur_form;
+			L b = vm_stk[--vsp], a = vm_stk[vsp - 1], res;
 			vm_vsp = vsp;
 			VM_CLR_MV();
-			bc_set_cur(VM_CUR_FORM());
-			vm_stk[vsp - 1] = append2(a, b);
-			ctil_cur_form = sf;
+			res = append2(a, b);
+			if (ins.a && CONSP(res) && !OBJ_LINE(res)) {
+				L qf = VM_CUR_FORM();
+				L pos = (qf != ABSENT && OBJ_LINE(qf)) ? qf : ctil_cur_form;
+				if (pos != ABSENT && OBJ_LINE(pos))
+					obj_set_pos(res, OBJ_FILE(pos), OBJ_LINE(pos));
+			}
+			vm_stk[vsp - 1] = res;
 			VM_DISPATCH();
 		}
 		VM_CASE(OP_CHECK_THE) {
@@ -4493,10 +4677,13 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 /* External entry point from apply_lisp(fn, args): returns 1 if executed in VM (*out_r set), 0 if uncompilable */
 static int bc_apply_lisp(L fn, L args, L call_form, L *out_r)
 {
-	uint32_t pid = bc_get_or_compile(fn);
+	uint32_t pid;
 	bc_proto *p;
 	uint32_t arg_base, argc = 0;
 	L a;
+	if (!bc_vm)
+		bc_vm = (struct bc_vm_state *)ctil_valloc(sizeof *bc_vm);
+	pid = bc_get_or_compile(fn);
 	if (pid == BC_UNCOMPILABLE)
 		return 0;
 	p = &bc_protos[pid];
@@ -4530,8 +4717,10 @@ static int bc_apply_lisp(L fn, L args, L call_form, L *out_r)
 		nfr->fn = fn;
 		nfr->save_pkg = code_pkg;
 		nfr->save_cur_form = ctil_cur_form;
+		nfr->save_user_form = user_cur_form;
 		nfr->save_pn = prof_n;
 		bc_set_cur(call_form);
+		bc_set_cur(fn);
 		code_pkg = FN_PKG(fn);
 		for (z = argc; z < p->nframeslots; z++)
 			vm_stk[arg_base + z] = NIL;
@@ -4556,9 +4745,12 @@ static int bc_apply_lisp(L fn, L args, L call_form, L *out_r)
 
 static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r)
 {
-	uint32_t pid = bc_get_or_compile(fn);
+	uint32_t pid;
 	bc_proto *p;
 	uint32_t arg_base, i;
+	if (!bc_vm)
+		bc_vm = (struct bc_vm_state *)ctil_valloc(sizeof *bc_vm);
+	pid = bc_get_or_compile(fn);
 	if (pid == BC_UNCOMPILABLE)
 		return 0;
 	p = &bc_protos[pid];
@@ -4589,8 +4781,10 @@ static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r
 		nfr->fn = fn;
 		nfr->save_pkg = code_pkg;
 		nfr->save_cur_form = ctil_cur_form;
+		nfr->save_user_form = user_cur_form;
 		nfr->save_pn = prof_n;
 		bc_set_cur(call_form);
+		bc_set_cur(fn);
 		code_pkg = FN_PKG(fn);
 		for (z = argc; z < p->nframeslots; z++)
 			vm_stk[arg_base + z] = NIL;

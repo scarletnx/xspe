@@ -45,12 +45,12 @@
 ;; (isel_spux86, isel_spux86f: the TwoSum and exact-product cases on 4 lanes, the FPSCR's flags) need
 ;; more than 262144 nodes and more than 1048576 clauses, and fit 1048576 and 4194304. A full
 ;; capacity makes the question :UNKNOWN, and prove.lisp says so on stderr.
-(defconstant +sat-nodes+ 1048576 "nodes of the graph, node 0 included: the solver's variables")
+(defconstant +sat-nodes+ (cap "sat-nodes" 1048576) "nodes of the graph, node 0 included: the solver's variables")
 (defconstant +sat-vars1+ (+ +sat-nodes+ 1) "a learnt clause, and the levels")
 (defconstant +sat-lits+ (* 2 +sat-nodes+) "literals: the heads of the watch lists")
 (defconstant +sat-table+ (* 2 +sat-nodes+) "slots of the node table at most: a power of two")
-(defconstant +sat-clauses+ 4194304 "the clauses of one AIG-SOLVE: the cone's and the learnt")
-(defconstant +sat-arena+ 33554432 "the literals of those clauses")
+(defconstant +sat-clauses+ (cap-grow "sat-clauses" 4194304 64) "the clauses of one AIG-SOLVE: the cone's and the learnt")
+(defconstant +sat-arena+ (cap-grow "sat-arena" 33554432 8) "the literals of those clauses")
 (defconstant +sat-cells+ (* 4 (+ +sat-clauses+ core::+par-workers-max+ 1))
   "the words of the watch cells: two cells a clause, and cells 0 and 1 of each instance (+SAT-INSTS+)")
 (defconstant +sat-lbds+ 64 "the LBD classes of SATK-REDUCE: an LBD of 63 or more is in class 63")
@@ -97,7 +97,7 @@
 
 ;;; ---- the store ----------------------------------------------------------------------------
 
-(defstore satg *satg*
+(defstore-grown satg *satg*
   (failed) (started)                    ; STARTED: 1 after the first AIG-RESET
   ;; the graph
   (n) (hcap) (hstamp)
@@ -143,10 +143,7 @@
   ;; the nodes in the walk's order, from 1; how many; the goal's sign
   (kid +sat-nodes+) (kord +sat-nodes+) (ksize) (ksign))
 
-(defmacro satg (slot &optional (index nil index-p))
-  "the store's counter SLOT, or element INDEX of its array SLOT: the graph's"
-  (let ((reader (intern (format nil "SATG-~A" slot) :isel)))
-    (if index-p `(aref (,reader *satg*) ,index) `(,reader *satg*))))
+(defaccess satg *satg*)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sat-inst-bases*

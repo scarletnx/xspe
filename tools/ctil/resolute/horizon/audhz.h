@@ -13,7 +13,7 @@
 extern int16_t *CTIL_N(hz_block);
 
 void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames);
-static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
+CTIL_INLINE void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 {
 	int16_t *p = CTIL_N(hz_block) + 2u * i;
 	p[0] = (int16_t)l;

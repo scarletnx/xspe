@@ -106,6 +106,24 @@ char *sb_hold(sbuf *b)
 	return r;
 }
 
+/* Preserve a short ctil_text result across releasing the step text arena back to mark M. */
+static char *text_keep_short(const char *s, ctil_text_mark m)
+{
+	char buf[128];
+	size_t n;
+	if (!s) {
+		ctil_text_release(m);
+		return NULL;
+	}
+	n = strlen(s);
+	if (n < sizeof buf) {
+		memcpy(buf, s, n);
+		ctil_text_release(m);
+		return ctil_text(buf, n);
+	}
+	return (char *)s;
+}
+
 static int ctil_vfmt(char *buf, size_t cap, const char *f, va_list ap)
 {
 	size_t len = 0;
@@ -944,6 +962,15 @@ struct ts_store *ts_st;
 static uint32_t ts_n;                              /* entries made; entry 0 is none */
 uint32_t *ts_slot;                           /* dynamic open-addressing index, 0 empty */
 uint32_t ts_cap;                             /* power of two, grows on demand up to TS_SLOTS */
+static uint32_t lowering_spid;               /* active spec->id during lower_body, 0 outside */
+static uint8_t *spec_kern_keep;              /* 1 when settled spec->id may be walked by kern.c */
+static uint32_t spec_kern_cap;
+static uint32_t *sc_caller;                  /* sole-caller census from obj_sole_fn_callers */
+static uint8_t *sc_sole_site;
+static uint32_t *sc_conses;
+static uint8_t *sc_single_spec;
+static uint32_t sc_cap;
+static size_t scc_dropped_conses;            /* cumulative conses released by settled SCCs since last GC */
 
 typedef struct sdef {
 	L name;
@@ -1068,9 +1095,16 @@ static char *cond_text(const char *e)
 
 char *newtmp(fctx *c, const char *base) { return fmt("%s%d", base, ++c->tmp); }
 
+static L lowering_fn_form = ABSENT;
+
 char *where(L form)
 {
-	L w = form != ABSENT && OBJ_LINE(form) ? form : ctil_cur_form;
+	/* Use the enclosing function's canonical definition site so emitted C trap locations
+	 * (and therefore partition sizes) stay byte-for-byte identical with and without a
+	 * memory ceiling; compile-time errors (ctil_error) still report each form's own line. */
+	L w = lowering_fn_form != ABSENT && OBJ_LINE(lowering_fn_form)
+		      ? lowering_fn_form
+		      : (form != ABSENT && OBJ_LINE(form) ? form : ctil_cur_form);
 	if (w != ABSENT && OBJ_LINE(w)) {
 		const char *f = ctil_file_name(OBJ_FILE(w)), *s = strrchr(f, '/');
 		return fmt("\"%s:%u\"", s ? s + 1 : f, OBJ_LINE(w));
@@ -1113,6 +1147,84 @@ static void ts_grow(void)
 	ts_cap = ncap;
 }
 
+static void spec_kern_set_keep(uint32_t id, uint8_t keep)
+{
+	if (id >= spec_kern_cap) {
+		uint32_t nc = spec_kern_cap ? spec_kern_cap : 1024u;
+		uint8_t *nb;
+		while (nc <= id)
+			nc *= 2u;
+		nb = realloc(spec_kern_keep, nc);
+		if (!nb) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		memset(nb + spec_kern_cap, 0, nc - spec_kern_cap);
+		spec_kern_keep = nb;
+		spec_kern_cap = nc;
+	}
+	spec_kern_keep[id] = keep;
+}
+
+static void ts_slot_del(uint32_t idx, uint32_t mask)
+{
+	uint32_t j = idx;
+	ts_slot[idx] = 0;
+	for (;;) {
+		uint32_t e, r;
+		j = (j + 1u) & mask;
+		e = ts_slot[j];
+		if (!e)
+			break;
+		r = ts_hash_raw(ts_spec[e], ts_key[e], ts_var[e]) & mask;
+		if ((idx <= j) ? (idx < r && r <= j) : (idx < r || r <= j))
+			continue;
+		ts_slot[idx] = e;
+		ts_slot[j] = 0;
+		idx = j;
+	}
+}
+
+static void ts_compact_from(uint32_t mark)
+{
+	uint32_t e, dst = mark, old_n = ts_n, mask;
+	if (ts_n <= mark || !ts_st || !ts_cap)
+		return;
+	mask = ts_cap - 1u;
+	for (e = mark + 1u; e <= old_n; e++) {
+		uint32_t sp = ts_spec[e];
+		uint32_t idx = ts_find(sp, ts_key[e], ts_var[e]);
+		if (sp < spec_kern_cap && spec_kern_keep[sp]) {
+			dst++;
+			if (dst != e) {
+				ts_spec[dst] = sp;
+				ts_key[dst] = ts_key[e];
+				ts_var[dst] = ts_var[e];
+				ts_t[dst] = ts_t[e];
+				ts_lastit[dst] = ts_lastit[e];
+				ts_nchg[dst] = ts_nchg[e];
+				ts_frozen[dst] = ts_frozen[e];
+				ts_assigned[dst] = ts_assigned[e];
+				if (ts_slot[idx] == e)
+					ts_slot[idx] = dst;
+			}
+		} else if (ts_slot[idx] == e) {
+			ts_slot_del(idx, mask);
+		}
+	}
+	for (e = dst + 1u; e <= old_n; e++) {
+		ts_spec[e] = 0;
+		ts_key[e] = NIL;
+		ts_var[e] = NIL;
+		ts_t[e] = NULL;
+		ts_lastit[e] = 0;
+		ts_nchg[e] = 0;
+		ts_frozen[e] = 0;
+		ts_assigned[e] = 0;
+	}
+	ts_n = dst;
+}
+
 static void ts_release(void)
 {
 	if (ts_st) {
@@ -1123,6 +1235,9 @@ static void ts_release(void)
 	ts_slot = NULL;
 	ts_n = 0;
 	ts_cap = 0;
+	free(spec_kern_keep);
+	spec_kern_keep = NULL;
+	spec_kern_cap = 0;
 	free(lt_const_tab);
 	lt_const_tab = NULL;
 	lt_const_cap = lt_const_n = 0;
@@ -1334,6 +1449,14 @@ static char *mask64_lit(int n)
 char *flt_lit(double v, int dbl)
 {
 	char b[64];
+	if (ctil_opt.emit_cbc) { /* by its bits: what reads the text (cbcread.lisp) makes no number of digits */
+		const float f = (float)v;
+		uint64_t u = 0;
+		uint32_t w;
+		memcpy(&u, &v, 8);
+		memcpy(&w, &f, 4);
+		return dbl ? fmt(PFX "bits_f64(UINT64_C(%llu))", (unsigned long long)u) : fmt(PFX "bits_f32(UINT32_C(%u))", (unsigned)w);
+	}
 	snprintf(b, sizeof b, dbl ? "%.17g" : "%.9g", v);
 	if (!strchr(b, '.') && !strchr(b, 'e') && !strchr(b, 'n') && !strchr(b, 'i'))
 		strcat(b, ".0");
@@ -1349,8 +1472,16 @@ typedef struct {
 	uint8_t tag;
 } memo_ent;
 
+typedef struct {
+	L form;
+	uint32_t spid;
+	uint8_t tag;
+} memo_log_ent;
+
 static memo_ent *memo_ents;
 static size_t memo_cap, memo_n;
+static memo_log_ent *memo_log;
+static size_t memo_log_n, memo_log_cap;
 static int memo_rooted;
 
 static void memo_mark(void)
@@ -1435,6 +1566,22 @@ void memo_put(L form, int tag, L val)
 			memo_ents[s].val = val;
 			memo_ents[s].tag = t;
 			memo_n++;
+			if (lowering_spid) {
+				if (memo_log_n == memo_log_cap) {
+					size_t nc = memo_log_cap ? memo_log_cap * 2 : 4096;
+					memo_log_ent *nl = realloc(memo_log, nc * sizeof *nl);
+					if (!nl) {
+						fputs("ctil: out of memory\n", stderr);
+						exit(2);
+					}
+					memo_log = nl;
+					memo_log_cap = nc;
+				}
+				memo_log[memo_log_n].form = form;
+				memo_log[memo_log_n].spid = lowering_spid;
+				memo_log[memo_log_n].tag = t;
+				memo_log_n++;
+			}
 			return;
 		}
 		if (f == form && memo_ents[s].tag == t) {
@@ -1445,18 +1592,85 @@ void memo_put(L form, int tag, L val)
 	}
 }
 
+static void memo_slot_del(L form, uint8_t t)
+{
+	size_t mask, idx, j;
+	if (!memo_cap)
+		return;
+	mask = memo_cap - 1;
+	idx = memo_hash(form, t) & mask;
+	for (;;) {
+		L f = memo_ents[idx].form;
+		if (f == ABSENT)
+			return;
+		if (f == form && memo_ents[idx].tag == t)
+			break;
+		idx = (idx + 1) & mask;
+	}
+	memo_ents[idx].form = ABSENT;
+	memo_ents[idx].val = ABSENT;
+	memo_ents[idx].tag = 0;
+	memo_n--;
+	j = idx;
+	for (;;) {
+		size_t r;
+		j = (j + 1) & mask;
+		if (memo_ents[j].form == ABSENT)
+			break;
+		r = memo_hash(memo_ents[j].form, memo_ents[j].tag) & mask;
+		if ((idx <= j) ? (idx < r && r <= j) : (idx < r || r <= j))
+			continue;
+		memo_ents[idx] = memo_ents[j];
+		memo_ents[j].form = ABSENT;
+		memo_ents[j].val = ABSENT;
+		memo_ents[j].tag = 0;
+		idx = j;
+	}
+}
+
+static void memo_compact_from(size_t mark)
+{
+	size_t i, dst = mark;
+	for (i = mark; i < memo_log_n; i++) {
+		uint32_t sp = memo_log[i].spid;
+		uint8_t t = memo_log[i].tag;
+		int keep = (t == 11) || (ctil_opt.indep_debug && (t == 40 || t == 41)) ||
+			   (sp < spec_kern_cap && spec_kern_keep[sp] && (t == 4 || t == 104 || t == 30));
+		if (keep)
+			memo_log[dst++] = memo_log[i];
+		else
+			memo_slot_del(memo_log[i].form, t);
+	}
+	memo_log_n = dst;
+}
+
 void lower_release_memos(void)
 {
 	free(memo_ents);
 	memo_ents = NULL;
 	memo_cap = 0;
 	memo_n = 0;
+	free(memo_log);
+	memo_log = NULL;
+	memo_log_n = memo_log_cap = 0;
 	free(lt_const_tab);
 	lt_const_tab = NULL;
 	lt_const_cap = lt_const_n = 0;
 	free(kw_const_cache);
 	kw_const_cache = NULL;
 	kw_const_cap = 0;
+}
+
+void lower_release_spec_bodies(void)
+{
+	spec *s;
+	for (s = specs; s; s = s->next)
+		if (KIND(s->fn) == K_FN) {
+			FN_BODY(s->fn) = FN_BODY_DROPPED;
+			FN_BC(s->fn) = 0;
+			FN_ENV(s->fn) = NIL;
+			FN_FENV(s->fn) = NIL;
+		}
 }
 
 L mexpand(L form, L fenv)
@@ -1545,10 +1759,8 @@ static L cmexpand1(L form, L fenv)
 		if (r != ABSENT)
 			return r;
 		r = apply_fn(fn, list2(form, fenv));
-		if (r != form && CONSP(r)) {
-			OBJ_FILE(r) = OBJ_FILE(form);
-			OBJ_LINE(r) = OBJ_LINE(form);
-		}
+		if (r != form && CONSP(r))
+			obj_set_pos(r, OBJ_FILE(form), OBJ_LINE(form));
 		memo_put(form, 5, r);
 		return r;
 	}
@@ -1557,10 +1769,8 @@ static L cmexpand1(L form, L fenv)
 		if (macro_key_eq(CAR(CAR(r)), fenv))
 			return CDR(CAR(r));
 	r = apply_fn(fn, list2(form, fenv));
-	if (r != form && CONSP(r)) {
-		OBJ_FILE(r) = OBJ_FILE(form);
-		OBJ_LINE(r) = OBJ_LINE(form);
-	}
+	if (r != form && CONSP(r))
+		obj_set_pos(r, OBJ_FILE(form), OBJ_LINE(form));
 	memo_put(form, 105, cons(cons(macro_key(fenv), r), v != ABSENT ? v : NIL));
 	return r;
 }
@@ -2283,10 +2493,13 @@ static L const_fns = ABSENT;
 
 static L const_fn_answer(fctx *c, L op, L fn)
 {
-	L body = parse_body(FN_BODY(fn), NULL, NULL), e, p;
+	L body, e, p;
 	fctx own = *c;
 	iv k;
 	int i;
+	if (FN_BODY(fn) == FN_BODY_DROPPED)
+		return intern(":NONE");
+	body = parse_body(FN_BODY(fn), NULL, NULL);
 	for (i = 0; i < NM_COUNT_; i++)
 		if (NV_EQ(SYM_NV(op), nm_tab[i]))
 			return intern(":NONE");
@@ -2328,6 +2541,9 @@ static int const_call(fctx *c, L form, iv *out, int depth)
 	}
 	v = hash_get(const_fns, op, &found);
 	if (!found || CAR(v) != fn) { /* or a second definition of the name (NOTINLINE) */
+		sym_specs *mine = specs_of(op, 0);
+		if (mine && mine->body_dropped)
+			return CC_NONE;
 		hash_put(const_fns, op, cons(fn, intern(":NONE"))); /* one that calls itself has no constant */
 		v = cons(fn, const_fn_answer(c, op, fn));
 		hash_put(const_fns, op, v);
@@ -3377,9 +3593,15 @@ cv lw_progn(fctx *c, L body, int want)
 	if (body == NIL)
 		return want ? r : CV(NULL, lt_k(LT_NONE));
 	for (; CONSP(body); body = CDR(body)) {
-		int last;
-		last = CDR(body) == NIL;
-		r = last ? lw_tail(c, CAR(body), want) : lw(c, CAR(body), 0);
+		int last = CDR(body) == NIL;
+		if (last && want) {
+			r = lw_tail(c, CAR(body), 1);
+		} else {
+			ctil_text_mark m = ctil_text_now();
+			r = last ? lw_tail(c, CAR(body), 0) : lw(c, CAR(body), 0);
+			ctil_text_release(m);
+			r.e = (r.t && r.t->k == LT_BOT) ? "0" : NULL;
+		}
 	}
 	return r;
 }
@@ -3432,6 +3654,7 @@ static void note_const(fctx *c, var *v, L init, L key)
  * must escape a C scope */
 static cv lw_let(fctx *c, L form, int seq)
 {
+	const ctil_text_mark m = ctil_text_now();
 	L bindings = car(CDR(form)), decls = NIL, types = NIL, body, b;
 	var *saved = c->vars;
 	sbuf inner = {0, 0, 0}, *save_out = c->out;
@@ -3520,12 +3743,13 @@ static cv lw_let(fctx *c, L form, int seq)
 		emit(c, "\t%s = %s;", res, conv(c, r, rt, form));
 		emit(c, "}");
 		free(inner.p);
-		return CV(res, rt);
+		return CV(text_keep_short(res, m), rt);
 	}
 	emit(c, "{");
 	sb_add(c->out, inner.p ? inner.p : "");
 	emit(c, "}");
 	free(inner.p);
+	ctil_text_release(m);
 	return CV(NULL, r.t ? r.t : lt_k(LT_NONE));
 }
 
@@ -3617,12 +3841,18 @@ cv lw_if(fctx *c, L form, int want)
 	cv test;
 	if (kb >= 0) /* a test known at compile time: only the live branch */
 		return lw_tail(c, kb ? thenf : elsef, want);
+	const ctil_text_mark m = ctil_text_now();
 	test = lw(c, car(CDR(form)), 1);
 	sbuf ba = {0, 0, 0}, bb = {0, 0, 0}, *save = c->out;
 	cv a, b;
 	int k = test_kind(test);
 	if (k >= 0) {
 		/* the test is constant; it was evaluated for its effects */
+		if (!want) {
+			a = lw_tail(c, k ? thenf : elsef, 0);
+			ctil_text_release(m);
+			return CV(a.t && a.t->k == LT_BOT ? "0" : NULL, a.t);
+		}
 		return lw_tail(c, k ? thenf : elsef, want);
 	}
 	c->out = &ba;
@@ -3649,6 +3879,7 @@ cv lw_if(fctx *c, L form, int want)
 			emit(c, "%s:;", done);
 			free(ba.p);
 			free(bb.p);
+			ctil_text_release(m);
 			return CV(NULL, lt_k(LT_NONE));
 		}
 		emit(c, "if (%s) {", cond_text(test.e));
@@ -3661,6 +3892,7 @@ cv lw_if(fctx *c, L form, int want)
 		emit(c, "}");
 		free(ba.p);
 		free(bb.p);
+		ctil_text_release(m);
 		return CV(NULL, lt_k(LT_NONE));
 	}
 	{
@@ -3685,6 +3917,7 @@ cv lw_if(fctx *c, L form, int want)
 			emit(c, "}");
 			free(ba.p);
 			free(bb.p);
+			ctil_text_release(m);
 			return CV("0", lt_k(LT_BOT));
 		}
 		if (rt->k == LT_NONE || !a.e || !b.e || a.t->k == LT_NONE || b.t->k == LT_NONE) {
@@ -3710,6 +3943,7 @@ cv lw_if(fctx *c, L form, int want)
 			emit(c, "}");
 			free(ba.p);
 			free(bb.p);
+			ctil_text_release(m);
 			return CV(NULL, lt_k(LT_NONE));
 		}
 		if (rt->k == LT_NIL)
@@ -3719,7 +3953,7 @@ cv lw_if(fctx *c, L form, int want)
 			const char *pattern = rt->k == LT_BOOL ? "(%s ? (int)(%s) : (int)(%s))" : "(%s ? %s : %s)";
 			char *t = fmt(pattern, test.e, conv(c, a, rt, form), conv(c, b, rt, form));
 			if (paren_depth(t) <= CTIL_IF_DEPTH)
-				return CV(t, rt);
+				return CV(text_keep_short(t, m), rt);
 		}
 		if ((bb.n && strstr(bb.p, CTIL_FLAT_MARK)) || paren_depth(a.e) > CTIL_IF_DEPTH / 2 ||
 		    paren_depth(b.e) > CTIL_IF_DEPTH / 2 || c->ind > CTIL_IF_DEPTH / 2) {
@@ -3741,7 +3975,7 @@ cv lw_if(fctx *c, L form, int want)
 			emit(c, "%s:;", done);
 			free(ba.p);
 			free(bb.p);
-			return CV(res, rt);
+			return CV(text_keep_short(res, m), rt);
 		}
 		{
 			char *res = newtmp(c, "r");
@@ -3759,7 +3993,7 @@ cv lw_if(fctx *c, L form, int want)
 			emit(c, "}");
 			free(ba.p);
 			free(bb.p);
-			return CV(res, rt);
+			return CV(text_keep_short(res, m), rt);
 		}
 	}
 }
@@ -3814,6 +4048,7 @@ static cv lw_case(fctx *c, L form, int want)
 			return want ? CV("0", lt_k(LT_NIL)) : CV(NULL, lt_k(LT_NONE));
 		}
 	}
+	const ctil_text_mark m = ctil_text_now();
 	cv key = need_int(lw(c, car(CDR(form)), 1), form);
 	L cl, seen = NIL;
 	if (is_wide(key))
@@ -3825,13 +4060,64 @@ static cv lw_case(fctx *c, L form, int want)
 	char **labels;
 	lt *rt = NULL;
 	char *res = NULL;
+	key = materialise(c, key);
+	if (!want) {
+		/* Stream statement-position CASE arms directly without retaining per-arm sbufs or step text. */
+		emit(c, "switch ((%s)(%s)) {", dom(key.t->sgn), key.e);
+		for (cl = CDR(CDR(form)); CONSP(cl); cl = CDR(cl)) {
+			const ctil_text_mark arm_m = ctil_text_now();
+			L keys = car(CAR(cl)), k;
+			sbuf lb = {0, 0, 0}, arm_buf = {0, 0, 0};
+			int any = 0;
+			if (sym_is(keys, NV(OTHERWISE)) || keys == T) {
+				sb_add(&lb, "default:");
+				has_default = 1;
+				any = 1;
+			} else {
+				if (INTP(keys))
+					keys = list1(keys);
+				for (k = keys; CONSP(k); k = CDR(k)) {
+					L s2;
+					int dup = 0;
+					for (s2 = seen; CONSP(s2); s2 = CDR(s2))
+						if (iv_eq(INT_IV(CAR(s2)), INT_IV(CAR(k))))
+							dup = 1;
+					if (dup || !key_fits(key, INT_IV(CAR(k))))
+						continue;
+					seen = cons(CAR(k), seen);
+					sb_printf(&lb, "%scase %s:", any ? " " : "", int_lit(INT_IV(CAR(k))).e);
+					any = 1;
+				}
+			}
+			c->out = &arm_buf;
+			c->ind += 2;
+			(void)lw_progn(c, CDR(CAR(cl)), 0);
+			c->ind -= 2;
+			c->out = save;
+			if (any) {
+				emit(c, "%s {", lb.p ? lb.p : "");
+				sb_add(c->out, arm_buf.p ? arm_buf.p : "");
+				emit(c, "\t\tbreak;");
+				emit(c, "\t}");
+			}
+			free(arm_buf.p);
+			free(lb.p);
+			ctil_text_release(arm_m);
+		}
+		if (!has_default) {
+			emit(c, "default:");
+			emit(c, "\tbreak;");
+		}
+		emit(c, "}");
+		ctil_text_release(m);
+		return CV(NULL, lt_k(LT_NONE));
+	}
 	for (cl = CDR(CDR(form)); CONSP(cl); cl = CDR(cl))
 		n++;
 	bufs = ctil_step_alloc(sizeof(sbuf) * (size_t)(n + 1));
 	vals = ctil_step_alloc(sizeof(cv) * (size_t)(n + 1));
 	labels = ctil_step_alloc(sizeof(char *) * (size_t)(n + 1));
 	memset(bufs, 0, sizeof(sbuf) * (size_t)(n + 1));
-	key = materialise(c, key);
 	for (i = 0, cl = CDR(CDR(form)); CONSP(cl); cl = CDR(cl), i++) {
 		L keys = car(CAR(cl)), k;
 		sbuf lb = {0, 0, 0};
@@ -3901,12 +4187,14 @@ static cv lw_case(fctx *c, L form, int want)
 	for (i = 0; i < n; i++)
 		free(bufs[i].p);
 	if (res)
-		return CV(res, rt);
+		return CV(text_keep_short(res, m), rt);
+	ctil_text_release(m);
 	return CV(NULL, lt_k(LT_NONE));
 }
 
 static cv lw_block(fctx *c, L form, int want)
 {
+	const ctil_text_mark m = ctil_text_now();
 	blk bl;
 	cv r;
 	lt *st;
@@ -3929,6 +4217,7 @@ static cv lw_block(fctx *c, L form, int want)
 		sb_add(c->out, inner.p ? inner.p : "");
 		emit(c, "%s:;", bl.label);
 		free(inner.p);
+		ctil_text_release(m);
 		return CV(NULL, lt_k(LT_NONE));
 	}
 	if (r.e && r.t->k != LT_NONE)
@@ -3940,6 +4229,7 @@ static cv lw_block(fctx *c, L form, int want)
 		sb_add(c->out, inner.p ? inner.p : "");
 		emit(c, "%s:;", bl.label);
 		free(inner.p);
+		ctil_text_release(m);
 		if (st && st->k == LT_NIL)
 			return CV("0", st);
 		return CV(NULL, st ? st : lt_k(LT_BOT));
@@ -3950,7 +4240,7 @@ static cv lw_block(fctx *c, L form, int want)
 		emit(c, "%s = %s;", bl.res, conv(c, r, st, form));
 	emit(c, "%s:;", bl.label);
 	free(inner.p);
-	return CV(bl.res, st);
+	return CV(text_keep_short(bl.res, m), st);
 }
 
 static cv lw_return_from(fctx *c, L form)
@@ -3990,6 +4280,7 @@ static cv lw_return_from(fctx *c, L form)
 
 static cv lw_tagbody_body(fctx *c, L forms)
 {
+	const ctil_text_mark tb_m = ctil_text_now();
 	tag *saved = c->tags;
 	L p;
 	int last_bot = 0; /* the last form never returns (go, return-from) */
@@ -4011,7 +4302,9 @@ static cv lw_tagbody_body(fctx *c, L forms)
 	c->ind++;
 	for (p = forms; CONSP(p); p = CDR(p)) {
 		if (CONSP(CAR(p))) {
+			ctil_text_mark m = ctil_text_now();
 			cv r = lw(c, CAR(p), 0);
+			ctil_text_release(m);
 			last_bot = r.t && r.t->k == LT_BOT;
 		} else {
 			last_bot = 0;
@@ -4028,6 +4321,7 @@ static cv lw_tagbody_body(fctx *c, L forms)
 	emit(c, "}");
 	c->tags = saved;
 	pf_leave(at);
+	ctil_text_release(tb_m);
 	if (last_bot)
 		return CV("0", lt_k(LT_BOT)); /* control never leaves through the end */
 	return CV("0", lt_k(LT_NIL));
@@ -4429,8 +4723,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				L call = cons(intern("%CALL-REQUIRED"), cons(fsym, nreverse(callargs)));
 				L f2 = list3(intern("LET*"), nreverse(outer),
 					     list3(intern("LET*"), nreverse(inner), call));
-				OBJ_FILE(f2) = OBJ_FILE(form);
-				OBJ_LINE(f2) = OBJ_LINE(form);
+				obj_set_pos(f2, OBJ_FILE(form), OBJ_LINE(form));
 				memo_put(form, 1, f2);
 				return lw_tail(c, f2, 1);
 			}
@@ -4441,44 +4734,95 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 	np = list_length(params);
 	if (np != n)
 		ctil_error(form, "%s takes %d arguments, got %d", SYM_NAME(fsym), np, n);
-	parse_body(FN_BODY(fn), &decls, NULL);
-	decl_types(decls, &types);
-	plt = ctil_step_alloc(sizeof(lt *) * (size_t)(n ? n : 1));
 	{
-		/* constant arguments specialise the callee (partial evaluation),
-		 * up to CONST_SPECS specialisations per function; a parameter the
-		 * callee assigns is not: the constant holds only until the assignment */
 		sym_specs *mine = specs_of(fsym, 0);
-		int nconst = mine ? mine->nconst : 0;
-		int has_const_arg = 0;
-		L a2 = argforms;
-		for (i = 0, p = params; i < n; i++, p = CDR(p), a2 = CDR(a2)) {
-			L dt = decl_type_of(types, CAR(p));
-			iv k;
-			if (dt != ABSENT)
-				plt[i] = lt_parse(dt, form);
-			else if (v[i].t && v[i].t->k == LT_BOT && c->sp && c->sp->unknown) {
-				/* an argument of a type not found yet: nor is the callee's return */
-				return CV("0", lt_k(LT_BOT));
-			} else {
-				if (!v[i].t || v[i].t->k == LT_NONE || v[i].t->k == LT_BOT)
-					ctil_error(form, "argument %d of %s has no runtime value", i + 1, SYM_NAME(fsym));
-				plt[i] = lt_storage(lt_clamp(v[i].t->k == LT_NIL ? lt_k(LT_BOOL) : v[i].t));
+		if (mine && mine->body_dropped && mine->sole_spec) {
+			L a2 = argforms;
+			if (!c->sp || !sc_caller || !SYMBOLP(fsym) || H_IDX(fsym) >= sc_cap ||
+			    KIND(c->sp->fn) != K_FN || sc_caller[H_IDX(fsym)] != H_IDX(c->sp->fn) + 1u)
+				ctil_error(form,
+					   "cannot call %s from %s: its body was released for a different sole caller",
+					   SYM_NAME(fsym), c->sp ? SYM_NAME(c->sp->sym) : "?");
+			s = mine->sole_spec;
+			plt = s->plt;
+			for (i = 0; i < n; i++, a2 = CDR(a2)) {
+				iv k;
+				if (i >= 16 || !(mine->decl_mask & (1u << i))) {
+					lt *got;
+					if (v[i].t && v[i].t->k == LT_BOT && c->sp->unknown)
+						return CV("0", lt_k(LT_BOT));
+					if (!v[i].t || v[i].t->k == LT_NONE || v[i].t->k == LT_BOT)
+						ctil_error(form, "argument %d of %s has no runtime value", i + 1,
+							   SYM_NAME(fsym));
+					got = lt_storage(lt_clamp(v[i].t->k == LT_NIL ? lt_k(LT_BOOL) : v[i].t));
+					if (!lt_same(got, plt[i]))
+						ctil_error(form,
+							   "cannot call %s with argument %d of type %s: its body was released for %s",
+							   SYM_NAME(fsym), i + 1, lt_str(got), lt_str(plt[i]));
+				}
+				if ((plt[i] && plt[i]->k == LT_INT && const_int(c, CAR(a2), &k) && iv_fits_i64(k)) ||
+				    (plt[i] && plt[i]->k == LT_KW && const_kw(c, CAR(a2), &k)))
+					ctil_error(form,
+						   "cannot specialise %s on constant argument %d: its body was already released",
+						   SYM_NAME(fsym), i + 1);
 			}
-			if (plt[i] && plt[i]->k == LT_INT && const_int(c, CAR(a2), &k) && iv_fits_i64(k)) {
-				has_const_arg = 1;
-				if (nconst < 8 && !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn)))
-					plt[i] = lt_int_const(plt[i]->sgn, plt[i]->bits, k);
-			} else if (plt[i] && plt[i]->k == LT_KW && const_kw(c, CAR(a2), &k)) {
-				has_const_arg = 1;
-				if (nconst < 8 && !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn)))
-					/* a constant keyword specialises as an integer does: its tests fold */
-					plt[i] = lt_kw_const((int)iv_to_i64(k));
+			if (c->sp)
+				pass_cg_call(c->sp, s, 0);
+		} else {
+			int nconst = mine ? mine->nconst : 0;
+			int has_const_arg = 0;
+			int all_fixed = (c->sp != NULL && !c->sp->is_recursive && indep_depth == 0);
+			uint16_t dmask = 0;
+			L a2 = argforms;
+			if (FN_BODY(fn) == FN_BODY_DROPPED)
+				ctil_error(form, "cannot lower call to %s: its body was already released",
+					   SYM_NAME(fsym));
+			parse_body(FN_BODY(fn), &decls, NULL);
+			decl_types(decls, &types);
+			plt = ctil_step_alloc(sizeof(lt *) * (size_t)(n ? n : 1));
+			for (i = 0, p = params; i < n; i++, p = CDR(p), a2 = CDR(a2)) {
+				L dt = decl_type_of(types, CAR(p));
+				iv k;
+				if (dt != ABSENT) {
+					plt[i] = lt_parse(dt, form);
+					if (i < 16)
+						dmask |= (uint16_t)(1u << i);
+				} else if (v[i].t && v[i].t->k == LT_BOT && c->sp && c->sp->unknown) {
+					/* an argument of a type not found yet: nor is the callee's return */
+					return CV("0", lt_k(LT_BOT));
+				} else {
+					if (!v[i].t || v[i].t->k == LT_NONE || v[i].t->k == LT_BOT)
+						ctil_error(form, "argument %d of %s has no runtime value", i + 1, SYM_NAME(fsym));
+					plt[i] = lt_storage(lt_clamp(v[i].t->k == LT_NIL ? lt_k(LT_BOOL) : v[i].t));
+					if (all_fixed) {
+						var *av = SYMBOLP(CAR(a2)) ? find_var(c, CAR(a2)) : NULL;
+						if (!av || !av->declared || av->key != c->sp->fn || av->has_const ||
+						    !av->t || av->t->k != LT_BOOL || av->t->isconst)
+							all_fixed = 0;
+					}
+				}
+				if (plt[i] && plt[i]->k == LT_INT && const_int(c, CAR(a2), &k) && iv_fits_i64(k)) {
+					has_const_arg = 1;
+					all_fixed = 0;
+					if (nconst < 8 && !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn)))
+						plt[i] = lt_int_const(plt[i]->sgn, plt[i]->bits, k);
+				} else if (plt[i] && plt[i]->k == LT_KW && const_kw(c, CAR(a2), &k)) {
+					has_const_arg = 1;
+					all_fixed = 0;
+					if (nconst < 8 && !body_assigns(FN_BODY(fn), CAR(p), FN_FENV(fn)))
+						/* a constant keyword specialises as an integer does: its tests fold */
+						plt[i] = lt_kw_const((int)iv_to_i64(k));
+				}
 			}
+			s = get_spec(fsym, fn, plt, n, form);
+			if (s->state == 0)
+				s->fixed_args = (uint8_t)all_fixed;
+			mine = specs_of(fsym, 0);
+			if (mine)
+				mine->decl_mask = dmask;
+			if (c->sp)
+				pass_cg_call(c->sp, s, has_const_arg);
 		}
-		s = get_spec(fsym, fn, plt, n, form);
-		if (c->sp)
-			pass_cg_call(c->sp, s, has_const_arg);
 	}
 	if (s->state == 0)
 		lower_spec(s);
@@ -4522,6 +4866,24 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 }
 
 /* ---- floats ------------------------------------------------------------------------ */
+
+/* the name of C's function F for a float of the kind K. mathfn.def has each, and a kit's <math.h> declares those */
+enum {
+#define MF1(f) MF_##f,
+#define MF2(f) MF_##f,
+#include "../../ctil/resolute/common/inc/mathfn.def"
+#undef MF1
+#undef MF2
+	MF_COUNT
+};
+static const char *const mf_name[MF_COUNT][2] = {
+#define MF1(f) {#f, #f "f"},
+#define MF2(f) {#f, #f "f"},
+#include "../../ctil/resolute/common/inc/mathfn.def"
+#undef MF1
+#undef MF2
+};
+#define MF(f, k) mf_name[MF_##f][(k) == LT_F32]
 
 static int is_flt(cv v) { return v.t && (v.t->k == LT_F32 || v.t->k == LT_F64); }
 
@@ -4622,7 +4984,7 @@ static cv lw_one(fctx *c, L form, int want)
 {
 	L save = ctil_cur_form;
 	cv r;
-	if (OBJ_LINE(form))
+	if (OBJ_LINE(form) && (!c->sp || !OBJ_FILE(c->sp->fn) || OBJ_FILE(form) == OBJ_FILE(c->sp->fn)))
 		ctil_cur_form = form;
 	if (KIND(form) == K_SYM)
 		r = lw_symbol(c, form, form);
@@ -5184,9 +5546,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 	if (NV_EQ(nv, NV(ABS))) {
 		cv x = lw(c, car(a), 1);
 		if (x.t->k == LT_F32)
-			return CV(fmt("fabsf(%s)", x.e), x.t);
+			return CV(fmt("%s(%s)", MF(fabs, LT_F32), x.e), x.t);
 		if (x.t->k == LT_F64)
-			return CV(fmt("fabs(%s)", x.e), x.t);
+			return CV(fmt("%s(%s)", MF(fabs, LT_F64), x.e), x.t);
 		need_int(x, form);
 		if (!x.t->sgn)
 			return x;
@@ -5205,8 +5567,9 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		cv x = lw(c, car(a), 1), y;
 		if (CDR(a) == NIL) {
 			if (is_flt(x)) {
-				const char *f = n[0] == 'F' ? "floor" : n[0] == 'T' ? "trunc" : "ceil";
-				return CV(fmt("((int64_t)%s%s(%s))", f, x.t->k == LT_F32 ? "f" : "", x.e), lt_int(1, 64));
+				int k = x.t->k;
+				const char *f = n[0] == 'F' ? MF(floor, k) : n[0] == 'T' ? MF(trunc, k) : MF(ceil, k);
+				return CV(fmt("((int64_t)%s(%s))", f, x.e), lt_int(1, 64));
 			}
 			return need_int(x, form);
 		}
@@ -5215,10 +5578,10 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* a float operand: the quotient of FLOOR, TRUNCATE or CEILING is the integer rounding of x/y, in the
 		 * float type of the contagion (single when no operand is a double); a float MOD or REM is not lowered */
 		if ((is_flt(x) || is_flt(y)) && n[0] != 'M' && n[0] != 'R') {
-			int f32 = (!is_flt(x) || x.t->k == LT_F32) && (!is_flt(y) || y.t->k == LT_F32);
-			const char *f = n[0] == 'F' ? "floor" : n[0] == 'T' ? "trunc" : "ceil";
-			const char *ty = f32 ? "float" : "double";
-			return CV(fmt("((int64_t)%s%s((%s)(%s) / (%s)(%s)))", f, f32 ? "f" : "", ty, x.e, ty, y.e),
+			int k = (!is_flt(x) || x.t->k == LT_F32) && (!is_flt(y) || y.t->k == LT_F32) ? LT_F32 : LT_F64;
+			const char *f = n[0] == 'F' ? MF(floor, k) : n[0] == 'T' ? MF(trunc, k) : MF(ceil, k);
+			const char *ty = k == LT_F32 ? "float" : "double";
+			return CV(fmt("((int64_t)%s((%s)(%s) / (%s)(%s)))", f, ty, x.e, ty, y.e),
 				  lt_int(1, 64));
 		}
 		need_int(x, form);
@@ -5291,33 +5654,33 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		/* (atan y x): C's atan2 */
 		cv y = lw(c, car(a), 1), x = lw(c, car(CDR(a)), 1);
 		int k = (x.t->k == LT_F64 || y.t->k == LT_F64) ? LT_F64 : LT_F32;
-		return CV(fmt("atan2%s(%s, %s)", k == LT_F64 ? "" : "f", to_flt(y, k).e, to_flt(x, k).e), lt_k(k));
+		return CV(fmt("%s(%s, %s)", MF(atan2, k), to_flt(y, k).e, to_flt(x, k).e), lt_k(k));
 	}
 	if (NV_EQ(nv, NV(EXP)) || NV_EQ(nv, NV(SIN)) || NV_EQ(nv, NV(COS)) || NV_EQ(nv, NV(TAN)) || NV_EQ(nv, NV(ASIN)) ||
 	    NV_EQ(nv, NV(ACOS)) || NV_EQ(nv, NV(ATAN))) {
 		cv x = lw(c, car(a), 1);
-		const char *f = NV_EQ(nv, NV(EXP)) ? "exp" : NV_EQ(nv, NV(SIN)) ? "sin" : NV_EQ(nv, NV(COS)) ? "cos"
-			      : NV_EQ(nv, NV(TAN)) ? "tan" : NV_EQ(nv, NV(ASIN)) ? "asin" : NV_EQ(nv, NV(ACOS)) ? "acos" : "atan";
-		if (x.t->k == LT_F64)
-			return CV(fmt("%s(%s)", f, x.e), x.t);
-		return CV(fmt("%sf(%s)", f, to_flt(x, LT_F32).e), lt_k(LT_F32));
+		int k = x.t->k == LT_F64 ? LT_F64 : LT_F32;
+		const char *f = NV_EQ(nv, NV(EXP)) ? MF(exp, k) : NV_EQ(nv, NV(SIN)) ? MF(sin, k)
+			      : NV_EQ(nv, NV(COS)) ? MF(cos, k) : NV_EQ(nv, NV(TAN)) ? MF(tan, k)
+			      : NV_EQ(nv, NV(ASIN)) ? MF(asin, k) : NV_EQ(nv, NV(ACOS)) ? MF(acos, k) : MF(atan, k);
+		return CV(fmt("%s(%s)", f, to_flt(x, k).e), lt_k(k));
 	}
 	if (NV_EQ(nv, NV(LOG))) {
 		cv x = lw(c, car(a), 1);
 		int k = x.t->k == LT_F64 ? LT_F64 : LT_F32;
-		const char *sf = k == LT_F64 ? "" : "f";
+		const char *lg = MF(log, k);
 		if (CDR(a) == NIL)
-			return CV(fmt("log%s(%s)", sf, to_flt(x, k).e), lt_k(k));
+			return CV(fmt("%s(%s)", lg, to_flt(x, k).e), lt_k(k));
 		{
 			L b = car(CDR(a));
 			if ((KIND(b) == K_FLT && FLT_V(b) == 2.0) || (INTP(b) && iv_to_i64(INT_IV(b)) == 2))
-				return CV(fmt("log2%s(%s)", sf, to_flt(x, k).e), lt_k(k));
+				return CV(fmt("%s(%s)", MF(log2, k), to_flt(x, k).e), lt_k(k));
 			/* base 10: C's log10, as base 2 is its log2; logf(x) / logf(10) is not always log10f(x) */
 			if ((KIND(b) == K_FLT && FLT_V(b) == 10.0) || (INTP(b) && iv_to_i64(INT_IV(b)) == 10))
-				return CV(fmt("log10%s(%s)", sf, to_flt(x, k).e), lt_k(k));
+				return CV(fmt("%s(%s)", MF(log10, k), to_flt(x, k).e), lt_k(k));
 			{
 				cv y = lw(c, b, 1);
-				return CV(fmt("(log%s(%s) / log%s(%s))", sf, to_flt(x, k).e, sf, to_flt(y, k).e), lt_k(k));
+				return CV(fmt("(%s(%s) / %s(%s))", lg, to_flt(x, k).e, lg, to_flt(y, k).e), lt_k(k));
 			}
 		}
 	}
@@ -5325,15 +5688,15 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		cv x = lw(c, car(a), 1), y = lw(c, car(CDR(a)), 1);
 		if (is_flt(x) || is_flt(y)) {
 			int k = (x.t->k == LT_F64 || y.t->k == LT_F64) ? LT_F64 : LT_F32;
-			return CV(fmt("pow%s(%s, %s)", k == LT_F64 ? "" : "f", to_flt(x, k).e, to_flt(y, k).e), lt_k(k));
+			return CV(fmt("%s(%s, %s)", MF(pow, k), to_flt(x, k).e, to_flt(y, k).e), lt_k(k));
 		}
 		ctil_error(form, "EXPT of integers is not lowered (fold it at transpile time)");
 	}
 	if (NV_EQ(nv, NV(SQRT))) {
 		cv x = lw(c, car(a), 1);
 		if (x.t->k == LT_F64)
-			return CV(fmt(PFX "rf64(sqrt(%s))", x.e), x.t);
-		return CV(fmt(PFX "rf32(sqrtf(%s))", to_flt(x, LT_F32).e), lt_k(LT_F32));
+			return CV(fmt(PFX "rf64(%s(%s))", MF(sqrt, LT_F64), x.e), x.t);
+		return CV(fmt(PFX "rf32(%s(%s))", MF(sqrt, LT_F32), to_flt(x, LT_F32).e), lt_k(LT_F32));
 	}
 	if (NV_EQ(nv, NV(pct_FLOAT_BITS))) {
 		cv x = lw(c, car(a), 1);
@@ -5385,8 +5748,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		{
 			L h = host_entry(name);
 			L f2 = cons(name, CDR(a));
-			OBJ_FILE(f2) = OBJ_FILE(form);
-			OBJ_LINE(f2) = OBJ_LINE(form);
+			obj_set_pos(f2, OBJ_FILE(form), OBJ_LINE(form));
 			if (h != ABSENT)
 				return lw_host_call(c, h, f2);
 			return lw_call(c, name, CDR(a), f2);
@@ -5490,6 +5852,120 @@ static spec *get_spec(L sym, L fn, lt **plt, int n, L form)
 	return s;
 }
 
+static FILE *spec_spool;
+static int lowering_has_out;
+
+static void spec_spool_close(void)
+{
+	if (spec_spool) {
+		fclose(spec_spool);
+		spec_spool = NULL;
+	}
+}
+
+static uint64_t spec_spool_put(const char *p, size_t n)
+{
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	__int64 pos;
+#else
+	long pos;
+#endif
+	if (!n)
+		return 0;
+	if (!spec_spool) {
+		spec_spool = ctil_tmpfile();
+		if (!spec_spool)
+			ctil_error(ABSENT, "cannot make a temporary file");
+		setvbuf(spec_spool, NULL, _IOFBF, 65536);
+	}
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (_fseeki64(spec_spool, 0, SEEK_END) != 0 || (pos = _ftelli64(spec_spool)) < 0)
+#else
+	if (fseek(spec_spool, 0, SEEK_END) != 0 || (pos = ftell(spec_spool)) < 0)
+#endif
+		ctil_error(ABSENT, "cannot seek a temporary file");
+	if (fwrite(p, 1, n, spec_spool) != n)
+		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+	return (uint64_t)pos;
+}
+
+static void spec_spool_copy(uint64_t off, size_t len, FILE *dst)
+{
+	char buf[65536];
+	if (!len)
+		return;
+	if (!spec_spool || fflush(spec_spool) != 0 || ferror(spec_spool))
+		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (_fseeki64(spec_spool, (__int64)off, SEEK_SET) != 0)
+#else
+	if (fseek(spec_spool, (long)off, SEEK_SET) != 0)
+#endif
+		ctil_error(ABSENT, "cannot read back a temporary file");
+	while (len > 0) {
+		size_t chunk = len < sizeof buf ? len : sizeof buf;
+		if (fread(buf, 1, chunk, spec_spool) != chunk)
+			ctil_error(ABSENT, "cannot read back a temporary file");
+		if (fwrite(buf, 1, chunk, dst) != chunk)
+			ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+		len -= chunk;
+	}
+}
+
+void spec_emit_code(const spec *s, FILE *dst)
+{
+	if (s->code)
+		fputs(s->code, dst);
+	else if (s->has_code && s->code_len)
+		spec_spool_copy(s->code_off, s->code_len, dst);
+}
+
+void spec_emit_par(const spec *s, FILE *dst)
+{
+	if (s->par)
+		fputs(s->par, dst);
+	else if (s->has_par && s->par_len)
+		spec_spool_copy(s->par_off, s->par_len, dst);
+}
+
+static void spec_spool_append(uint64_t off, size_t len, sbuf *dst)
+{
+	char buf[16384];
+	if (!len)
+		return;
+	if (!spec_spool || fflush(spec_spool) != 0)
+		ctil_error(ABSENT, "cannot read back a temporary file");
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (_fseeki64(spec_spool, (__int64)off, SEEK_SET) != 0)
+#else
+	if (fseek(spec_spool, (long)off, SEEK_SET) != 0)
+#endif
+		ctil_error(ABSENT, "cannot read back a temporary file");
+	while (len > 0) {
+		size_t chunk = len < sizeof buf ? len : sizeof buf;
+		if (fread(buf, 1, chunk, spec_spool) != chunk)
+			ctil_error(ABSENT, "cannot read back a temporary file");
+		sb_addn(dst, buf, chunk);
+		len -= chunk;
+	}
+}
+
+void spec_append_code(const spec *s, sbuf *dst)
+{
+	if (s->code)
+		sb_add(dst, s->code);
+	else if (s->has_code && s->code_len)
+		spec_spool_append(s->code_off, s->code_len, dst);
+}
+
+void spec_append_par(const spec *s, sbuf *dst)
+{
+	if (s->par)
+		sb_add(dst, s->par);
+	else if (s->has_par && s->par_len)
+		spec_spool_append(s->par_off, s->par_len, dst);
+}
+
 /* lower S's body until its own types settle, with the returns found so far of the specs it calls:
  * 1 when its return is not the one found before */
 static int lower_body(spec *s)
@@ -5498,12 +5974,19 @@ static int lower_body(spec *s)
 	lt *before = s->ret;
 	L params = FN_PARAMS(s->fn), body;
 	L save_pkg = code_pkg;
+	L save_cf = ctil_cur_form;
+	L save_fn_form = lowering_fn_form;
 	const char *save_fn = lowering_fn;
+	uint32_t save_spid = lowering_spid;
 	const ctil_text_mark text = ctil_text_now();
 	s->state = 1;
 	pass_fn_begin(s);
 	code_pkg = FN_PKG(s->fn);
+	if (OBJ_LINE(s->fn))
+		ctil_cur_form = s->fn;
+	lowering_fn_form = s->fn;
 	lowering_fn = SYM_NAME(s->sym);
+	lowering_spid = s->id;
 	{
 		sbuf out = {0, 0, 0};
 		for (iter = 0; iter < 32; iter++) {
@@ -5546,6 +6029,8 @@ static int lower_body(spec *s)
 					v->cval = pt->cval;
 				}
 			}
+			if (FN_BODY(s->fn) == FN_BODY_DROPPED)
+				ctil_error(s->fn, "cannot lower %s: its body was already released", SYM_NAME(s->sym));
 			body = parse_body(FN_BODY(s->fn), NULL, NULL);
 			c.mv_here = 1; /* a function may return multiple values */
 			r = lw_progn(&c, body, 1);
@@ -5583,7 +6068,10 @@ static int lower_body(spec *s)
 		ctil_error(s->fn, "types of %s do not settle", SYM_NAME(s->sym));
 	s->state = 3;
 	code_pkg = save_pkg;
+	ctil_cur_form = save_cf;
+	lowering_fn_form = save_fn_form;
 	lowering_fn = save_fn;
+	lowering_spid = save_spid;
 	pass_fn_end();
 	ctil_text_release(text);
 	return !lt_same(before, s->ret);
@@ -5598,6 +6086,8 @@ static void lower_spec(spec *s)
 {
 	static spec *top; /* the specs not done, the last found first */
 	static int found;
+	uint32_t ts_mark = ts_n;
+	size_t memo_mark_n = memo_log_n;
 	spec *m, *first;
 	int round, changed;
 	s->index = s->low = ++found;
@@ -5629,7 +6119,50 @@ static void lower_spec(spec *s)
 			if (m->ret->k == LT_BOT)
 				m->ret = lt_k(LT_NONE); /* no pass found a value: it never returns */
 			pass_spec_done(m);
+			m->has_code = m->code != NULL;
+			m->code_len = m->code ? strlen(m->code) : 0;
+			m->code_blocks_inline = (uint8_t)(m->code && (strstr(m->code, "static ") != NULL ||
+								      strstr(m->code, "__attribute__") != NULL));
+			m->has_par = m->par != NULL;
+			m->par_len = m->par ? strlen(m->par) : 0;
+			if (lowering_has_out) {
+				m->code_off = m->code_len ? spec_spool_put(m->code, m->code_len) : 0;
+				m->par_off = m->par_len ? spec_spool_put(m->par, m->par_len) : 0;
+			}
+			free(m->code);
+			m->code = NULL;
+			free(m->par);
+			m->par = NULL;
+			spec_kern_set_keep(m->id, (uint8_t)!pass_spec_no_gpu_kern(m));
 		} while (m != s);
+		ts_compact_from(ts_mark);
+		memo_compact_from(memo_mark_n);
+		if (!multi_scc && s->fixed_args && !s->is_recursive && pass_spec_no_gpu_kern(s) &&
+		    sc_caller && sc_single_spec && s->below && KIND(s->fn) == K_FN && FN_ENV(s->fn) == NIL &&
+		    KIND(s->below->fn) == K_FN && SYMBOLP(s->sym) && H_IDX(s->sym) < sc_cap &&
+		    indep_depth == 0) {
+			uint32_t si = H_IDX(s->sym);
+			if (sc_single_spec[si] && sc_caller[si] == H_IDX(s->below->fn) + 1u &&
+			    sc_sole_site[si] == 1 && sc_conses[si] >= 64u) {
+				sym_specs *mine = specs_of(s->sym, 0);
+				if (mine && mine->n == 1 && mine->v[0] == s && !mine->body_dropped) {
+					size_t thresh = ctil_active_phase_limit() / 2u;
+					mine->body_dropped = 1;
+					mine->sole_spec = s;
+					FN_BODY(s->fn) = FN_BODY_DROPPED;
+					FN_BC(s->fn) = 0;
+					FN_ENV(s->fn) = NIL;
+					FN_FENV(s->fn) = NIL;
+					scc_dropped_conses += sc_conses[si];
+					if (thresh < 65536u)
+						thresh = 65536u;
+					if (scc_dropped_conses >= thresh) {
+						scc_dropped_conses = 0;
+						gc_collect();
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -5947,16 +6480,22 @@ void emit_init(sbuf *b, L v, lt *t, L form)
 			break;
 		}
 		sb_add(b, "{");
-		for (i = 0; i < n; i++) {
-			if (i)
-				sb_add(b, i % 16 ? ", " : ",\n\t");
-			if (KIND(v) == K_STR)
-				sb_printf(b, "%u", (unsigned char)STR_P(v)[i]);
-			/* no object for each element: nothing is collected in here, and a kit's tables have millions */
-			else if (KIND(v) == K_PVEC && pv_raw(v, t->elem))
-				sb_add(b, t->elem->k == LT_INT ? int_lit(pv_int(v, i)).e : flt_lit(pv_float(v, i), t->elem->k == LT_F64));
-			else
-				emit_init(b, arr_ref(v, i), t->elem, form);
+		{
+			ctil_text_mark em = ctil_text_now();
+			for (i = 0; i < n; i++) {
+				if (i)
+					sb_add(b, i % 16 ? ", " : ",\n\t");
+				if (KIND(v) == K_STR)
+					sb_printf(b, "%u", (unsigned char)STR_P(v)[i]);
+				/* no object for each element: nothing is collected in here, and a kit's tables have millions */
+				else if (KIND(v) == K_PVEC && pv_raw(v, t->elem))
+					sb_add(b, t->elem->k == LT_INT ? int_lit(pv_int(v, i)).e : flt_lit(pv_float(v, i), t->elem->k == LT_F64));
+				else
+					emit_init(b, arr_ref(v, i), t->elem, form);
+				if ((i & 255u) == 255u)
+					ctil_text_release(em);
+			}
+			ctil_text_release(em);
 		}
 		if (!n) {
 			/* A wide array element is itself an aggregate in C. */
@@ -6042,7 +6581,12 @@ slayout *get_slayout(L sname)
 		slayout_slot *arr = ctil_alloc(sizeof *arr * (size_t)(nslots ? nslots : 1));
 		for (i = 0, sl = slots; CONSP(sl); sl = CDR(sl), i++) {
 			arr[i].t = lt_parse(car(CDR(CDR(CAR(sl)))), CAR(sl));
-			arr[i].fname = i >= np ? field_cname(sname, car(CAR(sl))) : NULL;
+			if (i >= np) {
+				char *fn = field_cname(sname, car(CAR(sl)));
+				arr[i].fname = ctil_strdup(fn, strlen(fn));
+			} else {
+				arr[i].fname = NULL;
+			}
 		}
 		mask = slayout_cap - 1;
 		s = sym_hash_l(sname) & mask;
@@ -6088,8 +6632,10 @@ int value_zero(L v, lt *t)
 			if ((long)arr_n(v) != t->n)
 				return 0;
 			if (KIND(v) == K_PVEC && pv_raw(v, t->elem)) {
-				if (!PVEC_DIRTY(v) || !PVEC_P(v))
+				if (!PVEC_DIRTY(v))
 					return 1;
+				if (!PVEC_P(v))
+					return t->n == 0;
 				{
 					size_t bytes = arr_n(v) * pv_size(PVEC_TYPE(v)), off = 0;
 					const unsigned char *base = (const unsigned char *)PVEC_P(v);
@@ -6421,6 +6967,7 @@ void emit_preamble(FILE *out, const char *resolutes, const char *engine)
 /* the global G defined, STORAGE its class; what GINIT gets sets a large one to its zeros */
 void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *storage)
 {
+	const ctil_text_mark m = ctil_text_now();
 	sbuf b = {0, 0, 0};
 	char abuf[32];
 	const char *apfx = pass_gvar_align(g, abuf, sizeof abuf), *gst = storage;
@@ -6432,6 +6979,7 @@ void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *storage)
 				g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
 							   : lt_ctype(g->t->elem),
 				g->cname, g->t->n);
+		ctil_text_release(m);
 		return;
 	}
 	if ((g->t->k == LT_STRUCT || g->t->k == LT_ARRAY) && value_zero(SYM_VALUE(g->sym), g->t)) {
@@ -6443,6 +6991,7 @@ void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *storage)
 				g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
 							   : lt_ctype(g->t->elem),
 				g->cname, g->t->n);
+		ctil_text_release(m);
 		return;
 	}
 	emit_init(&b, SYM_VALUE(g->sym), g->t, g->sym);
@@ -6456,6 +7005,7 @@ void emit_gvar_def(FILE *out, sbuf *ginit, const gvar *g, const char *storage)
 	else
 		fprintf(out, "%s%s%s %s = %s;\n", apfx, gst, lt_ctype(g->t), g->cname, b.p);
 	free(b.p);
+	ctil_text_release(m);
 }
 
 /* the globals that are not in the engine's or valloc's arenas */
@@ -6469,7 +7019,7 @@ static void emit_gvars(FILE *out, sbuf *ginit)
 }
 
 #define CTIL_VALLOC_MIN_BYTES 4096u
-#define CTIL_VALLOC_ARENA_MAX ((size_t)1024u * 1024u * 1024u)
+#define CTIL_VALLOC_ARENA_MAX ((size_t)256u * 1024u * 1024u)
 
 static int sym_in_spec(L sym, L parts)
 {
@@ -6628,7 +7178,7 @@ void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_g
 		     "\tif (ctil_valloc_done)\n\t\treturn;\n"
 		     "\tctil_valloc_done = 1;\n");
 	for (a = 0; a < narenas; a++)
-		fprintf(out, "\tctil_va_%d = (struct ctil_valloc_arena_%d *)CTIL_N(valloc)(sizeof *ctil_va_%d);\n",
+		fprintf(out, "\tctil_va_%d = (struct ctil_valloc_arena_%d *)" PFX "valloc(sizeof *ctil_va_%d);\n",
 			a, a, a);
 	if (valloc_ginit->p && valloc_ginit->n > 0)
 		fputs(valloc_ginit->p, out);
@@ -6646,64 +7196,77 @@ void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_g
 static int classify_engine_arena(sbuf *z_out)
 {
 	gvar *g;
-	int any = 0;
+	int narenas = 0;
+	size_t cur_bytes = 0;
+	unsigned cur_field = 0;
 	for (g = gvars; g; g = g->next) {
+		size_t sz;
 		g->in_engine_arena = 0;
+		g->engine_arena = 0;
+		g->engine_field = 0;
 		if (g->is_tls || g->is_host_var || pass_in_state(g))
 			continue;
 		if (g->t->k != LT_STRUCT && g->t->k != LT_ARRAY)
 			continue;
-		if (value_zero(SYM_VALUE(g->sym), g->t)) {
-			g->in_engine_arena = 1;
-			any = 1;
+		if (!value_zero(SYM_VALUE(g->sym), g->t) && !pass_zeroed(z_out, g))
 			continue;
+		sz = lt_approx_bytes(g->t);
+		if (narenas == 0) {
+			narenas = 1;
+			cur_bytes = 0;
+			cur_field = 0;
+		} else if (cur_field > 0 && sz > CTIL_VALLOC_ARENA_MAX - cur_bytes) {
+			narenas++;
+			cur_bytes = 0;
+			cur_field = 0;
 		}
-		if (pass_zeroed(z_out, g)) {
-			g->in_engine_arena = 1;
-			any = 1;
-		}
+		g->in_engine_arena = 1;
+		g->engine_arena = narenas - 1;
+		g->engine_field = cur_field++;
+		cur_bytes = sz > SIZE_MAX - cur_bytes ? SIZE_MAX : cur_bytes + sz;
 	}
-	return any;
+	return narenas;
 }
 
-static int emit_engine_gvars_block(FILE *out, sbuf *ginit)
+static int emit_engine_gvars_block(FILE *out, int narenas, sbuf *ginit)
 {
-	sbuf fields = {0, 0, 0}, defs = {0, 0, 0};
+	int a;
 	gvar *g;
-	unsigned idx = 0;
-	for (g = gvars; g; g = g->next) {
-		if (g->in_engine_arena) {
-			char abuf[32];
-			const char *apfx = pass_gvar_align(g, abuf, sizeof abuf);
-			if (g->t->k == LT_STRUCT)
-				sb_printf(&fields, "\t%sstruct %s m_%u;\n", apfx, struct_cname(g->t->sname), idx);
-			else
-				sb_printf(&fields, "\t%s%s m_%u[%ld];\n", apfx,
-					  g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
-								     : lt_ctype(g->t->elem),
-					  idx, g->t->n);
-			sb_printf(&defs, "#define %s (ctil_ea->m_%u)\n", g->cname, idx);
-			idx++;
-		}
-	}
-	if (idx == 0) {
-		free(fields.p);
-		free(defs.p);
+	if (narenas <= 0) {
 		fprintf(out, "#define CTIL_EA_BIND\n");
 		emit_gvars(out, ginit);
 		return 0;
 	}
-	fprintf(out, "struct ctil_engine_arena {\n%s};\n", fields.p);
-	fprintf(out, "static struct ctil_engine_arena *ctil_engine_arena_p;\n");
-	fprintf(out, "#define CTIL_EA_BIND struct ctil_engine_arena *const ctil_ea = ctil_engine_arena_p; (void)ctil_ea;\n");
-	fputs(defs.p, out);
-	free(fields.p);
-	free(defs.p);
+	for (a = 0; a < narenas; a++) {
+		fprintf(out, "struct ctil_engine_arena_%d {\n", a);
+		for (g = gvars; g; g = g->next) {
+			char abuf[32];
+			const char *apfx;
+			if (!g->in_engine_arena || g->engine_arena != a)
+				continue;
+			apfx = pass_gvar_align(g, abuf, sizeof abuf);
+			if (g->t->k == LT_STRUCT)
+				fprintf(out, "\t%sstruct %s m_%u;\n", apfx, struct_cname(g->t->sname), g->engine_field);
+			else
+				fprintf(out, "\t%s%s m_%u[%ld];\n", apfx,
+					g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
+								   : lt_ctype(g->t->elem),
+					g->engine_field, g->t->n);
+		}
+		fprintf(out, "};\nstatic struct ctil_engine_arena_%d *ctil_ea_%d;\n", a, a);
+	}
+	fprintf(out, "#define CTIL_EA_BIND\n");
+	for (g = gvars; g; g = g->next)
+		if (g->in_engine_arena)
+			fprintf(out, "#define %s (ctil_ea_%d->m_%u)\n", g->cname, g->engine_arena, g->engine_field);
 	emit_gvars(out, ginit);
-	fprintf(out, "\nstatic void ctil_engine_arena_init(void)\n{\n"
-		     "\tstruct ctil_engine_arena *const ctil_ea = (struct ctil_engine_arena *)ctil_valloc(sizeof *ctil_ea);\n"
-		     "\tctil_engine_arena_p = ctil_ea;\n"
-		     "\t(void)ctil_ea;\n");
+	fprintf(out, "\nstatic int ctil_engine_arena_done;\n"
+		     "static void ctil_engine_arena_init(void)\n{\n"
+		     "\tif (ctil_engine_arena_done)\n\t\treturn;\n"
+		     "\tctil_engine_arena_done = 1;\n");
+	for (a = 0; a < narenas; a++)
+		fprintf(out, "\tctil_ea_%d = (struct ctil_engine_arena_%d *)ctil_valloc(sizeof *ctil_ea_%d);\n",
+			a, a, a);
 	if (ginit->p) {
 		fputs(ginit->p, out);
 		free(ginit->p);
@@ -6731,7 +7294,7 @@ void entry_functions(lowered *p, int arena)
 		sb_printf(&p->protos, "%s);\n", i ? "" : "void");
 		sb_printf(&p->wrappers, "%s)\n{\n", i ? "" : "void");
 		if (arena)
-			sb_add(&p->wrappers, "\tif (!ctil_engine_arena_p)\n\t\tctil_engine_arena_init();\n");
+			sb_add(&p->wrappers, "\tif (!ctil_engine_arena_done)\n\t\tctil_engine_arena_init();\n");
 		else if (p->n_valloc_arenas > 0)
 			sb_add(&p->wrappers, "\tif (!ctil_valloc_done)\n\t\tctil_valloc_init();\n");
 		sb_printf(&p->wrappers, "\t%s%s(", vd ? "" : "return ", sp->cname);
@@ -6739,6 +7302,33 @@ void entry_functions(lowered *p, int arena)
 			sb_printf(&p->wrappers, "%sa%d", i ? ", " : "", i);
 		sb_add(&p->wrappers, ");\n}\n\n");
 	}
+}
+
+/* what stands before the functions of the program P: its structs, the functions' types and its globals */
+void emit_declarations(FILE *out, lowered *p, int arena)
+{
+	spec *s;
+	fputs(structs_out.p ? structs_out.p : "", out);
+	/* the entries first: lowered code may take their addresses */
+	fputs(p->protos.p ? p->protos.p : "", out);
+	for (s = specs; s; s = s->next) {
+		if (s->local_inline)
+			fprintf(out, "static inline %s%s;\n", s->force_inline ? "CTIL_FORCE_INLINE " : "",
+				spec_proto_nostatic(s));
+		else
+			fprintf(out, "%s%s;\n", pass_spec_attr(s), s->proto);
+	}
+	fprintf(out, "\n");
+	if (p->engine) {
+		(void)emit_engine_gvars_block(out, arena, &p->ginit);
+	} else {
+		emit_valloc_arena_decls(out, p->n_valloc_arenas, 0);
+		emit_valloc_arena_defs(out, p->n_valloc_arenas, 0, &p->valloc_ginit);
+		emit_gvars(out, &p->ginit);
+	}
+	pass_constructor(out, &p->ginit);
+	fprintf(out, "\n");
+	emit_state(out);
 }
 
 /* the program P as one C file, into FINAL */
@@ -6754,36 +7344,18 @@ static void emit_program(FILE *final, lowered *p)
 	setvbuf(out, NULL, _IOFBF, 262144);
 	setvbuf(final, NULL, _IOFBF, 262144);
 	emit_preamble(out, p->resolutes, p->engine);
-	fputs(structs_out.p ? structs_out.p : "", out);
-	/* the entries first: lowered code may take their addresses */
-	fputs(p->protos.p ? p->protos.p : "", out);
+	emit_declarations(out, p, arena);
 	for (s = specs; s; s = s->next) {
+		if (s->has_par)
+			spec_emit_par(s, out);
 		if (s->local_inline)
-			fprintf(out, "static inline %s%s;\n", s->force_inline ? "CTIL_FORCE_INLINE " : "",
-				spec_proto_nostatic(s));
+			fprintf(out, "static inline %s%s\n{\n%s", s->force_inline ? "CTIL_FORCE_INLINE " : "",
+				spec_proto_nostatic(s), arena ? "\tCTIL_EA_BIND\n" : "");
 		else
-			fprintf(out, "%s%s;\n", pass_spec_attr(s), s->proto);
-	}
-	fprintf(out, "\n");
-	if (p->engine) {
-		(void)emit_engine_gvars_block(out, &p->ginit);
-	} else {
-		emit_valloc_arena_decls(out, p->n_valloc_arenas, 0);
-		emit_valloc_arena_defs(out, p->n_valloc_arenas, 0, &p->valloc_ginit);
-		emit_gvars(out, &p->ginit);
-	}
-	pass_constructor(out, &p->ginit);
-	fprintf(out, "\n");
-	emit_state(out);
-	for (s = specs; s; s = s->next) {
-		if (s->par)
-			fputs(s->par, out);
-		if (s->local_inline)
-			fprintf(out, "static inline %s%s\n{\n%s%s}\n\n", s->force_inline ? "CTIL_FORCE_INLINE " : "",
-				spec_proto_nostatic(s), arena ? "\tCTIL_EA_BIND\n" : "", s->code);
-		else
-			fprintf(out, "%s%s\n{\n%s%s}\n\n", pass_spec_attr(s), s->proto,
-				arena ? "\tCTIL_EA_BIND\n" : "", s->code);
+			fprintf(out, "%s%s\n{\n%s", pass_spec_attr(s), s->proto,
+				arena ? "\tCTIL_EA_BIND\n" : "");
+		spec_emit_code(s, out);
+		fputs("}\n\n", out);
 	}
 	fputs(p->wrappers.p ? p->wrappers.p : "", out);
 	if (p->engine)
@@ -6799,6 +7371,582 @@ static void emit_program(FILE *final, lowered *p)
 	gc_collect();
 }
 
+/* ---- whole-program parameter-invariance proof for per-SCC FN_BODY release ---- */
+
+typedef struct {
+	uint8_t mc;    /* 1 if expression may fold to a constant int/kw */
+	uint8_t bonly; /* 1 if expression is T/NIL or depends solely on bool-only params */
+	uint16_t dep;  /* bitmask of caller's formal parameters flowing into expression */
+} sc_arg_info;
+
+typedef struct {
+	uint32_t src_fi;
+	uint32_t dst_fi;
+	uint16_t dep;
+	uint8_t dst_arg;
+	uint8_t bonly;
+} sc_param_edge;
+
+typedef struct {
+	L sym;
+	sc_arg_info info;
+} sc_loc_ent;
+
+typedef struct {
+	const uint32_t *fn_sym;
+	uint32_t fn_top;
+	uint32_t sym_top;
+	uint32_t *sym_to_fi; /* si -> fi + 1 for uniquely-bound runtime K_FN, 0 otherwise */
+	uint8_t *nparams;
+	uint16_t *decl_mask;
+	uint16_t *pmay_const;
+	uint16_t *pbool_only;
+	uint8_t *site_in_macro;
+	sc_param_edge *edges;
+	size_t nedges, edge_cap;
+	/* current caller state */
+	uint32_t cur_fi;
+	L cur_fn;
+	L cur_raw_params;
+	int cur_nparams;
+	L cur_params[16];
+	sc_loc_ent locs[64];
+	int nloc;
+} sc_ctx;
+
+static void sc_add_edge(sc_ctx *ctx, uint32_t dst_fi, uint8_t dst_arg, uint16_t dep, uint8_t bonly)
+{
+	if (!dep)
+		return;
+	if (ctx->nedges == ctx->edge_cap) {
+		size_t nc = ctx->edge_cap ? ctx->edge_cap * 2 : 4096;
+		sc_param_edge *ne = realloc(ctx->edges, nc * sizeof *ne);
+		if (!ne) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		ctx->edges = ne;
+		ctx->edge_cap = nc;
+	}
+	ctx->edges[ctx->nedges].src_fi = ctx->cur_fi;
+	ctx->edges[ctx->nedges].dst_fi = dst_fi;
+	ctx->edges[ctx->nedges].dep = dep;
+	ctx->edges[ctx->nedges].dst_arg = dst_arg;
+	ctx->edges[ctx->nedges].bonly = bonly;
+	ctx->nedges++;
+}
+
+static int sc_in_raw_params(L params, L sym)
+{
+	for (; CONSP(params); params = CDR(params)) {
+		L x = CAR(params);
+		if (x == sym)
+			return 1;
+		if (CONSP(x) && (CAR(x) == sym || (CONSP(CAR(x)) && CONSP(CDR(CAR(x))) && CAR(CDR(CAR(x))) == sym)))
+			return 1;
+	}
+	return 0;
+}
+
+static int sc_fn_never_const(L fn)
+{
+	L body, e, op;
+	nview nv;
+	if (KIND(fn) != K_FN)
+		return 0;
+	body = parse_body(FN_BODY(fn), NULL, NULL);
+	for (;;) {
+		if (body == NIL)
+			return 0;
+		if (CONSP(body) && CDR(body) != NIL)
+			return 1;
+		e = car(body);
+		if (CONSP(e) && SYMBOLP(CAR(e)) && SYM_HOME(CAR(e)) == pkg_cl && !(SYM_FLAGS(CAR(e)) & SF_MACRO)) {
+			nview en = SYM_NV(CAR(e));
+			if (NV_EQ(en, NV(BLOCK)) || NV_EQ(en, NV(THE))) {
+				body = CONSP(CDR(e)) ? CDR(CDR(e)) : NIL;
+				continue;
+			}
+			if (NV_EQ(en, NV(PROGN))) {
+				body = CDR(e);
+				continue;
+			}
+		}
+		break;
+	}
+	if (!CONSP(e) || !SYMBOLP(CAR(e)))
+		return 0;
+	op = CAR(e);
+	nv = SYM_NV(op);
+	if (SYM_HOME(op) == pkg_cl && (NV_EQ(nv, NV(CASE)) || NV_EQ(nv, NV(ECASE)) || NV_EQ(nv, NV(CCASE))))
+		return 1;
+	if (SYM_FLAGS(op) & SF_MACRO)
+		return 0;
+	if (SYM_HOME(op) == pkg_cl &&
+	    (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star)) || NV_EQ(nv, NV(TAGBODY)) || NV_EQ(nv, NV(SETQ)) ||
+	     NV_EQ(nv, NV(AREF)) || NV_EQ(nv, NV(SVREF)) || NV_EQ(nv, NV(ELT)) || NV_EQ(nv, NV(ROW_MAJOR_AREF)) ||
+	     NV_EQ(nv, NV(pct_STRUCT_REF)) || NV_EQ(nv, NV(LDB)) || NV_EQ(nv, NV(DPB))))
+		return 1;
+	return host_entry(op) != ABSENT;
+}
+
+static sc_arg_info sc_classify_expr(sc_ctx *ctx, L expr, int depth)
+{
+	sc_arg_info r = {1, 0, 0};
+	if (depth > 32)
+		return r;
+	if (expr == T || expr == NIL) {
+		r.mc = 0;
+		r.bonly = 1;
+		return r;
+	}
+	if (SYMBOLP(expr)) {
+		int i;
+		for (i = ctx->nloc - 1; i >= 0; i--)
+			if (ctx->locs[i].sym == expr)
+				return ctx->locs[i].info;
+		for (i = 0; i < ctx->cur_nparams; i++)
+			if (ctx->cur_params[i] == expr) {
+				r.mc = 0;
+				r.bonly = 1;
+				r.dep = (uint16_t)(1u << i);
+				return r;
+			}
+		if ((SYM_FLAGS(expr) & SF_BOUND) && !(SYM_FLAGS(expr) & SF_CONST) && !is_keyword(expr) &&
+		    !sc_in_raw_params(ctx->cur_raw_params, expr)) {
+			r.mc = 0;
+			r.bonly = 0;
+			return r;
+		}
+		return r;
+	}
+	if (CONSP(expr) && SYMBOLP(CAR(expr))) {
+		L op = CAR(expr);
+		nview nv = SYM_NV(op);
+		if (FN_FENV(ctx->cur_fn) != NIL)
+			return r;
+		if (SYM_HOME(op) == pkg_cl && !(SYM_FLAGS(op) & SF_MACRO)) {
+			if (NV_EQ(nv, NV(IF)) && CONSP(CDR(expr)) && CONSP(CDR(CDR(expr)))) {
+				L tf = CAR(CDR(CDR(expr)));
+				L ef = CONSP(CDR(CDR(CDR(expr)))) ? CAR(CDR(CDR(CDR(expr)))) : NIL;
+				sc_arg_info a = sc_classify_expr(ctx, tf, depth + 1);
+				sc_arg_info b = sc_classify_expr(ctx, ef, depth + 1);
+				r.mc = (uint8_t)(a.mc | b.mc);
+				r.bonly = (uint8_t)(a.bonly & b.bonly);
+				r.dep = (uint16_t)(a.dep | b.dep);
+				return r;
+			}
+			if (NV_EQ(nv, NV(AREF)) || NV_EQ(nv, NV(SVREF)) || NV_EQ(nv, NV(ELT)) ||
+			    NV_EQ(nv, NV(ROW_MAJOR_AREF)) || NV_EQ(nv, NV(pct_STRUCT_REF)) || NV_EQ(nv, NV(LDB)) ||
+			    NV_EQ(nv, NV(DPB)) || NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star)) ||
+			    NV_EQ(nv, NV(SETQ)) || NV_EQ(nv, NV(TAGBODY))) {
+				r.mc = 0;
+				r.bonly = 0;
+				return r;
+			}
+		}
+		if (SYM_HOME(op) == pkg_cl &&
+		    (NV_EQ(nv, NV(CASE)) || NV_EQ(nv, NV(ECASE)) || NV_EQ(nv, NV(CCASE)))) {
+			r.mc = 0;
+			r.bonly = 0;
+			return r;
+		}
+		if (!(SYM_FLAGS(op) & (SF_MACRO | SF_SPECOP)) && (SYM_FLAGS(op) & SF_FBOUND) &&
+		    KIND(SYM_FN(op)) == K_FN && sc_fn_never_const(SYM_FN(op))) {
+			r.mc = 0;
+			r.bonly = 0;
+			return r;
+		}
+		if (host_entry(op) != ABSENT) {
+			r.mc = 0;
+			r.bonly = 0;
+			return r;
+		}
+	}
+	return r;
+}
+
+static void sc_taint_tree(sc_ctx *ctx, L form)
+{
+	L *stk = NULL;
+	size_t n = 0, cap = 0;
+	if (!CONSP(form) && !SYMBOLP(form))
+		return;
+	cap = 256;
+	stk = malloc(cap * sizeof *stk);
+	if (!stk) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	stk[n++] = form;
+	while (n > 0) {
+		L o = stk[--n];
+		if (o == NIL || o == ABSENT || IMMP(o))
+			continue;
+		if (SYMBOLP(o)) {
+			uint32_t si = H_IDX(o);
+			if (si < ctx->sym_top && ctx->sym_to_fi[si]) {
+				uint32_t ti = ctx->sym_to_fi[si] - 1u;
+				if (ti != ctx->cur_fi) {
+					ctx->pmay_const[ti] = 0xFFFFu;
+					ctx->pbool_only[ti] = 0;
+				}
+			}
+		} else if (CONSP(o)) {
+			if (n + 2 > cap) {
+				size_t nc = cap * 2;
+				L *ns = realloc(stk, nc * sizeof *ns);
+				if (!ns) {
+					fputs("ctil: out of memory\n", stderr);
+					exit(2);
+				}
+				stk = ns;
+				cap = nc;
+			}
+			stk[n++] = CDR(o);
+			stk[n++] = CAR(o);
+		}
+	}
+	free(stk);
+}
+
+static void sc_scan_assigned_params(sc_ctx *ctx, L form, int depth)
+{
+	if (depth > 256 || !CONSP(form))
+		return;
+	if (SYMBOLP(CAR(form)) && SYM_HOME(CAR(form)) == pkg_cl && !(SYM_FLAGS(CAR(form)) & SF_MACRO)) {
+		nview nv = SYM_NV(CAR(form));
+		if (NV_EQ(nv, NV(QUOTE)) || NV_EQ(nv, NV(DECLARE)))
+			return;
+		if (NV_EQ(nv, NV(SETQ))) {
+			L p;
+			for (p = CDR(form); CONSP(p) && CONSP(CDR(p)); p = CDR(CDR(p))) {
+				L v = CAR(p);
+				int i;
+				for (i = 0; i < ctx->cur_nparams; i++)
+					if (ctx->cur_params[i] == v)
+						ctx->pbool_only[ctx->cur_fi] &= (uint16_t)~(1u << i);
+				sc_scan_assigned_params(ctx, CAR(CDR(p)), depth + 1);
+			}
+			return;
+		}
+	}
+	for (; CONSP(form); form = CDR(form))
+		sc_scan_assigned_params(ctx, CAR(form), depth + 1);
+}
+
+static void sc_walk_list(sc_ctx *ctx, L list, int in_macro, int depth);
+
+static void sc_walk_form(sc_ctx *ctx, L form, int in_macro, int depth)
+{
+	if (form == NIL || form == ABSENT || IMMP(form))
+		return;
+	if (depth > 256) {
+		sc_taint_tree(ctx, form);
+		return;
+	}
+	if (SYMBOLP(form)) {
+		uint32_t si = H_IDX(form);
+		if (si < ctx->sym_top && ctx->sym_to_fi[si]) {
+			int i, bound = 0;
+			for (i = ctx->nloc - 1; i >= 0; i--)
+				if (ctx->locs[i].sym == form) {
+					bound = 1;
+					break;
+				}
+			if (!bound)
+				bound = sc_in_raw_params(ctx->cur_raw_params, form);
+			if (!bound) {
+				uint32_t ti = ctx->sym_to_fi[si] - 1u;
+				if (ti != ctx->cur_fi) {
+					ctx->pmay_const[ti] = 0xFFFFu;
+					ctx->pbool_only[ti] = 0;
+				}
+			}
+		}
+		return;
+	}
+	if (!CONSP(form))
+		return;
+	if (SYMBOLP(CAR(form))) {
+		L op = CAR(form);
+		nview nv = SYM_NV(op);
+		if (SYM_HOME(op) == pkg_cl && !(SYM_FLAGS(op) & SF_MACRO)) {
+			if (NV_EQ(nv, NV(QUOTE)) || NV_EQ(nv, NV(DECLARE)))
+				return;
+			if (NV_EQ(nv, NV(FLET)) || NV_EQ(nv, NV(LABELS)) || NV_EQ(nv, NV(MACROLET))) {
+				sc_taint_tree(ctx, form);
+				return;
+			}
+			if ((NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) && CONSP(CDR(form))) {
+				int is_star = NV_EQ(nv, NV(LET_star));
+				int save_nloc = ctx->nloc;
+				L bs = CAR(CDR(form)), b;
+				sc_loc_ent pending[32];
+				int npend = 0;
+				for (b = bs; CONSP(b); b = CDR(b)) {
+					L item = CAR(b), vsym, init = NIL;
+					sc_arg_info ai;
+					if (SYMBOLP(item)) {
+						vsym = item;
+					} else if (CONSP(item) && SYMBOLP(CAR(item))) {
+						vsym = CAR(item);
+						init = CONSP(CDR(item)) ? CAR(CDR(item)) : NIL;
+					} else {
+						continue;
+					}
+					sc_walk_form(ctx, init, in_macro, depth + 1);
+					ai = sc_classify_expr(ctx, init, 0);
+					ai.bonly = 0; /* never trust let-bound locals for undeclared bool-only */
+					if (is_star) {
+						if (ctx->nloc < 64) {
+							ctx->locs[ctx->nloc].sym = vsym;
+							ctx->locs[ctx->nloc].info = ai;
+							ctx->nloc++;
+						}
+					} else if (npend < 32) {
+						pending[npend].sym = vsym;
+						pending[npend].info = ai;
+						npend++;
+					}
+				}
+				if (!is_star) {
+					int k;
+					for (k = 0; k < npend && ctx->nloc < 64; k++)
+						ctx->locs[ctx->nloc++] = pending[k];
+				}
+				sc_walk_list(ctx, CDR(CDR(form)), in_macro, depth + 1);
+				ctx->nloc = save_nloc;
+				return;
+			}
+			if (NV_EQ(nv, NV(SETQ))) {
+				L p;
+				for (p = CDR(form); CONSP(p) && CONSP(CDR(p)); p = CDR(CDR(p))) {
+					L v = CAR(p);
+					int i;
+					sc_walk_form(ctx, CAR(CDR(p)), in_macro, depth + 1);
+					for (i = ctx->nloc - 1; i >= 0; i--)
+						if (ctx->locs[i].sym == v) {
+							ctx->locs[i].info.mc = 1;
+							ctx->locs[i].info.bonly = 0;
+							break;
+						}
+				}
+				return;
+			}
+			if (NV_EQ(nv, NV(BLOCK)) || NV_EQ(nv, NV(RETURN_FROM)) || NV_EQ(nv, NV(THE)) ||
+			    NV_EQ(nv, NV(EVAL_WHEN))) {
+				if (CONSP(CDR(form)))
+					sc_walk_list(ctx, CDR(CDR(form)), in_macro, depth + 1);
+				return;
+			}
+			if (NV_EQ(nv, NV(TAGBODY))) {
+				L p;
+				for (p = CDR(form); CONSP(p); p = CDR(p))
+					if (CONSP(CAR(p)))
+						sc_walk_form(ctx, CAR(p), in_macro, depth + 1);
+				return;
+			}
+			if (NV_EQ(nv, NV(PROGN)) || NV_EQ(nv, NV(LOCALLY)) || NV_EQ(nv, NV(IF))) {
+				sc_walk_list(ctx, CDR(form), in_macro, depth + 1);
+				return;
+			}
+		}
+		if (SYM_HOME(op) == pkg_cl &&
+		    (NV_EQ(nv, NV(CASE)) || NV_EQ(nv, NV(ECASE)) || NV_EQ(nv, NV(CCASE)))) {
+			if (CONSP(CDR(form))) {
+				L cl;
+				sc_walk_form(ctx, CAR(CDR(form)), in_macro, depth + 1);
+				for (cl = CDR(CDR(form)); CONSP(cl); cl = CDR(cl))
+					if (CONSP(CAR(cl)))
+						sc_walk_list(ctx, CDR(CAR(cl)), in_macro, depth + 1);
+			}
+			return;
+		}
+		{
+			uint32_t si = H_IDX(op);
+			if (si < ctx->sym_top && ctx->sym_to_fi[si]) {
+				uint32_t ti = ctx->sym_to_fi[si] - 1u;
+				int m = list_length(CDR(form));
+				if (in_macro)
+					ctx->site_in_macro[si] = 1;
+				if (m < 0 || m != (int)ctx->nparams[ti] || ctx->nparams[ti] > 16) {
+					ctx->pmay_const[ti] = 0xFFFFu;
+					ctx->pbool_only[ti] = 0;
+				} else {
+					L a;
+					int j;
+					for (j = 0, a = CDR(form); j < m; j++, a = CDR(a)) {
+						sc_arg_info ai = sc_classify_expr(ctx, CAR(a), 0);
+						uint16_t bit = (uint16_t)(1u << j);
+						if (ai.mc) {
+							ctx->pmay_const[ti] |= bit;
+							ctx->pbool_only[ti] &= (uint16_t)~bit;
+						} else {
+							if (!ai.bonly)
+								ctx->pbool_only[ti] &= (uint16_t)~bit;
+							if (ai.dep)
+								sc_add_edge(ctx, ti, (uint8_t)j, ai.dep, ai.bonly);
+						}
+					}
+				}
+				sc_walk_list(ctx, CDR(form), in_macro, depth + 1);
+				return;
+			}
+		}
+		if (SYM_FLAGS(op) & SF_MACRO) {
+			sc_walk_list(ctx, CDR(form), 1, depth + 1);
+			return;
+		}
+		sc_walk_list(ctx, CDR(form), in_macro, depth + 1);
+		return;
+	}
+	sc_walk_form(ctx, CAR(form), in_macro, depth + 1);
+	sc_walk_list(ctx, CDR(form), in_macro, depth + 1);
+}
+
+static void sc_walk_list(sc_ctx *ctx, L list, int in_macro, int depth)
+{
+	for (; CONSP(list); list = CDR(list))
+		sc_walk_form(ctx, CAR(list), in_macro, depth);
+}
+
+static void sc_compute_single_spec(const uint32_t *fn_sym, uint32_t fn_top, const uint8_t *pinned, uint32_t sym_top)
+{
+	sc_ctx ctx;
+	uint32_t fi, si;
+	int changed;
+	size_t e;
+	memset(&ctx, 0, sizeof ctx);
+	ctx.fn_sym = fn_sym;
+	ctx.fn_top = fn_top;
+	ctx.sym_top = sym_top;
+	ctx.sym_to_fi = calloc(sym_top ? sym_top : 1u, sizeof *ctx.sym_to_fi);
+	ctx.nparams = calloc(fn_top ? fn_top : 1u, sizeof *ctx.nparams);
+	ctx.decl_mask = calloc(fn_top ? fn_top : 1u, sizeof *ctx.decl_mask);
+	ctx.pmay_const = calloc(fn_top ? fn_top : 1u, sizeof *ctx.pmay_const);
+	ctx.pbool_only = calloc(fn_top ? fn_top : 1u, sizeof *ctx.pbool_only);
+	ctx.site_in_macro = calloc(sym_top ? sym_top : 1u, sizeof *ctx.site_in_macro);
+	sc_single_spec = calloc(sym_top ? sym_top : 1u, sizeof *sc_single_spec);
+	if (!ctx.sym_to_fi || !ctx.nparams || !ctx.decl_mask || !ctx.pmay_const || !ctx.pbool_only ||
+	    !ctx.site_in_macro || !sc_single_spec) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	for (fi = 0; fi < fn_top; fi++) {
+		L fn, p, decls = NIL, types = NIL;
+		int np = 0, simple = 1;
+		if (fn_sym[fi] == 0 || fn_sym[fi] == UINT32_MAX)
+			continue;
+		si = fn_sym[fi] - 1u;
+		ctx.sym_to_fi[si] = fi + 1u;
+		fn = H_MAKE(K_FN, fi);
+		for (p = FN_PARAMS(fn); CONSP(p); p = CDR(p)) {
+			L x = CAR(p);
+			if (!SYMBOLP(x) || x == S_OPTIONAL || x == S_KEY || x == S_REST || x == S_AUX ||
+			    x == S_ALLOW_OTHER_KEYS || x == S_BODY || x == S_WHOLE || x == S_ENVIRONMENT ||
+			    np >= 16) {
+				simple = 0;
+				break;
+			}
+			np++;
+		}
+		if (p != NIL)
+			simple = 0;
+		if (!simple || FN_FENV(fn) != NIL) {
+			ctx.nparams[fi] = 255;
+			ctx.pmay_const[fi] = 0xFFFFu;
+			ctx.pbool_only[fi] = 0;
+			continue;
+		}
+		ctx.nparams[fi] = (uint8_t)np;
+		parse_body(FN_BODY(fn), &decls, NULL);
+		decl_types(decls, &types);
+		{
+			int j;
+			for (j = 0, p = FN_PARAMS(fn); j < np; j++, p = CDR(p))
+				if (decl_type_of(types, CAR(p)) != ABSENT)
+					ctx.decl_mask[fi] |= (uint16_t)(1u << j);
+		}
+		if (pinned[si]) {
+			ctx.pmay_const[fi] = 0xFFFFu;
+			ctx.pbool_only[fi] = 0;
+		} else {
+			ctx.pmay_const[fi] = 0;
+			ctx.pbool_only[fi] = (uint16_t)((1u << np) - 1u);
+		}
+	}
+	for (fi = 0; fi < fn_top; fi++) {
+		L fn, p;
+		int j;
+		if (fn_sym[fi] == 0 || fn_sym[fi] == UINT32_MAX)
+			continue;
+		fn = H_MAKE(K_FN, fi);
+		ctx.cur_fi = fi;
+		ctx.cur_fn = fn;
+		ctx.cur_raw_params = FN_PARAMS(fn);
+		ctx.nloc = 0;
+		if (ctx.nparams[fi] <= 16) {
+			ctx.cur_nparams = (int)ctx.nparams[fi];
+			for (j = 0, p = FN_PARAMS(fn); j < ctx.cur_nparams; j++, p = CDR(p))
+				ctx.cur_params[j] = CAR(p);
+		} else {
+			ctx.cur_nparams = 0;
+		}
+		if (ctx.cur_nparams > 0)
+			sc_scan_assigned_params(&ctx, FN_BODY(fn), 0);
+		sc_walk_list(&ctx, parse_body(FN_BODY(fn), NULL, NULL), 0, 0);
+	}
+	for (fi = 0; fi < fn_top; fi++) {
+		if (fn_sym[fi] == 0 || fn_sym[fi] == UINT32_MAX || ctx.nparams[fi] > 16)
+			continue;
+		{
+			uint16_t all = (uint16_t)((1u << ctx.nparams[fi]) - 1u);
+			uint16_t bad_undecl = (uint16_t)(all & ~ctx.decl_mask[fi] & ~ctx.pbool_only[fi]);
+			ctx.pmay_const[fi] |= bad_undecl;
+		}
+	}
+	changed = 1;
+	while (changed) {
+		changed = 0;
+		for (e = 0; e < ctx.nedges; e++) {
+			uint32_t src = ctx.edges[e].src_fi, dst = ctx.edges[e].dst_fi;
+			uint16_t dep = ctx.edges[e].dep;
+			uint16_t dbit = (uint16_t)(1u << ctx.edges[e].dst_arg);
+			if ((ctx.pmay_const[src] & dep) && !(ctx.pmay_const[dst] & dbit)) {
+				ctx.pmay_const[dst] |= dbit;
+				changed = 1;
+			}
+			if (ctx.pbool_only[dst] & dbit) {
+				if (!ctx.edges[e].bonly || (dep & ~ctx.pbool_only[src])) {
+					ctx.pbool_only[dst] &= (uint16_t)~dbit;
+					if (!(ctx.decl_mask[dst] & dbit) && !(ctx.pmay_const[dst] & dbit))
+						ctx.pmay_const[dst] |= dbit;
+					changed = 1;
+				}
+			}
+		}
+	}
+	for (fi = 0; fi < fn_top; fi++) {
+		if (fn_sym[fi] == 0 || fn_sym[fi] == UINT32_MAX || ctx.nparams[fi] > 16)
+			continue;
+		si = fn_sym[fi] - 1u;
+		if (sc_caller[si] != 0 && sc_caller[si] != UINT32_MAX && sc_sole_site[si] == 1 &&
+		    !ctx.site_in_macro[si] && ctx.pmay_const[fi] == 0) {
+			uint16_t all = (uint16_t)((1u << ctx.nparams[fi]) - 1u);
+			if ((all & ~ctx.decl_mask[fi] & ~ctx.pbool_only[fi]) == 0)
+				sc_single_spec[si] = 1;
+		}
+	}
+	free(ctx.edges);
+	free(ctx.site_in_macro);
+	free(ctx.pbool_only);
+	free(ctx.pmay_const);
+	free(ctx.decl_mask);
+	free(ctx.nparams);
+	free(ctx.sym_to_fi);
+}
+
 void lower_program(FILE *out, const char *resolutes, const char *engine)
 {
 	lowered p = {0};
@@ -6807,6 +7955,10 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	size_t i;
 	int k = 0;
 	lower_syms_init();
+	spec_spool_close();
+	lowering_has_out = out != NULL;
+	ctil_cur_form = ABSENT;
+	lowering_fn_form = ABSENT;
 	host_tab_sym = ABSENT;
 	host_tab_head = ABSENT;
 	for (i = 0; i < slayout_cap; i++) {
@@ -6825,17 +7977,44 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	p.sps = ctil_alloc(sizeof(spec *) * (size_t)(p.n + 1));
 	p.plts = ctil_alloc(sizeof(lt **) * (size_t)(p.n + 1));
 	pass_program_begin();
-	for (e = entries; CONSP(e); e = CDR(e), k++) {
-		L sym = car(CAR(e)), a, decls = NIL, types = NIL;
-		L fn;
-		int n, j;
-		lt **plt;
+	for (e = entries, k = 0; CONSP(e); e = CDR(e), k++) {
+		L sym = car(CAR(e));
 		if (!(SYM_FLAGS(sym) & SF_FBOUND) || KIND(SYM_FN(sym)) != K_FN)
 			ctil_error(sym, "entry %s is not a function", SYM_NAME(sym));
-		fn = SYM_FN(sym);
-		n = list_length(FN_PARAMS(fn));
-		if (n < 0)
-			ctil_error(fn, "entry with a non-simple lambda list");
+		if (list_length(FN_PARAMS(SYM_FN(sym))) < 0)
+			ctil_error(SYM_FN(sym), "entry with a non-simple lambda list");
+		p.syms[k] = sym;
+		p.cnames[k] = cdr(CAR(e));
+	}
+	pass_program_pre_lower(&p);
+	bc_release_all();
+	digest_release_forms();
+	gc_collect();
+	free(sc_caller);
+	free(sc_sole_site);
+	free(sc_conses);
+	free(sc_single_spec);
+	sc_caller = NULL;
+	sc_sole_site = NULL;
+	sc_conses = NULL;
+	sc_single_spec = NULL;
+	sc_cap = 0;
+	scc_dropped_conses = 0;
+	{
+		uint8_t *sc_pinned = NULL;
+		uint32_t *sc_fn_sym = NULL;
+		uint32_t sc_fn_top = 0;
+		obj_sole_fn_callers(p.syms, p.n, &sc_caller, &sc_sole_site, &sc_conses, &sc_pinned, &sc_fn_sym,
+				    &sc_fn_top, &sc_cap);
+		sc_compute_single_spec(sc_fn_sym, sc_fn_top, sc_pinned, sc_cap);
+		free(sc_pinned);
+		free(sc_fn_sym);
+	}
+	for (k = 0; k < p.n; k++) {
+		L sym = p.syms[k], a, decls = NIL, types = NIL;
+		L fn = SYM_FN(sym);
+		int n = list_length(FN_PARAMS(fn)), j;
+		lt **plt;
 		parse_body(FN_BODY(fn), &decls, NULL);
 		decl_types(decls, &types);
 		plt = ctil_step_alloc(sizeof(lt *) * (size_t)(n ? n : 1));
@@ -6845,27 +8024,44 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 				ctil_error(fn, "entry parameter %s needs a declared type", SYM_NAME(CAR(a)));
 			plt[j] = lt_parse(dt, fn);
 		}
-		p.syms[k] = sym;
-		p.cnames[k] = cdr(CAR(e));
 		p.sps[k] = get_spec(sym, fn, plt, n, fn);
 		p.plts[k] = p.sps[k]->plt;
 		if (p.sps[k]->state == 0)
 			lower_spec(p.sps[k]);
 	}
+	free(sc_caller);
+	free(sc_sole_site);
+	free(sc_conses);
+	free(sc_single_spec);
+	sc_caller = NULL;
+	sc_sole_site = NULL;
+	sc_conses = NULL;
+	sc_single_spec = NULL;
+	sc_cap = 0;
+	scc_dropped_conses = 0;
+	ctil_cur_form = ABSENT;
+	lowering_fn_form = ABSENT;
 	ts_release();
 	lower_release_memos();
+	digest_release_forms();
 	gc_collect();
 	ctil_memory_note("it is lowered");
 	if (!pass_program(out, &p)) {
-		if (out)
+		bc_release_all();
+		lower_release_memos();
+		if (out) {
+			lower_release_spec_bodies();
+			gc_collect();
 			emit_program(out, &p);
-		else {
-			lower_release_memos();
+		} else {
 			gc_collect();
 		}
 	} else {
+		bc_release_all();
 		lower_release_memos();
 		gc_collect();
 	}
+	spec_spool_close();
+	lowering_has_out = 0;
 	ctil_text_release(text);
 }

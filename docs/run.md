@@ -166,8 +166,9 @@ says that; `-UXSPE_KIT_CC` takes the default.
 |---|---|
 | `cc` | the build's C compiler (`CMAKE_C_COMPILER`) |
 | `xcc` (the default) | `tools/xcc -c --tu-obj` through `tools/cbcaot` into an object as any other compiler's, linked in kit.c's place. On Windows: `tools/xcc --native --exe` into an image of the C bitcode, then `tools/cbcaot`, linked with the runtime's library (`cbcaot_lib`) |
+| `ctil` | nothing, there is no kit.c: `tools/ctil --emit-cbc` writes the image of C bitcode, then `tools/cbcaot` and the link are those of `xcc`'s image form. What it cannot write yet stops it, with the function's name (#6851) |
 
-With `xcc` the resolutes are still compiled by the build's C compiler, and
+With `xcc` and with `ctil` the resolutes are still compiled by the build's C compiler, and
 the binary keeps its name, so every test of the tree runs on the kit that
 xcc built. The sound, the window, the input, the media and the GPU are the ones a build by `cc` has. It needs
 `XSPE_BUILD_XCC=ON`, the default of a build for the machine it runs on, and runs where `tools/cbcaot`

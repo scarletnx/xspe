@@ -36,6 +36,7 @@
 #define BOOL(c) ((c) ? T : NIL)
 #elif defined(CTIL_POSIX_MMAP)
 #include <sys/mman.h>
+#include <unistd.h>
 #if defined(MAP_ANONYMOUS)
 #define CTIL_MAP_ANON MAP_ANONYMOUS
 #else
@@ -46,7 +47,10 @@
 #else
 #define CTIL_MAP_NORESERVE 0
 #endif
+#elif !defined(_WIN32) && !defined(CTIL_LV2_VALLOC) && (defined(__unix__) || defined(__APPLE__))
+#include <unistd.h>
 #endif
+extern const char *lowering_fn;
 
 /* ---- arena ---------------------------------------------------------------- */
 
@@ -206,6 +210,9 @@ void ctil_text_release(ctil_text_mark m)
 	if (text_top) {
 		memset(text_top->b + m.used, '@', text_top->used - m.used);
 		text_top->used = m.used;
+	} else if (text_spare) {
+		free(text_spare);
+		text_spare = NULL;
 	}
 }
 
@@ -217,34 +224,10 @@ void ctil_text_release(ctil_text_mark m)
  * the registered variables and root functions, the C stack read as 32-bit words) and gives back every
  * resident slot left unmarked. */
 
-#define OBJ_COLUMNS(X) \
-	X(K_SYM, sym) \
-	X(K_CONS, cons) \
-	X(K_INT, i) \
-	X(K_FLT, f) \
-	X(K_STR, str) \
-	X(K_CHR, ch) \
-	X(K_PRIM, prim) \
-	X(K_FN, fn) \
-	X(K_VEC, vec) \
-	X(K_STRUCT, st) \
-	X(K_HASH, h) \
-	X(K_STREAM, sm) \
-	X(K_PKG, pk) \
-	X(K_PVEC, pv)
-
 #ifdef CTIL_VALLOC_OBJS
 struct ctil_objs *g_objs_p;
-unsigned short *g_obj_file[K_NKINDS];
-unsigned *g_obj_line[K_NKINDS];
 #else
 struct ctil_objs g_objs;
-#define FILE_COLUMN(k, member) [k] = g_objs.member.file,
-#define LINE_COLUMN(k, member) [k] = g_objs.member.line,
-unsigned short *const g_obj_file[K_NKINDS] = {OBJ_COLUMNS(FILE_COLUMN)};
-unsigned *const g_obj_line[K_NKINDS] = {OBJ_COLUMNS(LINE_COLUMN)};
-#undef FILE_COLUMN
-#undef LINE_COLUMN
 #endif
 
 typedef struct {
@@ -266,6 +249,8 @@ typedef struct {
 static box g_box[K_NKINDS];
 static size_t live_after_gc;
 static size_t ctil_phase_limit = CTIL_PHASE_OBJECTS;
+static uint64_t ctil_mem_budget_bytes;
+static uint64_t ctil_active_ceiling_bytes;
 size_t ctil_made;
 int ctil_cut_due;
 static char *stack_bottom;
@@ -276,6 +261,115 @@ static void (**root_fns)(void);
 static size_t nroot_fns, root_fns_cap;
 static void (**pre_fns)(void);
 static size_t npre_fns, pre_fns_cap;
+
+/* ---- sparse source-position table (top-level forms, closures, quoted roots) ---- */
+
+struct pos_ent {
+	L key; /* NIL (0) = empty, ABSENT (1) = tombstone */
+	unsigned line;
+	unsigned short file;
+	unsigned short pad;
+};
+static struct pos_ent *pos_tab;
+static uint32_t pos_cap, pos_n, pos_tombs;
+
+static inline uint32_t pos_hash(L o)
+{
+	uint32_t h = (uint32_t)o * 2654435761u;
+	return h ^ (h >> 16);
+}
+
+unsigned short obj_file(L o)
+{
+	uint32_t mask, s;
+	if (o == NIL || o == ABSENT || IMMP(o) || !pos_cap || (H_KIND(o) == K_CONS && in_estk(o)))
+		return 0;
+	mask = pos_cap - 1u;
+	for (s = pos_hash(o) & mask; pos_tab[s].key != NIL; s = (s + 1u) & mask)
+		if (pos_tab[s].key == o)
+			return pos_tab[s].file;
+	return 0;
+}
+
+unsigned obj_line(L o)
+{
+	uint32_t mask, s;
+	if (o == NIL || o == ABSENT || IMMP(o) || !pos_cap || (H_KIND(o) == K_CONS && in_estk(o)))
+		return 0;
+	mask = pos_cap - 1u;
+	for (s = pos_hash(o) & mask; pos_tab[s].key != NIL; s = (s + 1u) & mask)
+		if (pos_tab[s].key == o)
+			return pos_tab[s].line;
+	return 0;
+}
+
+static void pos_tab_rehash(uint32_t ncap)
+{
+	struct pos_ent *nt = calloc(ncap, sizeof *nt);
+	uint32_t i, mask = ncap - 1u;
+	if (!nt) {
+		fputs("ctil: out of memory in source position table\n", stderr);
+		exit(2);
+	}
+	for (i = 0; i < pos_cap; i++) {
+		L k = pos_tab[i].key;
+		if (k != NIL && k != ABSENT) {
+			uint32_t s = pos_hash(k) & mask;
+			while (nt[s].key != NIL)
+				s = (s + 1u) & mask;
+			nt[s] = pos_tab[i];
+		}
+	}
+	free(pos_tab);
+	pos_tab = nt;
+	pos_cap = ncap;
+	pos_tombs = 0;
+}
+
+void obj_set_pos(L o, unsigned short file, unsigned line)
+{
+	uint32_t mask, s, tomb = UINT32_MAX;
+	if (o == NIL || o == ABSENT || IMMP(o) || (H_KIND(o) == K_CONS && in_estk(o)))
+		return;
+	if (!line) {
+		if (!pos_cap)
+			return;
+		mask = pos_cap - 1u;
+		for (s = pos_hash(o) & mask; pos_tab[s].key != NIL; s = (s + 1u) & mask) {
+			if (pos_tab[s].key == o) {
+				pos_tab[s].key = ABSENT;
+				pos_tab[s].file = 0;
+				pos_tab[s].line = 0;
+				pos_n--;
+				pos_tombs++;
+				return;
+			}
+		}
+		return;
+	}
+	if (!pos_cap || (pos_n + pos_tombs + 1u) * 2u > pos_cap)
+		pos_tab_rehash(pos_cap ? ((pos_n + 1u) * 4u > pos_cap ? pos_cap * 2u : pos_cap) : 4096u);
+	mask = pos_cap - 1u;
+	for (s = pos_hash(o) & mask; pos_tab[s].key != NIL; s = (s + 1u) & mask) {
+		if (pos_tab[s].key == o) {
+			pos_tab[s].file = file;
+			pos_tab[s].line = line;
+			return;
+		}
+		if (pos_tab[s].key == ABSENT && tomb == UINT32_MAX)
+			tomb = s;
+	}
+	if (tomb != UINT32_MAX) {
+		s = tomb;
+		pos_tombs--;
+	}
+	pos_tab[s].key = o;
+	pos_tab[s].file = file;
+	pos_tab[s].line = line;
+	pos_n++;
+}
+
+static void pos_tab_sweep(void);
 
 void gc_pre_fn(void (*fn)(void))
 {
@@ -317,18 +411,46 @@ static uint32_t POPCOUNT64(uint64_t x)
 #define BIT_SET(a, i) ((a)[(i) >> 6] |= (uint64_t)1 << ((i) & 63))
 #define BIT_CLR(a, i) ((a)[(i) >> 6] &= ~((uint64_t)1 << ((i) & 63)))
 
-/* N elements of SIZE bytes, zeroed: the pages a container never reaches are never touched */
+/* N elements of SIZE bytes, zeroed and demand-committed via ctil_valloc */
 static void *reserve(size_t n, size_t size)
 {
-	void *p = calloc(n ? n : 1, size);
-	if (!p) {
+	size_t count = n ? n : 1u;
+	if (size && count > SIZE_MAX / size) {
 		fprintf(stderr, "ctil: out of memory reserving %zu objects of %zu bytes\n", n, size);
 		exit(2);
 	}
-	return p;
+	return ctil_valloc(count * size);
 }
 
 #define RESERVE(field, n) ((field) = reserve((n), sizeof *(field)))
+
+size_t ctil_os_page_size(void)
+{
+	static size_t cached;
+	if (cached)
+		return cached;
+#if defined(CTIL_LV2_VALLOC)
+	cached = 65536u;
+#elif defined(CTIL_WIN32_VALLOC)
+	{
+		SYSTEM_INFO si;
+		GetSystemInfo(&si);
+		if (si.dwPageSize >= 4096u && (si.dwPageSize & (si.dwPageSize - 1u)) == 0)
+			cached = (size_t)si.dwPageSize;
+	}
+#elif (defined(__unix__) || defined(__APPLE__)) && defined(_SC_PAGESIZE)
+	{
+		long ps = sysconf(_SC_PAGESIZE);
+		if (ps >= 4096 && ((unsigned long)ps & ((unsigned long)ps - 1ul)) == 0)
+			cached = (size_t)ps;
+	}
+#endif
+	if (!cached) {
+		cached = 4096u;
+		fprintf(stderr, "ctil: OS page size query unavailable; falling back to %zu bytes\n", cached);
+	}
+	return cached;
+}
 
 /* Every array of object fields, by address: a word of the C stack that points into one keeps the object
  * whose field it points at, as a pointer into a cell kept its cell before handles (a local may hold &CDR(x)
@@ -377,14 +499,42 @@ static int span_cmp(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
-#ifdef CTIL_WIN32_VALLOC
+#ifdef CTIL_LV2_VALLOC
+/* Cell LV2 provides ctil_valloc / ctil_vfree / ctil_vtrim in tools/ctil/resolute/lv2/lv2.c
+ * (backed by tools/ctil/resolute/lv2/lazy.h when CTIL_LV2_LAZY is enabled, with 64 KiB
+ * on-demand shared-memory pages and virtual-address hole reuse). */
+void ctil_vtrim(void *p, size_t bytes);
+
+static uint64_t lv2_user_memory_ceiling(void)
+{
+	struct {
+		uint32_t total, free;
+	} info = {0, 0};
+	register uint64_t n __asm__("r11") = 352u; /* sys_memory_get_user_memory_size */
+	register uint64_t a __asm__("r3") = (uint32_t)(uintptr_t)&info;
+	__asm__ __volatile__("sc"
+			     : "+r"(n), "+r"(a)
+			     :
+			     : "r0", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r12",
+			       "lr", "ctr", "xer", "cr0", "cr1", "cr5", "cr6", "cr7", "memory");
+	if ((int64_t)a == 0 && info.total > 0)
+		return info.free > 0 && info.free < info.total ? (uint64_t)info.free : (uint64_t)info.total;
+	return 0;
+}
+
+static void lv2_objs_reserve(void)
+{
+	g_objs_p = (struct ctil_objs *)ctil_valloc(sizeof *g_objs_p);
+}
+
+#elif defined(CTIL_WIN32_VALLOC)
 /* Grow per-kind columns in 4096-slot increments (capped at b->max) so Windows commits only the
- * pages a process actually reaches instead of charging all 1.15 GB of struct ctil_objs upfront. */
+ * pages a process actually reaches instead of charging all of struct ctil_objs upfront. */
 #define WIN_OBJS_COMMIT_STEP 4096u
 /* Lazy virtual-memory arenas (ctil_valloc): reserve with MEM_RESERVE (0 commit charge) and commit
- * 64 KiB chunks on demand in a lock-free VEH handler when pages are first touched. VEH only catches
- * user-mode faults: never pass an uncommitted ctil_valloc buffer directly to a kernel syscall
- * (ReadFile/fread) without touching/committing the pages first. */
+ * 64 KiB chunks on demand in a lock-free VEH handler when pages are first touched, reusing freed
+ * arena slots. VEH only catches user-mode faults: never pass an uncommitted ctil_valloc buffer
+ * directly to a kernel syscall (ReadFile/fread) without touching/committing the pages first. */
 #define WIN_VALLOC_MAX_ARENAS 128
 #define WIN_VALLOC_COMMIT_CHUNK ((size_t)65536)
 
@@ -405,9 +555,13 @@ static void win_valloc_release(void)
 		win_valloc_veh_handle = NULL;
 	}
 	n = InterlockedExchange(&win_valloc_narenas, 0);
-	for (i = 0; i < n; i++)
-		if (win_valloc_arenas[i].lo)
+	for (i = 0; i < n; i++) {
+		if (win_valloc_arenas[i].lo) {
 			VirtualFree((void *)win_valloc_arenas[i].lo, 0, MEM_RELEASE);
+			win_valloc_arenas[i].lo = 0;
+			win_valloc_arenas[i].hi = 0;
+		}
+	}
 }
 
 static void win_objs_release(void)
@@ -492,7 +646,8 @@ static LONG CALLBACK win_valloc_veh(PEXCEPTION_POINTERS ep)
 	addr = (uintptr_t)er->ExceptionInformation[1];
 	n = InterlockedCompareExchange(&win_valloc_narenas, 0, 0);
 	for (i = 0; i < n; i++) {
-		uintptr_t lo = win_valloc_arenas[i].lo;
+		uintptr_t lo = (uintptr_t)InterlockedCompareExchangePointer(
+			(PVOID volatile *)&win_valloc_arenas[i].lo, NULL, NULL);
 		uintptr_t hi = win_valloc_arenas[i].hi;
 		if (lo && addr >= lo && addr < hi) {
 			uintptr_t clo = lo + ((addr - lo) & ~(WIN_VALLOC_COMMIT_CHUNK - 1u));
@@ -514,17 +669,22 @@ static LONG CALLBACK win_valloc_veh(PEXCEPTION_POINTERS ep)
 
 void *ctil_valloc(size_t bytes)
 {
+	size_t pmask = ctil_os_page_size() - 1u;
 	size_t span;
 	void *p;
-	LONG idx;
+	LONG idx, n;
 	if (bytes == 0)
 		bytes = 1;
-	span = (bytes + 4095u) & ~(size_t)4095u;
+	span = (bytes + pmask) & ~pmask;
 	if (span < bytes)
 		span = bytes;
 	while (InterlockedCompareExchange(&win_valloc_lock, 1, 0) != 0)
 		SwitchToThread();
-	if (win_valloc_narenas >= WIN_VALLOC_MAX_ARENAS) {
+	n = win_valloc_narenas;
+	for (idx = 0; idx < n; idx++)
+		if (win_valloc_arenas[idx].lo == 0)
+			break;
+	if (idx >= WIN_VALLOC_MAX_ARENAS) {
 		InterlockedExchange(&win_valloc_lock, 0);
 		p = VirtualAlloc(NULL, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 		if (!p)
@@ -547,10 +707,11 @@ void *ctil_valloc(size_t bytes)
 		InterlockedExchange(&win_valloc_lock, 0);
 		win_valloc_fatal_what("reserve", "arena", span, err, 1);
 	}
-	idx = win_valloc_narenas;
-	win_valloc_arenas[idx].lo = (uintptr_t)p;
 	win_valloc_arenas[idx].hi = (uintptr_t)p + span;
-	InterlockedIncrement(&win_valloc_narenas);
+	MemoryBarrier();
+	(void)InterlockedExchangePointer((PVOID volatile *)&win_valloc_arenas[idx].lo, p);
+	if (idx == n)
+		InterlockedIncrement(&win_valloc_narenas);
 	InterlockedExchange(&win_valloc_lock, 0);
 	return p;
 }
@@ -566,7 +727,8 @@ void ctil_vfree(void *p, size_t bytes)
 	n = win_valloc_narenas;
 	for (i = 0; i < n; i++)
 		if (win_valloc_arenas[i].lo == (uintptr_t)p) {
-			win_valloc_arenas[i].lo = 0;
+			(void)InterlockedExchangePointer((PVOID volatile *)&win_valloc_arenas[i].lo, NULL);
+			MemoryBarrier();
 			win_valloc_arenas[i].hi = 0;
 			break;
 		}
@@ -580,11 +742,6 @@ static void win_objs_reserve(void)
 	if (!g_objs_p)
 		win_valloc_fatal("reserve", -1, sizeof *g_objs_p, GetLastError());
 	atexit(win_objs_release);
-#define BIND_COLUMNS(k, member) \
-	g_obj_file[k] = g_objs.member.file; \
-	g_obj_line[k] = g_objs.member.line;
-	OBJ_COLUMNS(BIND_COLUMNS)
-#undef BIND_COLUMNS
 }
 
 static void win_box_commit_to(int k, uint32_t min_slots)
@@ -616,12 +773,17 @@ static void win_box_commit_to(int k, uint32_t min_slots)
 #elif defined(CTIL_POSIX_MMAP)
 void *ctil_valloc(size_t bytes)
 {
+	size_t pmask = ctil_os_page_size() - 1u;
+	size_t span;
 	void *p;
 	if (bytes == 0)
 		bytes = 1;
-	p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | CTIL_MAP_ANON | CTIL_MAP_NORESERVE, -1, 0);
+	span = (bytes + pmask) & ~pmask;
+	if (span < bytes)
+		span = bytes;
+	p = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | CTIL_MAP_ANON | CTIL_MAP_NORESERVE, -1, 0);
 	if (p == MAP_FAILED) {
-		fprintf(stderr, "ctil: out of memory mapping %zu bytes\n", bytes);
+		fprintf(stderr, "ctil: out of memory mapping %zu bytes\n", span);
 		exit(2);
 	}
 	return p;
@@ -629,36 +791,35 @@ void *ctil_valloc(size_t bytes)
 
 void ctil_vfree(void *p, size_t bytes)
 {
-	if (p)
-		munmap(p, bytes ? bytes : 1);
+	if (p) {
+		size_t pmask = ctil_os_page_size() - 1u;
+		size_t span = bytes ? ((bytes + pmask) & ~pmask) : ctil_os_page_size();
+		munmap(p, span);
+	}
 }
 
 static void posix_objs_reserve(void)
 {
 	g_objs_p = (struct ctil_objs *)ctil_valloc(sizeof *g_objs_p);
-#define BIND_COLUMNS(k, member) \
-	g_obj_file[k] = g_objs.member.file; \
-	g_obj_line[k] = g_objs.member.line;
-	OBJ_COLUMNS(BIND_COLUMNS)
-#undef BIND_COLUMNS
 }
 #else
 void *ctil_valloc(size_t bytes)
 {
+	size_t pmask = ctil_os_page_size() - 1u;
 	void *raw;
 	uintptr_t aligned;
 	if (bytes == 0)
 		bytes = 1;
-	if (bytes > SIZE_MAX - 4095u - sizeof(void *)) {
+	if (bytes > SIZE_MAX - pmask - sizeof(void *)) {
 		fprintf(stderr, "ctil: out of memory allocating %zu bytes\n", bytes);
 		exit(2);
 	}
-	raw = calloc(1, bytes + 4095u + sizeof(void *));
+	raw = calloc(1, bytes + pmask + sizeof(void *));
 	if (!raw) {
 		fprintf(stderr, "ctil: out of memory allocating %zu bytes\n", bytes);
 		exit(2);
 	}
-	aligned = ((uintptr_t)raw + sizeof(void *) + (uintptr_t)4095u) & ~(uintptr_t)4095u;
+	aligned = ((uintptr_t)raw + sizeof(void *) + (uintptr_t)pmask) & ~(uintptr_t)pmask;
 	((void **)aligned)[-1] = raw;
 	return (void *)aligned;
 }
@@ -670,67 +831,95 @@ void ctil_vfree(void *p, size_t bytes)
 		free(((void **)p)[-1]);
 }
 #endif
-#undef OBJ_COLUMNS
 
-static size_t ctil_probe_phase_objects(void)
+static uint32_t box_next_due(const box *b);
+
+/* Probe whether an active memory ceiling is in force (--max-committed-mib N, finite cgroup v2
+ * memory.max, or Cell LV2 user RAM). Returns 0 when unconstrained. */
+static uint64_t ctil_probe_memory_ceiling(uint64_t explicit_budget)
 {
-	uint64_t avail = 0;
-#ifdef CTIL_WIN32_VALLOC
-	MEMORYSTATUSEX ms;
-	ms.dwLength = sizeof ms;
-	if (GlobalMemoryStatusEx(&ms) && ms.ullAvailPhys > 0)
-		avail = (uint64_t)ms.ullAvailPhys;
-#else
-	{
-		FILE *f = fopen("/proc/meminfo", "r");
-		if (f) {
-			char line[128];
-			uint64_t total_kb = 0, avail_kb = 0;
-			while (fgets(line, sizeof line, f)) {
-				unsigned long long kb = 0;
-				if (!strncmp(line, "MemAvailable:", 13) && sscanf(line + 13, "%llu", &kb) == 1) {
-					avail_kb = (uint64_t)kb;
-					break;
-				}
-				if (!strncmp(line, "MemTotal:", 9) && sscanf(line + 9, "%llu", &kb) == 1)
-					total_kb = (uint64_t)kb;
-			}
-			fclose(f);
-			if (avail_kb > 0)
-				avail = avail_kb * 1024ull;
-			else if (total_kb > 0)
-				avail = (total_kb * 1024ull) / 2u;
-		}
-	}
-	{
+	uint64_t ceiling = explicit_budget;
+#ifdef CTIL_LV2_VALLOC
+	if (!ceiling)
+		ceiling = lv2_user_memory_ceiling();
+#elif !defined(CTIL_WIN32_VALLOC)
+	if (!ceiling) {
 		FILE *fmax = fopen("/sys/fs/cgroup/memory.max", "r");
 		if (fmax) {
 			char buf[64];
-			unsigned long long cg_max = 0, cg_cur = 0;
+			unsigned long long cg_max = 0;
 			if (fgets(buf, sizeof buf, fmax) && strncmp(buf, "max", 3) != 0 &&
-			    sscanf(buf, "%llu", &cg_max) == 1 && cg_max > 0) {
-				FILE *fcur = fopen("/sys/fs/cgroup/memory.current", "r");
-				if (fcur) {
-					if (fgets(buf, sizeof buf, fcur) && sscanf(buf, "%llu", &cg_cur) == 1) {
-						uint64_t cg_avail = cg_max > cg_cur ? (uint64_t)(cg_max - cg_cur) : 0;
-						if (avail == 0 || cg_avail < avail)
-							avail = cg_avail;
-					}
-					fclose(fcur);
-				}
-			}
+			    sscanf(buf, "%llu", &cg_max) == 1 && cg_max > 0)
+				ceiling = (uint64_t)cg_max;
 			fclose(fmax);
 		}
 	}
 #endif
-	if (avail > 0) {
-		uint64_t objs = (avail / 16u) / 32u;
-		if (objs < 65536u)
-			objs = 65536u;
-		if (objs < (uint64_t)CTIL_PHASE_OBJECTS)
-			return (size_t)objs;
+	return ceiling;
+}
+
+/* Deterministic GC phase threshold:
+ *   1. When no memory ceiling is in force, keep CTIL_PHASE_OBJECTS (2^25) so non-generational
+ *      mark-and-sweep does not over-collect large PC workloads.
+ *   2. When a memory ceiling is in force, target ceiling / 16 bytes (divided by 32 bytes/object),
+ *      scaled up toward live_after_gc so a live set sitting close to the ceiling does not thrash,
+ *      but clamped to remaining headroom (ceiling - live_objs * 24) / (2 * 32) so live + new
+ *      allocations never overshoot ceiling (floored at 65536 objects). */
+static size_t ctil_compute_phase_objects(uint64_t ceiling, size_t live_objs)
+{
+	uint64_t objs, used_est, rem;
+	if (!ceiling)
+		return (size_t)CTIL_PHASE_OBJECTS;
+	objs = (ceiling / 16u) / 32u;
+	if ((uint64_t)live_objs > objs)
+		objs = (uint64_t)live_objs;
+	used_est = (uint64_t)live_objs * 24u;
+	rem = ceiling > used_est ? (ceiling - used_est) / (2u * 32u) : 65536u;
+	if (objs > rem)
+		objs = rem;
+	if (objs < 65536u)
+		objs = 65536u;
+	if (objs > (uint64_t)CTIL_PHASE_OBJECTS)
+		objs = (uint64_t)CTIL_PHASE_OBJECTS;
+	return (size_t)objs;
+}
+
+size_t ctil_active_phase_limit(void) { return ctil_phase_limit; }
+
+/* Sparse pos_tab is enabled only when an active memory ceiling actually constrains the table:
+ * explicit --max-committed-mib N, or a probed ceiling (cgroup v2 memory.max / LV2 user RAM)
+ * smaller than 4 * CTIL_PHASE_OBJECTS * sizeof(struct pos_ent) (a 50%-load hash table of
+ * CTIL_PHASE_OBJECTS entries takes 2x that; requiring >= 4x keeps large container cgroups
+ * such as 64 GiB on full exact inner-form line recording). */
+int ctil_has_memory_ceiling(void)
+{
+	if (ctil_opt.max_committed_mib > 0)
+		return 1;
+	if (ctil_active_ceiling_bytes == 0)
+		return 0;
+	return ctil_active_ceiling_bytes < 4ull * (uint64_t)CTIL_PHASE_OBJECTS * (uint64_t)sizeof(struct pos_ent);
+}
+
+void obj_clear_fn_bc(void)
+{
+	uint32_t i, top = g_box[K_FN].top;
+	for (i = 0; i < top; i++)
+		if (BIT_GET(g_box[K_FN].res, i) && g_objs.fn.bc[i] != 0 && g_objs.fn.bc[i] != 0xFFFFFFFFu)
+			g_objs.fn.bc[i] = 0;
+}
+
+void ctil_set_memory_budget(uint64_t bytes)
+{
+	int k;
+	ctil_mem_budget_bytes = bytes;
+	ctil_active_ceiling_bytes = ctil_probe_memory_ceiling(bytes);
+	ctil_phase_limit = ctil_compute_phase_objects(ctil_active_ceiling_bytes, live_after_gc);
+	if (gc_enabled) {
+		for (k = 0; k < K_NKINDS; k++)
+			g_box[k].due = box_next_due(&g_box[k]);
+		if (ctil_made >= ctil_phase_limit)
+			ctil_cut_due = 1;
 	}
-	return (size_t)CTIL_PHASE_OBJECTS;
 }
 
 static uint32_t box_next_due(const box *b)
@@ -743,9 +932,27 @@ static uint32_t box_next_due(const box *b)
 
 static void box_trim_pages(int k, uint32_t top, uint32_t hwm)
 {
-#if defined(CTIL_POSIX_MMAP) && defined(MADV_DONTNEED) && !defined(__xspe_cc__)
+#if defined(CTIL_LV2_VALLOC)
 	int s;
-	const uintptr_t pmask = 4095u;
+	if (hwm <= top)
+		return;
+	for (s = 0; s < g_nspans; s++) {
+		const field_span *f = &g_spans[s];
+		uintptr_t lo, hi;
+		if (f->k != k)
+			continue;
+		lo = f->lo + (size_t)top * f->size;
+		hi = f->lo + (size_t)hwm * f->size;
+		if (hi > f->hi)
+			hi = f->hi;
+		if (hi > lo)
+			ctil_vtrim((void *)lo, (size_t)(hi - lo));
+	}
+#elif defined(CTIL_POSIX_MMAP) && defined(MADV_DONTNEED) && !defined(__xspe_cc__)
+	int s;
+	const size_t psz = ctil_os_page_size();
+	const uintptr_t pmask = (uintptr_t)psz - 1u;
+	const size_t min_trim = psz > (64u << 10) ? psz : (64u << 10);
 	if (hwm <= top)
 		return;
 	for (s = 0; s < g_nspans; s++) {
@@ -758,7 +965,7 @@ static void box_trim_pages(int k, uint32_t top, uint32_t hwm)
 		if (hi > f->hi)
 			hi = f->hi;
 		hi &= ~pmask;
-		if (hi > lo && hi - lo >= (64u << 10))
+		if (hi > lo && (size_t)(hi - lo) >= min_trim)
 			(void)madvise((void *)lo, (size_t)(hi - lo), MADV_DONTNEED);
 	}
 #else
@@ -778,8 +985,6 @@ static void box_init(int k, const char *what, const char *macro, uint32_t max)
 #endif
 	RESERVE(b->res, (max + 63) / 64);
 	RESERVE(b->mark, (max + 63) / 64);
-	field_span_add(k, g_obj_file[k], max * sizeof g_obj_file[k][0], sizeof g_obj_file[k][0]);
-	field_span_add(k, g_obj_line[k], max * sizeof g_obj_line[k][0], sizeof g_obj_line[k][0]);
 }
 
 static void objs_init(void)
@@ -788,8 +993,17 @@ static void objs_init(void)
 #error "ctil needs NIL, ABSENT and space for the evaluator stack after cons 0"
 #endif
 	enum { OBJS_UNDER_2_GIB = sizeof(char[sizeof(struct ctil_objs) < 0x7FFFFFFFu ? 1 : -1]) }; /* config.h */
-	ctil_phase_limit = ctil_probe_phase_objects();
-#ifdef CTIL_WIN32_VALLOC
+#if defined(CTIL_LV2_VALLOC) || defined(CTIL_PAGES_ON_FAULT)
+	enum { OBJS_UNDER_LV2_3_AREAS = sizeof(char[sizeof(struct ctil_objs) <= 0x30000000u ? 1 : -1]) };
+#endif
+	uint64_t opt_budget = ctil_opt.max_committed_mib > 0
+				      ? ((uint64_t)ctil_opt.max_committed_mib << 20)
+				      : ctil_mem_budget_bytes;
+	ctil_active_ceiling_bytes = ctil_probe_memory_ceiling(opt_budget);
+	ctil_phase_limit = ctil_compute_phase_objects(ctil_active_ceiling_bytes, 0);
+#ifdef CTIL_LV2_VALLOC
+	lv2_objs_reserve();
+#elif defined(CTIL_WIN32_VALLOC)
 	win_objs_reserve();
 #elif defined(CTIL_POSIX_MMAP)
 	posix_objs_reserve();
@@ -855,6 +1069,7 @@ static void objs_init(void)
 	box_init(K_PVEC, "packed vector", "CTIL_MAX_PVECS", CTIL_MAX_PVECS);
 	FIELDS(K_PVEC, g_objs.pv.p);
 	FIELDS(K_PVEC, g_objs.pv.n);
+	FIELDS(K_PVEC, g_objs.pv.init);
 	FIELDS(K_PVEC, g_objs.pv.type);
 	FIELDS(K_PVEC, g_objs.pv.dirty);
 	qsort(g_spans, (size_t)g_nspans, sizeof g_spans[0], span_cmp);
@@ -1198,14 +1413,16 @@ static void gc_collect_inner(void)
 	for (k = 0; k < K_NKINDS; k++) {
 		box *b = &g_box[k];
 		uint32_t w, nw = (b->top + 63) / 64, first_w = b->first / 64;
-		uint32_t first_free = UINT32_MAX, last_live_w = 0;
-		int any_live = 0;
+		uint32_t first_free = UINT32_MAX, last_live_w = 0, empty_w = 0;
+		int any_live = 0, in_empty = 0, run_had_dead = 0;
 		for (w = first_w; w < nw; w++) {
 			uint64_t dead = b->res[w] & ~b->mark[w];
 			uint64_t live;
+			int had_dead;
 			if (k == K_SYM && w == 0)
 				dead &= ~(uint64_t)2; /* ABSENT */
 			b->mark[w] = 0;
+			had_dead = dead != 0;
 			if (dead) {
 				b->res[w] &= ~dead;
 				b->used -= POPCOUNT64(dead);
@@ -1215,8 +1432,24 @@ static void gc_collect_inner(void)
 			}
 			live = b->res[w];
 			if (live) {
+				if (in_empty && run_had_dead) {
+					uint32_t lo = empty_w * 64u;
+					if (lo < b->first)
+						lo = b->first;
+					box_trim_pages(k, lo, w * 64u);
+				}
+				in_empty = 0;
+				run_had_dead = 0;
 				last_live_w = w;
 				any_live = 1;
+			} else {
+				if (!in_empty) {
+					empty_w = w;
+					in_empty = 1;
+					run_had_dead = 0;
+				}
+				if (had_dead)
+					run_had_dead = 1;
 			}
 			if (first_free == UINT32_MAX) {
 				uint64_t avail = ~live;
@@ -1244,11 +1477,15 @@ static void gc_collect_inner(void)
 			box_trim_pages(k, b->top, b->hwm);
 			b->hwm = b->top;
 		}
-		b->due = box_next_due(b);
 	}
 	int_tab_rebuild();
+	pos_tab_sweep();
 	bc_post_gc();
 	live_after_gc = live_count();
+	if (ctil_active_ceiling_bytes > 0)
+		ctil_phase_limit = ctil_compute_phase_objects(ctil_active_ceiling_bytes, live_after_gc);
+	for (k = 0; k < K_NKINDS; k++)
+		g_box[k].due = box_next_due(&g_box[k]);
 	gc_count++;
 	if (ctil_opt.gc_stats) {
 		fprintf(stderr, "ctil: gc %lu: %zu made since the last, %zu live; in use at the collection:", gc_count,
@@ -1260,9 +1497,335 @@ static void gc_collect_inner(void)
 	}
 	ctil_made = 0;
 	ctil_cut_due = 0;
+	if (ctil_opt.max_committed_mib > 0)
+		ctil_committed_check("gc");
+}
+
+static void pos_tab_sweep(void)
+{
+	uint32_t i, survivors = 0, need = 4096u, mask;
+	struct pos_ent *nt;
+	if (!pos_cap)
+		return;
+	for (i = 0; i < pos_cap; i++) {
+		L o = pos_tab[i].key;
+		if (o != NIL && o != ABSENT) {
+			int k = H_KIND(o);
+			uint32_t idx = H_IDX(o);
+			if (k < K_NKINDS && idx < g_box[k].top && BIT_GET(g_box[k].res, idx))
+				survivors++;
+			else
+				pos_tab[i].key = NIL;
+		}
+	}
+	while (need < survivors * 2u + 16u)
+		need *= 2u;
+	nt = calloc(need, sizeof *nt);
+	if (!nt) {
+		fputs("ctil: out of memory in source position table\n", stderr);
+		exit(2);
+	}
+	mask = need - 1u;
+	for (i = 0; i < pos_cap; i++) {
+		L o = pos_tab[i].key;
+		if (o != NIL && o != ABSENT) {
+			uint32_t s = pos_hash(o) & mask;
+			while (nt[s].key != NIL)
+				s = (s + 1u) & mask;
+			nt[s] = pos_tab[i];
+		}
+	}
+	free(pos_tab);
+	pos_tab = nt;
+	pos_cap = need;
+	pos_n = survivors;
+	pos_tombs = 0;
 }
 
 size_t ctil_objects(void) { return live_count(); }
+
+static inline unsigned sc_cons_get(const uint8_t *st, uint32_t idx)
+{
+	return (st[idx >> 2] >> ((idx & 3u) * 2u)) & 3u;
+}
+
+static inline void sc_cons_set(uint8_t *st, uint32_t idx, unsigned val)
+{
+	uint32_t b = idx >> 2;
+	unsigned sh = (idx & 3u) * 2u;
+	st[b] = (uint8_t)((st[b] & ~(3u << sh)) | ((val & 3u) << sh));
+}
+
+static void sc_push(L **stk, size_t *n, size_t *cap, L o)
+{
+	if (o == NIL || o == ABSENT || IMMP(o))
+		return;
+	if (*n == *cap) {
+		size_t nc = *cap ? *cap * 2 : 65536;
+		L *ns = realloc(*stk, nc * sizeof *ns);
+		if (!ns) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		*stk = ns;
+		*cap = nc;
+	}
+	(*stk)[(*n)++] = o;
+}
+
+/* Sound whole-heap caller census before lowering: for each symbol index SI,
+ * out_caller[SI] is (fn_idx + 1) if SI is referenced ONLY inside the single non-macro,
+ * non-closure K_FN fn_idx (and nowhere in globals, plists, containers, macros, closures,
+ * entries, or shared cons cells), UINT32_MAX if pinned/multi-referenced, or 0 if unseen.
+ * out_sole_site[SI] is 1 when referenced at a single AST site in that sole caller.
+ * out_conses[SI] counts the exclusive cons cells of SYM_FN(sym)'s body. */
+void obj_sole_fn_callers(const L *entry_syms, int nentries, uint32_t **out_caller, uint8_t **out_sole_site,
+			 uint32_t **out_conses, uint8_t **out_pinned, uint32_t **out_fn_sym, uint32_t *out_fn_top,
+			 uint32_t *out_cap)
+{
+	uint32_t sym_top = g_box[K_SYM].top;
+	uint32_t cons_top = g_box[K_CONS].top;
+	uint32_t cons_first = g_box[K_CONS].first;
+	uint32_t fn_top = g_box[K_FN].top;
+	uint32_t *caller = calloc(sym_top ? sym_top : 1u, sizeof *caller);
+	uint8_t *sole_site = calloc(sym_top ? sym_top : 1u, sizeof *sole_site);
+	uint32_t *conses = calloc(sym_top ? sym_top : 1u, sizeof *conses);
+	uint8_t *pinned = calloc(sym_top ? sym_top : 1u, sizeof *pinned);
+	uint8_t *fn_pinned = calloc(fn_top ? fn_top : 1u, sizeof *fn_pinned);
+	uint8_t *cons_st = calloc((size_t)(cons_top + 3u) / 4u + 1u, 1u);
+	uint32_t *fn_sym = calloc(fn_top ? fn_top : 1u, sizeof *fn_sym);
+	L *stk = NULL, *pin_stk = NULL;
+	size_t stk_n = 0, stk_cap = 0, pin_n = 0, pin_cap = 0;
+	uint32_t *fn_vis = NULL;
+	size_t fn_vis_n = 0, fn_vis_cap = 0;
+	uint32_t i;
+	if (!caller || !sole_site || !conses || !pinned || !fn_pinned || !cons_st || !fn_sym) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	for (i = 0; i < sym_top; i++) {
+		L sym;
+		if (!BIT_GET(g_box[K_SYM].res, i))
+			continue;
+		sym = H_MAKE(K_SYM, i);
+		if ((SYM_FLAGS(sym) & SF_FBOUND) && !(SYM_FLAGS(sym) & (SF_MACRO | SF_SPECOP)) &&
+		    KIND(SYM_FN(sym)) == K_FN) {
+			L fn = SYM_FN(sym);
+			if (FN_ENV(fn) == NIL) {
+				uint32_t fi = H_IDX(fn);
+				if (fi < fn_top) {
+					if (fn_sym[fi] == 0)
+						fn_sym[fi] = i + 1u;
+					else
+						fn_sym[fi] = UINT32_MAX;
+				}
+			}
+		}
+	}
+	/* Pass 1: pin everything reachable from non-runtime-FN_BODY roots. */
+	for (i = 0; i < (uint32_t)nentries; i++)
+		if (SYMBOLP(entry_syms[i]) && H_IDX(entry_syms[i]) < sym_top) {
+			uint32_t si = H_IDX(entry_syms[i]);
+			caller[si] = UINT32_MAX;
+			sole_site[si] = 2;
+		}
+	for (i = 0; i < sym_top; i++) {
+		L sym;
+		if (!BIT_GET(g_box[K_SYM].res, i))
+			continue;
+		sym = H_MAKE(K_SYM, i);
+		if ((SYM_FLAGS(sym) & SF_BOUND) && strcmp(SYM_NAME(sym), "*CTIL-ENTRIES*") != 0 &&
+		    strcmp(SYM_NAME(sym), "*CTIL-ENGINES*") != 0)
+			sc_push(&pin_stk, &pin_n, &pin_cap, SYM_VALUE(sym));
+		if (SYM_PLIST(sym) != NIL && SYM_PLIST(sym) != ABSENT)
+			sc_push(&pin_stk, &pin_n, &pin_cap, SYM_PLIST(sym));
+	}
+	for (i = 0; i < fn_top; i++) {
+		L fn;
+		if (!BIT_GET(g_box[K_FN].res, i))
+			continue;
+		if (fn_sym[i] != 0 && fn_sym[i] != UINT32_MAX)
+			continue;
+		fn = H_MAKE(K_FN, i);
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_PARAMS(fn));
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_BODY(fn));
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_ENV(fn));
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_FENV(fn));
+	}
+	for (i = 0; i < g_box[K_VEC].top; i++) {
+		size_t j, n;
+		L *vp;
+		if (!BIT_GET(g_box[K_VEC].res, i))
+			continue;
+		n = g_objs.vec.n[i];
+		vp = g_objs.vec.p[i];
+		for (j = 0; j < n; j++)
+			sc_push(&pin_stk, &pin_n, &pin_cap, vp[j]);
+	}
+	for (i = 0; i < g_box[K_STRUCT].top; i++) {
+		size_t j, n;
+		L *sp;
+		if (!BIT_GET(g_box[K_STRUCT].res, i))
+			continue;
+		sc_push(&pin_stk, &pin_n, &pin_cap, g_objs.st.type[i]);
+		n = g_objs.st.n[i];
+		sp = g_objs.st.slots[i];
+		for (j = 0; j < n; j++)
+			sc_push(&pin_stk, &pin_n, &pin_cap, sp[j]);
+	}
+	for (i = 0; i < g_box[K_HASH].top; i++) {
+		size_t j, cap;
+		L *ks, *vs;
+		if (!BIT_GET(g_box[K_HASH].res, i))
+			continue;
+		cap = g_objs.h.cap[i];
+		ks = g_objs.h.keys[i];
+		vs = g_objs.h.vals[i];
+		for (j = 0; j < cap; j++)
+			if (ks[j] != ABSENT) {
+				sc_push(&pin_stk, &pin_n, &pin_cap, ks[j]);
+				sc_push(&pin_stk, &pin_n, &pin_cap, vs[j]);
+			}
+	}
+	/* Drain pin_stk with full transitive closure across symbols and K_FN bodies:
+	 * anything reachable (directly or transitively) from a macro, global, plist,
+	 * container, closure, or shared cons cell is pinned. */
+#define SC_PIN_DRAIN()                                                                                                 \
+	do {                                                                                                           \
+		while (pin_n > 0) {                                                                                    \
+			L po = pin_stk[--pin_n];                                                                       \
+			int pk;                                                                                        \
+			if (po == NIL || po == ABSENT || IMMP(po))                                                     \
+				continue;                                                                              \
+			pk = H_KIND(po);                                                                               \
+			if (pk == K_SYM) {                                                                             \
+				uint32_t psi = H_IDX(po);                                                              \
+				if (psi < sym_top) {                                                                   \
+					caller[psi] = UINT32_MAX;                                                      \
+					sole_site[psi] = 2;                                                            \
+					if (!pinned[psi]) {                                                            \
+						pinned[psi] = 1;                                                       \
+						if ((SYM_FLAGS(po) & SF_FBOUND) && KIND(SYM_FN(po)) == K_FN)           \
+							sc_push(&pin_stk, &pin_n, &pin_cap, SYM_FN(po));               \
+					}                                                                              \
+				}                                                                                      \
+			} else if (pk == K_CONS) {                                                                     \
+				uint32_t pci = H_IDX(po);                                                              \
+				if (pci >= cons_first && pci < cons_top && BIT_GET(g_box[K_CONS].res, pci) &&          \
+				    sc_cons_get(cons_st, pci) != 1u) {                                                 \
+					sc_cons_set(cons_st, pci, 1u);                                                 \
+					sc_push(&pin_stk, &pin_n, &pin_cap, CDR(po));                                  \
+					sc_push(&pin_stk, &pin_n, &pin_cap, CAR(po));                                  \
+				}                                                                                      \
+			} else if (pk == K_FN) {                                                                       \
+				uint32_t pfi = H_IDX(po);                                                              \
+				if (pfi < fn_top && BIT_GET(g_box[K_FN].res, pfi) && !fn_pinned[pfi]) {                \
+					fn_pinned[pfi] = 1;                                                            \
+					if (fn_sym[pfi] != 0 && fn_sym[pfi] != UINT32_MAX) {                           \
+						uint32_t psi = fn_sym[pfi] - 1u;                                       \
+						caller[psi] = UINT32_MAX;                                              \
+						sole_site[psi] = 2;                                                    \
+						pinned[psi] = 1;                                                       \
+					}                                                                              \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_PARAMS(po));                            \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_BODY(po));                              \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_ENV(po));                               \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_FENV(po));                              \
+				}                                                                                      \
+			}                                                                                              \
+		}                                                                                                      \
+	} while (0)
+	SC_PIN_DRAIN();
+	/* Pass 2: walk each uniquely-bound runtime K_FN. */
+	for (i = 0; i < fn_top; i++) {
+		L fn;
+		uint32_t self_si, ccount = 0;
+		size_t v;
+		if (!BIT_GET(g_box[K_FN].res, i))
+			continue;
+		if (fn_sym[i] == 0 || fn_sym[i] == UINT32_MAX)
+			continue;
+		self_si = fn_sym[i] - 1u;
+		fn = H_MAKE(K_FN, i);
+		fn_vis_n = 0;
+		sc_push(&stk, &stk_n, &stk_cap, FN_FENV(fn));
+		sc_push(&stk, &stk_n, &stk_cap, FN_PARAMS(fn));
+		sc_push(&stk, &stk_n, &stk_cap, FN_BODY(fn));
+		while (stk_n > 0) {
+			L o = stk[--stk_n];
+			int k;
+			if (o == NIL || o == ABSENT || IMMP(o))
+				continue;
+			k = H_KIND(o);
+			if (k == K_SYM) {
+				uint32_t si = H_IDX(o);
+				if (si < sym_top && si != self_si) {
+					if (caller[si] == 0) {
+						caller[si] = i + 1u;
+						sole_site[si] = 1;
+					} else if (caller[si] == i + 1u) {
+						sole_site[si] = 2;
+					} else {
+						caller[si] = UINT32_MAX;
+						sole_site[si] = 2;
+					}
+				}
+			} else if (k == K_CONS) {
+				uint32_t ci = H_IDX(o);
+				unsigned st;
+				if (ci < cons_first || ci >= cons_top || !BIT_GET(g_box[K_CONS].res, ci))
+					continue;
+				st = sc_cons_get(cons_st, ci);
+				if (st == 1u)
+					continue;
+				if (st == 2u || st == 3u) {
+					/* Shared across two functions or DAG-shared within one: pin transitively. */
+					sc_push(&pin_stk, &pin_n, &pin_cap, o);
+					SC_PIN_DRAIN();
+					continue;
+				}
+				sc_cons_set(cons_st, ci, 3u);
+				if (fn_vis_n == fn_vis_cap) {
+					size_t nc = fn_vis_cap ? fn_vis_cap * 2 : 16384;
+					uint32_t *nv = realloc(fn_vis, nc * sizeof *nv);
+					if (!nv) {
+						fputs("ctil: out of memory\n", stderr);
+						exit(2);
+					}
+					fn_vis = nv;
+					fn_vis_cap = nc;
+				}
+				fn_vis[fn_vis_n++] = ci;
+				ccount++;
+				sc_push(&stk, &stk_n, &stk_cap, CDR(o));
+				sc_push(&stk, &stk_n, &stk_cap, CAR(o));
+			} else if (k == K_FN) {
+				uint32_t fi = H_IDX(o);
+				if (fi < fn_top && fi != i) {
+					sc_push(&pin_stk, &pin_n, &pin_cap, o);
+					SC_PIN_DRAIN();
+				}
+			}
+		}
+		for (v = 0; v < fn_vis_n; v++)
+			if (sc_cons_get(cons_st, fn_vis[v]) == 3u)
+				sc_cons_set(cons_st, fn_vis[v], 2u);
+		conses[self_si] = ccount;
+	}
+#undef SC_PIN_DRAIN
+	free(fn_vis);
+	free(pin_stk);
+	free(stk);
+	free(fn_pinned);
+	free(cons_st);
+	*out_caller = caller;
+	*out_sole_site = sole_site;
+	*out_conses = conses;
+	*out_pinned = pinned;
+	*out_fn_sym = fn_sym;
+	*out_fn_top = fn_top;
+	*out_cap = sym_top;
+}
 
 void gc_collect(void)
 {
@@ -1297,9 +1860,9 @@ static void box_full(const box *b)
 {
 	ctil_error(ABSENT,
 		   "the %s container is full: %s is %u, all in use; %zu objects were made since the last "
-		   "collection (one runs where a call returns, once CTIL_PHASE_OBJECTS = %u were made or a "
-		   "container used half the room it had left)",
-		   b->what, b->macro, (unsigned)b->max, ctil_made, (unsigned)CTIL_PHASE_OBJECTS);
+		   "collection (one runs where a call returns, once the active phase limit of %zu objects was "
+		   "reached or a container used half the room it had left)",
+		   b->what, b->macro, (unsigned)b->max, ctil_made, ctil_phase_limit);
 }
 
 /* the first slot from the cursor whose residency bit is clear (symbol 1's, ABSENT's, never is) */
@@ -1371,8 +1934,6 @@ L obj_new(int kind)
 {
 	uint32_t i = slot_alloc(kind);
 	L o = H_MAKE(kind, i);
-	g_obj_file[kind][i] = 0;
-	g_obj_line[kind][i] = 0;
 	switch (kind) {
 	case K_SYM:
 		SYM_NV(o) = NV_NONE;
@@ -1432,6 +1993,7 @@ L obj_new(int kind)
 	case K_PVEC:
 		PVEC_P(o) = NULL;
 		PVEC_N(o) = 0;
+		PVEC_INIT(o) = 0;
 		PVEC_TYPE(o) = 0;
 		PVEC_DIRTY(o) = 0;
 		break;
@@ -1463,8 +2025,8 @@ L obj_clone(L o)
 	default:
 		ctil_error(o, "internal: obj_clone of a kind it does not copy");
 	}
-	OBJ_FILE(c) = OBJ_FILE(o);
-	OBJ_LINE(c) = OBJ_LINE(o);
+	if (OBJ_LINE(o))
+		obj_set_pos(c, OBJ_FILE(o), OBJ_LINE(o));
 	return c;
 }
 
@@ -1494,13 +2056,6 @@ L cons(L a, L d)
 	L o = H_MAKE(K_CONS, i);
 	g_objs.cons.car[i] = a;
 	g_objs.cons.cdr[i] = d;
-	if (ctil_cur_form != ABSENT) {
-		g_objs.cons.file[i] = OBJ_FILE(ctil_cur_form);
-		g_objs.cons.line[i] = OBJ_LINE(ctil_cur_form);
-	} else {
-		g_objs.cons.file[i] = 0;
-		g_objs.cons.line[i] = 0;
-	}
 	return o;
 }
 
@@ -1681,8 +2236,6 @@ static L int_intern_word(uint64_t w0, uint64_t ext)
 		}
 	}
 	idx = slot_alloc(K_INT);
-	g_objs.i.file[idx] = 0;
-	g_objs.i.line[idx] = 0;
 	{
 		int i;
 		g_objs.i.v[idx].w[0] = w0;
@@ -1740,8 +2293,6 @@ L mk_int(iv v)
 			}
 		}
 		idx = slot_alloc(K_INT);
-		g_objs.i.file[idx] = 0;
-		g_objs.i.line[idx] = 0;
 		g_objs.i.v[idx] = v;
 		int_tab_insert(idx, h);
 		return H_MAKE(K_INT, idx);
@@ -1876,14 +2427,60 @@ size_t pv_size(int type)
 	return bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
 }
 
+static uint64_t pv_encode_val(int type, L x)
+{
+	if (type == PV_SINGLE) {
+		float f = (float)FLT_V(x);
+		uint32_t u = 0;
+		memcpy(&u, &f, sizeof u);
+		return (uint64_t)u;
+	}
+	if (type == PV_DOUBLE) {
+		double d = FLT_V(x);
+		uint64_t u = 0;
+		memcpy(&u, &d, sizeof u);
+		return u;
+	}
+	if (IMMP(x))
+		return (uint64_t)ctil_imm_decode(x);
+	if (type < 0)
+		return (uint64_t)iv_to_i64(INT_IV(x));
+	return iv_lo(INT_IV(x));
+}
+
 void *pv_buf(L v)
 {
 	void *p = PVEC_P(v);
 	if (!p) {
-		size_t n = PVEC_N(v), w = pv_size(PVEC_TYPE(v));
-		p = calloc(n ? n : 1, w);
-		if (!p)
-			ctil_error(ABSENT, "no memory for a packed vector of %zu elements of %zu bytes", n, w);
+		int type = PVEC_TYPE(v);
+		size_t n = PVEC_N(v), w = pv_size(type), i;
+		uint64_t init = PVEC_INIT(v);
+		if (init == 0) {
+			p = calloc(n ? n : 1, w);
+			if (!p)
+				ctil_error(ABSENT, "no memory for a packed vector of %zu elements of %zu bytes", n, w);
+		} else {
+			p = malloc((n ? n : 1) * w);
+			if (!p)
+				ctil_error(ABSENT, "no memory for a packed vector of %zu elements of %zu bytes", n, w);
+			switch (w) {
+			case 1:
+				memset(p, (unsigned char)(init & 0xFFu), n ? n : 1);
+				break;
+			case 2:
+				for (i = 0; i < n; i++)
+					((uint16_t *)p)[i] = (uint16_t)init;
+				break;
+			case 4:
+				for (i = 0; i < n; i++)
+					((uint32_t *)p)[i] = (uint32_t)init;
+				break;
+			default:
+				for (i = 0; i < n; i++)
+					((uint64_t *)p)[i] = init;
+				break;
+			}
+		}
 		PVEC_P(v) = p;
 	}
 	return p;
@@ -1894,6 +2491,7 @@ L mk_pvec(size_t n, int type)
 	L o = new_obj(K_PVEC);
 	PVEC_P(o) = NULL;
 	PVEC_N(o) = n;
+	PVEC_INIT(o) = 0;
 	PVEC_TYPE(o) = (signed char)type;
 	PVEC_DIRTY(o) = 0;
 	return o;
@@ -1955,7 +2553,7 @@ static uint64_t pv_word(L v, size_t i)
 	const void *p = PVEC_P(v);
 	int type = PVEC_TYPE(v), size = (int)pv_size(type);
 	if (!p)
-		return 0;
+		return PVEC_INIT(v);
 	switch (type < 0 ? -size : size) {
 	case 1:
 		return ((const uint8_t *)p)[i];
@@ -1983,8 +2581,20 @@ iv pv_int(L v, size_t i)
 double pv_float(L v, size_t i)
 {
 	const void *p = PVEC_P(v);
-	if (!p)
-		return 0.0;
+	if (!p) {
+		if (PVEC_TYPE(v) == PV_SINGLE) {
+			uint32_t u = (uint32_t)PVEC_INIT(v);
+			float f = 0.0f;
+			memcpy(&f, &u, sizeof f);
+			return (double)f;
+		}
+		{
+			uint64_t u = PVEC_INIT(v);
+			double d = 0.0;
+			memcpy(&d, &u, sizeof d);
+			return d;
+		}
+	}
 	return PVEC_TYPE(v) == PV_SINGLE ? (double)((const float *)p)[i] : ((const double *)p)[i];
 }
 
@@ -2002,47 +2612,44 @@ void pv_put(L v, size_t i, L x)
 {
 	void *p;
 	int type = PVEC_TYPE(v);
-	uint64_t w;
-	if (type == PV_SINGLE) {
-		float f = (float)FLT_V(x);
-		if (f != 0.0f || signbit(f))
-			PVEC_DIRTY(v) = 1;
-		else if (!PVEC_DIRTY(v))
-			return;
-		p = pv_buf(v);
-		((float *)p)[i] = f;
+	uint64_t raw = pv_encode_val(type, x);
+	if (!PVEC_P(v) && raw == PVEC_INIT(v))
 		return;
-	}
-	if (type == PV_DOUBLE) {
-		double d = FLT_V(x);
-		if (d != 0.0 || signbit(d))
-			PVEC_DIRTY(v) = 1;
-		else if (!PVEC_DIRTY(v))
-			return;
-		p = pv_buf(v);
-		((double *)p)[i] = d;
-		return;
-	}
-	w = IMMP(x) ? (uint64_t)ctil_imm_decode(x) : iv_lo(INT_IV(x)); /* the low bytes of the two's complement */
-	if (w != 0)
+	if (raw != 0)
 		PVEC_DIRTY(v) = 1;
-	else if (!PVEC_DIRTY(v))
-		return;
 	p = pv_buf(v);
 	switch (pv_size(type)) {
 	case 1:
-		((uint8_t *)p)[i] = (uint8_t)w;
+		((uint8_t *)p)[i] = (uint8_t)raw;
 		break;
 	case 2:
-		((uint16_t *)p)[i] = (uint16_t)w;
+		((uint16_t *)p)[i] = (uint16_t)raw;
 		break;
 	case 4:
-		((uint32_t *)p)[i] = (uint32_t)w;
+		((uint32_t *)p)[i] = (uint32_t)raw;
 		break;
 	default:
-		((uint64_t *)p)[i] = w;
+		((uint64_t *)p)[i] = raw;
 		break;
 	}
+}
+
+void pv_set_uniform(L v, L x, L form)
+{
+	int type = PVEC_TYPE(v);
+	uint64_t raw;
+	if (PVEC_N(v) == 0)
+		return;
+	if (!pv_fits(type, x))
+		ctil_error(form, "%s is not of type %s, the element type of the array", print_to_string(x, 1),
+			   print_to_string(pv_type_spec(type), 1));
+	raw = pv_encode_val(type, x);
+	if (PVEC_P(v)) {
+		free(PVEC_P(v));
+		PVEC_P(v) = NULL;
+	}
+	PVEC_INIT(v) = raw;
+	PVEC_DIRTY(v) = raw != 0 ? 1 : 0;
 }
 
 int pv_zero_at(L v, size_t i)
@@ -2050,7 +2657,7 @@ int pv_zero_at(L v, size_t i)
 	size_t w = pv_size(PVEC_TYPE(v)), k;
 	const unsigned char *b;
 	if (!PVEC_P(v))
-		return 1;
+		return PVEC_INIT(v) == 0;
 	b = (const unsigned char *)PVEC_P(v) + i * w;
 	for (k = 0; k < w; k++)
 		if (b[k])
@@ -2146,6 +2753,8 @@ const char *pkg_alias_resolve_file(int file_id, const char *name)
 const char *pkg_alias_resolve_form(L form, const char *name)
 {
 	int id = form != ABSENT ? (int)OBJ_FILE(form) : 0;
+	if (!id && ctil_cur_form != ABSENT)
+		id = (int)OBJ_FILE(ctil_cur_form);
 	return pkg_alias_resolve_file(id, name);
 }
 
@@ -2370,6 +2979,8 @@ void pkg_seal_cl(L names)
 	}
 	cl_sealed = 1;
 }
+
+int cl_is_sealed(void) { return cl_sealed; }
 
 void pkg_import(pkg *p, L sym)
 {
@@ -2668,13 +3279,35 @@ void ctil_error(L form, const char *fmt, ...)
 {
 	va_list ap;
 	int n = 0;
-	L where = form != ABSENT && OBJ_LINE(form) ? form : ctil_cur_form;
+	const char *fn = NULL;
+	int has_own = (form != ABSENT && OBJ_LINE(form));
+	L where = has_own ? form : ctil_cur_form;
+	int fn_line_fallback;
+	if (lowering_fn && strcmp(lowering_fn, "?") != 0)
+		fn = lowering_fn;
+	else
+		fn = eval_active_fn_name();
+	fn_line_fallback = !has_own && where != ABSENT && OBJ_LINE(where) && ctil_has_memory_ceiling() &&
+			   (KIND(where) == K_FN || (fn && *fn));
 	if (where != ABSENT && OBJ_LINE(where))
 		n = snprintf(ctil_err_msg, sizeof ctil_err_msg, "%s:%u: ", ctil_file_name(OBJ_FILE(where)),
 			     OBJ_LINE(where));
 	va_start(ap, fmt);
 	vsnprintf(ctil_err_msg + n, sizeof ctil_err_msg - (size_t)n, fmt, ap);
 	va_end(ap);
+	if (fn_line_fallback) {
+		size_t len = strlen(ctil_err_msg);
+		if (fn && *fn && strstr(ctil_err_msg, "(in ") == NULL)
+			snprintf(ctil_err_msg + len, sizeof ctil_err_msg - len,
+				 " (in %s; line is the function's first line; run without --max-committed-mib for the form's own line)",
+				 fn);
+		else
+			snprintf(ctil_err_msg + len, sizeof ctil_err_msg - len,
+				 " (line is the function's first line; run without --max-committed-mib for the form's own line)");
+	} else if (fn && *fn && strstr(ctil_err_msg, "(in ") == NULL) {
+		size_t len = strlen(ctil_err_msg);
+		snprintf(ctil_err_msg + len, sizeof ctil_err_msg - len, " (in %s)", fn);
+	}
 	if (form != ABSENT && (KIND(form) != K_CONS || CAR(form) != ABSENT)) {
 		char *s = print_to_string(form, 1);
 		size_t len = strlen(ctil_err_msg);

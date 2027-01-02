@@ -35,19 +35,19 @@ void CTIL_N(host_hid_devices)(uint32_t on);
 /* sample SLOT now (src/lib/hid.lisp HOST-HID-SAMPLE) -> its buttons, bit 32 when it is connected */
 uint64_t CTIL_N(host_hid_sample)(uint32_t slot);
 
-static inline int32_t CTIL_N(host_hid_axis)(uint32_t slot, uint32_t axis)
+CTIL_INLINE int32_t CTIL_N(host_hid_axis)(uint32_t slot, uint32_t axis)
 {
 	return slot < CTIL_HID_SLOTS && axis < CTIL_HID_AXES ? CTIL_N(hid).axis[axis][slot] : 0;
 }
 
-static inline uint8_t CTIL_N(host_hid_key)(uint32_t usage)
+CTIL_INLINE uint8_t CTIL_N(host_hid_key)(uint32_t usage)
 {
 	if (usage >= CTIL_HID_KEYS)
 		return 0;
 	return (uint8_t)((CTIL_N(hid).keys && CTIL_N(hid).keys[usage]) | CTIL_N(hid).script_keys[usage]);
 }
 
-static inline uint64_t CTIL_N(host_hid_stamp)(uint32_t slot)
+CTIL_INLINE uint64_t CTIL_N(host_hid_stamp)(uint32_t slot)
 {
 	return slot < CTIL_HID_SLOTS ? CTIL_N(hid).stamp_ns[slot] : 0;
 }

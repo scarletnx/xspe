@@ -48,7 +48,7 @@
 
 ;;; ---- capacities ---------------------------------------------------------------------------------
 
-(defconstant +hp-conses+ 4194304)
+(defconstant +hp-conses+ 8388608)
 (defconstant +hp-symbols+ 262144)
 (defconstant +hp-bigs+ 65536)
 (defconstant +hp-limbs+ 2097152 "+hp-bigs+ * +big-limbs+")
@@ -155,6 +155,11 @@
   "the immediate of V, from 0 to 2^31-1"
   (declare (type u32 v))
   (logior +h-imm+ v))
+
+(defun h-imm-val (h)
+  "31-bit unsigned integer value of immediate handle H"
+  (declare (type u32 h))
+  (logand h #x7FFFFFFF))
 
 (defun h-consp (h) (declare (type u32 h)) (and (not (h-imm-p h)) (= (h-kind h) +k-cons+)))
 (defun h-symbolp (h) (declare (type u32 h)) (and (not (h-imm-p h)) (= (h-kind h) +k-sym+)))
@@ -354,11 +359,10 @@
   (declare (type u32 str name))
   (let ((i (h-index str)) (same 1))
     (declare (type u32 i same))
-    (if (/= (hps slen i) (nm-len name))
-        nil
-        (progn (dotimes (k (hps slen i))
-                 (unless (= (hps chars (+ (hps spos i) k)) (nm-at name k)) (setq same 0)))
-               (= same 1)))))
+    (unless (/= (hps slen i) (nm-len name))
+      (dotimes (k (hps slen i))
+        (unless (= (hps chars (+ (hps spos i) k)) (nm-at name k)) (setq same 0)))
+      (= same 1))))
 
 (defun pkg-find (name)
   "the package named NAME, by its name or a nickname: NIL when none is"

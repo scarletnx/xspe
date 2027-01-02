@@ -282,7 +282,7 @@ static inline void CTIL_N(win_flags)(uint32_t i, uint32_t clear, uint32_t set)
 }
 
 /* window W's WHAT (CTIL_WIN_GET_*) */
-static inline uint32_t CTIL_N(host_win_get)(uint32_t w, uint32_t what)
+CTIL_INLINE uint32_t CTIL_N(host_win_get)(uint32_t w, uint32_t what)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i = CTIL_WIN_I(w);
@@ -307,7 +307,7 @@ static inline uint32_t CTIL_N(host_win_get)(uint32_t w, uint32_t what)
 }
 
 /* the stamp of window W's last close, resize or focus change (CTIL_WIN_STAMP_*), 0 for none */
-static inline uint64_t CTIL_N(host_win_stamp)(uint32_t w, uint32_t what)
+CTIL_INLINE uint64_t CTIL_N(host_win_stamp)(uint32_t w, uint32_t what)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i = CTIL_WIN_I(w);
@@ -319,15 +319,15 @@ static inline uint64_t CTIL_N(host_win_stamp)(uint32_t w, uint32_t what)
 
 /* the back end's monotonic clock now, nanoseconds (its stamps') */
 uint64_t CTIL_N(win_now_ns)(void);
-static inline uint64_t CTIL_N(host_win_now)(void) { return CTIL_N(win_now_ns)(); }
+CTIL_INLINE uint64_t CTIL_N(host_win_now)(void) { return CTIL_N(win_now_ns)(); }
 
 /* the ring's event number I (counted from the first, its entry I mod CTIL_WIN_RING): its kind | window << 8 */
-static inline uint32_t CTIL_N(host_win_ring_kind)(uint32_t i) { return CTIL_N(win).kind[i % CTIL_WIN_RING]; }
-static inline uint32_t CTIL_N(host_win_ring_arg)(uint32_t i) { return CTIL_N(win).arg[i % CTIL_WIN_RING]; }
-static inline uint64_t CTIL_N(host_win_ring_ns)(uint32_t i) { return CTIL_N(win).ns[i % CTIL_WIN_RING]; }
+CTIL_INLINE uint32_t CTIL_N(host_win_ring_kind)(uint32_t i) { return CTIL_N(win).kind[i % CTIL_WIN_RING]; }
+CTIL_INLINE uint32_t CTIL_N(host_win_ring_arg)(uint32_t i) { return CTIL_N(win).arg[i % CTIL_WIN_RING]; }
+CTIL_INLINE uint64_t CTIL_N(host_win_ring_ns)(uint32_t i) { return CTIL_N(win).ns[i % CTIL_WIN_RING]; }
 
 /* window W's WHAT (CTIL_WIN_WANT_*) is VALUE from the next pump on; a fit is asked for again by the same size */
-static inline void CTIL_N(host_win_want)(uint32_t w, uint32_t what, uint32_t value)
+CTIL_INLINE void CTIL_N(host_win_want)(uint32_t w, uint32_t what, uint32_t value)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i = CTIL_WIN_I(w);
@@ -340,7 +340,7 @@ static inline void CTIL_N(host_win_want)(uint32_t w, uint32_t what, uint32_t val
 }
 
 /* window W's title, a character a call: 0 ends it, and the next pump gives it to the window. One thread writes it */
-static inline void CTIL_N(host_win_title)(uint32_t w, uint32_t c)
+CTIL_INLINE void CTIL_N(host_win_title)(uint32_t w, uint32_t c)
 {
 	struct ctil_window_state *s = &CTIL_N(win);
 	uint32_t i = CTIL_WIN_I(w), n = s->title_n[i], k;

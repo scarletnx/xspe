@@ -7,13 +7,15 @@ set(kitcc_run ${CMAKE_COMMAND} -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 set(kitcc_check -P ${CMAKE_CURRENT_LIST_DIR}/kitcc_refuse.cmake)
 set(kitcc_x86 "-DPROCESSOR=x86_64|-DXSPE_PLATFORM=unix|-DCOMPILER=/usr/bin/cc")
 foreach(o KIT TOOLS)
+    set(kitcc_or "")
     if(o STREQUAL "KIT")
         set(n kit_cc)
+        set(kitcc_or ", ctil (no C: tools/ctil and tools/cbcaot)")
     else()
         set(n tools_cc)
     endif()
     string(CONCAT kitcc_said "XSPE_${o}_CC=gcc is not one of: cc (the build's C compiler, /usr/bin/cc), "
-        "xcc (tools/xcc and tools/cbcaot)")
+        "xcc (tools/xcc and tools/cbcaot)${kitcc_or}")
     add_test(NAME ${n}_unknown
         COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=gcc|${kitcc_x86}" "-DEXPECT=${kitcc_said}" ${kitcc_check})
     add_test(NAME ${n}_no_xcc
@@ -40,6 +42,20 @@ add_test(NAME tools_cc_macos
         "-DEXPECT=XSPE_TOOLS_CC=xcc: macOS gives a program none of its first 4 GiB|-DXSPE_TOOLS_CC=cc takes" ${kitcc_check})
 add_test(NAME kit_cc_taken_macos
     COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
+add_test(NAME kit_cc_macos_by_cc # as the menu (tools/gui/build.c) and the release (tools/dist/dist.sh) give it there
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=cc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=arm64|-DXSPE_PLATFORM=unix|-DFOR_MACOS=1|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
+# XSPE_KIT_CC=ctil, the kit with no C of its own: cbcaot's hosts, and no value of the tools'
+add_test(NAME kit_cc_ctil_taken
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=ctil|-DXSPE_BUILD_XCC=ON|${kitcc_x86}" ${kitcc_check})
+add_test(NAME kit_cc_ctil_no_xcc
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=ctil|-DXSPE_BUILD_XCC=OFF|${kitcc_x86}"
+        "-DEXPECT=XSPE_KIT_CC=ctil needs -DXSPE_BUILD_XCC=ON (given OFF)" ${kitcc_check})
+add_test(NAME kit_cc_ctil_no_cbcaot
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_KIT_CC=ctil|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=ppc64le|-DXSPE_PLATFORM=unix"
+        "-DEXPECT=XSPE_KIT_CC=ctil needs tools/cbcaot|this build is ppc64le, XSPE_PLATFORM=unix" ${kitcc_check})
+add_test(NAME tools_cc_ctil_refused
+    COMMAND ${kitcc_run} "-DARGS=-DXSPE_TOOLS_CC=ctil|${kitcc_x86}"
+        "-DEXPECT=XSPE_TOOLS_CC=ctil is not one of: cc (the build's C compiler, /usr/bin/cc), xcc (tools/xcc and tools/cbcaot)" ${kitcc_check})
 add_test(NAME kit_cc_format_elf
     COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DFOR_MACOS=0 -DWIN32=0 -DCHECK_OBJ_FORMAT=elf -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)
 add_test(NAME kit_cc_format_coff

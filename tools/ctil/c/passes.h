@@ -127,6 +127,7 @@ L core_value(const char *name);
 void pass_weak_check(fctx *c, L lock, L body, L fsym);
 cv lw_weak_section(fctx *c, L form, int want);
 void refuse_lock_nevers(L *esyms, int nent);
+void pass_lock_nevers_reset(void);
 extern pfacts *pf_cur;
 extern int pf_depth;
 extern uint32_t pf_mult;
@@ -144,11 +145,21 @@ void indep_record_memos(L memos);
 int indep_is_memo_arr(fctx *c, L af, L fenv);
 cv lw_atomic_aref(fctx *c, L form, int set);
 int host_word_bits_now(void);
+lt *host_type_parse(L spec, int wb, L form); /* a type of a host function, whose word has WB bits */
+typedef struct host_sig {
+	const char *name; /* in C */
+	int word_bits;
+	int types_alone; /* PARAMS has the types alone, not (NAME TYPE) */
+	L params, result;
+} host_sig;
+void host_signature(L h, host_sig *s);
+lt *host_param_type(const host_sig *s, L param, L form); /* of PARAM, one of S's params */
 extern L host_vars_sym;
 extern int host_vars_known;
 L host_vars_list(void);
 extern sbuf host_structs_out;
 extern sbuf os_externs_out;
+L os_plist_get(L plist, const char *kw); /* the value after the keyword KW, or NIL */
 extern int used_os_errno;
 void os_externs_reset(void);
 extern L host_abi_sym, host_abi_head;
@@ -229,6 +240,7 @@ int core_list_has(const char *varname, L sym);
 int core_alist_u32(const char *varname, L sym, uint32_t *out);
 L pass_assign_parts(int nparts, uint64_t part0_bytes, L specs);
 void emit_parts(FILE *out, lowered *p);
+void cbc_program(FILE *out, lowered *p); /* cbchost.c */
 void kn_inspect(fctx *c, L form, L lvar, lt *it, L body, gpu_loop_info *gi);
 void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const char *nv, gpu_loop_info *gi,
 			 const pfacts *pf, uint64_t gpu_launch, uint64_t gpu_per, uint64_t gpu_lat, uint64_t cpu_per,

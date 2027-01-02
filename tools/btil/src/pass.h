@@ -45,6 +45,7 @@ void pass_fn_pass(spec *s);
 void pass_fn_done(spec *s);
 void pass_fn_end(void);
 void pass_spec_done(spec *s);
+int pass_spec_no_gpu_kern(const spec *s);
 
 /* The facts of a body: what it does, counted as it is lowered, for a pass that plans a loop. A place is where a
  * count would go: in how many loops */
@@ -79,6 +80,7 @@ int pass_in_state(const gvar *g);		  /* G is saved with the program's state */
 
 L pass_entries(void);				  /* the entries, when no engine is named */
 void pass_program_begin(void);
+void pass_program_pre_lower(lowered *p);	  /* whole-program AST checks before lowering releases bodies */
 int pass_program(FILE *out, lowered *p);	  /* P is lowered; 1 when the pass writes it */
 void pass_mark(void);				  /* for the collector: the Lisp objects the passes hold */
 

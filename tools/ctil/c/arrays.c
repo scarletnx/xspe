@@ -65,6 +65,8 @@ static int fn_is_struct_accessor(L fsym, L *tsym_out, int *slot_out, int *is_set
 	if (!SYMBOLP(fsym) || !(SYM_FLAGS(fsym) & SF_FBOUND) || KIND(SYM_FN(fsym)) != K_FN)
 		return 0;
 	fn = SYM_FN(fsym);
+	if (FN_BODY(fn) == FN_BODY_DROPPED)
+		return 0;
 	body = parse_body(FN_BODY(fn), NULL, NULL);
 	if (!CONSP(body) || CDR(body) != NIL)
 		return 0;

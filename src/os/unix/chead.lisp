@@ -16,6 +16,17 @@ int strcasecmp(const char *a, const char *b); int strncasecmp(const char *a, con
   "#include <stddef.h>
 #include <xcc/time_t.h>
 typedef long ssize_t; typedef long off_t; typedef int pid_t; typedef unsigned mode_t; typedef unsigned uid_t; typedef unsigned gid_t; typedef int clockid_t; typedef long suseconds_t; typedef unsigned long dev_t; typedef unsigned long ino_t; typedef unsigned long nlink_t; typedef long blksize_t; typedef long blkcnt_t; typedef int key_t;
+#ifdef __FreeBSD__
+/* FreeBSD sys/types.h encodes dev_t as MMMmmmMm, one letter per byte. */
+#define major(d) __major(d)
+static inline unsigned __major(dev_t d) { return ((d >> 32) & 0xffffff00u) | ((d >> 8) & 255u); }
+#define minor(d) __minor(d)
+static inline unsigned __minor(dev_t d) { return ((d >> 24) & 0xff00u) | (d & 0xffff00ffu); }
+#define makedev(a, b) __makedev((a), (b))
+static inline dev_t __makedev(unsigned a, unsigned b) {
+ return ((dev_t)(a & 0xffffff00u) << 32) | ((a & 255u) << 8) | ((dev_t)(b & 0xff00u) << 24) | (b & 0xffff00ffu);
+}
+#endif
 ")
 
 (defcc-header unix "unistd.h"
@@ -216,6 +227,17 @@ void *mmap(void *a, size_t n, int p, int f, int fd, off_t o); int munmap(void *a
 
 (defcc-header unix "sys/resource.h"
   "#include <sys/types.h>
+#ifdef __FreeBSD__
+#include <sys/time.h>
+#define RUSAGE_SELF 0
+#define RUSAGE_CHILDREN (-1)
+struct rusage {
+ struct timeval ru_utime, ru_stime;
+ long ru_maxrss, ru_ixrss, ru_idrss, ru_isrss, ru_minflt, ru_majflt, ru_nswap;
+ long ru_inblock, ru_oublock, ru_msgsnd, ru_msgrcv, ru_nsignals, ru_nvcsw, ru_nivcsw;
+};
+int getrusage(int who, struct rusage *usage);
+#endif
 typedef unsigned long rlim_t; struct rlimit { rlim_t rlim_cur, rlim_max; }; int getrlimit(int r, struct rlimit *l); int setrlimit(int r, const struct rlimit *l);
 #define RLIMIT_CPU 0
 #define RLIMIT_FSIZE 1
@@ -250,6 +272,11 @@ typedef unsigned long rlim_t; struct rlimit { rlim_t rlim_cur, rlim_max; }; int 
 
 (defcc-header unix "sys/sysctl.h"
   "#include <stddef.h>
+#ifdef __FreeBSD__
+#define CTL_KERN 1
+#define KERN_PROC 14
+#define KERN_PROC_PATHNAME 12
+#endif
 int sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
 int sysctlbyname(const char *name, void *oldp, size_t *oldlenp, const void *newp, size_t newlen);
 ")

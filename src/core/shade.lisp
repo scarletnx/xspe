@@ -257,12 +257,13 @@
   "1 when the lane F compares with 0 as CODE asks (bit 0 less, 1 equal, 2
    greater; 1 to 6), else 0. Ordered: a NaN is in no relation, and less or
    greater is not equal and not a NaN."
-  (if (= code 1) (flt :f32 f 0)
-      (if (= code 2) (feq :f32 f 0)
-          (if (= code 3) (fle :f32 f 0)
-              (if (= code 4) (flt :f32 0 f)
-                  (if (= code 5) (- 1 (logior (funord :f32 f 0) (feq :f32 f 0)))
-                      (fle :f32 0 f)))))))
+  (case code
+    (1 (flt :f32 f 0))
+    (2 (feq :f32 f 0))
+    (3 (fle :f32 f 0))
+    (4 (flt :f32 0 f))
+    (5 (- 1 (logior (funord :f32 f 0) (feq :f32 f 0))))
+    (t (fle :f32 0 f))))
 
 (defun shade-cond-mask (cc sel lt eq gt)
   "the 4-bit lane mask of the condition register CC (swizzled by SEL): lane k
@@ -271,23 +272,25 @@
   (declare (type vec4 cc) (type (unsigned-byte 8) sel) (type (unsigned-byte 1) lt eq gt))
   (let ((code (logior lt (ash eq 1) (ash gt 2))) (c (vec4-swizzle cc sel)) (m 0))
     (declare (type (unsigned-byte 4) m))
-    (cond ((= code 7) 15)
-          ((= code 0) 0)
-          (t (dotimes (k 4 m)
-               (when (= (shade-cond-lane (lane 32 c k) code) 1)
-                 (setq m (logior m (ash 1 k)))))))))
+    (case code
+      (7 15)
+      (0 0)
+      (t
+        (dotimes (k 4 m)
+          (when (= (shade-cond-lane (lane 32 c k) code) 1)
+            (setq m (logior m (ash 1 k)))))))))
 
 (defvec shade-write-merge ((old vec4) (new vec4) (mask (unsigned-byte 4)) (cc vec4) (csel (unsigned-byte 8))
                            (code (unsigned-byte 3)) (condp (unsigned-byte 1)))
   "a masked write's register: NEW in the lanes of MASK where the condition
    holds, OLD elsewhere; the condition is CC (swizzled by CSEL) against 0 as
    CODE asks (SHADE-COND-MASK), and none when CONDP is 0"
-  (if (or (= condp 0) (= code 7))
-      (vec4-merge old new mask)
-      (if (= code 0)
-          old
-          (vec4-merge old new (logand mask (shade-cond-mask cc csel (ldb (byte 1 0) code) (ldb (byte 1 1) code)
-                                                            (ldb (byte 1 2) code)))))))
+  (cond
+    ((or (= condp 0) (= code 7)) (vec4-merge old new mask))
+    ((= code 0) old)
+    (t
+      (vec4-merge old new (logand mask (shade-cond-mask cc csel (ldb (byte 1 0) code) (ldb (byte 1 1) code)
+                                                        (ldb (byte 1 2) code)))))))
 
 ;;; ---- the interface of a stage ---------------------------------------------------------------------
 
@@ -988,11 +991,10 @@
 (deflane shade-texel-code (x read)
   "unorm X's code of 8 bits, as a float: a field of 5 or 6 bits is repeated until it fills them (n * 8.25 and n * 4.0625, cut)"
   (fround-int :f32 :rdn
-              (if (= read 2)
-                  (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.75)) (fconst :f32 0.125))
-                  (if (= read 3)
-                      (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.9375)) (fconst :f32 0.03125))
-                      (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.0)) (fconst :f32 0.5))))))
+              (case read
+                (2 (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.75)) (fconst :f32 0.125)))
+                (3 (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.9375)) (fconst :f32 0.03125)))
+                (t (fadd :f32 :rne (fmul :f32 :rne x (fconst :f32 255.0)) (fconst :f32 0.5))))))
 
 (deflane shade-texel-signed (c)
   "code C as a signed byte over 127: the most negative one lies below -1"
@@ -1001,15 +1003,12 @@
 
 (deflane shade-texel-value (c how)
   "code C as HOW takes it"
-  (if (= how 1)
-      (shade-texel-signed c)
-      (if (= how 2)
-          (fmax2 (shade-texel-signed c) (fconst :f32 -1.0))
-          (if (= how 3)
-              (fmul :f32 :rne (fsub :f32 :rne c (fconst :f32 128.0)) (fconst :f32 0.00787401575))
-              (if (= how 4)
-                  (shade-srgb-decode (fmul :f32 :rne c (fconst :f32 0.00392156863)))
-                  (fmul :f32 :rne c (fconst :f32 0.00392156863)))))))
+  (case how
+    (1 (shade-texel-signed c))
+    (2 (fmax2 (shade-texel-signed c) (fconst :f32 -1.0)))
+    (3 (fmul :f32 :rne (fsub :f32 :rne c (fconst :f32 128.0)) (fconst :f32 0.00787401575)))
+    (4 (shade-srgb-decode (fmul :f32 :rne c (fconst :f32 0.00392156863))))
+    (t (fmul :f32 :rne c (fconst :f32 0.00392156863)))))
 
 (deflane shade-twice-if (x twice) "x * 2 - 1 when TWICE is 1"
   (if (= twice 1) (fsub :f32 :rne (fmul :f32 :rne x (fconst :f32 2.0)) (fconst :f32 1.0)) x))

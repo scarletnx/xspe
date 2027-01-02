@@ -24,6 +24,8 @@ void reader_init(reader *r, const char *text, size_t n, int file)
 	r->end = text + n;
 	r->file = file;
 	r->line = 1;
+	r->depth = 0;
+	r->quasi = 0;
 	r->suppress = 0;
 	r->no_pkg_note = 0;
 	r->labels = NIL;
@@ -32,8 +34,7 @@ void reader_init(reader *r, const char *text, size_t n, int file)
 static void rerr(reader *r, const char *msg)
 {
 	L where = cons(ABSENT, NIL); /* a form whose position is the reader's */
-	OBJ_FILE(where) = (unsigned short)r->file;
-	OBJ_LINE(where) = r->line;
+	obj_set_pos(where, (unsigned short)r->file, r->line);
 	ctil_error(where, "read error: %s", msg);
 }
 
@@ -93,12 +94,21 @@ static void skip_ws(reader *r)
 	}
 }
 
+static int is_def_head(L x)
+{
+	const char *s;
+	if (!CONSP(x) || !SYMBOLP(CAR(x)))
+		return 0;
+	s = SYM_NAME(CAR(x));
+	return s[0] == 'D' &&
+	       (strcmp(s, "DEFUN") == 0 || strcmp(s, "DEFMACRO") == 0 || strcmp(s, "DEFINE-ENTRY") == 0);
+}
+
 static L located(reader *r, L x, unsigned line)
 {
-	if (CONSP(x)) {
-		OBJ_FILE(x) = (unsigned short)r->file;
-		OBJ_LINE(x) = line;
-	}
+	if (r->file && CONSP(x) &&
+	    (!ctil_has_memory_ceiling() || r->depth == 0 || is_def_head(x) || (r->quasi > 0 && cl_is_sealed())))
+		obj_set_pos(x, (unsigned short)r->file, line);
 	return x;
 }
 
@@ -462,6 +472,7 @@ static const struct {
 static L read_list(reader *r, int close)
 {
 	L head = NIL, tail = NIL;
+	r->depth++;
 	for (;;) {
 		int c;
 		L x;
@@ -471,6 +482,7 @@ static L read_list(reader *r, int close)
 			rerr(r, "unterminated list");
 		if (c == close) {
 			getc_(r);
+			r->depth--;
 			return head;
 		}
 		if (c == '.' && r->p + 1 < r->end && is_terminating((unsigned char)r->p[1])) {
@@ -481,14 +493,15 @@ static L read_list(reader *r, int close)
 			skip_ws(r);
 			if (getc_(r) != close)
 				rerr(r, "more than one object after dot");
+			r->depth--;
 			return head;
 		}
 		if (read1(r, &x) != 1)
 			continue; /* a #+/#- that skipped its form */
 		{
 			L cell = cons(x, NIL);
-			OBJ_FILE(cell) = (unsigned short)r->file;
-			OBJ_LINE(cell) = r->line;
+			if (r->file && !ctil_has_memory_ceiling() && tail != NIL)
+				obj_set_pos(cell, (unsigned short)r->file, r->line);
 			if (tail == NIL)
 				head = cell;
 			else
@@ -685,23 +698,39 @@ static int read1(reader *r, L *out)
 		getc_(r);
 		rerr(r, "unexpected )");
 	/* fallthrough not reached */
-	case '\'':
+	case '\'': {
+		L d;
 		getc_(r);
-		*out = located(r, list2(S_QUOTE, read_req(r, "missing object after '")), line);
+		d = read_req(r, "missing object after '");
+		if (r->file && cl_is_sealed() && CONSP(d) && !OBJ_LINE(d))
+			obj_set_pos(d, (unsigned short)r->file, line);
+		*out = located(r, list2(S_QUOTE, d), line);
 		return 1;
-	case '`':
+	}
+	case '`': {
+		L q;
 		getc_(r);
-		*out = located(r, list2(S_QUASI, read_req(r, "missing object after `")), line);
+		r->quasi++;
+		q = list2(S_QUASI, read_req(r, "missing object after `"));
+		r->quasi--;
+		if (r->file)
+			obj_set_pos(q, (unsigned short)r->file, line);
+		*out = q;
 		return 1;
-	case ',':
+	}
+	case ',': {
+		int sq = r->quasi;
 		getc_(r);
+		r->quasi = sq > 0 ? sq - 1 : 0;
 		if (peekc(r) == '@' || peekc(r) == '.') {
 			getc_(r);
 			*out = located(r, list2(S_UNQUOTE_SPLICING, read_req(r, "missing object after ,@")),
 				       line);
 		} else
 			*out = located(r, list2(S_UNQUOTE, read_req(r, "missing object after ,")), line);
+		r->quasi = sq;
 		return 1;
+	}
 	case '"': {
 		size_t cap = 64, n = 0;
 		char *buf = malloc(cap);
@@ -748,6 +777,8 @@ int read_form(reader *r, L *out)
 			return 0;
 		r->labels = NIL; /* a label's scope: one form read from the top */
 		k = read1(r, out);
+		hash_drop(r->labels);
+		r->labels = NIL;
 		if (k != 2)
 			return k;
 	}
@@ -794,6 +825,10 @@ L read_file(const char *path)
 	reader_init(&r, buf, (size_t)sz, id);
 	while (read_form(&r, &x)) {
 		L cell = cons(x, NIL);
+		if (OBJ_LINE(x))
+			obj_set_pos(cell, OBJ_FILE(x), OBJ_LINE(x));
+		else if (id)
+			obj_set_pos(cell, (unsigned short)id, r.line);
 		if (tail == NIL)
 			head = cell;
 		else

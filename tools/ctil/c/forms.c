@@ -128,15 +128,14 @@ L flet_lift(fctx *c, L form, int labels)
 				inner = list1(list3(intern("LET"), nreverse(ibinds),
 						    cons(intern("MACROLET"), cons(lift_macros(defs, lifted, igs), inner))));
 			}
+			L fn_pos = (c->sp && OBJ_LINE(c->sp->fn)) ? c->sp->fn : form;
 			def = cons(intern("%DEFUN"), cons(CAR(l), cons(params, append2(decls, inner))));
-			OBJ_FILE(def) = OBJ_FILE(form);
-			OBJ_LINE(def) = OBJ_LINE(form);
+			obj_set_pos(def, OBJ_FILE(fn_pos), OBJ_LINE(fn_pos));
 			eval(def, NIL, c->fenv);
 		}
 	}
 	r = list3(intern("LET"), binds, cons(intern("MACROLET"), cons(lift_macros(defs, lifted, gs), forms)));
-	OBJ_FILE(r) = OBJ_FILE(form);
-	OBJ_LINE(r) = OBJ_LINE(form);
+	obj_set_pos(r, OBJ_FILE(form), OBJ_LINE(form));
 	memo_put(form, 11, r);
 	return r;
 }
@@ -298,8 +297,7 @@ cv lw_mvb(fctx *c, L form, int want)
 			r = list3(intern("LET"), list2(list2(x, car(CDR(init))), list2(y, car(CDR(CDR(init))))),
 				  list3(intern("VALUES"), list3(CAR(init), x, y),
 					list3(intern(sym_is(CAR(init), NV(FLOOR)) ? "MOD" : "REM"), x, y)));
-			OBJ_FILE(r) = OBJ_FILE(init);
-			OBJ_LINE(r) = OBJ_LINE(init);
+			obj_set_pos(r, OBJ_FILE(init), OBJ_LINE(init));
 			memo_put(init, 12, r);
 		}
 		init = r;
@@ -318,8 +316,7 @@ cv lw_mvb(fctx *c, L form, int want)
 				     binds);
 		}
 		f2 = cons(intern("LET"), cons(nreverse(binds), body));
-		OBJ_FILE(f2) = OBJ_FILE(form);
-		OBJ_LINE(f2) = OBJ_LINE(form);
+		obj_set_pos(f2, OBJ_FILE(form), OBJ_LINE(form));
 		m = cons(g, f2);
 		memo_put(form, 2, m);
 	}

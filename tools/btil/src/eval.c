@@ -22,15 +22,38 @@ static L S_IF, S_PROGN, S_LET, S_LETX, S_SETQ, S_FLET, S_LABELS, S_MACROLET,
 
 /* a function's body run as bytecode: tools/ctil/c/eval.c is this file with it (CTIL_BC, bc.inc); btil walks the forms */
 static uint32_t vm_vsp, vm_csp;
+static L tw_fn_stack[256];
+static int tw_fn_sp;
+static int bc_in_param_check;
+static L user_cur_form = ABSENT;
 #ifdef CTIL_BC
 static int bc_apply_lisp(L fn, L args, L call_form, L *out_r);
 static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r);
 static void bc_init(void);
+static const char *bc_active_fn_name(void);
+static void bc_reset_toplevel(void);
 #else
 #define bc_apply_lisp(fn, args, call_form, out_r) 0
 #define bc_call_vec(fn, argc, argv, call_form, out_r) ((void)(argv), 0)
 #define bc_init() ((void)0)
+#define bc_active_fn_name() ((const char *)NULL)
+#define bc_reset_toplevel() ((void)0)
 #endif
+
+const char *eval_active_fn_name(void)
+{
+	const char *v = bc_active_fn_name();
+	int i;
+	if (v)
+		return v;
+	for (i = tw_fn_sp; i-- > 0;) {
+		L fn = tw_fn_stack[i];
+		if (KIND(fn) == K_FN && FN_NAME(fn) != ABSENT && SYMBOLP(FN_NAME(fn)) && FN_NAME(fn) != NIL &&
+		    SYM_HOME(FN_NAME(fn)) != pkg_cl && !(SYM_FLAGS(FN_NAME(fn)) & SF_MACRO))
+			return SYM_NAME(FN_NAME(fn));
+	}
+	return NULL;
+}
 
 int mv_set;
 L mv_list;
@@ -147,6 +170,9 @@ static L definition_place(L form)
 			return form;
 		return load_toplevel;
 	}
+	if (form != ABSENT && OBJ_LINE(form) && OBJ_FILE(form) > 1 &&
+	    (macro_call_form == ABSENT || OBJ_FILE(macro_call_form) <= 1))
+		return form;
 	return macro_call_form != ABSENT && OBJ_LINE(macro_call_form) ? macro_call_form
 	       : form != ABSENT && OBJ_LINE(form)			? form
 									: ctil_cur_form;
@@ -155,7 +181,11 @@ static L definition_place(L form)
 static L exp_cache = ABSENT; /* form -> (macro key . expansion) */
 static L macro_env_arg; /* the lexical environment a macro is expanded in (&environment) */
 
-static void exp_cache_clear(void) { exp_cache = ABSENT; }
+static void exp_cache_clear(void)
+{
+	hash_drop(exp_cache);
+	exp_cache = ABSENT;
+}
 
 int truthy(L x) { return x != NIL; }
 
@@ -219,8 +249,10 @@ typedef struct frame {
 	L stk;          /* the evaluator's stack as a non-local exit to this frame leaves it */
 	L *err_restore; /* unused */
 	int pn;         /* the depth of prof_stack (prof.c) at the frame */
+	int tw_sp;      /* depth of tw_fn_stack at the frame */
+	int in_param_check;
 	uint32_t vsp, csp;
-	L pkg, cur_form;
+	L pkg, cur_form, user_form;
 } frame;
 
 static frame *top_frame;
@@ -383,7 +415,11 @@ L code_pkg = ABSENT;
  * macros, as expansions are, and cleared with them at each collection. */
 
 static L fv_cache = ABSENT; /* lambda form -> (macro key . sorted vector of symbols) */
-static void fv_cache_clear(void) { fv_cache = ABSENT; }
+static void fv_cache_clear(void)
+{
+	hash_drop(fv_cache);
+	fv_cache = ABSENT;
+}
 
 static L expand_form(L form, L fenv);
 static void fv_walk(L x, L fenv, L *acc);
@@ -667,16 +703,15 @@ static L closure_env(L env, L key, L params, L body, L fenv, L shadows)
 static L mk_closure(L name, L params, L body, L env, L fenv)
 {
 	L o = obj_new(K_FN);
+	L pos = (load_file_id != 1 && user_cur_form != ABSENT && OBJ_LINE(user_cur_form)) ? user_cur_form : ctil_cur_form;
 	FN_PKG(o) = code_pkg != ABSENT ? code_pkg : cur_pkg()->obj;
 	FN_NAME(o) = name;
 	FN_PARAMS(o) = params;
 	FN_BODY(o) = body;
 	FN_ENV(o) = env;
 	FN_FENV(o) = fenv;
-	if (ctil_cur_form != ABSENT) {
-		OBJ_FILE(o) = OBJ_FILE(ctil_cur_form);
-		OBJ_LINE(o) = OBJ_LINE(ctil_cur_form);
-	}
+	if (pos != ABSENT && OBJ_LINE(pos))
+		obj_set_pos(o, OBJ_FILE(pos), OBJ_LINE(pos));
 	return o;
 }
 
@@ -1310,6 +1345,16 @@ static void check_the_type(L r, int ms, L ml, L ty, L form)
 
 static L cur_call_form = ABSENT;
 
+static void fn_require_body(L fn, L call_form)
+{
+	if (KIND(fn) == K_FN && FN_BODY(fn) == FN_BODY_DROPPED) {
+		L nm = FN_NAME(fn);
+		ctil_error(call_form != ABSENT ? call_form : fn,
+			   "cannot evaluate %s: its body was released during lowering",
+			   (nm != ABSENT && SYMBOLP(nm)) ? SYM_NAME(nm) : "<lambda>");
+	}
+}
+
 static L apply_fn_(L fn, L args);
 
 /* FN applied to ARGS; with --profile, FN's name on the stack that prof.c samples while it runs */
@@ -1341,6 +1386,7 @@ L apply_fn1(L fn, L a)
 	if (!prof_on && KIND(f) == K_FN &&
 	    !(FN_NAME(f) != ABSENT && SYMBOLP(FN_NAME(f)) && (SYM_FLAGS(FN_NAME(f)) & SF_NATIVE))) {
 		L av[1] = {a};
+		fn_require_body(f, cur_call_form != ABSENT ? cur_call_form : f);
 		if (bc_call_vec(f, 1u, av, cur_call_form != ABSENT ? cur_call_form : f, &r))
 			return r;
 	}
@@ -1363,6 +1409,7 @@ L apply_fn2(L fn, L a, L b)
 	if (!prof_on && KIND(f) == K_FN &&
 	    !(FN_NAME(f) != ABSENT && SYMBOLP(FN_NAME(f)) && (SYM_FLAGS(FN_NAME(f)) & SF_NATIVE))) {
 		L av[2] = {a, b};
+		fn_require_body(f, cur_call_form != ABSENT ? cur_call_form : f);
 		if (bc_call_vec(f, 2u, av, cur_call_form != ABSENT ? cur_call_form : f, &r))
 			return r;
 	}
@@ -1415,20 +1462,32 @@ L apply_lisp(L fn, L args)
 	if (KIND(fn) == K_FN) {
 		L call_form = cur_call_form != ABSENT ? cur_call_form : fn;
 		L r;
+		fn_require_body(fn, call_form);
 		if (bc_apply_lisp(fn, args, call_form, &r))
 			return r;
 		{
 			size_t save_sp = sp;
-			L save_pkg = code_pkg, stk = estk_top;
+			int save_tw = tw_fn_sp;
+			L save_pkg = code_pkg, save_cf = ctil_cur_form, save_uf = user_cur_form, stk = estk_top;
 			L env, body;
 			int ms;
 			L ml;
 			code_pkg = FN_PKG(fn);
 			env = bind_ll(FN_PARAMS(fn), args, FN_ENV(fn), FN_FENV(fn), 0, NIL, call_form);
 			body = check_fn_param_types(fn, env, save_sp, call_form);
+			if (OBJ_LINE(fn)) {
+				ctil_cur_form = fn;
+				if (OBJ_FILE(fn) > 1)
+					user_cur_form = fn;
+			}
+			if (tw_fn_sp < 256)
+				tw_fn_stack[tw_fn_sp++] = fn;
 			r = eval_body(body, env, FN_FENV(fn));
 			ms = mv_set;
 			ml = mv_list;
+			tw_fn_sp = save_tw;
+			ctil_cur_form = save_cf;
+			user_cur_form = save_uf;
 			unbind_to(save_sp);
 			estk_release(stk);
 			code_pkg = save_pkg;
@@ -1497,13 +1556,17 @@ static L call_macro(L mfn, L form, L fenv)
 {
 	/* a macro function is a closure over a macro lambda list */
 	size_t save_sp = sp;
-	L save_menv = macro_env_arg, stk = estk_top;
+	L save_menv = macro_env_arg, save_cf = ctil_cur_form, stk = estk_top;
 	L env, r;
+	fn_require_body(mfn, form);
 	/* &environment is the call site's: its local macros (MACROLET) */
 	macro_env_arg = fenv;
 	env = bind_ll(FN_PARAMS(mfn), CDR(form), FN_ENV(mfn), FN_FENV(mfn), 1, form, form);
 	macro_env_arg = save_menv;
+	if (OBJ_LINE(mfn))
+		ctil_cur_form = mfn;
 	r = eval_body(parse_body(FN_BODY(mfn), NULL, NULL), env, FN_FENV(mfn));
+	ctil_cur_form = save_cf;
 	unbind_to(save_sp);
 	estk_release(stk);
 	return r;
@@ -1520,22 +1583,24 @@ L macroexpand_1(L form, L fenv, int *expanded)
 		return form;
 	*expanded = 1;
 	{
-		L save = ctil_cur_form;
+		L save = ctil_cur_form, save_u = user_cur_form;
 		L r;
 		L pk = S_STAR_PACKAGE, save_pk = SYM_VALUE(pk);
-		if (OBJ_LINE(form))
+		if (OBJ_LINE(form)) {
 			ctil_cur_form = form;
+			if (OBJ_FILE(form) > 1)
+				user_cur_form = form;
+		}
 		/* expand in the package of the code the form belongs to */
 		if (code_pkg != ABSENT)
 			SYM_VALUE(pk) = code_pkg;
 		r = call_macro(m, form, fenv);
 		SYM_VALUE(pk) = save_pk;
 		/* keep the source position on the expansion */
-		if (CONSP(r) && !OBJ_LINE(r)) {
-			OBJ_FILE(r) = OBJ_FILE(form);
-			OBJ_LINE(r) = OBJ_LINE(form);
-		}
+		if (CONSP(r) && !OBJ_LINE(r) && OBJ_LINE(form))
+			obj_set_pos(r, OBJ_FILE(form), OBJ_LINE(form));
 		ctil_cur_form = save;
+		user_cur_form = save_u;
 		return r;
 	}
 }
@@ -1610,6 +1675,10 @@ L qq_expand_eval(L x, L env, L fenv, int depth)
 				L spl = eval(car(CDR(e)), env, fenv);
 				for (; CONSP(spl); spl = CDR(spl)) {
 					L c = cons(CAR(spl), NIL);
+					if (OBJ_LINE(spl) && OBJ_FILE(spl) > 1)
+						obj_set_pos(c, OBJ_FILE(spl), OBJ_LINE(spl));
+					else if (OBJ_LINE(x) && OBJ_FILE(x) > 1)
+						obj_set_pos(c, OBJ_FILE(x), OBJ_LINE(x));
 					if (tail == NIL)
 						head = c;
 					else
@@ -1624,6 +1693,8 @@ L qq_expand_eval(L x, L env, L fenv, int depth)
 				else
 					piece = qq_expand_eval(e, env, fenv, depth);
 				c = cons(piece, NIL);
+				if (OBJ_LINE(x) && OBJ_FILE(x) > 1)
+					obj_set_pos(c, OBJ_FILE(x), OBJ_LINE(x));
 				if (tail == NIL)
 					head = c;
 				else
@@ -1637,6 +1708,8 @@ L qq_expand_eval(L x, L env, L fenv, int depth)
 				return x;
 			CDR(tail) = qq_expand_eval(x, env, fenv, depth);
 		}
+		if (depth == 1 && CONSP(head) && !OBJ_LINE(head) && ctil_cur_form != ABSENT && OBJ_LINE(ctil_cur_form))
+			obj_set_pos(head, OBJ_FILE(ctil_cur_form), OBJ_LINE(ctil_cur_form));
 		return head;
 	}
 }
@@ -1743,11 +1816,14 @@ static L eval_block(L form, L env, L fenv)
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.pn = prof_n;
+	fr.tw_sp = tw_fn_sp;
+	fr.in_param_check = bc_in_param_check;
 	fr.stk = estk_top;
 	fr.vsp = vm_vsp;
 	fr.csp = vm_csp;
 	fr.pkg = code_pkg;
 	fr.cur_form = ctil_cur_form;
+	fr.user_form = user_cur_form;
 	fr.tag = NIL;
 	fr.ents_end = env;
 	fr.ents = estk_cons(estk_cons(estk_cons(S_BLOCK_MARK, name), T), env);
@@ -1756,12 +1832,15 @@ static L eval_block(L form, L env, L fenv)
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
 		prof_n = fr.pn;
+		tw_fn_sp = fr.tw_sp;
+		bc_in_param_check = fr.in_param_check;
 		exits_end(&fr);
 		estk_release(fr.stk);
 		vm_vsp = fr.vsp;
 		vm_csp = fr.csp;
 		code_pkg = fr.pkg;
 		ctil_cur_form = fr.cur_form;
+		user_cur_form = fr.user_form;
 		if (pending_target != &fr)
 			continue_unwind();
 		return pending_val;
@@ -1792,6 +1871,8 @@ static L eval_tagbody(L form, L env, L fenv)
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.pn = prof_n;
+	fr.tw_sp = tw_fn_sp;
+	fr.in_param_check = bc_in_param_check;
 	fr.tag = NIL;
 	/* the body's environment lives in the frame, as in eval_block: in memory, a GO's longjmp keeps it */
 	fr.ents = tagbody_env(body, env);
@@ -1801,17 +1882,21 @@ static L eval_tagbody(L form, L env, L fenv)
 	fr.csp = vm_csp;
 	fr.pkg = code_pkg;
 	fr.cur_form = ctil_cur_form;
+	fr.user_form = user_cur_form;
 	start = body;
 	top_frame = &fr;
 	if (CTIL_SETJMP(fr.jb)) {
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
 		prof_n = fr.pn;
+		tw_fn_sp = fr.tw_sp;
+		bc_in_param_check = fr.in_param_check;
 		estk_release(fr.stk);
 		vm_vsp = fr.vsp;
 		vm_csp = fr.csp;
 		code_pkg = fr.pkg;
 		ctil_cur_form = fr.cur_form;
+		user_cur_form = fr.user_form;
 		if (pending_target != &fr) {
 			exits_end(&fr);
 			continue_unwind();
@@ -1838,6 +1923,8 @@ static L eval_catch(L form, L env, L fenv)
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.pn = prof_n;
+	fr.tw_sp = tw_fn_sp;
+	fr.in_param_check = bc_in_param_check;
 	fr.ents = fr.ents_end = NIL;
 	fr.tag = eval(car(CDR(form)), env, fenv);
 	fr.stk = estk_top;
@@ -1845,16 +1932,20 @@ static L eval_catch(L form, L env, L fenv)
 	fr.csp = vm_csp;
 	fr.pkg = code_pkg;
 	fr.cur_form = ctil_cur_form;
+	fr.user_form = user_cur_form;
 	top_frame = &fr;
 	if (CTIL_SETJMP(fr.jb)) {
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
 		prof_n = fr.pn;
+		tw_fn_sp = fr.tw_sp;
+		bc_in_param_check = fr.in_param_check;
 		estk_release(fr.stk);
 		vm_vsp = fr.vsp;
 		vm_csp = fr.csp;
 		code_pkg = fr.pkg;
 		ctil_cur_form = fr.cur_form;
+		user_cur_form = fr.user_form;
 		if (pending_target != &fr)
 			continue_unwind();
 		return pending_val;
@@ -1883,11 +1974,14 @@ static L eval_unwind_protect(L form, L env, L fenv)
 	fr.prev = top_frame;
 	fr.sp = sp;
 	fr.pn = prof_n;
+	fr.tw_sp = tw_fn_sp;
+	fr.in_param_check = bc_in_param_check;
 	fr.stk = estk_top;
 	fr.vsp = vm_vsp;
 	fr.csp = vm_csp;
 	fr.pkg = code_pkg;
 	fr.cur_form = ctil_cur_form;
+	fr.user_form = user_cur_form;
 	fr.tag = NIL;
 	fr.ents = fr.ents_end = NIL;
 	top_frame = &fr;
@@ -1899,11 +1993,14 @@ static L eval_unwind_protect(L form, L env, L fenv)
 		top_frame = fr.prev;
 		unbind_to(fr.sp);
 		prof_n = fr.pn;
+		tw_fn_sp = fr.tw_sp;
+		bc_in_param_check = fr.in_param_check;
 		estk_release(fr.stk);
 		vm_vsp = fr.vsp;
 		vm_csp = fr.csp;
 		code_pkg = fr.pkg;
 		ctil_cur_form = fr.cur_form;
+		user_cur_form = fr.user_form;
 		eval_body(CDR(CDR(form)), env, fenv);
 		pending_target = target;
 		pending_val = val;
@@ -1999,7 +2096,7 @@ static L values_of(L form, L env, L fenv)
 
 L eval(L form, L env, L fenv)
 {
-	L op, save;
+	L op, save, save_u;
 	if (KIND(form) == K_SYM) {
 		L c;
 		mv_set = 0;
@@ -2019,8 +2116,12 @@ L eval(L form, L env, L fenv)
 		return form;
 	}
 	save = ctil_cur_form;
-	if (g_objs.cons.line[H_IDX(form)])
+	save_u = user_cur_form;
+	if (OBJ_LINE(form)) {
 		ctil_cur_form = form;
+		if (OBJ_FILE(form) > 1)
+			user_cur_form = form;
+	}
 	op = CAR(form);
 	mv_set = 0;
 	if (SYMBOLP(op) && (SYM_FLAGS(op) & SF_SPECOP)) {
@@ -2127,6 +2228,7 @@ L eval(L form, L env, L fenv)
 			L fbody = append2(decls, list1(cons(S_BLOCK, cons(bname, body))));
 			L where = definition_place(form);
 			unsigned file = where != ABSENT ? OBJ_FILE(where) : 0u;
+			unsigned line = where != ABSENT ? OBJ_LINE(where) : 0u;
 			L clo;
 			if (SYM_FLAGS(name) & SF_MACRO)
 				refuse_other_kind(name, S_MACRO_SITE, "macro", "function", where, file);
@@ -2134,6 +2236,8 @@ L eval(L form, L env, L fenv)
 			ctil_form_def(name);
 			clo = mk_closure(name, car(CDR(CDR(form))), fbody,
 					   closure_env(env, form, car(CDR(CDR(form))), fbody, fenv, NIL), fenv);
+			if (line)
+				obj_set_pos(clo, (unsigned short)file, line);
 			if (SYM_FLAGS(name) & (SF_BUILTIN | SF_PRELUDE))
 				g_eval_epoch++;
 			SYM_FN(name) = clo;
@@ -2153,6 +2257,8 @@ L eval(L form, L env, L fenv)
 			clo = mk_closure(name, car(CDR(CDR(form))), CDR(CDR(CDR(form))),
 					 closure_env(env, form, car(CDR(CDR(form))), CDR(CDR(CDR(form))), fenv, NIL),
 					 fenv);
+			if (line)
+				obj_set_pos(clo, (unsigned short)file, line);
 			if (SYM_FLAGS(name) & (SF_CALLED_FN | SF_MACRO | SF_BUILTIN | SF_PRELUDE))
 				g_eval_epoch++;
 			SYM_FN(name) = clo;
@@ -2163,6 +2269,7 @@ L eval(L form, L env, L fenv)
 		} else if (op == S_SYMBOL_MACROLET)
 			ctil_error(form, "SYMBOL-MACROLET is not supported");
 		ctil_cur_form = save;
+		user_cur_form = save_u;
 		return r;
 	}
 	{
@@ -2176,6 +2283,7 @@ L eval(L form, L env, L fenv)
 					r = eval(expand_form(form, fenv), env, fenv);
 					macro_call_form = outer;
 					ctil_cur_form = save;
+					user_cur_form = save_u;
 					return r;
 				}
 				fn = local;
@@ -2187,6 +2295,7 @@ L eval(L form, L env, L fenv)
 					r = eval(expand_form(form, fenv), env, fenv);
 					macro_call_form = outer;
 					ctil_cur_form = save;
+					user_cur_form = save_u;
 					return r;
 				}
 				if (fl & SF_FBOUND)
@@ -2205,6 +2314,7 @@ L eval(L form, L env, L fenv)
 		r = apply_fn(fn, args);
 		estk_release(stk);
 		ctil_cur_form = save;
+		user_cur_form = save_u;
 		return r;
 	}
 }
@@ -2214,9 +2324,15 @@ L eval_toplevel(L form)
 	L r;
 	top_frame = NULL;
 	sp = 0;
+	tw_fn_sp = 0;
+	bc_reset_toplevel();
+	ctil_cur_form = ABSENT;
+	user_cur_form = ABSENT;
 	macro_call_form = ABSENT; /* a non-local exit may have left an older call there */
 	lower_note_toplevel(form);
 	r = eval(form, NIL, NIL);
+	ctil_cur_form = ABSENT;
+	user_cur_form = ABSENT;
 	return r;
 }
 
@@ -2825,6 +2941,7 @@ static L p_fn_lambda(L args, L form)
 		f = (SYM_FLAGS(f) & SF_FBOUND) && !(SYM_FLAGS(f) & SF_MACRO) ? SYM_FN(f) : NIL;
 	if (f == NIL || KIND(f) != K_FN)
 		return NIL;
+	fn_require_body(f, form);
 	return cons(FN_PARAMS(f), FN_BODY(f));
 }
 
@@ -2884,10 +3001,14 @@ static L p_define_variable(L args, L form)
 static void eval_roots(void)
 {
 	size_t i;
+	int k;
 	for (i = 0; i < sp; i++) {
 		gc_mark(spstack[i].sym);
 		gc_mark(spstack[i].old);
 	}
+	for (k = 0; k < tw_fn_sp; k++)
+		gc_mark(tw_fn_stack[k]);
+	gc_mark(user_cur_form);
 }
 
 /* (%estack-depth): how many conses of the evaluator's stack are in use (tests/eval/estack.lisp:

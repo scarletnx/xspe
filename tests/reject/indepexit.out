@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/indepexit.lisp:<line>: an independent loop's body leaves it (RETURN-FROM or GO out of it): its iterations are not independent (docs/ctil.md, "Independent loops"): (DOTIMES (CORE::I 8) (DECLARE (CORE:INDEPENDENT)) (WHEN (= (AREF CORE::*IX* CORE::I) CORE::K) (RETURN-FROM CORE::IND-FIND CORE::I)))
+ctil: <src>/tests/reject/indepexit.lisp:<line>: an independent loop's body leaves it (RETURN-FROM or GO out of it): its iterations are not independent (docs/ctil.md, "Independent loops") (in IND-FIND): (DOTIMES (CORE::I 8) (DECLARE (CORE:INDEPENDENT)) (WHEN (= (AREF CORE::*IX* CORE::I) CORE::K) (RETURN-FROM CORE::IND-FIND CORE::I)))
 [exit 1]
