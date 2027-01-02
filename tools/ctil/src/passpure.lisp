@@ -62,7 +62,8 @@
         (t
          (pure-memo-put op +pure-yes+)
          (let* ((fn (sym-fn op))
-                (ok (pure-all-p (body-forms (fn-body fn)) (fn-fenv fn) (bind-lambda-list (fn-params fn) (hp-empty)) d)))
+                (ok (and (/= (fn-body fn) +absent+)
+                         (pure-all-p (body-forms (fn-body fn)) (fn-fenv fn) (bind-lambda-list (fn-params fn) (hp-empty)) d))))
            (declare (type u32 fn) (type boolean ok))
            (unless ok (pure-memo-put op +pure-no+))
            ok))))

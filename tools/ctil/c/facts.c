@@ -435,7 +435,7 @@ void pass_fn_end(void)
 int pass_spec_no_gpu_kern(const spec *s)
 {
 	int d;
-	if (lowering_engine || s->is_recursive || s->has_text_host)
+	if (lowering_engine || (!plan_gpu_ok() && !ctil_opt.multi_target) || s->is_recursive || s->has_text_host)
 		return 1;
 	if (s->ret && (s->ret->k == LT_F64 || s->ret->k == LT_STR || s->ret->k == LT_STRUCT ||
 		       (s->ret->k == LT_INT && s->ret->bits > 64)))

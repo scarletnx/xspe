@@ -2068,6 +2068,19 @@ L mk_hash(int test)
 	return h;
 }
 
+/* empty an internal hash table's backing arrays before dropping its handle, so a
+ * conservative stack word matching its slot index cannot retain its entries across GC */
+void hash_drop(L h)
+{
+	if (h == NIL || h == ABSENT || IMMP(h) || KIND(h) != K_HASH)
+		return;
+	free(HASH_KEYS(h));
+	free(HASH_VALS(h));
+	HASH_KEYS(h) = NULL;
+	HASH_VALS(h) = NULL;
+	HASH_CAP(h) = HASH_COUNT(h) = HASH_TOMBS(h) = 0;
+}
+
 static L TOMB;
 
 static size_t hash_slot(L h, L key, int *found)

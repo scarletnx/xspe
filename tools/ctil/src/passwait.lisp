@@ -71,8 +71,10 @@
                      (let ((s1 seen))
                        (declare (type u32 s1))
                        (unless (hp-memq op s1)
-                         (setq s1 (hoist-walk-list clock (body-forms (fn-body (sym-fn op)))
-                                                   (fn-fenv (sym-fn op)) (hp-cons op s1) d)))
+                         (setq s1 (if (= (fn-body (sym-fn op)) +absent+)
+                                      +absent+
+                                      (hoist-walk-list clock (body-forms (fn-body (sym-fn op)))
+                                                       (fn-fenv (sym-fn op)) (hp-cons op s1) d))))
                        (if (= s1 +absent+) +absent+ (hoist-walk-list clock a fenv s1 d))))
                     (t (hoist-walk-list clock a fenv seen d))))))))))))
 

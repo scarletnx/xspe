@@ -2576,6 +2576,7 @@ static uint32_t bc_compile_fn_inner(L name, L params, L body, L env, L fenv, L p
 static uint32_t bc_get_or_compile(L fn)
 {
 	uint32_t id = FN_BC(fn);
+	fn_require_body(fn, cur_call_form != ABSENT ? cur_call_form : fn);
 	if (id != 0) {
 		if (id == BC_UNCOMPILABLE)
 			return BC_UNCOMPILABLE;

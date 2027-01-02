@@ -121,8 +121,50 @@ uint32_t pasc_host_cur_var(uint32_t sym)
 	var *v = find_var(cur, sym);
 	return !v ? 0 : v->t && v->t->k == LT_ARRAY && v->t->local ? 2 : 1;
 }
-uint32_t pasc_host_mexpand(uint32_t form, uint32_t fenv) { return mexpand(form, fenv); }
-uint32_t pasc_host_mexpand1(uint32_t form, uint32_t fenv) { return mexpand1(form, fenv); }
+static int in_lock_nevers;
+void pass_lock_nevers_reset(void) { in_lock_nevers = 0; }
+#define PASS_CELL_LC_WALK_FN 408
+uint32_t pasc_host_pass_cell(uint32_t i);
+
+uint32_t pasc_host_mexpand(uint32_t form, uint32_t fenv)
+{
+	if (in_lock_nevers) {
+		L r, wf;
+		const char *save_fn;
+		if (!CONSP(form) || !SYMBOLP(CAR(form)))
+			return form;
+		if ((fenv == NIL || macro_key_eq(NIL, fenv)) && !(SYM_FLAGS(CAR(form)) & SF_MACRO))
+			return form;
+		save_fn = lowering_fn;
+		wf = pasc_host_pass_cell(PASS_CELL_LC_WALK_FN);
+		if (SYMBOLP(wf))
+			lowering_fn = SYM_NAME(wf);
+		r = macroexpand(form, fenv);
+		lowering_fn = save_fn;
+		return r;
+	}
+	return mexpand(form, fenv);
+}
+uint32_t pasc_host_mexpand1(uint32_t form, uint32_t fenv)
+{
+	if (in_lock_nevers) {
+		L r, wf;
+		const char *save_fn;
+		int e = 0;
+		if (!CONSP(form) || !SYMBOLP(CAR(form)))
+			return form;
+		if ((fenv == NIL || macro_key_eq(NIL, fenv)) && !(SYM_FLAGS(CAR(form)) & SF_MACRO))
+			return form;
+		save_fn = lowering_fn;
+		wf = pasc_host_pass_cell(PASS_CELL_LC_WALK_FN);
+		if (SYMBOLP(wf))
+			lowering_fn = SYM_NAME(wf);
+		r = macroexpand_1(form, fenv, &e);
+		lowering_fn = save_fn;
+		return r;
+	}
+	return mexpand1(form, fenv);
+}
 uint32_t pasc_host_fenv_macrolet(uint32_t defs, uint32_t fenv) { return fenv_add_macrolet(defs, fenv); }
 uint32_t pasc_host_body_forms(uint32_t body) { return parse_body(body, NULL, NULL); }
 uint32_t pasc_host_body_decls(uint32_t body)
@@ -227,7 +269,8 @@ void pasc_host_htab_reset(uint32_t id)
 	pass_htabs_init();
 	if (id >= PASS_HTABS)
 		ctil_error(ABSENT, "passcore: htab %u of %d", (unsigned)id, PASS_HTABS);
-	pass_htabs[id] = mk_hash(0);
+	hash_drop(pass_htabs[id]);
+	pass_htabs[id] = ABSENT;
 }
 uint32_t pasc_host_htab_get(uint32_t id, uint32_t key)
 {
@@ -270,6 +313,7 @@ void pasc_host_err_form(uint32_t f) { sb_add(&pass_err_buf, print_to_string(f, 1
 void pasc_host_err_die(uint32_t form)
 {
 	char *msg = pass_err_buf.p ? sb_take(&pass_err_buf) : "";
+	in_lock_nevers = 0;
 	pass_err_buf.p = NULL;
 	pass_err_buf.n = pass_err_buf.cap = 0;
 	ctil_error(form, "%s", msg);
@@ -647,5 +691,7 @@ void refuse_lock_nevers(L *esyms, int nent)
 	for (k = nent - 1; k >= 0; k--)
 		list = cons(esyms[k], list);
 	a[0] = list;
+	in_lock_nevers = 1;
 	(void)pass_run(NULL, "PAS-LOCK-NEVERS", a, 0);
+	in_lock_nevers = 0;
 }

@@ -309,7 +309,8 @@
 (defun reader-slot (op)
   "(root . slot) when OP is DEFSTRUCT's reader of a slot; else NIL"
   (declare (type u32 op))
-  (if (and (h-symbolp op) (/= (logand (sym-flags op) +sf-fbound+) 0) (= (h-kind (sym-fn op)) +k-fn+))
+  (if (and (h-symbolp op) (/= (logand (sym-flags op) +sf-fbound+) 0) (= (h-kind (sym-fn op)) +k-fn+)
+           (/= (fn-body (sym-fn op)) +absent+))
       (let* ((ps (fn-params (sym-fn op))) (forms (body-forms (fn-body (sym-fn op)))) (e (hp-car forms)))
         (declare (type u32 ps forms e))
         (if (and (h-consp ps) (= (hp-cdr ps) +nil+) (h-symbolp (hp-car ps)) (h-consp forms) (= (hp-cdr forms) +nil+))
@@ -802,8 +803,9 @@
         (t (let ((fn (sym-fn op)))
              (declare (type u32 fn))
              (hp-set-car visited (hp-cons op (hp-car visited)))
-             (body-all-safe (body-forms (fn-body fn)) (fn-fenv fn) (bind-lambda-list (fn-params fn) (hp-empty)) rd
-                            visited d)))))
+             (and (/= (fn-body fn) +absent+)
+                  (body-all-safe (body-forms (fn-body fn)) (fn-fenv fn) (bind-lambda-list (fn-params fn) (hp-empty)) rd
+                                 visited d))))))
 
 (defun struct-set-safe (a rd)
   "(%struct-set object 'type slot value), its arguments A, sets no slot of RD"

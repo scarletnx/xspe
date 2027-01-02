@@ -95,7 +95,8 @@ list: a loop with them is left as it is"
   (declare (type u32 op visited d))
   (let* ((f (sym-fn op)) (bound (own-params (fn-params f) (fn-fenv f) visited d)))
     (declare (type u32 f bound))
-    (and (/= bound +absent+) (own-all-p (body-forms (fn-body f)) (fn-fenv f) bound visited d))))
+    (and (/= bound +absent+) (/= (fn-body f) +absent+)
+         (own-all-p (body-forms (fn-body f)) (fn-fenv f) bound visited d))))
 
 (defun own-setq-p (a fenv bound visited d)
   (declare (type u32 a fenv bound visited d))

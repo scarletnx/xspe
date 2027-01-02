@@ -193,8 +193,10 @@
                          ((and (= mv +absent+) (not (hp-memq op s1)))
                           (let ((fn (sym-fn op)))
                             (declare (type u32 fn))
-                            (setq s1 (text-quiet-list (body-forms (fn-body fn)) (fn-fenv fn)
-                                                      (hp-cons op s1) d)))))))
+                            (setq s1 (if (= (fn-body fn) +absent+)
+                                         +absent+
+                                         (text-quiet-list (body-forms (fn-body fn)) (fn-fenv fn)
+                                                          (hp-cons op s1) d))))))))
                    (if (= s1 +absent+) +absent+ (text-quiet-list a fenv s1 d)))))))))))
 
 (defun text-arg-quiet-p (form)
@@ -551,6 +553,9 @@
   (let* ((op (hp-car f)) (fn (sym-fn op)) (body (fn-body fn))
          (ps (fn-params fn)) (as (hp-cdr f)) (alist +nil+))
     (declare (type u32 op fn body ps as alist))
+    (when (= body +absent+)
+      (err-str "host function ") (err-sym op) (err-str " body was already released")
+      (err-die f))
     (loop while (and (h-consp ps) (h-consp as))
           do (setq alist (hp-cons (hp-cons (hp-car ps) (hp-car as)) alist)
                    ps (hp-cdr ps) as (hp-cdr as)))
