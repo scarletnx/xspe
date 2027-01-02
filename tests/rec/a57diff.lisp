@@ -637,6 +637,28 @@
       (format t "a loop that asks memory: ~D instructions a run of 400; a device's clock: at most ~D ~A~%" linked most (if ok "ok" "WRONG"))))
   nil)
 
+(defun test-reset-at-a-wfi ()
+  ;; a loop round a WFI that a masked interrupt completes: it runs on, and where a warm reset is asked for it ends there
+  (rec-reset)
+  (setup-pt +org+)
+  (put-word +org+        (a64w isa.a64::add-addsub-imm-64 :rd 1 :rn 1 :imm12 1 :sh 0))
+  (put-word (+ +org+ 4)  (a64w isa.a64::hint :crm 0 :op2 3)) ; WFI
+  (put-word (+ +org+ 8)  (a64w isa.a64::add-addsub-imm-64 :rd 4 :rn 4 :imm12 1 :sh 0))
+  (put-word (+ +org+ 12) (a64w isa.a64::b-uncond :imm26 (wrap 26 -3)))
+  (init-el1-mmu *b* +org+ 1)
+  (setf (a64-irq *b*) 1)
+  (let ((on 0) (ran 0))
+    (declare (type u32 on ran))
+    (dotimes (i 6) (setq on (max on (isa.a64::a64-rec-burst *b* 400))))
+    (setf (a64-pc *b*) +org+ (a64-npc *b*) +org+ (isa.a64::a64-wfx *b*) 0 (isa.a64::a64-warm-req *b*) 1)
+    (setq ran (isa.a64::a64-rec-burst *b* 400))
+    (let ((ok (and (> on 4) (= ran 2) (= (a64-pc *b*) (+ +org+ 8)))))
+      (unless ok (setq *fail-count* (+ *fail-count* 1)))
+      (format t "a WFI that does not wait: ~A, with a reset asked for ~D instructions ~A~%"
+              (if (> on 4) "the loop goes on" "THE LOOP ENDS") ran (if ok "ok" "WRONG"))))
+  (setf (isa.a64::a64-warm-req *b*) 0 (isa.a64::a64-wfx *b*) 0 (a64-irq *b*) 0)
+  nil)
+
 (defun test-sys-inside-a-block ()
   ;; cache maintenance by VA, DAIFSet and SEVL stay inside their block: four turns of a loop with five of them enter a
   ;; block once a turn, beside the two instructions before the loop
@@ -2161,6 +2183,7 @@
   (test-code-of-another-core)
   (test-sys-inside-a-block)
   (test-clock-leaves-a-run)
+  (test-reset-at-a-wfi)
   (test-returns)
   (test-link-of-another-space)
   (test-space-given-away)

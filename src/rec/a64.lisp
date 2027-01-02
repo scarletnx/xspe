@@ -320,6 +320,8 @@
                    (/= (a64-pc cpu) (wrap 64 (+ pc 4)))
                    (/= (isa.a64::a64-pstate cpu) pstate)
                    (/= (a64-wait cpu) 0)
+                   ;; a warm reset is due at this WFI or WFE, though it did not wait
+                   (and (/= (isa.a64::a64-warm-req cpu) 0) (/= (isa.a64::a64-wfx cpu) 0))
                    (rec-a57-mem-leave-p cpu))))))
       '(progn
          (defun rec-fetch (addr)

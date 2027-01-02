@@ -35,6 +35,7 @@ irq between DAIFSet and DAIFClr: taken at +24, x4 5
 DC ZVA over its own block: 6 steps, state 252957EB090A96EA same
 DC ZVA over its own block: x1 1, x2 0
 a loop that asks memory: 400 instructions a run of 400; a device's clock: at most 4 ok
+a WFI that does not wait: the loop goes on, with a reset asked for 2 instructions ok
 a routine's returns to four places, its code changed on the way: same, bursts whole
 links in three address spaces and in the first again: bursts of 64, 64, 64, 64 ok
 after a TLBI of another ASID a burst of 64, of its own 64 ok
