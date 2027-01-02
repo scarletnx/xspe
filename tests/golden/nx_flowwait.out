@@ -1,0 +1,22 @@
+ok SPI 34 IRQ line is asserted on core 0
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFE with a pending IRQ does not gate, halt or latch a wake flag
+ok core 0 continues past WFE with its register intact
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WFI with its enabled LIC line high does not gate core 0
+ok the WFI core gates once the LIC line clears
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok RMR_EL3.RR sets the request after the MSR
+ok no reset at ISB: the request stays for the WFI
+ok no reset at DSB: the request stays for the WFI
+nx ccplex: core 0 warm reset at 007C010400
+ok the WFI that does not wait still does the warm reset to the new vector
+ok the core runs the warm vector's code
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 0 warm reset at 007C010500
+ok a WFE that consumes a pending event does the warm reset
+[exit 0]

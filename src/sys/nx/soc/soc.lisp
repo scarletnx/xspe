@@ -1506,11 +1506,25 @@
                (csr-off (flow-cpu-csr-off n))
                (ce (case n (0 14) (1 9) (2 10) (t 11)))
                (csr (dev-reg *flow* csr-off))
+               (halt-reg (dev-reg *flow* halt-off))
+               (mode (ash halt-reg -29))
+               ;; this wait loses power when CPU<n>_CSR.ENABLE (bit 0) and its bitmap name it
+               (gate (and (not pwrgated) (= (flow-cpu-gates-p n wait-state) 1)))
+               ;; modes 4..6 and a gate end on the GIC's lines even with no HALT_EVENTS bit (the docstring)
+               (gic-any (or (= mode 4) (= mode 5) (= mode 6) pwrgated gate))
+               (irq-wake (or (and (logbitp 0 irq) (or (logbitp 9 halt-reg) gic-any))
+                             (and (logbitp 1 irq) (logbitp 11 halt-reg))))
+               (fiq-wake (or (and (logbitp 0 fiq) (or (logbitp 8 halt-reg) gic-any))
+                             (and (logbitp 1 fiq) (logbitp 10 halt-reg))))
+               (evt-wake (and (/= event 0)
+                              (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6))))
+               (wake (or irq-wake fiq-wake evt-wake))
                (woken 0))
-          ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set; ENABLE_EXT (13:12) = 1 also clears
-          ;; C0NC (15) and = 2 clears C0NC (15) + CRAIL (0) once all CEn (14, 9, 10, 11 = 4E00h) are off
-          ;; ([AMS] tegra_flow_ctlr.hpp, secmon_smc_power_management.cpp, sc7fw_main.cpp)
-          (when (and (not (logbitp n *flow-cpu-pwrgated*)) (= (flow-cpu-gates-p n wait-state) 1))
+          ;; Enter the gate only when no line that ends the wait is already up: a WFI/WFE whose wake event is
+          ;; pending completes at once, and the core must not lose power and start again in the same turn.
+          ;; ENABLE_EXT (13:12) = 1 also clears C0NC (15) and = 2 clears C0NC (15) + CRAIL (0) once all CEn
+          ;; (14, 9, 10, 11 = 4E00h) are off ([AMS] tegra_flow_ctlr.hpp, secmon_smc_power_management.cpp, sc7fw_main.cpp)
+          (when (and gate (not wake))
             (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
                   *flow-cpu-halted* (logior *flow-cpu-halted* bit)
                   *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
@@ -1520,33 +1534,23 @@
                 (declare (type u32 ext))
                 (cond ((= ext 1) (dev-clear-bits *pmc* #x38 #x8000))
                       ((= ext 2) (dev-clear-bits *pmc* #x38 #x8001))))))
-          ;; Wakeup when halted or powergated. A gated core needs the rail (CRAIL, 0), which the way into SC7 takes away and
-          ;; only the warm boot gives back; the cluster's C0NC (15) comes back with whichever core wakes first
-          (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
-            (let* ((halt-reg (dev-reg *flow* halt-off))
-                   (mode (ash halt-reg -29))
-                   (pwrgated (logbitp n *flow-cpu-pwrgated*))
-                   (gic-any (or (= mode 4) (= mode 5) (= mode 6) pwrgated))
-                   (irq-wake (or (and (logbitp 0 irq) (or (logbitp 9 halt-reg) gic-any))
-                                 (and (logbitp 1 irq) (logbitp 11 halt-reg))))
-                   (fiq-wake (or (and (logbitp 0 fiq) (or (logbitp 8 halt-reg) gic-any))
-                                 (and (logbitp 1 fiq) (logbitp 10 halt-reg))))
-                   (evt-wake (and (/= event 0)
-                                  (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6)))))
-              (when (and (or irq-wake fiq-wake evt-wake)
-                         (or (not pwrgated) (logbitp 0 (dev-reg *pmc* #x38))))
-                (when (or irq-wake fiq-wake)
-                  (dev-set-bits *flow* csr-off #x8000))
-                (when evt-wake
-                  (dev-set-bits *flow* csr-off #x4000))
-                (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
-                (when (/= mode 0)
-                  (dev-clear-bits *flow* halt-off #xE0000000))
-                (when pwrgated
-                  (dev-set-bits *pmc* #x38 (logior (ash 1 ce) #x8000))
-                  (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
-                        woken 1))
-                (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))))
+          ;; An existing halt or gate ends on a wake line: latch its flag, clear the mode and restore power.
+          ;; A gated core needs the rail (CRAIL, 0), which the way into SC7 takes away and only the warm boot
+          ;; gives back; the cluster's C0NC (15) comes back with whichever core wakes first.
+          (when (and (or halted pwrgated) wake
+                     (or (not pwrgated) (logbitp 0 (dev-reg *pmc* #x38))))
+            (when (or irq-wake fiq-wake)
+              (dev-set-bits *flow* csr-off #x8000))
+            (when evt-wake
+              (dev-set-bits *flow* csr-off #x4000))
+            (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
+            (when (/= mode 0)
+              (dev-clear-bits *flow* halt-off #xE0000000))
+            (when pwrgated
+              (dev-set-bits *pmc* #x38 (logior (ash 1 ce) #x8000))
+              (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
+                    woken 1))
+            (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
           woken))))
 
 ;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, the

@@ -178,7 +178,7 @@
 
 ;; an lle build's hooks: the board's (src/sys/nx/soc/state.lisp). Raise the version when a state gains or loses a part
 ;; of the machine
-(defconstant +nx-state-version+ 10)  ; 10: the PCIe root complex (dev/soc/tegra/pcie.lisp)
+(defconstant +nx-state-version+ 11)  ; 11: a64-wfx in isa.a64:a64 (10: PCIe root complex)
 (defmacro nx-define-state-hooks ()
   (when (build-has :devices)
     (let* ((of (lambda (n) (or (find-symbol n "SYS.NX.SOC") (error "no ~A in SYS.NX.SOC" n))))

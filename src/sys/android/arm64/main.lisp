@@ -18,8 +18,9 @@
   (:path "--apk" *opt-apk* "FILE" "mount an APK/ZIP archive for guest VFS assets and DT_NEEDED libraries"))
 
 ;; Version 1 has the second the run began at (HLE-UNIX-SEC), which the states before it lack
+;; Version 2: a64-wfx added to isa.a64:a64 (:el3)
 (define-state :packages (:os.android :sys.android) :variables (*hle-unix-boot-sec* *state-version*))
-(define-state-version 1)
+(define-state-version 2)
 
 (defun apply-options ()
   (host-wmem-reserve +aspace-bits+)

@@ -19,15 +19,17 @@
   (:number "--ram" *opt-ram* "MIB" "guest DDR size in MiB (default 256)" :range (32 1024))
   (:path "--ufs" *opt-ufs* "FILE" "optional raw UFS LUN block image"))
 
+;; Version 1: a64-wfx added to isa.a64:a64 (:el3)
 (define-state :packages (:sys.arm.qcom :sys.arm.qcom.main :dev.bus.pci :dev.storage.blk)
+              :variables (*state-version*)
               :except (dev.storage.blk::*blk-files* dev.storage.blk::*blk-ovfs*
                        dev.storage.blk::*opt-commit* dev.storage.blk::*opt-commit-given*))
 
 (defun machine-image-optional-p () t)
 
-(defun machine-before-save () (dev.storage.blk:blk-state-note) nil)
-(defun machine-before-load () (dev.storage.blk:blk-state-forget) nil)
-(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check r))
+(defun machine-before-save () (dev.storage.blk:blk-state-note) (setq *state-version* 1) nil)
+(defun machine-before-load () (dev.storage.blk:blk-state-forget) (setq *state-version* 0) nil)
+(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check (state-version-check r 1)))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)

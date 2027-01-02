@@ -17,13 +17,15 @@
   (:number "--entry" *opt-entry* "ADDR" "override start address (default 0: ELF entry or board load address)")
   (:path "--sd" *opt-sd* "FILE" "optional SD/eMMC image for SDHCI0"))
 
+;; Version 1: a64-wfx added to isa.a64:a64 (:el3)
 (define-state :packages (:sys.arm.xilinx :sys.arm.xilinx.main :dev.storage.blk)
+              :variables (*state-version*)
               :except (dev.storage.blk::*blk-files* dev.storage.blk::*blk-ovfs*
                        dev.storage.blk::*opt-commit* dev.storage.blk::*opt-commit-given*))
 
-(defun machine-before-save () (dev.storage.blk:blk-state-note) nil)
-(defun machine-before-load () (dev.storage.blk:blk-state-forget) nil)
-(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check r))
+(defun machine-before-save () (dev.storage.blk:blk-state-note) (setq *state-version* 1) nil)
+(defun machine-before-load () (dev.storage.blk:blk-state-forget) (setq *state-version* 0) nil)
+(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (dev.storage.blk:blk-state-check (state-version-check r 1)))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3)
