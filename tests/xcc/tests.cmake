@@ -511,6 +511,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     if(Python3_Interpreter_FOUND)
         add_test(NAME xcc_image_size
             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/ctil/imagesize.py $<TARGET_FILE:xcc> ${CMAKE_NM})
+        # the flags of an image's header: ctil's way to call the host is known, another is refused by its value
+        if(TARGET cbcaot)
+            add_test(NAME xcc_aot_flags
+                COMMAND ${Python3_EXECUTABLE} -B ${cc_t}/aotflags.py $<TARGET_FILE:xcc> $<TARGET_FILE:cbcaot>
+                    ${CMAKE_CURRENT_BINARY_DIR}/xcc_aot_flags)
+        endif()
     endif()
     add_test(NAME xcc_valloc_limit
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_valloc_limit

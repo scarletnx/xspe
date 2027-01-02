@@ -331,7 +331,9 @@ they are two registers here, and no function of the host's is like it"
       (out-word +ci-base+)
       (out-word 0)                      ; no entry: the host enters it by its functions
       (out-word words)
-      (out-word 3)                      ; the native memory mode, the data on a page of its own
+      ;; the native memory mode (1), the data on a page of its own (2), and cbcgen.lisp's way to call a host function
+      ;; (256, +aot-flag-ctil-calls+ of src/rec/aot.lisp): the words after the eighth in memory on every host
+      (out-word (+ 1 2 256))
       (out-word (ci ntls))
       (out-word (+ (ci data-at) tlsi))
       (out-word (ci ntlsi))

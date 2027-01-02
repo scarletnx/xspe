@@ -91,7 +91,8 @@ on PE targets so ASLR cannot relocate below it). The image is the code, then the
 words, the magic `CBCEXE04`, the base, the entry, the number of words, the
 flags (bit 0, `--native`: the native memory mode of an ahead-of-time image,
 C's own, not the bitcode's, and bit 1 with it: the data from the page after
-the code, bit 6: the data is big-endian; 0 unless asked), the size of the TLS block and
+the code, bit 6: the data is big-endian, bit 8: written by `ctil --emit-cbc`, whose host calls have their argument
+words after the eighth in memory on every host; 0 unless asked), the size of the TLS block and
 the address and size of its initial values (below), the bytes after the words
 that start as zeros, the host table's address and its number of entries
 (`--native`, "Calls of the host"), the number of code words, the place in the
