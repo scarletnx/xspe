@@ -22,32 +22,12 @@
     "is X known from the instruction's word alone (FIELDS, INSN, constants, pure calls)?"
     (static-field-form-p x (cons 'insn fields)))
 
-  (defun htrack-tag (form kind)
-    "FORM (of KIND :int or :tag) as a form of a tag"
-    (if (eq kind :int) `(htag-of (logand ,form #xFFFFFFFFFFFFFFFF)) form))
-
   (defun htrack-compile (x fields arrays walk)
     "-> (values form kind): X (a value symexec gives) as a form of a number (:int, X known from the word)
      or of a tag (:tag); nil when no tag holds it. WALK: a function of a register form -> the form of
      that register's walk from the instruction before; ARRAYS: ((array words) ...), the constant banks"
     (labels ((c (y) (htrack-compile y fields arrays walk))
              (tag (y) (multiple-value-bind (f k) (c y) (and f (htrack-tag f k))))
-             (or2 (e) (and (consp e) (eq (car e) 'logior) (= (length e) 3)))
-             (mterm (e) (and (consp e) (eq (car e) 'logand) (= (length e) 3) (consp (second e)) (eq (car (second e)) 'wrap)
-                             (consp (third e)) (eq (car (third e)) 'logand) (consp (second (third e))) (eq (car (second (third e))) 'logand)))
-             (lut3-match (e)
-               (when (and (or2 e) (or2 (second e)) (or2 (third e))
-                          (or2 (second (second e))) (or2 (third (second e))) (or2 (second (third e))) (or2 (third (third e))))
-                 (let ((m0 (second (second (second e)))) (m7 (third (third (third e)))))
-                   (when (and (mterm m0) (mterm m7))
-                     (let* ((a (second (second (third m7)))) (b (third (second (third m7)))) (c (third (third m7)))
-                            (s7 (third (second m7))) (lut-ash (and (consp s7) (eq (car s7) '-) (consp (third s7)) (eq (car (third s7)) 'logand) (second (third s7)))))
-                       (when (and (consp lut-ash) (eq (car lut-ash) 'ash) (eql (third lut-ash) -7)
-                                  (htrack-static-p (second lut-ash) fields)
-                                  (equal (second (second (third m0))) `(wrap 32 (lognot ,a)))
-                                  (equal (third (second (third m0))) `(wrap 32 (lognot ,b)))
-                                  (equal (third (third m0)) `(wrap 32 (lognot ,c))))
-                         (values (second lut-ash) a b c)))))))
              (fold (op args)
                ;; + and LOGIOR, two at a time
                (let ((acc nil) (acc-kind nil))
@@ -71,8 +51,8 @@
          (let ((f (tag (third x)))) (cond ((null f) nil) ((eql f 0) (values 0 :tag)) (t (values `(htag-wrap ,f ,(second x)) :tag)))))
         ((and (eq (car x) '+) (cdr x)) (fold 1 (cdr x)))
         ((and (eq (car x) 'logior) (cdr x))
-         (multiple-value-bind (lut a b c) (lut3-match x)
-           (if lut
+         (multiple-value-bind (lut a b c) (htag-match-lut3 x)
+           (if (and lut (htrack-static-p lut fields))
                (let ((ta (tag a)) (tb (tag b)) (tc (tag c)))
                  (if (and ta tb tc) (values `(htag-lut3 ,lut ,ta ,tb ,tc) :tag) nil))
                (fold 0 (cdr x)))))
