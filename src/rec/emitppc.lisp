@@ -1346,12 +1346,32 @@
                 (4 (rec-ppc (ppcw extsw :rs +ppc-ret0+ :ra +ppc-ret0+)))
                 (5 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 32))))
 
+;;; An address of the object is ADDIS and ADDI from a base: r2, where the ABI has a function make its table's address at its
+;;; start (DEFABI-RELOCS :toc-entry), else the place after BCL, which takes LR.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-ppc-toc-p () (and (core:abi-reloc-elf (host-abi) :toc-entry) t)))
+
+(defmacro rec-ppc-aot-base (r)
+  "the host GPR that an address of the object in R starts from, its instructions written"
+  (if (rec-ppc-toc-p)
+      `(progn ,r +ppc-toc+)
+      `(progn (rec-ppc (ppcw bc :bo 20 :bi 31 :bd 1 :aa 0 :lk 1))
+              (rec-ppc (ppcw mfspr :rt ,r :spr +ppc-spr-lr+))
+              ,r)))
+
+(defmacro rec-ppc-toc-in ()
+  "an entry's first two instructions: r2 from its own address, which its caller has in r12. AOT-TOC-ENTRY has their
+   relocations, and who has r2 right already starts past them"
+  (if (rec-ppc-toc-p)
+      `(progn (rec-ppc (ppcw addis :rt +ppc-toc+ :ra +ppc-ip1+ :si 0))
+              (rec-ppc (ppcw addi :rt +ppc-toc+ :ra +ppc-toc+ :si 0)))
+      nil))
+
 (defun rec-ppc-aot-addr (r sym)
-  "materialize the PC-relative address of AOT symbol SYM into register R via bcl; mflr; addis; addi (clobbers LR)"
+  "host GPR R = the address of the object's symbol SYM"
   (declare (type u8 r) (type u32 sym))
-  (rec-ppc (ppcw bc :bo 20 :bi 31 :bd 1 :aa 0 :lk 1))
-  (rec-ppc (ppcw mfspr :rt r :spr +ppc-spr-lr+))
-  (rec-ppc (ppcw addis :rt r :ra r :si 0))
+  (rec-ppc (ppcw addis :rt r :ra (rec-ppc-aot-base r) :si 0))
   (rec-aot-note sym 4)
   (rec-ppc (ppcw addi :rt r :ra r :si 0))
   nil)
@@ -1636,11 +1656,9 @@
   "from a caller's sp, the first stack argument: past the places of the eight that come in registers")
 
 (defun rec-aot-emit-pcrel-addr (reg addr)
-  "host GPR REG = the address of the object's ADDR, from the place after BCL (kind 14 past the ADDIS; clobbers LR)"
+  "host GPR REG = the address of the object's ADDR (kind 14 past the ADDIS)"
   (declare (type u8 reg) (type u64 addr))
-  (rec-ppc (ppcw bc :bo 20 :bi 31 :bd 1 :aa 0 :lk 1))
-  (rec-ppc (ppcw mfspr :rt reg :spr +ppc-spr-lr+))
-  (rec-ppc (ppcw addis :rt reg :ra reg :si 0))
+  (rec-ppc (ppcw addis :rt reg :ra (rec-ppc-aot-base reg) :si 0))
   (rec-aot-note addr 14)
   (rec-ppc (ppcw addi :rt reg :ra reg :si 0))
   nil)
@@ -1678,6 +1696,7 @@
 
 (defun rec-aot-direct-enter (total-bytes sp-off)
   (declare (type u32 total-bytes sp-off))
+  (rec-ppc-toc-in)
   (rec-ppc-entry-in (rec-ppc-entry-bytes total-bytes))
   (rec-ppc-base-mem 8 0 (rec-reg :context) +ppc-sp+ +ppc-entry-keep+)
   (rec-ppc-base-mem 8 0 (rec-reg :membase) +ppc-sp+ (+ +ppc-entry-keep+ 8))
@@ -1866,7 +1885,8 @@
 
 (define-rec-aot-thunk :ppc
   :save-base :call-area
-  :prologue (progn (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
+  :prologue (progn (rec-ppc-toc-in)
+                   (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
                    (rec-ppc (ppcw std :rs +ppc-r0+ :ra :tf-sp :ds :tf-lr-off4))
                    (rec-ppc (ppcw stdu :rs :tf-sp :ra :tf-sp :ds :tf-neg-fb4-14)))
   :save-int (rec-ppc (ppcw std :rs :tf-r :ra :tf-sp :ds :tf-off4))

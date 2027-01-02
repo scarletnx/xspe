@@ -99,7 +99,7 @@
 
 (declaim (type u64 *aot-base* *aot-words* *aot-ncode* *aot-entry* *aot-hosts* *aot-nhosts* *aot-bss*
                *aot-tls-size* *aot-tls-init* *aot-tls-init-size* *aot-nsyms* *aot-table-off*)
-         (type u32 *aot-step-sym* *aot-blocks*) (type u8 *aot-bad*))
+         (type u32 *aot-step-sym* *aot-toc-sym* *aot-blocks*) (type u8 *aot-bad*))
 (defparameter *aot-base* 0)
 (defparameter *aot-words* 0)
 (defparameter *aot-ncode* 0)
@@ -122,6 +122,7 @@
 (defparameter *aot-drel-n* 0 "number of entries in the CBCDREL1 table")
 (defparameter *aot-table-off* 0 "cbc_aot_table's place in .data")
 (defparameter *aot-step-sym* 0 "aot_rec_step's symbol")
+(defparameter *aot-toc-sym* 0 "the symbol of the linker's table, where the ABI's entries make its address")
 (declaim (type u32 *aot-table-sym* *aot-text-sym* *aot-img-sym* *aot-home-sym* *aot-save-k*
                    *aot-tramp-off* *aot-slowret-off* *aot-indjump-off* *aot-indmiss-off* *aot-epilogue-off*
                    *aot-last-fall-end* *aot-last-fall-nfix* *aot-last-fall-len* *aot-last-j5-pos*)
@@ -556,6 +557,19 @@
                                    ,lo 0)))
            nil)
         `(progn ,place ,sym nil))))      ; REC-AOT-EMIT-TLS-IE refuses there, and nothing notes kind 15
+
+(defmacro aot-toc-entry (stub sym)
+  "the entry at STUB of .text, whose symbol is SYM, starts with the two instructions that make the address of the linker's
+   table (DEFABI-RELOCS :toc-entry): their relocations, and in the symbol that who has the address may start past them"
+  (destructuring-bind (&key hi hi-off hi-addend lo lo-off lo-addend other) (elfout:elf-arch-fact (aot-host-key) :toc-entry)
+    (if hi
+        `(progn (when (= *aot-toc-sym* 0)
+                  (setq *aot-toc-sym* (aot-symbol ".TOC." elfout:+elf-undef+ 0 0 elfout:+elf-object+ 1)))
+                (elfout:elf-reloc elfout:+elf-text+ (+ ,stub ,hi-off) *aot-toc-sym* ,hi ,hi-addend)
+                (elfout:elf-reloc elfout:+elf-text+ (+ ,stub ,lo-off) *aot-toc-sym* ,lo ,lo-addend)
+                (elfout:elf-sym-set-other ,sym ,other)
+                ,sym)
+        sym)))
 
 (defun aot-text-align (n)
   "pad .text with the host's pad byte to the next multiple of N"
@@ -3825,7 +3839,9 @@
             (rec-aot-direct-leave sp-off)
             (dotimes (i *rec-pos*) (elfout:elf-text-byte (aref *rec-code* i)))
             (when (= *rec-eh* 1) (aot-eh-direct-thunk stub *rec-pos* sp-off))
-            (elfout:elf-symbol name nlen elfout:+elf-text+ stub *rec-pos* elfout:+elf-func+ bind)))))))
+            (let ((sym (elfout:elf-symbol name nlen elfout:+elf-text+ stub *rec-pos* elfout:+elf-func+ bind)))
+              (declare (type u32 sym))
+              (aot-toc-entry stub sym))))))))
 
 (defun aot-thunk (desc pc name nlen sig nsig data call &optional (bind 1))
   "the thunk of the function at PC whose descriptor is at DESC of .data (its name at NAME, NLEN bytes, its
@@ -3899,7 +3915,9 @@
             (aot-emit-reloc place 4 data desc)
             (aot-emit-reloc place 0 call 0))))
     (when (= *rec-eh* 1) (aot-eh-thunk stub *rec-pos*))
-    (elfout:elf-symbol name nlen elfout:+elf-text+ stub *rec-pos* elfout:+elf-func+ bind)))
+    (let ((sym (elfout:elf-symbol name nlen elfout:+elf-text+ stub *rec-pos* elfout:+elf-func+ bind)))
+      (declare (type u32 sym))
+      (aot-toc-entry stub sym))))
 
 (defun aot-fns ()
   "cbc_aot_fns and the thunks (the comment above)"
@@ -6432,7 +6450,7 @@
   (syslin-reset)
   (idiom-reset)
   (rec-aot-fp-reset-fn)
-  (setq *aot-step-sym* 0)
+  (setq *aot-step-sym* 0 *aot-toc-sym* 0)
   ;; .data: the table (deferred in --tu-obj mode until proven needed), the image's data words, the descriptor
   (setq *aot-table-off* 0)
   (when (= *aot-tu-obj* 0)
