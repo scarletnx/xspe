@@ -171,7 +171,7 @@
     (let ((fields (insn-fields (find-insn isa name))))
       (setq variants (mapcar (lambda (v) (list* (first v) (guards-worked-out (second v) fields) (cddr v))) variants)))
     ;; one that does not fit in parts that may, and one that fits through the spill area alone where its parts need none
-    (let ((isel::*prove-isa* isa)) (variants-split-spilled (variants-fitted variants fits-p))))
+    (let ((isel::*prove-isa* isa)) (variants-split-dear (variants-fitted variants fits-p))))
 
   (defun rec-post-baseline-names (guest isa plans)
     "the instructions of PLANS whose fitting variants all require post-baseline CPU features"
