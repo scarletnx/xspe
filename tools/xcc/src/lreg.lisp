@@ -170,6 +170,28 @@
                (<= (ca d fn) +maxarg+)
                (> (an-leaf-node-p (ca a fn) 17) 0)))))))
 
+;;; A static function whose only mention is one direct call is lowered there, and nowhere else (SPLICE-PLAN, linl.lisp):
+;;; its parameters and objects are then the caller's own, with registers and lives like any other.
+
+(defconstant +spl-reg+ #xFF "in LW SPLICE: the value registers that its body may take, and 1; 0 for a function of its own")
+(defconstant +spl-known+ #x100 "the plan for the function is made")
+(defconstant +spl-holds+ #x200 "another function's only call is in it: its body is no copy")
+(defconstant +spl-asked+ #x400 "SPLICE-INTO-P was asked, and its answer is the next bit")
+(defconstant +spl-takes+ #x800 "another function's body may go to its call in it")
+
+(defun splice-fn (n)
+  "the definition of the function whose body takes the place of the call N; 0 for a call"
+  (declare (type (unsigned-byte 32) n))
+  (let ((f (ca a n)))
+    (declare (type (unsigned-byte 32) f))
+    (if (and (= (ca kind f) +ca-id+) (= (sy kind (ca iv f)) +cs-func+)
+             (/= (logand (lw splice (ca iv f)) +spl-reg+) 0))
+        (sy decl (ca iv f))
+        0)))
+
+(defvar *an-base* 0 "how deep in loops a return of the body being walked goes: 0, or the call's depth that the body is at")
+(declaim (type (unsigned-byte 32) *an-base*))
+
 (defun an-loops (n)
   "say the labels and gotos of the statement N's tree to the allocator, which finds the labels that a goto
    after them goes back to"
@@ -233,6 +255,27 @@
       ((= k +ca-call+)
        ;; NODEAUX on a call records the loop depth, including back edges to labels.
        (setf (lw nodeaux n) depth)
+       (let ((fn (splice-fn n)))
+         (declare (type (unsigned-byte 32) fn))
+         (when (/= fn 0)
+           ;; as splice works it out: each argument into its parameter, then the body
+           (dotimes (i (ca c n))
+             (let ((ps (ca lst (+ (ca c fn) i))))
+               (declare (type (unsigned-byte 32) ps))
+               (an-walk (ca lst (+ (ca b n) i)) depth)
+               (when (candidate ps)
+                 (ir-vreg-live ps (ir-ra-tick))
+                 (ir-vreg-use ps (ir-ra-now) depth))))
+           (setf (lw npos n) (ir-ra-tick))
+           (let ((base *an-base*))
+             (declare (type (unsigned-byte 32) base))
+             (setq *an-base* depth)
+             (ir-ra-own-labels
+               (an-loops (ca a fn))
+               (ir-ra-scan-end)
+               (an-walk (ca a fn) depth))
+             (setq *an-base* base))
+           (return-from an-walk 0)))
        ;; in the order call works them out: the arguments, then the callee
        (dotimes (i (ca c n)) (an-walk (ca lst (+ (ca b n) i)) depth))
        (an-walk (ca a n) depth)
@@ -257,8 +300,8 @@
        (an-walk (ca a n) depth) (an-walk (ca b n) depth) (an-walk (ca c n) depth))
       ((= k +ca-if+)
        (an-walk (ca a n) depth)
-       (an-walk (ca b n) (if (stmt-exits-p (ca b n)) 0 depth))
-       (an-walk (ca c n) (if (stmt-exits-p (ca c n)) 0 depth)))
+       (an-walk (ca b n) (if (stmt-exits-p (ca b n)) *an-base* depth))
+       (an-walk (ca c n) (if (stmt-exits-p (ca c n)) *an-base* depth)))
       ((= k +ca-index+)
        ;; as addr does: the pointer first, also in i[p]
        (if (not (isptr (ca ty (ca a n))))
@@ -273,6 +316,7 @@
   "the registers of the function FN's objects"
   (declare (type (unsigned-byte 32) fn))
   (ir-ra-begin)
+  (setq *an-base* 0)
   (setf (lw hascu) (if (/= (sy cleanup (ca iv fn)) 0) 1 0))
   ;; a function with a computed goto keeps its objects in the frame: where it goes is not known here
   (setq *cgoto* (/= (logand (sy attr (ca iv fn)) +cs-attr-cgoto+) 0))
@@ -305,8 +349,8 @@
 (defun keep (n op)
   "the objects in registers that are live at the call N: kept in their frame slots while the callee runs"
   (declare (type (unsigned-byte 32) n op))
-  ;; a call in a body in place is where the caller's call is
-  (let ((p (if (> (lw ninl) 0) (lw inl-pos 0) (lw npos n))) (fi (lw fi)))
+  ;; a call in a copy of a body is where the outermost copy's call is
+  (let ((p (if (> (lw ninl) (lw nspl)) (lw inl-pos (lw nspl)) (lw npos n))) (fi (lw fi)))
     (declare (type (unsigned-byte 32) p fi))
     (ir-do-live (s fi p) (keep-one s op)))
   0)

@@ -12,16 +12,18 @@
 ;;;; setjmp, when the function takes variable arguments or more than MAXARG, when it is INL_SELF deep in its
 ;;;; own bodies or bodies are INL_NEST deep, or when its registers would pass the deepest value; for an
 ;;;; always_inline function the second pass says so in a note.
+;;;;
+;;;; A static function with one direct call, whose address nobody takes, is no copy: its body goes to the call
+;;;; whatever its size, and the function is gone (SPLICE-PLAN, SPLICE).
 
 (in-package :xcc)
 
 ;; lower.c's struct inl_scan
 (defvar *sc-nodes* 0)
 (defvar *sc-decls* 0)
-(defvar *sc-bad* 0)
+(defvar *sc-bad* 0 "1 for an inline assembly, 2 for a call of setjmp")
 (defvar *sc-xbad* 0)
-(defvar *sc-cycle* 0)
-(declaim (type (unsigned-byte 32) *sc-nodes* *sc-decls* *sc-bad* *sc-xbad* *sc-cycle*))
+(declaim (type (unsigned-byte 32) *sc-nodes* *sc-decls* *sc-bad* *sc-xbad*))
 
 (defun inl-scan (n)
   "N's nodes and objects into *SC-...*, and whether something keeps it a call -> how many value registers
@@ -33,7 +35,7 @@
     (declare (type (unsigned-byte 32) k m k0 k1 k2 nk))
     (cond
       ((or (= k +ca-empty+) (= k +ca-asm+))
-       (when (= k +ca-asm+) (setq *sc-bad* 1))
+       (when (= k +ca-asm+) (setq *sc-bad* (logior *sc-bad* 1)))
        (return-from inl-scan 0))
       ((= k +ca-label+)
        (return-from inl-scan (inl-scan (ca a n))))
@@ -49,10 +51,6 @@
            (setq *sc-xbad* 1))
        (when (/= (ca a n) 0) (setq *sc-nodes* (+ *sc-nodes* 1)))
        (return-from inl-scan (max 2 (inl-scan (ca a n))))))
-    ;; A goto may be a back edge. Keep bodies with their own loops under
-    ;; the normal limit so expanding a caller cannot duplicate a whole loop.
-    (when (or (= k +ca-goto+) (= k +ca-while+) (= k +ca-do+) (= k +ca-for+))
-      (setq *sc-cycle* 1))
     (setq *sc-nodes* (+ *sc-nodes* 1))
     (cond
       ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+) (= k +ca-rawinit+) (= k +ca-sizeof-t+) (= k +ca-id+)
@@ -70,7 +68,7 @@
              (let ((nm (sy name (ca iv f))))
                (declare (type (unsigned-byte 32) nm))
                (when (or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp"))
-                 (setq *sc-bad* 1))
+                 (setq *sc-bad* (logior *sc-bad* 2)))
                (unless (or (name-is nm "__xcc_sqrt") (value-bits-name-p nm) (an-builtin-no-clobber-p n)) (setq *sc-xbad* 1)))
              (setq *sc-xbad* 1))
          (dotimes (i (ca c n)) (setq m (max m (+ i (inl-scan (ca lst (+ (ca b n) i)))))))
@@ -91,29 +89,6 @@
     (dotimes (i nk)
       (setq m (max m (+ i (inl-scan (case i (0 k0) (1 k1) (t k2)))))))
     (+ 4 m)))
-
-(defun inl-scan-once (n scoped)
-  "Peak value depth of a single-use body. LSTMT lowers a block and both arms of an IF
-   in source order. A later declaration cannot raise the depth of an earlier expression.
-   Only the scoped walk returns value registers at compound statement boundaries."
-  (declare (type (unsigned-byte 32) n scoped))
-  (when (= n 0) (return-from inl-scan-once *sc-decls*))
-  (let ((k (ca kind n)) (peak *sc-decls*) (base *sc-decls*))
-    (declare (type (unsigned-byte 32) k peak base))
-    (cond ((= k +ca-block+)
-           (dotimes (i (ca b n))
-             (setq peak (max peak (inl-scan-once (ca lst (+ (ca a n) i)) scoped))))
-           (when (and (= scoped 1) (/= (ca iv n) 1)) (setq *sc-decls* base))
-           peak)
-          ((= k +ca-if+)
-           (setq *sc-nodes* (+ *sc-nodes* 1))
-           (setq peak (+ *sc-decls* (max 2 (inl-scan (ca a n)))))
-           (setq peak (max peak (inl-scan-once (ca b n) scoped)))
-           (max peak (inl-scan-once (ca c n) scoped)))
-          (t
-           ;; Loops can lower the test after the body. Charge all their declarations.
-           (setq peak (inl-scan n))
-           (+ *sc-decls* peak)))))
 
 (defun inl-bind (s r off)
   "S's register R and frame place OFF for as long as the body in place is lowered; inl-unbind gives back each
@@ -175,46 +150,156 @@
     (scr-udec v)
     (lerr-scr s)))
 
-(defconstant +inl-loop-nodes+ 380)
-(defconstant +inl-loop-decls+ 96)
-(defvar *inl-loop-depth* 0)
-(declaim (type (unsigned-byte 32) *inl-loop-depth*))
+(defun inl-limit (s)
+  "the nodes up to which a body of the function S is copied to its calls"
+  (declare (type (unsigned-byte 32) s))
+  (cond ((/= (logand (sy inl s) +cs-inl-always+) 0) #xFFFFFFFF)
+        ((/= (sy stclass s) +st-static+) 0)
+        ((/= (logand (sy inl s) +cs-inl-keyword+) 0) +inl-small+)
+        (t +inl-static+)))
 
-(defun inl-scoped-stmt (n)
-  "Follow the same blocks and branches as INL-SCAN-ONCE. A declaration
-   group (IV 1) is transparent. All other subtrees stay with LSTMT."
-  (declare (type (unsigned-byte 32) n))
-  (when (or (= n 0) (not (lw-ok))) (return-from inl-scoped-stmt 0))
-  (cond ((= (ca kind n) +ca-block+)
-         (discard-inline-pointers n)
-         (let ((db (lw db)) (off (lw floc)))
-           (declare (type (unsigned-byte 32) db off))
-           (dotimes (i (ca b n))
-             (inl-scoped-stmt (ca lst (+ (ca a n) i))))
-           (unless (= (ca iv n) 1) (setf (lw db) db (lw floc) off))))
-        ((= (ca kind n) +ca-if+)
-         (dbg-note n 0)
-         (let ((alt (ir-new-label)) (end (ir-new-label)))
-           (declare (type (unsigned-byte 32) alt end))
-           (jump-false (ca a n) alt (lw db))
-           (inl-scoped-stmt (ca b n))
-           (unless (lw-ok) (return-from inl-scoped-stmt 0))
-           (when (/= (ca c n) 0) (ir-br end))
-           (ir-label alt)
-           (inl-scoped-stmt (ca c n))
-           (when (lw-ok) (ir-label end))))
-        (t (lstmt n)))
+;;; ---- a body at its only call ----------------------------------------------------------------------------------
+;;; A static function that the program names once, in a direct call (COUNT-STATIC-CALLS), has one place where its words
+;;; are of use. They go there, the call, its saves and its moves are gone, and so is the function: no code is added.
+;;; The body is there once, so its parameters and objects are the caller's own: AN-WALK gives them registers and lives as
+;;; it does the caller's, and only the labels' names and the way of a return are told apart.
+
+(defun splice-scan (s)
+  "the body of the function S into *SC-...* -> the value registers that it may take"
+  (declare (type (unsigned-byte 32) s))
+  (setq *sc-nodes* 0 *sc-decls* 0 *sc-bad* 0 *sc-xbad* 0)
+  (inl-scan (ca a (sy decl s))))
+
+(defun splice-root (s)
+  "the function that the body of S ends up in, by the plans made"
+  (declare (type (unsigned-byte 32) s))
+  (loop while (/= (logand (lw splice s) +spl-reg+) 0) do (setq s (lw caller s)))
+  s)
+
+(defun splice-depth (s)
+  "how many bodies at their only call the body of S is in, itself counted"
+  (declare (type (unsigned-byte 32) s))
+  (let ((k 0))
+    (declare (type (unsigned-byte 32) k))
+    (loop while (/= (logand (lw splice s) +spl-reg+) 0) do (setq s (lw caller s) k (+ k 1)))
+    k))
+
+(defun splice-into-p (c)
+  "may another function's body go to its call in the function C, whose own plan is made? Asked of the tree once"
+  (declare (type (unsigned-byte 32) c))
+  (when (= (logand (lw splice c) +spl-asked+) 0)
+    (setf (lw splice c) (logior (lw splice c) +spl-asked+))
+    (splice-scan c)
+    (setf (lw nodeaux (sy decl c)) *sc-nodes*)
+    (unless (or (/= (logand *sc-bad* 2) 0)
+                ;; where the function's objects have no registers the body's would lose theirs
+                (/= (sy cleanup c) 0) (/= (logand (sy attr c) +cs-attr-cgoto+) 0)
+                ;; a function that is copied to its own calls would copy the body too
+                (and (= (logand (lw splice c) +spl-reg+) 0) (= (logand (sy inl c) +cs-inl-never+) 0)
+                     (<= *sc-nodes* (inl-limit c))))
+      (setf (lw splice c) (logior (lw splice c) +spl-takes+))))
+  (/= (logand (lw splice c) +spl-takes+) 0))
+
+(defun splice-decide (s)
+  "the plan for the function S (LW SPLICE), and before it those for the functions that it would be in"
+  (declare (type (unsigned-byte 32) s))
+  (when (/= (logand (lw splice s) +spl-known+) 0) (return-from splice-decide 0))
+  ;; known, and a function of its own, for a walk that comes back here: a ring of calls that nothing reaches
+  (setf (lw splice s) (logior (lw splice s) +spl-known+))
+  (let ((fn (sy decl s)) (c (lw caller s)) (regs 0) (nodes 0) (root 0))
+    (declare (type (unsigned-byte 32) fn c regs nodes root))
+    (when (or (/= (lw callcnt s) 1) (/= (sy stclass s) +st-static+) (= (lw live s) 0) (= c 0) (= c s)
+              (= fn 0) (/= (ca kind fn) +ca-func+)
+              (/= (logand (sy inl s) +cs-inl-never+) 0) (/= (sy cleanup s) 0)
+              ;; a way that never comes back is the cold one: it stays out of the way of the other
+              (/= (logand (sy attr s) (logior +cs-attr-weak+ +cs-attr-cgoto+ +cs-attr-dispatch+ +cs-attr-noreturn+)) 0)
+              (= (ct variadic (ct-unqual (sy ty s))) 1))
+      (return-from splice-decide 0))
+    (splice-decide c)
+    (when (or (not (splice-into-p c)) (>= (splice-depth c) +spl-nest+)) (return-from splice-decide 0))
+    (setq regs (splice-scan s) nodes *sc-nodes* root (sy decl (splice-root c)))
+    (when (or (/= (logand *sc-bad* 2) 0) (> (+ (lw nodeaux root) nodes) +spl-bulk+)) (return-from splice-decide 0))
+    (setf (lw nodeaux root) (+ (lw nodeaux root) nodes)
+          (lw splice c) (logior (lw splice c) +spl-holds+)
+          (lw splice s) (logior (lw splice s) (min (+ regs 1) +spl-reg+))
+          (lw live s) 0))
   0)
+
+(defun splice-plan-top (n)
+  (declare (type (unsigned-byte 32) n))
+  (cond ((= (ca kind n) +ca-block+) (dotimes (i (ca b n)) (splice-plan-top (ca lst (+ (ca a n) i)))))
+        ((= (ca kind n) +ca-func+) (splice-decide (ca iv n))))
+  0)
+
+(defun splice-plan ()
+  "which functions go to their only call. None without the optimiser, and none with -k, which names each function that
+   cannot be lowered"
+  (when (or (/= (lw no-opt) 0) (/= (lw keep-going) 0)) (return-from splice-plan 0))
+  (dotimes (k (un n))
+    (enter k)
+    (dotimes (i (un ntop k))
+      (let ((n (ca lst (+ (un top k) i))))
+        (declare (type (unsigned-byte 32) n))
+        (unless (builtin-item k n) (splice-plan-top n)))))
+  0)
+
+(defun splice (n fn d)
+  "the body of the function FN at the call N, its only one, at depth D -> 1"
+  (declare (type (unsigned-byte 32) n fn d))
+  (let* ((s (ca iv fn)) (ft (ct-unqual (sy ty s))) (rt (ct base ft)) (k (lw ninl)) (b d) (at 0) (res 0) (floc 0)
+         (db (lw db)) (ngoto (lw ngoto)) (gfirst (lw gfirst)))
+    (declare (type (unsigned-byte 32) s ft rt k b at res floc db ngoto gfirst))
+    (macrolet ((bail () '(unless (lw-ok) (return-from splice 1))))
+      (when (/= k (lw nspl))
+        (lrefuse "the only call of " (:name (sy name s)) " in a copy of a body")
+        (return-from splice 1))
+      (when (isagg rt) (setq res (ir-frame-alloc (ct size (ct-unqual rt)) (ct align (ct-unqual rt)))))
+      (setq floc (lw floc))
+      ;; the values below D are in use: where the body may need more registers than there are above them, they wait in the
+      ;; frame and it has them all
+      (when (and (> d 0) (> (+ d (logand (lw splice s) +spl-reg+) 4) +maxd+))
+        (setq at (ir-frame-alloc (* 8 d) 8) b 0)
+        (dotimes (i d) (ir-store 3 (rr i) +r-sp+ (ir-frame-off (+ at (* 8 i))))))
+      (dotimes (i (ca d fn))
+        (let ((ps (ca lst (+ (ca c fn) i))))
+          (declare (type (unsigned-byte 32) ps))
+          (setf (lw itself ps) 0)
+          (argument n ft i b)
+          (bail)
+          (if (and (byref ps) (/= (lw arg-copy b) 0))
+              ;; the copy that the callee owns is the parameter
+              (setf (lw itself ps) 1 (lw symoff ps) (- (lw arg-copy b) (ir-frame-off 0)))
+              (let ((w (if (byref ps) (ptrw) (need (sy ty ps) "a parameter"))))
+                (declare (type (signed-byte 32) w))
+                (bail)
+                (setf (lw symoff ps) (ir-frame-alloc (ash 1 w) (ash 1 w)))
+                (if (/= (ir-vreg-reg ps) 0)
+                    (ir-move (ir-vreg-reg ps) (rr b))
+                    (ir-store w (rr b) +r-sp+ (local-off ps)))))))
+      (setf (lw inl-sym k) s (lw inl-fty k) ft (lw inl-lab k) (ir-new-label) (lw inl-res k) res (lw inl-d k) b
+            (lw ninl) (+ k 1) (lw nspl) (+ k 1) (lw db) b (lw gfirst) (lw ngoto))
+      (labels* (ca a fn))
+      (bail)
+      (lstmt (ca a fn))
+      (bail)
+      (ir-label (lw inl-lab k))
+      (setf (lw ninl) k (lw nspl) k (lw db) db (lw ngoto) ngoto (lw gfirst) gfirst)
+      (when (isagg rt) (ir-lea (rr b) +r-sp+ (ir-frame-off res)))
+      (when (/= b d)
+        (when (/= (ct kind (ct-unqual rt)) +ct-void+) (ir-move (rr d) (rr b)))
+        (dotimes (i d) (ir-load 3 (rr i) +r-sp+ (ir-frame-off (+ at (* 8 i))))))
+      (setf (lw floc) floc))
+    1))
 
 (defun inl-call (n d)
   "the call N, at depth D, lowered in place: 1, or 0 for a call"
   (declare (type (unsigned-byte 32) n d))
   (let ((callee (ca a n)) (s 0) (fn 0) (ft 0) (np 0) (rt 0) (mark (lw nisym)) (regs 0) (self 0)
-        (ngoto (lw ngoto)) (gfirst (lw gfirst)) (db (lw db)) (xunit 0) (saved-cur (lw cur)) (dk 0)
-        (scoped 0) (outer *inl-loop-depth*) (depth (lw nodeaux n)))
-    (declare (type (unsigned-byte 32) callee s fn ft np rt mark regs self ngoto gfirst db xunit saved-cur dk scoped outer depth))
+        (ngoto (lw ngoto)) (gfirst (lw gfirst)) (db (lw db)) (xunit 0) (saved-cur (lw cur)) (dk 0))
+    (declare (type (unsigned-byte 32) callee s fn ft np rt mark regs self ngoto gfirst db xunit saved-cur dk))
     (when (or (/= (ca kind callee) +ca-id+) (/= (sy kind (ca iv callee)) +cs-func+)) (return-from inl-call 0))
     (setq s (ca iv callee) fn (sy decl s))
+    (when (/= (splice-fn n) 0) (return-from inl-call (splice n fn d)))
     (when (and (= (lw no-opt) 0) (= (logand (sy attr s) +cs-attr-weak+) 0)
                (or (= fn 0) (/= (ca kind fn) +ca-func+)))
       (setq dk (lw def s))
@@ -233,50 +318,29 @@
       (return-from inl-call 0))
     ;; a body with cleanups stays a call: its scopes' exits are its own
     (when (/= (sy cleanup s) 0) (return-from inl-call 0))
+    ;; what is in it at its only call is there once
+    (when (/= (logand (lw splice s) +spl-holds+) 0) (return-from inl-call 0))
     (setq ft (ct-unqual (sy ty s)) np (ca d fn) rt (ct base ft))
     (setq *sc-nodes* 0 *sc-decls* 0 *sc-bad* 0 *sc-xbad* 0)
-    (setq *sc-cycle* 0)
     (setq regs (inl-scan (ca a fn)))
     (setq regs (+ regs *sc-decls*))
     (when (and (/= xunit 0) (or (/= *sc-xbad* 0) (> *sc-nodes* 16)))
       (return-from inl-call 0))
-    (when (> (lw ninl) 0) (setq depth (max depth outer)))
-    (when (and (> depth 0) (= *sc-cycle* 0) (= xunit 0) (= (lw no-opt) 0) (= (lw callcnt s) 1)
-               (= (sy stclass s) +st-static+) (> *sc-nodes* +inl-once+)
-               (<= *sc-nodes* +inl-loop-nodes+) (<= *sc-decls* +inl-loop-decls+))
-      (setq scoped 1))
-    (let ((lim (cond ((= scoped 1) +inl-loop-nodes+)
-                     ((and (= (lw no-opt) 0) (= (lw callcnt s) 1)) +inl-once+)
-                     ((/= (logand (sy inl s) +cs-inl-keyword+) 0) +inl-small+)
-                     (t +inl-static+))))
-      (declare (type (unsigned-byte 32) lim))
-      (when (and (= xunit 0) (= (logand (sy inl s) +cs-inl-always+) 0)
-                 (or (/= (sy stclass s) +st-static+)
-                     (> *sc-nodes* lim)))
-        (return-from inl-call 0)))
-    (when (or (= *sc-bad* 1) (= (ct variadic ft) 1) (> np +maxarg+) (/= np (ca c n)))
+    (when (and (= xunit 0) (> *sc-nodes* (inl-limit s))) (return-from inl-call 0))
+    (when (or (/= *sc-bad* 0) (= (ct variadic ft) 1) (> np +maxarg+) (/= np (ca c n)))
       (when (= (inl-note-head s) 1)
-        (if (= *sc-bad* 1)
+        (if (/= *sc-bad* 0)
             (lerr-lit "its body calls setjmp")
             (lerr-lit "it takes variable arguments, or more than 8")))
       (return-from inl-call 0))
     (dotimes (k (lw ninl)) (when (= (lw inl-sym k) s) (setq self (+ self 1))))
-    (when (or (>= self +inl-self+) (= (lw ninl) +inl-nest+))
+    (when (or (>= self +inl-self+) (= (- (lw ninl) (lw nspl)) +inl-nest+))
       (when (= (inl-note-head s) 1)
         (if (>= self +inl-self+)
             (progn (lerr-lit "it is in its own bodies ") (lerr-udec +inl-self+))
             (progn (lerr-lit "bodies in place are ") (lerr-udec +inl-nest+)))
         (lerr-lit " deep"))
       (return-from inl-call 0))
-    (when (= scoped 1)
-      (setq *sc-decls* 0 *sc-nodes* 0)
-      (setq regs (inl-scan-once (ca a fn) 1)))
-    ;; Revisit only single-use statics that already fit at depth zero. The same body
-    ;; may be lowered again inside an inlined caller, above its live arguments.
-    (when (and (= scoped 0) (> (+ d np regs 5) +maxd+) (<= (+ np regs 5) +maxd+)
-               (= xunit 0) (= (lw no-opt) 0) (= (lw callcnt s) 1) (= (sy stclass s) +st-static+))
-      (setq *sc-nodes* 0 *sc-decls* 0 *sc-bad* 0 *sc-xbad* 0)
-      (setq regs (inl-scan-once (ca a fn) 0)))
     (when (> (+ d np regs 5) +maxd+)
       (when (= (inl-note-head s) 1)
         (lerr-lit "its body would take value registers to ")
@@ -303,7 +367,7 @@
       (declare (type (unsigned-byte 32) k))
       (setf (lw inl-sym k) s (lw inl-fty k) ft (lw inl-lab k) (ir-new-label)
             (lw inl-res k) (if (isagg rt) (ir-frame-alloc (ct size (ct-unqual rt)) (ct align (ct-unqual rt))) 0)
-            (lw inl-pos k) (if (> k 0) (lw inl-pos 0) (lw npos n))
+            (lw inl-pos k) (if (> k (lw nspl)) (lw inl-pos (lw nspl)) (lw npos n))
             (lw inl-d k) d
             (lw ninl) (+ k 1)
             (lw db) (+ d np))
@@ -312,9 +376,7 @@
       (when (/= xunit 0) (enter (- xunit 1)))
       (labels* (ca a fn))
       (unless (lw-ok) (when (/= xunit 0) (enter saved-cur)) (return-from inl-call 1))
-      (setq *inl-loop-depth* depth)
-      (if (= scoped 1) (inl-scoped-stmt (ca a fn)) (lstmt (ca a fn)))
-      (setq *inl-loop-depth* outer)
+      (lstmt (ca a fn))
       (when (/= xunit 0) (enter saved-cur))
       (unless (lw-ok) (return-from inl-call 1))
       (ir-label (lw inl-lab k))

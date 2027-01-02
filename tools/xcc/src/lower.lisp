@@ -22,8 +22,10 @@
 (defconstant +image-align+ 4096 "the common page alignment of the native image base and its AOT home")
 (defconstant +inl-small+ 80 "the nodes of a static inline body lowered in place")
 (defconstant +inl-static+ 60 "of a static function's not declared inline")
-(defconstant +inl-once+ 250 "of a single-caller static function")
-(defconstant +inl-nest+ 8 "bodies in place within one another")
+(defconstant +inl-nest+ 8 "copies of bodies in place within one another")
+(defconstant +spl-nest+ 56 "bodies at their only call within one another")
+(defconstant +spl-bulk+ 32768 "the nodes of a function with the bodies in it: what the optimiser's narrowest tables hold")
+(defconstant +inl-stack+ (+ +spl-nest+ +inl-nest+))
 (defconstant +inl-self+ 2 "of one function, its own recursion")
 
 ;; cc.h's flags of cc_lower
@@ -63,7 +65,7 @@
 (defconstant +calls-cap+ (cap "calls" 1048576) "the calls of a function: a kit's start is one function, and the largest kit's has more than 65536")
 (defconstant +lerr-cap+ (cap "lerr" 1048576) "bytes of the lowering's refusals and notes")
 (defconstant +defh-cap+ (pow2-above +names-cap+) "the definitions' hash: one definition a name")
-(defconstant +loops-cap+ 64 "loops and switches within one another")
+(defconstant +loops-cap+ (* 64 (+ 1 +inl-stack+)) "loops and switches within one another, the bodies in place counted")
 (defconstant +cleanups-cap+ 256 "objects with a cleanup whose scopes are open at once")
 (defconstant +ls-cap+ (cap "inits" 262144) "init_list's frames: 3 * 64 entries for each list in a list")
 (defconstant +sigs-cap+ (* 16 +hosts-cap+) "bytes of the host table's signatures")
@@ -90,6 +92,9 @@
   (symoff +syms-cap+) (fnlab +syms-cap+)
   (hasinit +syms-cap+ (unsigned-byte 8)) (inbss +syms-cap+ (unsigned-byte 8)) (live +syms-cap+ (unsigned-byte 8))
   (callcnt +syms-cap+ (unsigned-byte 16))
+  ;; the function that holds the last direct call of it counted, and the plan for it (splice-plan, +SPL-...+); whether a
+  ;; parameter that is a struct is itself at its place, not its address
+  (caller +syms-cap+) (splice +syms-cap+ (unsigned-byte 16)) (itself +syms-cap+ (unsigned-byte 8))
   (def +syms-cap+) (cinit +syms-cap+)
   ;; a case/default node's label or a string node's place in the data (mutually exclusive by kind), and a node's position in its function
   (nodeaux +nodes-cap+) (npos +nodes-cap+)
@@ -125,11 +130,12 @@
   (ncu) (cu +cleanups-cap+) (cu-pad +cleanups-cap+) (brk-cu +loops-cap+) (cnt-cu +loops-cap+) (sw-cu)
   (glab-cu +gotos-cap+) (glab-top +gotos-cap+)
   (hascu nil (unsigned-byte 8))
-  ;; inlining: the depth statements work at, the bodies in place, the symbols they bound again
-  (db) (ninl) (inl-sym +inl-nest+) (inl-fty +inl-nest+) (inl-lab +inl-nest+) (inl-res +inl-nest+)
+  ;; inlining: the depth statements work at, the bodies in place (the first NSPL of them at their only call, the others
+  ;; copies), the symbols the copies bound again
+  (db) (ninl) (nspl) (inl-sym +inl-stack+) (inl-fty +inl-stack+) (inl-lab +inl-stack+) (inl-res +inl-stack+)
   ;; Known frame copies of aggregate arguments, indexed by expression depth.
   (arg-copy +maxd+)
-  (inl-pos +inl-nest+) (inl-d +inl-nest+)
+  (inl-pos +inl-stack+) (inl-d +inl-stack+)
   (nisym) (isym +syms-cap+) (ireg +syms-cap+ (unsigned-byte 8)) (ioff +syms-cap+)
   ;; where each function starts, for the listing (lower.c's "%s:" lines of the second pass)
   (nfstart) (fstart-word +funcs-cap+) (fstart-name +funcs-cap+)
