@@ -1938,32 +1938,35 @@
 
 ;; Branches that a value's range decides (a bounds check under a loop's own test, a masked index): a forward
 ;; dataflow of unsigned ranges over the blocks, along the edges a branch can take only. A range is [LO, HI] in
-;; 32-bit bounds; HI = +RNG-TOP+ is no bound. It starts from nothing at the function's entry and at every label
+;; 64-bit bounds; HI = +RNG-TOP+ is no bound. It starts from nothing at the function's entry and at every label
 ;; whose address is taken (setjmp), where all registers are unknown; a call, sys or hcall makes all unknown; a
 ;; load is as wide as its access, whatever the memory holds (volatile too); an address constant is unknown. A
 ;; bnz or bz on a compare of its own block narrows the compared values on each edge, and the copies of them. A
 ;; value plus or minus a constant, where the range shows that it does not wrap, is known as just that in its block:
-;; a compare of the two (a sum's test for a carry, i + 1 < i) is their constants'. A loop's head widens a growing
-;; bound to the next 2^k - 1, a falling one to 1 and then to 0, so the fixed point is reached; a function that does
-;; not reach it keeps its branches.
-(defconstant +rng-top+ #xFFFFFFFF)
+;; a compare of the two (a sum's test for a carry, i + 1 < i) is their constants'. What is above a value that is not
+;; negative, compared with their signs, is not negative, and x >> 63 is that compare with 0. A loop's head widens a
+;; growing bound to the next 2^k - 1, past 32 bits to 2^63 - 1, a falling one to 1 and then to 0, so the fixed point is
+;; reached; a function that does not reach it keeps its branches.
+(defconstant +rng-top+ #xFFFFFFFFFFFFFFFF)
 (defconstant +rng-blk-cap+ 4096 "blocks of a function whose ranges are followed")
 (defconstant +rng-regs+ 256)
 (defconstant +rng-cells+ (* +rng-blk-cap+ +rng-regs+))
 (defconstant +rng-rounds+ 128)
 
 (defstore rng *rng*
-  (ilo +rng-cells+) (ihi +rng-cells+)
+  (ilo +rng-cells+ (unsigned-byte 64)) (ihi +rng-cells+ (unsigned-byte 64))
   (reach +rng-blk-cap+ (unsigned-byte 8)) (dirty +rng-blk-cap+ (unsigned-byte 8))
   (head +rng-blk-cap+ (unsigned-byte 8))
   ;; the state at a word: each register's range and value number (copies share one)
-  (lo +rng-regs+) (hi +rng-regs+) (vn +rng-regs+) (nvn)
+  (lo +rng-regs+ (unsigned-byte 64)) (hi +rng-regs+ (unsigned-byte 64)) (vn +rng-regs+) (nvn)
   ;; and what it is of another: the value numbered BASE, plus OFF
   (base +rng-regs+) (off +rng-regs+ (signed-byte 64))
   ;; the block's last compare: its result's value number (NOT: of its negation), and its operands'
-  (cvn) (cnot) (cop) (cw) (avn) (bvn) (alo) (ahi) (blo) (bhi)
+  (cvn) (cnot) (cop) (cw) (avn) (bvn)
+  (alo nil (unsigned-byte 64)) (ahi nil (unsigned-byte 64)) (blo nil (unsigned-byte 64)) (bhi nil (unsigned-byte 64))
   ;; the range a transfer found, the operands' ranges, and an edge's saved state
-  (rlo) (rhi) (slo +rng-regs+) (shi +rng-regs+)
+  (rlo nil (unsigned-byte 64)) (rhi nil (unsigned-byte 64))
+  (slo +rng-regs+ (unsigned-byte 64)) (shi +rng-regs+ (unsigned-byte 64))
   ;; the registers the function's words name, the only ones followed
   (nr) (regs +rng-regs+) (used +rng-regs+ (unsigned-byte 8))
   ;; the calls of opt-pass-cfg seen since opt-fn-end began
@@ -1975,8 +1978,7 @@
 
 (defun opt-rng-result (lo hi)
   (declare (type (unsigned-byte 64) lo hi))
-  (setf (rng rlo) (if (>= lo +rng-top+) (- +rng-top+ 1) lo)
-        (rng rhi) (if (>= hi +rng-top+) +rng-top+ hi))
+  (setf (rng rlo) (if (= lo +rng-top+) (- +rng-top+ 1) lo) (rng rhi) hi)
   0)
 
 (defun opt-rng-width (w)
@@ -1986,7 +1988,7 @@
 
 (defun opt-rng-fits (hi w)
   "whether a value of at most HI is itself at width W"
-  (declare (type (unsigned-byte 32) hi w))
+  (declare (type (unsigned-byte 64) hi) (type (unsigned-byte 32) w))
   (if (and (< hi +rng-top+) (<= hi (opt-wmask w))) 1 0))
 
 (defun opt-rng-truth (op a b)
@@ -1996,16 +1998,15 @@
 
 (defun opt-rng-nonneg (hi w)
   "whether a value of at most HI is itself, not negative, as a signed value of width W"
-  (declare (type (unsigned-byte 32) hi w))
+  (declare (type (unsigned-byte 64) hi) (type (unsigned-byte 32) w))
   (if (and (< hi +rng-top+) (<= hi (ash (opt-wmask w) -1))) 1 0))
 
 (defun opt-rng-ones (v)
-  "the least 2^k - 1 not below V"
+  "a 2^K - 1 not below V: the least to 32 bits, then that of 63 and of 64"
   (declare (type (unsigned-byte 64) v))
-  (let ((m 0))
-    (declare (type (unsigned-byte 64) m))
-    (loop while (< m v) do (setq m (+ (* 2 m) 1)))
-    m))
+  (cond ((<= v #xFFFFFFFF) (- (ash 1 (integer-length v)) 1))
+        ((<= v #x7FFFFFFFFFFFFFFF) #x7FFFFFFFFFFFFFFF)
+        (t +rng-top+)))
 
 (defun opt-rng-signed-p (op)
   (declare (type (unsigned-byte 32) op))
@@ -2013,7 +2014,7 @@
 
 (defun opt-rng-cmp (op w alo ahi blo bhi)
   "a compare's result on the ranges: 0, 1, or 2 when they do not say"
-  (declare (type (unsigned-byte 32) op w alo ahi blo bhi))
+  (declare (type (unsigned-byte 32) op w) (type (unsigned-byte 64) alo ahi blo bhi))
   (when (if (opt-rng-signed-p op)
             (or (= (opt-rng-nonneg ahi w) 0) (= (opt-rng-nonneg bhi w) 0))
             (or (= (opt-rng-fits ahi w) 0) (= (opt-rng-fits bhi w) 0)))
@@ -2033,7 +2034,7 @@
 
 (defun opt-rng-binary (op w alo ahi blo bhi)
   "an integer operation's range, to RLO and RHI"
-  (declare (type (unsigned-byte 32) op w alo ahi blo bhi))
+  (declare (type (unsigned-byte 32) op w) (type (unsigned-byte 64) alo ahi blo bhi))
   (let ((m (opt-wmask w)) (both (and (< ahi +rng-top+) (< bhi +rng-top+))) (one (and (= blo bhi) (< bhi +rng-top+))))
     (declare (type (unsigned-byte 64) m))
     (cond
@@ -2044,11 +2045,14 @@
       ((= op +o-and+) (opt-rng-result 0 (min ahi bhi m)))
       ((and (or (= op +o-or+) (= op +o-xor+)) both (<= (max ahi bhi) m))
        (opt-rng-result 0 (opt-rng-ones (max ahi bhi))))
-      ((and (= op +o-add+) both (<= (+ ahi bhi) m)) (opt-rng-result (+ alo blo) (+ ahi bhi)))
-      ((and (= op +o-sub+) both (>= alo bhi) (<= ahi m)) (opt-rng-result (- alo bhi) (- ahi blo)))
-      ((and (= op +o-mul+) both (<= (* ahi bhi) m)) (opt-rng-result (* alo blo) (* ahi bhi)))
-      ((and (= op +o-shl+) one (< blo (opt-wbits w)) (< ahi +rng-top+) (<= (ash ahi blo) m))
-       (opt-rng-result (ash alo blo) (ash ahi blo)))
+      ((and (= op +o-add+) both (<= ahi m) (<= bhi (- m ahi)))
+       (opt-rng-result (ldb (byte 64 0) (+ alo blo)) (ldb (byte 64 0) (+ ahi bhi))))
+      ((and (= op +o-sub+) both (>= alo bhi) (<= ahi m))
+       (opt-rng-result (ldb (byte 64 0) (- alo bhi)) (ldb (byte 64 0) (- ahi blo))))
+      ((and (= op +o-mul+) both (or (= ahi 0) (<= bhi (floor m ahi))))
+       (opt-rng-result (ldb (byte 64 0) (* alo blo)) (ldb (byte 64 0) (* ahi bhi))))
+      ((and (= op +o-shl+) one (< blo (opt-wbits w)) (<= ahi (ash m (- blo))))
+       (opt-rng-result (ldb (byte 64 0) (ash alo blo)) (ldb (byte 64 0) (ash ahi blo))))
       ((and (= op +o-shru+) one (< blo (opt-wbits w)))
        (if (and (< ahi +rng-top+) (<= ahi m))
            (opt-rng-result (ash alo (- blo)) (ash ahi (- blo)))
@@ -2063,7 +2067,7 @@
 
 (defun opt-rng-new (r lo hi)
   "R takes a new value in [LO, HI]"
-  (declare (type (unsigned-byte 32) r lo hi))
+  (declare (type (unsigned-byte 32) r) (type (unsigned-byte 64) lo hi))
   (setf (rng nvn) (+ (rng nvn) 1) (rng vn r) (rng nvn) (rng lo r) lo (rng hi r) hi (rng base r) (rng nvn) (rng off r) 0)
   0)
 
@@ -2075,7 +2079,7 @@
 
 (defun opt-rng-sum (d a c lo hi)
   "D takes A's value plus C, which is in [LO, HI] and has not wrapped"
-  (declare (type (unsigned-byte 32) d a lo hi) (type (signed-byte 64) c))
+  (declare (type (unsigned-byte 32) d a) (type (unsigned-byte 64) lo hi) (type (signed-byte 64) c))
   (let ((base (rng base a)) (off (+ (rng off a) c)))
     (declare (type (unsigned-byte 32) base) (type (signed-byte 64) off))
     (opt-rng-new d lo hi)
@@ -2086,7 +2090,7 @@
   "a compare of A and B, one a constant away from the other: 0, 1, or 2 when it is no such, or not of the values whole"
   (declare (type (unsigned-byte 32) op w a b))
   (let ((ahi (rng hi a)) (bhi (rng hi b)) (d (- (rng off a) (rng off b))))
-    (declare (type (unsigned-byte 32) ahi bhi) (type (signed-byte 64) d))
+    (declare (type (unsigned-byte 64) ahi bhi) (type (signed-byte 64) d))
     (cond
       ((or (/= (rng base a) (rng base b)) (< op +o-eq+) (> op +o-les+)
            (= (if (opt-rng-signed-p op) (opt-rng-nonneg ahi w) (opt-rng-fits ahi w)) 0)
@@ -2136,51 +2140,58 @@
       ((= op +o-li+)
        (let ((imm (opt-s32 (logior (ash a 16) b))))
          (declare (type (signed-byte 64) imm))
-         (if (and (= (logand fl +of-addr+) 0) (>= imm 0))
-             (opt-rng-new d imm imm)
+         (if (= (logand fl +of-addr+) 0)
+             (opt-rng-new d (ldb (byte 64 0) imm) (ldb (byte 64 0) imm))
              (opt-rng-new d 0 +rng-top+))))
       ((and (= op +o-zext+) (= (opt-rng-fits (rng hi a) w) 1) (< w 3))
        (opt-rng-copy d a))
       ((= (opt-rng-truth op a b) 1) (opt-rng-copy d a))
       ((or (and (= op +o-zext+) (= w 3)) (and (= op +o-addi+) (= b 0)))
        (opt-rng-copy d a))
-      ((= op +o-zext+) (opt-rng-new d 0 (if (< w 2) (opt-wmask w) +rng-top+)))
+      ((= op +o-zext+) (opt-rng-new d 0 (opt-wmask w)))
       ((and (= op +o-sext+) (= (opt-rng-nonneg (rng hi a) w) 1))
        (opt-rng-copy d a))
       ((= op +o-addi+)
        (let ((imm (opt-s16 b)) (lo (rng lo a)) (hi (rng hi a)))
-         (declare (type (signed-byte 64) imm) (type (unsigned-byte 32) lo hi))
-         (if (and (< hi +rng-top+) (>= (+ lo imm) 0))
-             (progn (opt-rng-result (+ lo imm) (+ hi imm)) (opt-rng-sum d a imm (rng rlo) (rng rhi)))
+         (declare (type (signed-byte 64) imm) (type (unsigned-byte 64) lo hi))
+         ;; a bound far below where a sum could wrap
+         (if (and (<= hi #xFFFFFFFFFFFF) (>= (+ (ldb (byte 48 0) lo) imm) 0))
+             (progn (opt-rng-result (ldb (byte 64 0) (+ lo imm)) (ldb (byte 64 0) (+ hi imm))) (opt-rng-sum d a imm (rng rlo) (rng rhi)))
              (opt-rng-new d 0 +rng-top+))))
-      ((= op +o-ld+) (opt-rng-new d 0 (if (< w 2) (opt-wmask w) +rng-top+)))
+      ((= op +o-ld+) (opt-rng-new d 0 (opt-wmask w)))
       ((opt-alu-dab-p op)
        (let* ((alo (rng lo a)) (ahi (rng hi a)) (blo (rng lo b)) (bhi (rng hi b)) (avn (rng vn a)) (bvn (rng vn b))
               ;; x != 0 and x == 0 of the last compare's result are that compare again, or its negation
               (zero (and (= blo 0) (= bhi 0) (or (= op +o-eq+) (= op +o-ne+))))
               (same (and zero (= avn (rng cvn))))
               (negated (and zero (= avn (rng cnot)))))
-         (declare (type (unsigned-byte 32) alo ahi blo bhi avn bvn))
+         (declare (type (unsigned-byte 64) alo ahi blo bhi) (type (unsigned-byte 32) avn bvn))
          (opt-rng-binary op w alo ahi blo bhi)
-         (let ((apart (opt-rng-apart op w a b)) (both (and (< ahi +rng-top+) (< bhi +rng-top+))) (m (opt-wmask w)))
+         ;; a constant apart: by one of 32 bits, so that the sum of a block's many is one of 64
+         (let ((apart (opt-rng-apart op w a b)) (m (opt-wmask w))
+               (by-a (and (= alo ahi) (<= ahi #xFFFFFFFF))) (by-b (and (= blo bhi) (<= bhi #xFFFFFFFF))))
            (declare (type (unsigned-byte 32) apart) (type (unsigned-byte 64) m))
            (cond ((< apart 2) (opt-rng-new d apart apart))
-                 ((and (= op +o-add+) both (= blo bhi) (<= (+ ahi bhi) m)) (opt-rng-sum d a blo (rng rlo) (rng rhi)))
-                 ((and (= op +o-add+) both (= alo ahi) (<= (+ ahi bhi) m)) (opt-rng-sum d b alo (rng rlo) (rng rhi)))
-                 ((and (= op +o-sub+) both (= blo bhi) (>= alo bhi) (<= ahi m)) (opt-rng-sum d a (- blo) (rng rlo) (rng rhi)))
+                 ((and (= op +o-add+) by-b (<= bhi m) (<= ahi (- m bhi))) (opt-rng-sum d a blo (rng rlo) (rng rhi)))
+                 ((and (= op +o-add+) by-a (<= ahi m) (<= bhi (- m ahi))) (opt-rng-sum d b alo (rng rlo) (rng rhi)))
+                 ((and (= op +o-sub+) by-b (>= alo bhi) (<= ahi m)) (opt-rng-sum d a (- blo) (rng rlo) (rng rhi)))
                  (t (opt-rng-new d (rng rlo) (rng rhi)))))
          (cond
            (same (if (= op +o-ne+) (setf (rng cvn) (rng vn d)) (setf (rng cnot) (rng vn d))))
            (negated (if (= op +o-ne+) (setf (rng cnot) (rng vn d)) (setf (rng cvn) (rng vn d))))
            ((and (>= op +o-eq+) (<= op +o-les+))
             (setf (rng cvn) (rng vn d) (rng cnot) 0 (rng cop) op (rng cw) w
-                  (rng avn) avn (rng bvn) bvn (rng alo) alo (rng ahi) ahi (rng blo) blo (rng bhi) bhi)))))
+                  (rng avn) avn (rng bvn) bvn (rng alo) alo (rng ahi) ahi (rng blo) blo (rng bhi) bhi))
+           ;; the sign bit of a whole register: a < 0
+           ((and (= op +o-shru+) (= w 3) (= blo 63) (= bhi 63))
+            (setf (rng cvn) (rng vn d) (rng cnot) 0 (rng cop) +o-lts+ (rng cw) w
+                  (rng avn) avn (rng bvn) 0 (rng alo) alo (rng ahi) ahi (rng blo) 0 (rng bhi) 0)))))
       (t (opt-rng-new d 0 +rng-top+))))
   0)
 
 (defun opt-rng-narrow (id lo hi)
   "the registers of value number ID are also within [LO, HI]; 0 when that leaves no value"
-  (declare (type (unsigned-byte 32) id lo hi))
+  (declare (type (unsigned-byte 32) id) (type (unsigned-byte 64) lo hi))
   (let ((ok 1))
     (declare (type (unsigned-byte 32) ok))
     (dotimes (i (rng nr))
@@ -2197,7 +2208,7 @@
   (declare (type (unsigned-byte 32) truth))
   (let ((op (rng cop)) (w (rng cw)) (alo (rng alo)) (ahi (rng ahi)) (blo (rng blo)) (bhi (rng bhi))
         (top +rng-top+))
-    (declare (type (unsigned-byte 32) op w alo ahi blo bhi top))
+    (declare (type (unsigned-byte 32) op w) (type (unsigned-byte 64) alo ahi blo bhi top))
     ;; what the compare decides from the ranges alone, the edge cannot contradict
     (let ((c (opt-rng-cmp op w alo ahi blo bhi)))
       (declare (type (unsigned-byte 32) c))
@@ -2209,6 +2220,16 @@
       (cond
         ((and (= (rng cw) 3) (or (= op +o-ltu+) (= op +o-leu+)) (< bhi top) (= truth 1))
          (return-from opt-rng-assume (opt-rng-narrow (rng avn) 0 (if (= op +o-ltu+) (- (max bhi 1) 1) bhi))))
+        ;; with their signs: what is above one that is not negative is not negative either
+        ((opt-rng-signed-p op)
+         (let ((most (ash (opt-wmask w) -1)) (strict (= op +o-lts+)))
+           (declare (type (unsigned-byte 64) most))
+           (return-from opt-rng-assume
+             (cond ((and (= truth 1) (= (opt-rng-nonneg ahi w) 1) (<= bhi (opt-wmask w)))
+                    (opt-rng-narrow (rng bvn) (if strict (+ alo 1) alo) most))
+                   ((and (= truth 0) (= (opt-rng-nonneg bhi w) 1) (<= ahi (opt-wmask w)))
+                    (opt-rng-narrow (rng avn) (if strict blo (+ blo 1)) most))
+                   (t 1)))))
         (t (return-from opt-rng-assume 1))))
     (let ((strict (or (= op +o-ltu+) (= op +o-lts+))) (eq (= op (if (= truth 1) +o-eq+ +o-ne+)))
           (ne (= op (if (= truth 1) +o-ne+ +o-eq+))))
@@ -2237,7 +2258,7 @@
     (dotimes (i (rng nr))
       (let* ((r (rng regs i))
              (lo (rng lo r)) (hi (rng hi r)) (olo (rng ilo (+ base r))) (ohi (rng ihi (+ base r))))
-        (declare (type (unsigned-byte 32) r lo hi olo ohi))
+        (declare (type (unsigned-byte 32) r) (type (unsigned-byte 64) lo hi olo ohi))
         (if (= (rng reach to) 0)
             (setf (rng ilo (+ base r)) lo (rng ihi (+ base r)) hi)
             (progn
@@ -2245,7 +2266,7 @@
                 (setf (rng ilo (+ base r)) (if (= head 1) (min lo 1) lo) changed 1))
               (when (> hi ohi)
                 (setf (rng ihi (+ base r))
-                      (if (= head 1) (min (opt-rng-ones hi) +rng-top+) hi)
+                      (if (= head 1) (opt-rng-ones hi) hi)
                       changed 1))))))
     (when (or (= (rng reach to) 0) (= changed 1))
       (setf (rng reach to) 1 (rng dirty to) 1)))
@@ -2291,7 +2312,7 @@
         (when (and (= rewrite 0) (> s0 0)) (opt-rng-edge bi (- s0 1)))
         (return-from opt-rng-block 0))
       (let ((dlo (rng lo d)) (dhi (rng hi d)) (dvn (rng vn d)) (feasible 0))
-        (declare (type (unsigned-byte 32) dlo dhi dvn feasible))
+        (declare (type (unsigned-byte 64) dlo dhi) (type (unsigned-byte 32) dvn feasible))
         (dotimes (i (rng nr))
           (let ((r (rng regs i)))
             (declare (type (unsigned-byte 32) r))
