@@ -1013,6 +1013,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     ${cc_a64_posix} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_exec
                     -P ${cc_t}/exec.cmake)
             set_tests_properties(xcc_a64_exec PROPERTIES RUN_SERIAL ON)
+            if(XSPE_XCC_A64_CC AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+                add_test(NAME xcc_a64_object
+                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_A64=$<TARGET_FILE:cbcaot_a64>
+                        -DCC=${CMAKE_C_COMPILER} "-DA64_CC=${XSPE_XCC_A64_CC}" "-DRUN=${XSPE_XCC_A64_RUN}" -DSRC=${cc_t}/objstack.c
+                        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_a64_object -P ${cc_t}/a64object.cmake)
+                set_tests_properties(xcc_a64_object PROPERTIES RUN_SERIAL ON)
+            endif()
         endif()
     endif()
     if(TARGET cbcaot_a64)

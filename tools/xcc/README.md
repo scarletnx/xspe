@@ -974,7 +974,8 @@ host's recompiler in the x86 one's place.
   headers; with `XSPE_XCC_A64_RUN`, a command that runs an AArch64
   executable (`tests/xcc/a64run-adb.sh SERIAL` over adb, or
   `qemu-aarch64`), `xcc_a64_exec` runs it and `start.c` as `xcc_exec`
-  does. 2026-12-15: on a Poco M3 (Snapdragon 662, Android 17, Linux 4.19,
+  does, and `xcc_a64_object` a program of an object that
+  `XSPE_XCC_A64_CC` links. 2026-12-15: on a Poco M3 (Snapdragon 662, Android 17, Linux 4.19,
   4 KiB pages), `hello.c` and a program of loops, recursion, calls through
   a table, `qsort`, `malloc` and `printf` of doubles give the x86-64
   build's output and status.
