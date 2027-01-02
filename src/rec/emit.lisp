@@ -239,6 +239,7 @@
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
                     rec-aot-emit-link-store rec-aot-emit-link-load rec-aot-emit-link-return rec-aot-callr-pointer
+                    rec-aot-link-reg-p rec-aot-link-scratch-p rec-aot-emit-link-put rec-aot-emit-link-get rec-aot-link-write-p
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
                     rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-mem-be-p rec-aot-emit-mem-be rec-aot-veneer-word
                     rec-aot-callr-outside rec-aot-cmp-branch-p rec-aot-emit-cmp-branch-skip rec-aot-emit-cmp-branch))
@@ -297,6 +298,12 @@
 (defun rec-aot-emit-link-store () nil)
 (defun rec-aot-emit-link-load () nil)
 (defun rec-aot-emit-link-return () nil)
+;; and where that register is r254 itself through a function (aot.lisp, AOT-LINK-PLAN): to and from the word at BASE
+(defun rec-aot-link-reg-p () nil)
+(defun rec-aot-link-scratch-p (op) "is that register the host's own in what it writes for OP?" (declare (type u8 op) (ignore op)) nil)
+(defun rec-aot-emit-link-put (base) (declare (type u8 base) (ignore base)) nil)
+(defun rec-aot-emit-link-get (base) (declare (type u8 base) (ignore base)) nil)
+(defun rec-aot-link-write-p (w) "does the host's instruction word W write that register?" (declare (type u32 w) (ignore w)) nil)
 (defun rec-aot-callr-pointer (ra) (declare (type u16 ra) (ignore ra)) nil)
 (defun rec-aot-callr-flush-csave () nil)
 (defun rec-aot-callr-reload-post (ret-pc) (declare (type u64 ret-pc) (ignore ret-pc)) nil)

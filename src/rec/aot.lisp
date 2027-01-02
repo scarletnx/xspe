@@ -1594,6 +1594,10 @@
     (host-write-string " is not where the call before it returns to, ") (host-write-hex *aot-ret-pc* 8)
     (host-newline)
     (return-from rec-aot-commit 0))
+  (when (and (= *aot-fn-link* 1) (= *rec-aot-frame* 1) (not (aot-link-checked key n)))
+    (aot-refuse-start) (host-write-string "the block at ") (host-write-hex key 8)
+    (host-write-string " writes the link register, which holds its function's return address") (host-newline)
+    (return-from rec-aot-commit 0))
   (when (and (= *rec-aot-internal* 0) (not (rec-aot-native-call-p)))
     (cond ((= *aot-save-k* 0) (setq *aot-save-k* *rec-aot-save-k*))
           ((/= *aot-save-k* *rec-aot-save-k*)
@@ -2003,10 +2007,134 @@
          (rec-aot-emit-unwind-pops)
          (rec-aot-emit-jump pc 8))
         (t (when (and (aot-one-frame-p) (aot-fn-start-p pc))
-             (rec-aot-emit-link-load)
+             (when (= *aot-fn-link* 0) (rec-aot-emit-link-load))
              (aot-args-in-place pc))
            (rec-aot-emit-jump pc 3)))
   nil)
+
+;;; r254 is where a function returns to, and the host's link register holds just that when a call comes in. Where a function
+;;; of such an object does no more with r254 than xcc writes, to keep it at [r255] while it calls and to return by it, that
+;;; register is r254 all the way: no store at the start, no load at the end, and nothing at all in a function without calls.
+;;; AOT-LINK-PLAN walks the function's words as they are to be written and has each return, tail and store of r254 come
+;;; where the register still holds it on every way there: from the function's start, or its load from [r255], with no call
+;;; and no word between that the host may write with one of its own (AOT-LINK-SAFE-P).
+
+(declaim (type u8 *aot-fn-link*))
+(defparameter *aot-fn-link* 0 "1: in the function being written the host's link register is r254 (aot-link-plan)")
+
+(defun aot-link-safe-p (op)
+  "does an instruction of opcode OP leave the host's link register: integer and scalar float arithmetic, loads and stores,
+   the ways on within a function, which no host with REC-AOT-LINK-REG-P writes with a call, but those that it writes with
+   that register between its own (REC-AOT-LINK-SCRATCH-P)"
+  (declare (type u8 op))
+  (and (or (<= #x01 op #x0D) (<= #x10 op #x15) (<= #x18 op #x23) (<= #x30 op #x32) (= op #x35) (= op #x38) (= op #x3F)
+           (<= #x40 op #x50))
+       (not (rec-aot-link-scratch-p op))))
+
+(defun aot-link-word-at (k) "the walk's word of code word K of the function: 1 r254 is in the register there, 2 not, 0 no way there yet"
+  (declare (type u64 k))
+  (+ *aot-scratch-ea* k))
+
+(defun aot-link-meet (k s)
+  "a way with S comes to code word K of the function -> 1 when that changed it"
+  (declare (type u64 k) (type u8 s))
+  (let ((was (mem-read 8 (aot-link-word-at k))))
+    (declare (type u8 was))
+    (if (or (= was 2) (= was s))
+        0
+        (progn (mem-write 8 (aot-link-word-at k) s) 1))))
+
+(defun aot-link-step (lo hi i s)
+  "what code word I of the function LO to HI leaves in the register that holds S before it: 1 r254, 2 not; 0 no way on to the
+   next word; 3 where the function may not have r254 there"
+  (declare (type u64 lo hi i) (type u8 s))
+  (let* ((w (aot-raw-word i)) (op (ldb (byte 8 56) w)))
+    (declare (type u64 w) (type u8 op))
+    (cond ((= w 0) s)
+          ((= w +aot-w-put-lr+) (if (= s 1) 1 3))
+          ((= w +aot-w-get-lr+) 1)
+          ((= w +aot-w-ret+) (if (= s 1) 0 3))
+          ((= op #x35) (if (= (ldb (byte 8 16) w) 254) 3 0))
+          ((= op #x3F) 0)
+          ((or (= op #x33) (= op #x38))
+           (let ((to (wrap 64 (+ *aot-base* (* 8 i) (sext 32 (ldb (byte 32 0) w))))))
+             (declare (type u64 to))
+             (cond ((or (not (aot-fn-start-p to)) (aot-dispatched-p to)) 3)
+                   ((= op #x33) 2)
+                   ((= s 1) 0)
+                   (t 3))))
+          ((= op #x34) (if (= (ldb (byte 8 16) w) 254) 3 2))
+          ((<= #x30 op #x32)
+           (let ((to (+ (* 8 i) (sext 32 (ldb (byte 32 0) w)))))
+             (declare (type (signed-byte 64) to))
+             (cond ((or (< to (* 8 lo)) (>= to (* 8 hi)) (/= (logand to 7) 0)) 3)
+                   ((= op #x30) 0)
+                   ((= (ldb (byte 8 32) w) 254) 3)
+                   (t s))))
+          (t
+           ;; a pair or a wide register may name r254 by the one before it
+           (when (and (/= op #x36) (/= op #x37)
+                      (or (>= (ldb (byte 8 32) w) 251) (>= (ldb (byte 8 16) w) 251) (>= (ldb (byte 8 0) w) 251)))
+             (let ((k (aot-lv-insn w)))
+               (declare (type u32 k))
+               (when (= k 0) (return-from aot-link-step 3))
+               (aot-lv-uses k w)
+               (when (logbitp 62 (aref *aot-lv-bits* 3)) (return-from aot-link-step 3))
+               (aot-lv-defs k w)
+               (when (logbitp 62 (aref *aot-lv-bits* 3)) (return-from aot-link-step 3))))
+           (if (aot-link-safe-p op) s 2)))))
+
+(defun aot-link-plan (lo hi)
+  "1 when the host's link register can be r254 in the function of code words LO to HI"
+  (declare (type u64 lo hi))
+  (unless (and (aot-one-frame-p) (rec-aot-link-reg-p) (aot-pin-p 255) (= *rec-mem-flat* 1) (< (- hi lo) *aot-scratch-room*))
+    (return-from aot-link-plan 0))
+  (let ((again 1) (out 0))              ; OUT: what a jump through a register, which may go to any block, has
+    (declare (type u8 again out))
+    (dotimes (k (- hi lo))
+      (when (/= (logand (aot-word (+ *aot-fn-ea* (* 8 (+ lo k)))) +aot-open+) 0)
+        (when (> k 0) (return-from aot-link-plan 0)))
+      (mem-write 8 (aot-link-word-at k) (if (and (> k 0) (aot-taken-p (+ *aot-base* (* 8 (+ lo k))))) 2 0)))
+    (aot-link-meet 0 1)
+    (loop while (= again 1)
+          do (setq again 0)
+             (loop for i from lo below hi
+                   do (let ((s (mem-read 8 (aot-link-word-at (- i lo)))) (w (aot-raw-word i)))
+                        (declare (type u8 s) (type u64 w))
+                        (when (/= s 0)
+                          (let ((to (aot-link-step lo hi i s)) (op (ldb (byte 8 56) w)))
+                            (declare (type u8 to op))
+                            (when (= to 3) (return-from aot-link-plan 0))
+                            (when (and (= op #x35) (/= w +aot-w-ret+) (/= out 2) (/= out s))
+                              (setq out s again 1))
+                            (when (and (<= #x30 op #x32)
+                                       (= (aot-link-meet (floor (wrap 64 (+ (* 8 (- i lo)) (sext 32 (ldb (byte 32 0) w)))) 8) s)
+                                          1))
+                              (setq again 1))
+                            (when (/= to 0)
+                              (when (>= (1+ i) hi) (return-from aot-link-plan 0))
+                              (when (= (aot-link-meet (- (1+ i) lo) to) 1) (setq again 1)))))))
+             (when (/= out 0)
+               (loop for i from (1+ lo) below hi
+                     do (when (and (/= (logand (mem-read 8 (+ *aot-mark-ea* i)) 1) 0) (= (aot-link-meet (- i lo) out) 1))
+                          (setq again 1))))))
+  1)
+
+(defun aot-link-checked (key n)
+  "is the block at KEY, of N words, written as AOT-LINK-PLAN takes it: nothing in it writes the host's link register where
+   all its words leave it?"
+  (declare (type u64 key) (type u32 n))
+  (dotimes (i n)
+    (let ((w (aot-raw-word (+ (floor (- key *aot-base*) 8) i))))
+      (declare (type u64 w))
+      (when (and (/= w 0) (not (aot-link-safe-p (wrap 8 (ldb (byte 8 56) w))))) (return-from aot-link-checked t))))
+  (dotimes (i (floor *rec-pos* 4))
+    (let ((w 0))
+      (declare (type u32 w))
+      (dotimes (b 4)
+        (setq w (logior w (ash (the u32 (aref *rec-code* (+ (* 4 i) b))) (* 8 (if (aot-host-be-p) (- 3 b) b))))))
+      (when (rec-aot-link-write-p w) (return-from aot-link-checked nil))))
+  t)
 
 (defun aot-sp-held ()
   "before the stubs, from a block of no function, whose aliases are its own: r255 from the state to the host
@@ -2526,7 +2654,7 @@
     (cond ((not (rec-aot-native-call-p))
            (if (= direct 1)
                (progn (when (aot-one-frame-p)
-                        (rec-aot-emit-link-load)
+                        (when (= *aot-fn-link* 0) (rec-aot-emit-link-load))
                         (aot-args-in-place target))
                       (rec-aot-emit-jump target 3))
                (progn (rec-aot-load-ind-imm target) (rec-aot-emit-jump 0 10))))
@@ -2568,7 +2696,7 @@
     (cond ((and (= *rec-aot-object* 1) (/= ra 254))
            (aot-goto-label ra))
           ((aot-one-frame-p)
-           (rec-aot-emit-link-load)
+           (when (= *aot-fn-link* 0) (rec-aot-emit-link-load))
            (when (and (/= *rec-aot-result-reg* +no-reg+) (not (aot-void-p *aot-fn-lo*))
                       (/= (aref *rec-alias* 0) *rec-aot-result-reg*))
              (rec-load-gpr *rec-aot-result-reg* 0))
@@ -3397,7 +3525,17 @@
         (and (= op #x36) (or (= *aot-standalone* 1) (aot-hw-sys-p (ldb (byte 32 0) insn))))
         (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x35)) (and (= *rec-aot-frame* 1) (= op #x38))
         (and (= *rec-aot-frame* 1) (= op #x3F))
+        (and (= *aot-fn-link* 1) (= *rec-aot-frame* 1) (or (= insn +aot-w-put-lr+) (= insn +aot-w-get-lr+)))
         (and (= *rec-aot-frame* 1) (rec-aot-fp-own-p insn)))))
+
+(defun rec-aot-link-word (insn)
+  "the store or the load of r254 at [r255], of the host's link register"
+  (declare (type u64 insn))
+  (rec-clear-const-gpr)
+  (if (= insn +aot-w-put-lr+)
+      (rec-aot-emit-link-put (aref *rec-alias* 255))
+      (rec-aot-emit-link-get (aref *rec-alias* 255)))
+  nil)
 
 (defun rec-aot-own (pc i insn)
   (declare (type u64 pc insn) (type u32 i))
@@ -3416,6 +3554,8 @@
           ((= op #x35) (rec-aot-jr pc i insn))
           ((= op #x38) (rec-aot-tail pc i insn))
           ((= op #x3F) (rec-aot-halt pc i))
+          ((and (= *aot-fn-link* 1) (= *rec-aot-frame* 1) (or (= insn +aot-w-put-lr+) (= insn +aot-w-get-lr+)))
+           (rec-aot-link-word insn))
           ((and (aot-host-be-p) (= *rec-aot-data-be* 1) (rec-aot-mem-be-p) (>= op #x20) (<= op #x23)) (rec-aot-mem-be insn))
           ((and (>= op #x24) (<= op #x2A)) (rec-aot-atomic insn))
           (t (rec-aot-fp-own pc i insn)))))
@@ -5878,7 +6018,7 @@
       (dotimes (g +aot-nargs+)
         (when (logbitp g args) (rec-load-gpr (aot-arg-reg g) g)))
       (setq *aot-head-k* *rec-pos*)
-      (rec-aot-emit-link-store)
+      (when (= *aot-fn-link* 0) (rec-aot-emit-link-store))
       (aot-args-keep args))
     (when (and (aot-one-frame-p) (aot-result-back-p *aot-blk-pc*))
       (setq args 1)
@@ -6023,7 +6163,7 @@
     (declare (type u64 j len) (type u8 use-diff))
     (setq *aot-fn-lo* (+ *aot-base* (* 8 i)) *aot-fn-hi* (+ *aot-base* (* 8 j))
           *aot-fn-k* 0 *rec-aot-frame* 1 *aot-last-fall-ok* 0 *rec-aot-extra-n* 0
-          *aot-fn-kept* 0 *aot-fn-slot* 0 *aot-fn-inside* 0 *aot-fn-bare* 0 *aot-fn-pure-leaf* 1)
+          *aot-fn-kept* 0 *aot-fn-slot* 0 *aot-fn-inside* 0 *aot-fn-bare* 0 *aot-fn-pure-leaf* 1 *aot-fn-link* 0)
     (when (rec-aot-native-call-p)
       (let ((word (aot-fn-word *aot-fn-lo*)))
         (declare (type u64 word))
@@ -6087,6 +6227,7 @@
     (when (= (rec-aot-recolour i j) 1)
       (aot-live-fn i j))
     (rec-aot-switches i j)
+    (setq *aot-fn-link* (aot-link-plan i j))
     (dotimes (r 256)
       (setf (aref *aot-fp-wts* r) 0 (aref *aot-int-wts* r) 0
             (aref *aot-mem-wts* r) 0 (aref *aot-hdr-wts* r) 0
@@ -6209,6 +6350,7 @@
                     (setq tot (max 1 (- tot (ash tot -2)))))
                   (setf (aref *aot-int-wts* r) tot))))))
       (dotimes (r 256) (when (aot-pin-p r) (setf (aref *aot-fp-wts* r) 0 (aref *aot-int-wts* r) 0)))
+      (when (= *aot-fn-link* 1) (setf (aref *aot-fp-wts* 254) 0 (aref *aot-int-wts* 254) 0))
       (let* ((max-fp (rec-aot-fp-max))
              (min-left (if (= has-sw 1) 3 2))
              (max-ecap (if (rec-aot-extra-suspend-p)

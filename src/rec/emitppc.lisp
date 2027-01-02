@@ -1825,6 +1825,26 @@
   (rec-ppc-ret)
   nil)
 
+(macrolet ((toc () (rec-ppc-toc-p)))
+  (defun rec-aot-link-reg-p () "where an address of the object is no BCL (REC-PPC-AOT-BASE)" (toc)))
+
+(defun rec-aot-emit-link-put (base)
+  (declare (type u8 base))
+  (rec-ppc (ppcw mfspr :rt +ppc-ip0+ :spr +ppc-spr-lr+))
+  (rec-ppc-base-mem 8 0 +ppc-ip0+ base 0)
+  nil)
+
+(defun rec-aot-emit-link-get (base)
+  (declare (type u8 base))
+  (rec-ppc-base-mem 8 1 +ppc-ip0+ base 0)
+  (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-lr+))
+  nil)
+
+(defun rec-aot-link-write-p (w)
+  "B, BC, BCLR and BCCTR with LK"
+  (declare (type u32 w))
+  (and (= (logand w 1) 1) (case (ldb (byte 6 26) w) ((16 18 19) t) (t nil))))
+
 (declaim (type u16 *ppc-callr-ra*))
 (defparameter *ppc-callr-ra* 0 "the guest GPR that holds the pointer of the host call being written")
 
