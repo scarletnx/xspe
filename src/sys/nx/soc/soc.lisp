@@ -364,6 +364,26 @@
     (when (logbitp 2 m) (soc-marked-code-written pa bytes)))
   (soc-code-written pa bytes)
   nil)
+
+(defun soc-ram-pa-p (pa)
+  "true when physical PA lies in DRAM, IRAM or TZRAM"
+  (declare (type u64 pa))
+  (or (and (>= pa +dram+) (< (- pa +dram+) *dram-size*))
+      (and (>= pa +iram+) (< pa (+ +iram+ +iram-size+)))
+      (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+)))))
+
+(defun dev-dma-stored (pa size)
+  "a device's DMA wrote SIZE bytes of physical memory at PA: notify each 4 KiB RAM page touched"
+  (declare (type u64 pa) (type u32 size))
+  (when (and (> size 0) (soc-ram-pa-p pa))
+    (let ((at pa) (left size))
+      (declare (type u64 at) (type u32 left))
+      (loop while (> left 0) do
+        (let ((chunk (min left (- #x1000 (wrap 32 (logand at #xFFF))))))
+          (declare (type u32 chunk))
+          (soc-watch-store at chunk)
+          (setq at (+ at chunk) left (- left chunk))))))
+  nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words
 ;; 8-11 the secure boot key (the fuses' SBK, which the boot ROM leaves in slot 14: SOC-SBK)
@@ -1646,11 +1666,10 @@
                              (soc-write32 apb v #xFFFFFFFF))
                            (let ((v (soc-read32 apb)))
                              (unless (= pa +tmc-fault+)
-                               (soc-watch-store pa n)
-                               (when (> n 1) (soc-watch-store (+ pa (1- n)) 1))
                                (cond ((= n 4) (dev-dma-write32 pa v))
-                                     ((= n 2) (wmem-write 16 pa v :le))
-                                     (t (dotimes (i n) (dev-dma-write8 (+ pa i) (ldb (byte 8 (* 8 i)) v))))))))
+                                     ((= n 2) (wmem-write 16 pa v :le) (dev-dma-stored pa 2))
+                                     (t (dotimes (i n) (wmem-write 8 (+ pa i) (ldb (byte 8 (* 8 i)) v) :le))
+                                        (dev-dma-stored pa n))))))
                        (tapb-moved *apbdma* ch n)
                        (setq guard (1+ guard)))))))
       (soc-serial))
@@ -2338,7 +2357,7 @@
 (defun soc-dram-write (a v mask)
   (declare (type u64 a) (type u32 v mask))
   (unless (soc-dram-refused-p a 1)
-    (dev-dma-write32 a (if (= mask #xFFFFFFFF) v (dev-merge (dev-dma-read32 a) v mask))))
+    (wmem-write 32 a (if (= mask #xFFFFFFFF) v (dev-merge (wmem-read 32 a :le) v mask)) :le))
   nil)
 
 (defun soc-dc-incr (d off v mask)
@@ -2409,7 +2428,7 @@
 (defun soc-unclaimed-write (pa a v mask)
   (declare (type u64 pa a) (type u32 v mask))
   (soc-unmapped pa)
-  (when (soc-mmio-plain-p a) (dev-dma-write32 a (dev-merge (dev-dma-read32 a) v mask)))
+  (when (soc-mmio-plain-p a) (wmem-write 32 a (dev-merge (wmem-read 32 a :le) v mask) :le))
   nil)
 
 ;;; ---- the bus ---------------------------------------------------------------------------------

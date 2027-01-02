@@ -121,10 +121,27 @@
 ;;; ---- DMA ---------------------------------------------------------------------------------
 ;;; Physical memory is the wide space at the physical address, little-endian.
 
+;; A machine that keeps something made of its physical memory (watched pages, recompiled code) defines this again.
+(declaim (notinline dev-dma-stored))
+(defun dev-dma-stored (pa size)
+  "a device's DMA wrote SIZE bytes of physical memory at PA"
+  (declare (type u64 pa) (type u32 size) (ignorable pa size))
+  nil)
+
 (defmacro dev-dma-read8 (pa) `(wmem-read 8 ,pa :le))
 (defmacro dev-dma-read32 (pa) `(wmem-read 32 ,pa :le))
-(defmacro dev-dma-write8 (pa v) `(wmem-write 8 ,pa ,v :le))
-(defmacro dev-dma-write32 (pa v) `(wmem-write 32 ,pa ,v :le))
+(defmacro dev-dma-write8 (pa v)
+  (let ((p (gensym "PA")))
+    `(let ((,p (wrap 64 ,pa)))
+       (declare (type u64 ,p))
+       (wmem-write 8 ,p ,v :le)
+       (dev-dma-stored ,p 1))))
+(defmacro dev-dma-write32 (pa v)
+  (let ((p (gensym "PA")))
+    `(let ((,p (wrap 64 ,pa)))
+       (declare (type u64 ,p))
+       (wmem-write 32 ,p ,v :le)
+       (dev-dma-stored ,p 4))))
 
 (defmacro dev-digest-mix (h v)
   "digest H with the 64-bit value V in it: a bijection of either while the other stays, so that one changed value always
@@ -162,6 +179,7 @@
       (wmem-write 64 (+ pa i) (mem-read 64 (+ ea i) :le) :le)
       (setq i (+ i 8)))
     (loop while (< i n) do
-      (dev-dma-write8 (+ pa i) (mem-read 8 (+ ea i)))
+      (wmem-write 8 (+ pa i) (mem-read 8 (+ ea i)) :le)
       (setq i (1+ i))))
+  (when (> n 0) (dev-dma-stored pa n))
   nil)
