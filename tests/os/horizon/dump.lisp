@@ -128,6 +128,20 @@
 (loaded "game.xci, nsp.keys" "/nsp/game.xci")
 (loaded "keyarea.xci, nsp.keys" "/nsp/keyarea.xci")
 
+;; the second program of the same dump (--program 1: title ...1235, its ExeFS with a fourth module), then one it lacks
+(format t "game.nsp, program 1:~%")
+(dump-set-program-index 1)
+(let ((r (load-image "/nsp/game.nsp")))
+  (format t "  result ~D, ~D modules, title ~16,'0X~%" r *mod-count* (nca-title 0))
+  (check "  the second program: the folder's modules and a fourth"
+         (and (= r fmt-ok) (= (nca-title 0) #x0100000000001235) (= *mod-count* 4)
+              (equal (subseq (modules) 0 3) *folder-modules*))))
+(format t "game.nsp, program 2:~%")
+(dump-set-program-index 2)
+(check "  a program the dump lacks is refused" (/= (load-image "/nsp/game.nsp") fmt-ok))
+(dump-set-program-index 0)
+(loaded "game.nsp, program 0 again" "/nsp/game.nsp")
+
 (format t "game.nsp with update.nsp:~%")
 (let ((r (load-image "/nsp/game.nsp" :update "/nsp/update.nsp")))
   (format t "  result ~D, ~D modules~%" r *mod-count*)

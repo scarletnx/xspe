@@ -122,6 +122,15 @@
 (declaim (type (signed-byte 32) *sp-error*))
 (defparameter *sp-error* 0)           ; the FMT-E- code of the first sparse section refused (0: none)
 
+(declaim (type (unsigned-byte 32) *dump-program-index*))
+(defparameter *dump-program-index* 0)             ; --program: which program of a dump that holds several
+
+(defun dump-set-program-index (n)
+  "program N of the dump is the one to run: its title ID is the lowest one's plus N"
+  (declare (type u32 n))
+  (setq *dump-program-index* n)
+  nil)
+
 (defun dump-options (update ulen prod plen title tlen)
   "the options' paths, staged (a length 0: not given): --update, --keys, --title-keys"
   (declare (type u32 update ulen prod plen title tlen))
@@ -293,11 +302,46 @@
           ((nca-rights-p k) (say 1 ", its title key's"))
           (t (say 1 ", its key area's")))))
 
+(defun dump-select-index (c)
+  "container C's Program NCA of program *DUMP-PROGRAM-INDEX* -> as DUMP-SELECT: its index, the count when there is
+   none, -1 after an error"
+  (declare (type u32 c))
+  (let* ((p (aref *dump-table* c)) (n (pfs-count p)) (r (dump-select c 1 0))
+         (best n) (best-size 0) (bad 0))
+    (declare (type u32 p n best) (type u64 best-size) (type (signed-byte 32) r bad))
+    (cond ((or (= *dump-program-index* 0) (< r 0) (= r n)) r)
+          (t (let* ((e (dump-nca-open c r 2))
+                    (want (wrap 64 (+ (nca-title 2) *dump-program-index*))))
+               (declare (type (signed-byte 32) e) (type u64 want))
+               (if (/= e fmt-ok)
+                   (progn (setq *dump-error* e) -1)
+                   (progn
+                     (dotimes (i n)
+                       (when (and (= bad 0) (or (pfs-name-ends p i ".nca") (pfs-name-ends p i ".ncz")))
+                         (let ((e2 (dump-nca-open c i 2)))
+                           (declare (type (signed-byte 32) e2))
+                           (if (/= e2 fmt-ok)
+                               (setq bad e2)
+                               (when (and (= (nca-type 2) 0) (not (nca-patch-p 2))
+                                          (= (nca-title 2) want))
+                                 (let ((size (aref *nca-size* 2)))
+                                   (declare (type u64 size))
+                                   (when (or (= best n) (> size best-size))
+                                     (setq best i best-size size))))))))
+                     (if (/= bad 0)
+                         (progn (setq *dump-error* bad) -1)
+                         (if (= best n)
+                             (progn
+                               (say 0 "dump: no program " (udec *dump-program-index*)
+                                    " in this dump (title " (hex want 16) "): --program")
+                               n)
+                             best)))))))))
+
 (defun dump-program (c k base title)
   "slot K: container C's program NCA (BASE 1) or its update's of TITLE (BASE 0), its key set up -> 1 when there is
    one, 0 when there is none, -1 after an error (said)"
   (declare (type u32 c k base) (type u64 title))
-  (let ((i (dump-select c base title)))
+  (let ((i (if (= base 1) (dump-select-index c) (dump-select c base title))))
     (declare (type (signed-byte 32) i))
     (cond ((< i 0) -1)
           ((= i (pfs-count (aref *dump-table* c))) 0)
