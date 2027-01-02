@@ -1,0 +1,41 @@
+ld8 1 (wide lbz) proved
+ld16 1 (wide lhz) proved
+ld32 1 (wide lwz) proved
+ld64 1 (wide (disp ld)) proved
+st8 1 (wide stb) proved
+st16 1 (wide sth) proved
+st32 1 (wide stw) proved
+st64 1 (wide (disp std)) proved
+lda8 1 (wide (ra0 lbzx)) proved
+lda16 1 (wide (ra0 lhzx)) proved
+lda32 1 (wide (ra0 lwzx)) proved
+lda64 1 (wide (ra0 ldx)) proved
+stl8 1 (wide (ra0 stbx)) proved
+stl16 1 (wide (ra0 sthx)) proved
+stl32 1 (wide (ra0 stwx)) proved
+stl64 1 (wide (ra0 stdx)) proved
+cas8 7 (wide (ra0 lbzx)) andi. (cc cmp 32 eq) (wide (ra0 stbx)) when (wide (ra0 lbzx)) proved
+cas16 7 (wide (ra0 lhzx)) andi. (cc cmp 32 eq) (wide (ra0 sthx)) when (wide (ra0 lhzx)) proved
+cas32 6 (wide (ra0 lwzx)) (cc cmp 32 eq) (wide (ra0 stwx)) when (wide (ra0 lwzx)) proved
+cas64 6 (wide (ra0 ldx)) (cc cmp 64 eq) (wide (ra0 stdx)) when (wide (ra0 ldx)) proved
+amoadd8 4 (wide (ra0 lbzx)) andi. add (wide (ra0 stbx)) (wide (ra0 lbzx)) proved
+amoadd16 4 (wide (ra0 lhzx)) andi. add (wide (ra0 sthx)) (wide (ra0 lhzx)) proved
+amoadd32 4 (wide (ra0 lwzx)) (clrlwi 32) add (wide (ra0 stwx)) (wide (ra0 lwzx)) proved
+amoadd64 3 (wide (ra0 ldx)) add (wide (ra0 stdx)) (wide (ra0 ldx)) proved
+amoand8 4 (wide (ra0 lbzx)) andi. and (wide (ra0 stbx)) (wide (ra0 lbzx)) proved
+amoand16 4 (wide (ra0 lhzx)) andi. and (wide (ra0 sthx)) (wide (ra0 lhzx)) proved
+amoand32 4 (wide (ra0 lwzx)) (clrlwi 32) and (wide (ra0 stwx)) (wide (ra0 lwzx)) proved
+amoand64 3 (wide (ra0 ldx)) and (wide (ra0 stdx)) (wide (ra0 ldx)) proved
+amoor8 4 (wide (ra0 lbzx)) andi. or (wide (ra0 stbx)) (wide (ra0 lbzx)) proved
+amoor16 4 (wide (ra0 lhzx)) andi. or (wide (ra0 sthx)) (wide (ra0 lhzx)) proved
+amoor32 4 (wide (ra0 lwzx)) (clrlwi 32) or (wide (ra0 stwx)) (wide (ra0 lwzx)) proved
+amoor64 3 (wide (ra0 ldx)) or (wide (ra0 stdx)) (wide (ra0 ldx)) proved
+amoxor8 4 (wide (ra0 lbzx)) andi. xor (wide (ra0 stbx)) (wide (ra0 lbzx)) proved
+amoxor16 4 (wide (ra0 lhzx)) andi. xor (wide (ra0 sthx)) (wide (ra0 lhzx)) proved
+amoxor32 4 (wide (ra0 lwzx)) (clrlwi 32) xor (wide (ra0 stwx)) (wide (ra0 lwzx)) proved
+amoxor64 3 (wide (ra0 ldx)) xor (wide (ra0 stdx)) (wide (ra0 ldx)) proved
+amoxchg8 2 (wide (ra0 stbx)) (wide (ra0 lbzx)) proved
+amoxchg16 2 (wide (ra0 sthx)) (wide (ra0 lhzx)) proved
+amoxchg32 2 (wide (ra0 stwx)) (wide (ra0 lwzx)) proved
+amoxchg64 2 (wide (ra0 stdx)) (wide (ra0 ldx)) proved
+[exit 0]

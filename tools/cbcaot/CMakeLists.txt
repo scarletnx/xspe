@@ -66,7 +66,7 @@ xspe_cbcaot_x86_files(cbcaot_x86_isa cbcaot_i386_isa)
 # (specialized emit<host>/gen<host> when present, else generic emitisa/genisa derived from DEFINSN + DEFABI).
 set(cbcaot_backends)
 function(xspe_cbcaot_backend target host)
-    cmake_parse_arguments(CB "HAS_VEC;HAS_EH;HAS_WIN64;HAS_OPT;HAS_WIN;USE_CBCX86;HOST_EXE" "EXE_SUFFIX;SWITCH" "ISA_FILES;ISEL_FILES;EXTRA_REC" ${ARGN})
+    cmake_parse_arguments(CB "HAS_VEC;HAS_EH;HAS_WIN64;HAS_OPT;HAS_WIN;BIG_ENDIAN;USE_CBCX86;HOST_EXE" "EXE_SUFFIX;SWITCH" "ISA_FILES;ISEL_FILES;EXTRA_REC" ${ARGN})
     # cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp, src/rec/peexe.lisp);
     # kept out of cbcaot*.c (cbcaot_paths.c) so the generated C and its objects are identical across worktrees
     if(CB_HOST_EXE)
@@ -142,9 +142,12 @@ function(xspe_cbcaot_backend target host)
         list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp)
     endif()
     list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
-    # an ABI that is a switch of its host's, and a host whose windows have narrow constants (window.lisp): the translator's
-    # own build model has it
+    # an ABI that is a switch of its host's, images whose data is big-endian (src/isa/cbc/state.lisp), and a host whose
+    # windows have narrow constants (window.lisp): the translator's own build model has it
     set(_switches ${CB_SWITCH})
+    if(CB_BIG_ENDIAN)
+        list(APPEND _switches cbc-be)
+    endif()
     if(CB_HAS_WIN)
         list(APPEND _switches narrow-constants)
     endif()
@@ -291,6 +294,9 @@ macro(xspe_cabi_target name)
                     list(APPEND _cb_flags HAS_OPT)
                 elseif(_cb_host STREQUAL "ppc")
                     list(APPEND _cb_flags HAS_WIN)
+                    if(NOT TG_ENDIAN STREQUAL "little")
+                        list(APPEND _cb_flags BIG_ENDIAN)
+                    endif()
                 endif()
                 if(_cb_host STREQUAL "x86")
                     list(APPEND _cb_flags HAS_EH HAS_WIN64 USE_CBCX86)

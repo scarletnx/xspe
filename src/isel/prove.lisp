@@ -1305,7 +1305,7 @@
            (unless (and n valid-sp) (unprovable "a variable access width or space" x))
            ;; the host's access is linear: [base + addr], no wrap at the space's end
            (mem-value n (bv-low (blast (second args) env hbits) hbits)
-                      nil :addr-bits hbits :space sp)))
+                      (host-space-be-p name) :addr-bits hbits :space sp)))
         ((and name (> (length name) 13) (string= (subseq name 0 13) "HOST-MEM-READ"))
          (mem-value (parse-integer (subseq name 13)) (bv-low (blast (first args) env 32) 32) t))
         ;; an undefined result is any W-bit value; on the guest side, match the host's bits (docs/norm.md, topic 6)
@@ -1587,13 +1587,14 @@
          (let* ((hbits (host-space-write-bits name))
                 (n (const-int (second x) nil)) (sp (fifth x))
                 (valid-sp (or (eq sp :wide) (integerp sp)))
-                (k (and n (floor n 8))))
+                (k (and n (floor n 8))) (be (host-space-be-p name)))
            (unless (and n valid-sp) (unprovable "a variable store width or space" x))
            (let ((a (bv-low (blast (third x) env hbits) hbits)) (v (blast (fourth x) env n)))
              (values
               (loop for j below k
                     collect (cons (byte-address a j hbits)
-                                  (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 j) i)) 0)))))
+                                  (let ((pos (if be (- k 1 j) j)))
+                                    (bv-make 9 (lambda (i) (if (< i 8) (bv-bit v (+ (* 8 pos) i)) 0))))))
               sp))))
         (t (unprovable "not a store" x)))))
 

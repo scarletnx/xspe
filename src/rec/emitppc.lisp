@@ -348,6 +348,24 @@
            (t  (ppcw stdx :rs r :ra mb :rb addr))))))
   nil)
 
+(defun rec-ppc-ea (ra)
+  "the base register of a memory instruction for the guest address in RA: RA itself where the guest's addresses are the
+   host's (*REC-MEM-FLAT*), else ip0 = membase + RA"
+  (declare (type u8 ra))
+  (cond ((= *rec-mem-flat* 1) ra)
+        (t (rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb ra))
+           +ppc-ip0+)))
+
+(defun rec-ppc-ds-base (ra d)
+  "the base register of a DS-form instruction at the guest address RA + D, a signed 16-bit displacement: REC-PPC-EA's where
+   the word holds D, a multiple of 4, else ip0 with D added"
+  (declare (type u8 ra) (type u32 d))
+  (let ((base (rec-ppc-ea ra)))
+    (declare (type u8 base))
+    (cond ((= (logand d 3) 0) base)
+          (t (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra base :si (logand d #xFFFF)))
+             +ppc-ip0+))))
+
 (defun rec-ppc-mem64-le-at (load r)
   "64-bit byte-reversed (LE) load (LOAD 1) or store of R at effective address in +ppc-ip0+ via lwbrx/stwbrx pair"
   (declare (type u8 load r))
@@ -1461,48 +1479,6 @@
     (unless sc (error "emitppc: no atomic SC strategy for width ~D" width))
     `(rec-ppc (ppcw ,(insn-name sc) :rs ,rs :ra 0 :rb ,rb))))
 
-(defun rec-ppc-bswap16 (dst src)
-  "DST = byte-swapped low 16 bits of SRC, upper bits 0 (DST /= SRC)"
-  (declare (type u8 dst src))
-  (rec-ppc (ppcw rlwinm :rs src :ra dst :sh 8 :mb 16 :me 23 :rc 0))
-  (rec-ppc (ppcw rlwimi :rs src :ra dst :sh 24 :mb 24 :me 31 :rc 0))
-  nil)
-
-(defun rec-ppc-bswap32 (dst src)
-  "DST = byte-swapped low 32 bits of SRC, upper 32 bits 0 (DST /= SRC)"
-  (declare (type u8 dst src))
-  (rec-ppc (ppcw rlwinm :rs src :ra dst :sh 8 :mb 0 :me 31 :rc 0))
-  (rec-ppc (ppcw rlwimi :rs src :ra dst :sh 24 :mb 0 :me 7 :rc 0))
-  (rec-ppc (ppcw rlwimi :rs src :ra dst :sh 24 :mb 16 :me 23 :rc 0))
-  nil)
-
-(defun rec-ppc-bswap64 (dst src t1 t2)
-  "DST = byte-swapped 64-bit SRC using temporaries T1, T2 (all distinct)"
-  (declare (type u8 dst src t1 t2))
-  (rec-ppc-bswap32 t1 src)
-  (rec-ppc-srdi t2 src 32)
-  (rec-ppc-bswap32 dst t2)
-  (rec-ppc (ppcw rldimi :rs t1 :ra dst :sh 0 :sh5 1 :mb 0 :rc 0))
-  nil)
-
-(define-rec-aot-mem-be
-  :base-mem rec-ppc-base-mem
-  :ip0 +ppc-ip0+ :ip1 +ppc-ip1+
-  :add-reg (rec-ppc (ppcw add :rt :dst :ra :a :rb :b))
-  :add-imm (rec-ppc (ppcw addi :rt :dst :ra :a :si (logand :imm #xFFFF)))
-  :fence (rec-ppc-lwsync)
-  :disp-p (or (/= sz 8) (= (logand imm 3) 0))
-  :fast-alias t)
-
-(defun rec-ppc-bswap-le (wc dst src t1 t2)
-  "convert SRC to DST between host BE and CBC image order for WC (1=16b, 2=32b, 3=64b)"
-  (declare (type u8 wc dst src t1 t2))
-  (cond ((= *rec-aot-data-be* 1) (if (= wc 3) (rec-mov dst src) (ppc-narrow dst src (ash 8 wc))))
-        ((= wc 1) (rec-ppc-bswap16 dst src))
-        ((= wc 2) (rec-ppc-bswap32 dst src))
-        (t (rec-ppc-bswap64 dst src t1 t2)))
-  nil)
-
 (defun rec-ppc-aot-atomic-subword (op wc rd val)
   "8-bit (WC 0) or 16-bit (WC 1) atomic RMW/CAS in big-endian memory via 32-bit container LL/SC"
   (declare (type u8 op wc rd val))
@@ -1515,14 +1491,10 @@
     (rec-ppc (ppcw xori  :rs sh :ra sh :ui subm))
     (rec-ppc-sldi sh sh 3)
     (rec-mov-imm smask mask)
-    (unless (and (= wc 1) (= op #x25))
-      (if (and (= wc 1) (= *rec-aot-data-be* 0))
-          (progn (rec-ppc-bswap16 +ppc-r0+ val) (rec-ppc (ppcw slw :rs +ppc-r0+ :ra val :rb sh)))
-          (progn (rec-ppc (ppcw and :rs val :ra val :rb smask)) (rec-ppc (ppcw slw :rs val :ra val :rb sh)))))
+    (rec-ppc (ppcw and :rs val :ra val :rb smask))
+    (rec-ppc (ppcw slw :rs val :ra val :rb sh))
     (when (= op #x24)
-      (if (and (= wc 1) (= *rec-aot-data-be* 0))
-          (rec-ppc-bswap16 exp +ppc-a0+)
-          (rec-ppc (ppcw and :rs +ppc-a0+ :ra exp :rb smask)))
+      (rec-ppc (ppcw and :rs +ppc-a0+ :ra exp :rb smask))
       (rec-ppc (ppcw slw :rs exp :ra exp :rb sh)))
     (rec-ppc (ppcw slw :rs smask :ra smask :rb sh))
     (rec-ppc (ppcw sync))
@@ -1539,16 +1511,8 @@
           (rec-ppc (ppcw xor :rs +ppc-ip1+ :ra +ppc-ip0+ :rb +ppc-a0+))
           (rec-ppc (ppcw or  :rs +ppc-ip0+ :ra +ppc-ip0+ :rb val)))
         (#x25
-          (if (= wc 1)
-              (progn
-                (rec-ppc (ppcw srw :rs +ppc-a0+ :ra +ppc-ip0+ :rb sh))
-                (rec-ppc-bswap-le 1 +ppc-r0+ +ppc-ip0+ 0 0)
-                (rec-ppc (ppcw add :rt +ppc-ip0+ :ra +ppc-r0+ :rb val))
-                (rec-ppc-bswap-le 1 +ppc-r0+ +ppc-ip0+ 0 0)
-                (rec-ppc (ppcw slw :rs +ppc-r0+ :ra +ppc-r0+ :rb sh)))
-              (progn
-                (rec-ppc (ppcw add :rt +ppc-r0+ :ra +ppc-a0+ :rb val))
-                (rec-ppc (ppcw and :rs +ppc-r0+ :ra +ppc-r0+ :rb smask))))
+          (rec-ppc (ppcw add :rt +ppc-r0+ :ra +ppc-a0+ :rb val))
+          (rec-ppc (ppcw and :rs +ppc-r0+ :ra +ppc-r0+ :rb smask))
           (rec-ppc (ppcw xor :rs +ppc-ip1+ :ra +ppc-ip0+ :rb +ppc-a0+))
           (rec-ppc (ppcw or  :rs +ppc-ip0+ :ra +ppc-ip0+ :rb +ppc-r0+)))
         (#x26
@@ -1562,20 +1526,19 @@
       (when (= op #x24) (rec-patch-rel32 differ)))
     (rec-ppc (ppcw isync))
     (rec-ppc (ppcw srw :rs +ppc-a0+ :ra +ppc-ip1+ :rb sh))
-    (if (= wc 1)
-        (progn (rec-ppc-bswap-le 1 +ppc-a0+ +ppc-ip1+ 0 0) (rec-store-gpr rd +ppc-a0+))
-        (progn (ppc-narrow +ppc-ip1+ +ppc-ip1+ 8) (rec-store-gpr rd +ppc-ip1+)))
+    (ppc-narrow +ppc-ip1+ +ppc-ip1+ (ash 8 wc))
+    (rec-store-gpr rd +ppc-ip1+)
     (when (/= exp +no-reg+) (rec-temp-free exp +no-reg+))
     (rec-temp-free smask +no-reg+) (rec-temp-free sh +no-reg+) (rec-temp-free waddr +no-reg+))
   nil)
 
 (defun rec-aot-atomic-p (op wc)
-  "on big-endian PPC64: all fences and 1/2/4/8-byte atomics (native BE or byte-swapped LE) are native via LL/SC"
+  "on big-endian PPC64: all fences and 1/2/4/8-byte atomics are native via LL/SC"
   (declare (type u8 op wc) (ignore op wc))
   t)
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)
-  "emit PPC64 sequentially-consistent atomic (native BE when *REC-AOT-DATA-BE* = 1, else byte-swapped LE)"
+  "emit PPC64 sequentially-consistent atomic"
   (declare (type u8 op wc rd ra rb))
   (if (= op #x2A)
       (when (/= wc 3) (rec-ppc (ppcw sync)))
@@ -1587,26 +1550,19 @@
         (when (= *rec-mem-flat* 0) (rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb +ppc-ip0+)))
         (if (< wc 2)
             (rec-ppc-aot-atomic-subword op wc rd val)
-            (let ((newv (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp)))
-              (declare (type u8 newv t1 t2))
-              (when (and (= *rec-aot-data-be* 0) (/= op #x25))
-                (rec-ppc-bswap-le wc newv val t1 t2)
-                (rec-mov val newv))
-              (when (= op #x24) (rec-ppc-bswap-le wc t1 +ppc-a0+ newv t2))
+            (let ((newv (rec-temp)))
+              (declare (type u8 newv))
               (rec-ppc (ppcw sync))
               (let ((again *rec-pos*) (differ 0))
                 (declare (type u32 again differ))
                 (if (= wc 2) (ppc-atomic-ll-word 32 +ppc-ip1+ +ppc-ip0+) (ppc-atomic-ll-word 64 +ppc-ip1+ +ppc-ip0+))
                 (case op
                   (#x24
-                    (rec-ppc (ppcw cmp :bf 0 :l (if (= wc 2) 0 1) :ra +ppc-ip1+ :rb t1))
+                    (rec-ppc (ppcw cmp :bf 0 :l (if (= wc 2) 0 1) :ra +ppc-ip1+ :rb +ppc-a0+))
                     (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
                     (setq differ *rec-pos*)
                     (rec-mov newv val))
-                  (#x25
-                    (rec-ppc-bswap-le wc +ppc-a0+ +ppc-ip1+ t1 t2)
-                    (rec-ppc (ppcw add :rt +ppc-a0+ :ra +ppc-a0+ :rb val))
-                    (rec-ppc-bswap-le wc newv +ppc-a0+ t1 t2))
+                  (#x25 (rec-ppc (ppcw add :rt newv :ra +ppc-ip1+ :rb val)))
                   (#x26 (rec-ppc (ppcw and :rs +ppc-ip1+ :ra newv :rb val)))
                   (#x27 (rec-ppc (ppcw or  :rs +ppc-ip1+ :ra newv :rb val)))
                   (#x28 (rec-ppc (ppcw xor :rs +ppc-ip1+ :ra newv :rb val)))
@@ -1615,9 +1571,8 @@
                 (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ (wrap 64 (- again *rec-pos*)))
                 (when (= op #x24) (rec-patch-rel32 differ)))
               (rec-ppc (ppcw isync))
-              (rec-ppc-bswap-le wc +ppc-a0+ +ppc-ip1+ newv t2)
-              (rec-store-gpr rd +ppc-a0+)
-              (rec-temp-free t2 +no-reg+) (rec-temp-free t1 +no-reg+) (rec-temp-free newv +no-reg+)))
+              (rec-store-gpr rd +ppc-ip1+)
+              (rec-temp-free newv +no-reg+)))
         (rec-temp-free val +no-reg+)))
   nil)
 

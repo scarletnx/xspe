@@ -256,15 +256,6 @@
   (defun x86-smem (w a space) (verify-space-load w a space))
   (defun x86-sstore (w a v space) (verify-space-store w a v space))
 
-  (defun x86-smem-body (e)
-    "E with (le-mem w addr) -> (x86-smem w addr space) and (le-store w addr v) -> (x86-sstore w addr v space)"
-    (cond ((atom e) e)
-          ((eq (car e) 'quote) e)
-          ((eq (car e) 'le-mem) (list 'x86-smem (second e) (x86-smem-body (third e)) 'space))
-          ((eq (car e) 'le-store)
-           (list 'x86-sstore (second e) (x86-smem-body (third e)) (x86-smem-body (fourth e)) 'space))
-          (t (cons (car e) (mapcar #'x86-smem-body (cdr e))))))
-
   (defun x86-smem-tile (mem-tile)
     "the secondary-space counterpart (:smem name) of a flat memory tile (:mem name)"
     (when (and mem-tile (mentions-p (getf mem-tile :body) '(le-mem le-store)))
@@ -273,7 +264,7 @@
             :params (append (getf mem-tile :params) '(space))
             :okinds (append (getf mem-tile :okinds) '(:space))
             :mem (getf mem-tile :mem)
-            :body (x86-smem-body (getf mem-tile :body)))))
+            :body (space-memory-body (getf mem-tile :body) 'le-mem 'le-store 'x86-smem 'x86-sstore 'space))))
 
   ;; The wide space's addresses wrap at 64 bits, as an x86-64 effective address does ([SDM] vol. 1, 3.7.5: base +
   ;; index * scale + displacement), so its operand takes a guest's address whole: [membase + addr + disp32] a base plus an

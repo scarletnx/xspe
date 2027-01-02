@@ -1693,6 +1693,11 @@ xspe_eval_test(isel_cbchosts ${XSPE_CORE} ${XSPE_A64_EL0} ${isel_ppc_cell} ${XSP
     ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp ${CMAKE_CURRENT_LIST_DIR}/cbchosts.lisp)
 set_tests_properties(isel_cbchosts PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_cbchosts OPTS --workers ${XSPE_CTIL_WORKERS})
+# and a big-endian target's loads and stores there: the host's own, none byte-reversed
+xspe_eval_test(isel_cbcbe ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/cbcbemodel.lisp ${isel_ppc_cell} ${XSPE_CBC} ${XSPE_ISEL_CORE}
+    ${XSPE_ISEL_PPC} ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp ${CMAKE_CURRENT_LIST_DIR}/cbcbe.lisp)
+set_tests_properties(isel_cbcbe PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_cbcbe OPTS --workers ${XSPE_CTIL_WORKERS})
 # a tiles file and a plan file the same, byte for byte, from 1 worker and from 2; no search cache, which would give the
 # second search the first one's plans
 xspe_eval_test(isel_pllabels ${XSPE_CORE} ${XSPE_CBC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86}

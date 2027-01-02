@@ -2239,7 +2239,7 @@
 (define-tls *rec-mem-flat*)
 (define-tls *rec-aot-data-be*)
 (defparameter *rec-mem-flat* 0)
-(defparameter *rec-aot-data-be* 0 "1 when AOT is translating a big-endian CBC image (flags bit 6) on a big-endian host")
+(defparameter *rec-aot-data-be* 0 "1: the image is big-endian and its loads and stores are REC-AOT-MEM-BE's, a host's whose build is not :cbc-be")
 ;; an ahead-of-time object's cbc_aot_table on a host with native calls: a block's word is its offset in .text + 1
 ;; and what a jump to it from outside its function's frame must know (emitx86.lisp, the enter stub)
 (defconstant +aot-in-fn+ #x80000000 "cbc_aot_table: the block is inside a function, not its first")

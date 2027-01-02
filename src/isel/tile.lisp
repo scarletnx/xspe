@@ -402,40 +402,47 @@
      nil: 1000")
 
   (defvar *host-space-reads* nil
-    "((op-name . address-width) ...): host linear secondary-space load forms
+    "((op-name address-width order) ...): host linear secondary-space load forms
      registered by host layers (REGISTER-HOST-SPACE-MEMORY)")
 
   (defvar *host-space-writes* nil
-    "((op-name . address-width) ...): host linear secondary-space store forms
+    "((op-name address-width order) ...): host linear secondary-space store forms
      registered by host layers (REGISTER-HOST-SPACE-MEMORY)")
 
-  (defun register-host-space-memory (read-op write-op &key (address-width 64))
+  (defun register-host-space-memory (read-op write-op &key (address-width 64) (order :le))
     "register READ-OP and WRITE-OP as a host's linear secondary-space memory
      access forms: marks READ-OP sized (*SIZED-FORMS*), WRITE-OP effectful,
-     and records their address width for prove.lisp and region.lisp"
-    (when read-op
-      (pushnew read-op *sized-forms*)
-      (let ((n (symbol-name read-op)))
-        (setq *host-space-reads* (cons (cons n address-width)
-                                       (remove-if (lambda (e) (string= (car e) n)) *host-space-reads*)))))
-    (when write-op
-      (core::register-effect-op write-op)
-      (let ((n (symbol-name write-op)))
-        (setq *host-space-writes* (cons (cons n address-width)
-                                        (remove-if (lambda (e) (string= (car e) n)) *host-space-writes*)))))
+     and records their address width and byte order for prove.lisp and region.lisp"
+    (flet ((with-entry (op entries)
+             (cons (list (symbol-name op) address-width order)
+                   (remove (symbol-name op) entries :key #'car :test #'string=))))
+      (when read-op
+        (pushnew read-op *sized-forms*)
+        (setq *host-space-reads* (with-entry read-op *host-space-reads*)))
+      (when write-op
+        (core::register-effect-op write-op)
+        (setq *host-space-writes* (with-entry write-op *host-space-writes*))))
     (values read-op write-op))
 
   (defun host-space-read-bits (name)
     "address width in bits of registered host secondary-space load form NAME (a string), or nil"
-    (when (stringp name)
-      (dolist (e *host-space-reads* nil)
-        (when (string= (car e) name) (return (cdr e))))))
+    (and (stringp name) (second (assoc name *host-space-reads* :test #'string=))))
 
   (defun host-space-write-bits (name)
     "address width in bits of registered host secondary-space store form NAME (a string), or nil"
-    (when (stringp name)
-      (dolist (e *host-space-writes* nil)
-        (when (string= (car e) name) (return (cdr e))))))
+    (and (stringp name) (second (assoc name *host-space-writes* :test #'string=))))
+
+  (defun host-space-be-p (name)
+    "does the registered host secondary-space form NAME access memory most significant byte first?"
+    (eq (third (or (assoc name *host-space-reads* :test #'string=) (assoc name *host-space-writes* :test #'string=))) :be))
+
+  (defun space-memory-body (e read write space-read space-write space)
+    "E, a flat memory tile's body, with its accesses by READ and WRITE made in SPACE by SPACE-READ and SPACE-WRITE"
+    (flet ((in-space (x) (space-memory-body x read write space-read space-write space)))
+      (cond ((or (atom e) (eq (car e) 'quote)) e)
+            ((eq (car e) read) (list space-read (second e) (in-space (third e)) space))
+            ((eq (car e) write) (list space-write (second e) (in-space (third e)) (in-space (fourth e)) space))
+            (t (cons (car e) (mapcar #'in-space (cdr e)))))))
 
   (defvar *tile-index* nil
     "(tiles opens table): the tiles of *TILE-SOURCE* (TILES) under the unify hook whose UNIFY-HOOK-OPENS is
@@ -522,7 +529,7 @@
     (let ((mem (getf table :memory)))
       (when (and (consp mem) (or (getf mem :space-read) (getf mem :space-write)))
         (register-host-space-memory (getf mem :space-read) (getf mem :space-write)
-                                    :address-width (or (getf mem :space-address-width) 64)))))
+                                    :address-width (or (getf mem :space-address-width) 64) :order (or (getf mem :order) :le)))))
 
   (defun define-isel-host-entry (name key value)
     "attach KEY -> VALUE to host NAME's table (immediately when defined, and merged by DEFINE-ISEL-HOST)"

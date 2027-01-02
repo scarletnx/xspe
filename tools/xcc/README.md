@@ -295,7 +295,9 @@ interpreter and in C lowered from it. In that build, a system call that reads or
 
 Big-endian `cbcaot` back ends (`cbcaot_ppc64`, `cbcaot_ppc32`, `cbcaot_m68k`) accept big-endian
 images (flags bit 6), emit native big-endian loads, stores and host-object relocations into
-`ELFDATA2MSB` objects, and keep little-endian `cbcaot` back ends refusing bit 6. `cbcaot_ppc64` also
+`ELFDATA2MSB` objects, and keep little-endian `cbcaot` back ends refusing bit 6. `cbcaot_ppc64` is built
+with `:cbc-be`: its loads and stores are the host's tiles of a big-endian wide space, found and proved as any
+other's, and it refuses an image without bit 6 by name. It also
 emits native big-endian atomics (1..8 bytes) and `lwsync` acquire/release barriers, while 32-bit
 back ends (`cbcaot_ppc32`, `cbcaot_m68k`) refuse CAS/AMO atomics (`#x24..#x29`) and 64-bit
 acquire/release (`lda64`/`stl64`) by name. `src/sys/cbc` still

@@ -39,7 +39,7 @@
   (defun ppc-tree-uses-mem-p (x)
     "t when IR expression X reads or writes guest memory (mem-read / mem-write)"
     (cond ((atom x) nil)
-          ((member (car x) '(mem-read mem-write)) t)
+          ((member (car x) '(mem-read mem-write isel::ppc-wmem isel::ppc-wstore)) t)
           (t (some #'ppc-tree-uses-mem-p (cdr x)))))
 
   (defun ppc-mem-tile-p (tile insn-name)
@@ -138,13 +138,20 @@
                 `((rec-ppc (ppcw cror :bt 2 :ba ,(getf tile :cror-ba) :bb 2))))
             (rec-ppc (ppcw mfocrf :rt ,rd :one 1 :fxm #x80))
             (rec-ppc (ppcw rlwinm :rs ,rd :ra ,rd :sh ,(1+ (getf tile :cr-bit)) :mb 31 :me 31))))
-        ;; base DEFPPU, :clrlwi, and :ra0 memory tiles
+        ;; a DS-form in the wide space at any displacement
+        ((and (consp op) (consp (second op)) (eq (car (second op)) :disp))
+         (flet ((val (key) (nth (position key params :key #'rec-field-key) vals)))
+           `(let* ((d ,(val :d)) (at (rec-ppc-ds-base ,(val :ra) d)))
+              (declare (type u32 d) (type u8 at))
+              (rec-ppc (ppcw ,insn-name ,@(if rd (list (ppc-dest-field insn-name) rd) (list :rs (val :rs)))
+                             :ra at :ds (if (= (logand d 3) 0) (ldb (byte 14 2) d) 0))))))
+        ;; base DEFPPU, :clrlwi, :ra0 and :wide memory tiles
         (t
          (let* ((mem-p (ppc-mem-tile-p tile insn-name))
                 (dest-f (and rd (ppc-dest-field insn-name)))
                 (pre nil)
                 (fields nil))
-           (when (and mem-p (null rd) *rec-gen-store-watch* *rec-gen-store-slow*)
+           (when (and mem-p (null rd) *rec-gen-store-watch* *rec-gen-store-slow* (not (and (consp op) (eq (car op) :wide))))
              (let ((ra-v nil) (rb-v nil) (d-v nil) (ds-v nil)
                    (ck (gensym "CK")) (cl (gensym "CL")))
                (loop for p in params for v in vals
@@ -178,7 +185,7 @@
            (dolist (fv fixed)
              (let ((fname (symbol-name (car fv))) (val (cdr fv)))
                (if (and mem-p (string= fname "RA") (eql val 0))
-                   (setq fields (append fields (list :ra '(rec-reg :membase))))
+                   (setq fields (append fields (list :ra '(if (= *rec-mem-flat* 1) 0 (rec-reg :membase)))))
                    (setq fields (append fields (list (rec-field-key (car fv)) val))))))
            (loop for p in params for v in vals
                  for pk = (rec-field-key p)
@@ -189,8 +196,7 @@
                        (unless tied-copied-p
                          (push `(when (/= ,rd ,v) (rec-mov ,rd ,v)) pre)))
                       ((and mem-p (eq pk :ra))
-                       (push `(rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb ,v)) pre)
-                       (setq fields (append fields (list :ra '+ppc-ip0+))))
+                       (setq fields (append fields (list :ra `(rec-ppc-ea ,v)))))
                       (t
                        (setq fields (append fields (list pk v))))))
            (if pre

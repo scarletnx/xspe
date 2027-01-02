@@ -779,7 +779,7 @@
         (let* ((j (- n 1 j0)) (r (aot-vn-src k j w)))
           (declare (type u32 j) (type u64 r))
           (when (and (win-bit *win-k* r)
-                     ;; a window's memory is little-endian as the bitcode's; REC-AOT-MEM-BE has no store of a constant
+                     ;; REC-AOT-MEM-BE has no store of a constant
                      (or (= (aot-vn-kind k) 1) (= *rec-aot-data-be* 0))
                      ;; a store's value no fusion of fpreg.lisp's starts from
                      (or (not (win-fpreg)) (not (win-bit *win-here* r)) (/= (aot-vn-kind k) 1)))
