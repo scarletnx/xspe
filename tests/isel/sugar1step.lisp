@@ -123,4 +123,17 @@
         (multiple-value-bind (c1 p1) (cover (simp (first pair)) :v128 *field-widths* (make-hash-table :test 'equal))
           (multiple-value-bind (c2 p2) (cover (simp (second pair)) :v128 *field-widths* (make-hash-table :test 'equal))
             (assert (and c1 c2 (= c1 c2) (equal p1 p2))))))))
-  (format t "vmap-cellvec: ok~%"))
+  (format t "vmap-cellvec: ok~%")
+
+  ;; 9. vocabulary-alternatives: whether a shift down by a register's count loses a 1 bit is known by its form,
+  ;;    the mask below the count in either spelling (a PowerPC's carry of an algebraic shift: BZHI's and SHLX's ways)
+  (let ((*uwidth-leaf* (lambda (x) (and (consp x) (eq (car x) :reg) 64))))
+    (flet ((lost (mask)
+             (let ((e (simp `(b2i (/= (if (>= (bit-field (:reg r1) 0 7) 64) (:reg r0) (logand (:reg r0) ,mask)) 0)))))
+               (values (vocabulary-alternatives e :i64) e))))
+      (multiple-value-bind (alts e) (lost '(1- (ash 1 (bit-field (:reg r1) 0 7))))
+        (assert (equal alts (lost '(- (ash 1 (bit-field (:reg r1) 0 7)) 1))))
+        (assert (find-if (lambda (a) (mentions-p a '(dpb))) alts))
+        (assert (find-if (lambda (a) (mentions-p a '(bit-at))) alts))
+        (dolist (a alts) (assert (eq (car (prove-same e a)) :proved))))))
+  (format t "lost-bits: ok~%"))
