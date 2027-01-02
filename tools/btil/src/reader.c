@@ -777,6 +777,8 @@ int read_form(reader *r, L *out)
 			return 0;
 		r->labels = NIL; /* a label's scope: one form read from the top */
 		k = read1(r, out);
+		hash_drop(r->labels);
+		r->labels = NIL;
 		if (k != 2)
 			return k;
 	}

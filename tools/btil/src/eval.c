@@ -181,7 +181,11 @@ static L definition_place(L form)
 static L exp_cache = ABSENT; /* form -> (macro key . expansion) */
 static L macro_env_arg; /* the lexical environment a macro is expanded in (&environment) */
 
-static void exp_cache_clear(void) { exp_cache = ABSENT; }
+static void exp_cache_clear(void)
+{
+	hash_drop(exp_cache);
+	exp_cache = ABSENT;
+}
 
 int truthy(L x) { return x != NIL; }
 
@@ -411,7 +415,11 @@ L code_pkg = ABSENT;
  * macros, as expansions are, and cleared with them at each collection. */
 
 static L fv_cache = ABSENT; /* lambda form -> (macro key . sorted vector of symbols) */
-static void fv_cache_clear(void) { fv_cache = ABSENT; }
+static void fv_cache_clear(void)
+{
+	hash_drop(fv_cache);
+	fv_cache = ABSENT;
+}
 
 static L expand_form(L form, L fenv);
 static void fv_walk(L x, L fenv, L *acc);
@@ -1337,6 +1345,16 @@ static void check_the_type(L r, int ms, L ml, L ty, L form)
 
 static L cur_call_form = ABSENT;
 
+static void fn_require_body(L fn, L call_form)
+{
+	if (KIND(fn) == K_FN && FN_BODY(fn) == FN_BODY_DROPPED) {
+		L nm = FN_NAME(fn);
+		ctil_error(call_form != ABSENT ? call_form : fn,
+			   "cannot evaluate %s: its body was released during lowering",
+			   (nm != ABSENT && SYMBOLP(nm)) ? SYM_NAME(nm) : "<lambda>");
+	}
+}
+
 static L apply_fn_(L fn, L args);
 
 /* FN applied to ARGS; with --profile, FN's name on the stack that prof.c samples while it runs */
@@ -1368,6 +1386,7 @@ L apply_fn1(L fn, L a)
 	if (!prof_on && KIND(f) == K_FN &&
 	    !(FN_NAME(f) != ABSENT && SYMBOLP(FN_NAME(f)) && (SYM_FLAGS(FN_NAME(f)) & SF_NATIVE))) {
 		L av[1] = {a};
+		fn_require_body(f, cur_call_form != ABSENT ? cur_call_form : f);
 		if (bc_call_vec(f, 1u, av, cur_call_form != ABSENT ? cur_call_form : f, &r))
 			return r;
 	}
@@ -1390,6 +1409,7 @@ L apply_fn2(L fn, L a, L b)
 	if (!prof_on && KIND(f) == K_FN &&
 	    !(FN_NAME(f) != ABSENT && SYMBOLP(FN_NAME(f)) && (SYM_FLAGS(FN_NAME(f)) & SF_NATIVE))) {
 		L av[2] = {a, b};
+		fn_require_body(f, cur_call_form != ABSENT ? cur_call_form : f);
 		if (bc_call_vec(f, 2u, av, cur_call_form != ABSENT ? cur_call_form : f, &r))
 			return r;
 	}
@@ -1442,6 +1462,7 @@ L apply_lisp(L fn, L args)
 	if (KIND(fn) == K_FN) {
 		L call_form = cur_call_form != ABSENT ? cur_call_form : fn;
 		L r;
+		fn_require_body(fn, call_form);
 		if (bc_apply_lisp(fn, args, call_form, &r))
 			return r;
 		{
@@ -1537,6 +1558,7 @@ static L call_macro(L mfn, L form, L fenv)
 	size_t save_sp = sp;
 	L save_menv = macro_env_arg, save_cf = ctil_cur_form, stk = estk_top;
 	L env, r;
+	fn_require_body(mfn, form);
 	/* &environment is the call site's: its local macros (MACROLET) */
 	macro_env_arg = fenv;
 	env = bind_ll(FN_PARAMS(mfn), CDR(form), FN_ENV(mfn), FN_FENV(mfn), 1, form, form);
@@ -2919,6 +2941,7 @@ static L p_fn_lambda(L args, L form)
 		f = (SYM_FLAGS(f) & SF_FBOUND) && !(SYM_FLAGS(f) & SF_MACRO) ? SYM_FN(f) : NIL;
 	if (f == NIL || KIND(f) != K_FN)
 		return NIL;
+	fn_require_body(f, form);
 	return cons(FN_PARAMS(f), FN_BODY(f));
 }
 

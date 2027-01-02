@@ -57,6 +57,7 @@ typedef struct spec {
 	uint8_t local_part;   /* 1 if partition-local static in its own part (--emit-parts > 1, non-stable) */
 	uint8_t local_inline; /* 1 if partition-local static inline in its own part or single-TU kit */
 	uint8_t force_inline; /* 1 if loop-called pure const-arg helper gets CTIL_FORCE_INLINE */
+	uint8_t fixed_args;   /* 1 if all parameter types at its sole call site are invariant across caller iters */
 	struct spec *next;
 } spec;
 
@@ -91,6 +92,9 @@ typedef struct {
 	spec **v; /* its specs, in the order they were made */
 	int n, cap;
 	int nconst; /* those with a constant integer parameter (lw_call's limit of 8) */
+	uint8_t body_dropped; /* 1 once its sole settled spec released FN_BODY */
+	uint16_t decl_mask;   /* parameter bitmask declared via (declare (type ...)) */
+	spec *sole_spec;      /* settled spec reused if its sole caller re-iterates */
 } sym_specs;
 /* ---- function context ----------------------------------------------------------- */
 

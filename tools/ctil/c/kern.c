@@ -1865,8 +1865,13 @@ static kval kn_call(kctx *k, L op, L argforms, L form, int want, int modw)
 	k->spid = s->id;
 	k->fenv = FN_FENV(fn);
 	k->calls[k->ncalls++] = op;
-	body = parse_body(FN_BODY(fn), NULL, NULL);
-	r = k->failed ? kv_mk(KV_NIL) : kn_progn(k, body, want, modw);
+	if (FN_BODY(fn) == FN_BODY_DROPPED) {
+		kn_fail(k, form, "called function body was already released", 0);
+		r = kv_mk(KV_NIL);
+	} else {
+		body = parse_body(FN_BODY(fn), NULL, NULL);
+		r = k->failed ? kv_mk(KV_NIL) : kn_progn(k, body, want, modw);
+	}
 	k->ncalls--;
 	k->spid = spid;
 	k->fenv = fenv;
