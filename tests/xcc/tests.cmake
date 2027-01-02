@@ -859,6 +859,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/truths.c -P ${cc_t}/truths.cmake)
         add_test(NAME xcc_onlycall_ir
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/onlycall.c -P ${cc_t}/onlycall.cmake)
+        add_test(NAME xcc_often_ir
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t}/often.c -P ${cc_t}/often.cmake)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             find_package(Python3 COMPONENTS Interpreter QUIET)
             if(Python3_Interpreter_FOUND)
