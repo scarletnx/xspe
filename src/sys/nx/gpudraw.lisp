@@ -838,6 +838,113 @@
     :stencil-slice-fn mx-vk-put-stencil-slice
     :t239 (mx-model-case (:ga10f 1) (t 0))))
 
+;;; ---- big 3D textures with holes ------------------------------------------------------------------------------
+;;; A game can map only some pages of a 3D texture of hundreds of MiB. Such a texture is a sparse image: a tile gets
+;;; memory when one of its pages is mapped, and the others read as zeros, as the pages do in the upload. What an
+;;; upload writes to a tile without memory is dropped. A tile keeps its memory as long as the image. After Eden's
+;;; texture cache (commits fbf39c948f and 0c2f34ef41 of Eden-Experimental, GPL-3.0-or-later), written anew
+
+(defconstant +mx-sparse-min-bytes+ 16777216 "a smaller 3D texture is always made whole")
+
+(defun mx-vk-holes-p (gva bytes)
+  "1 when a page of the BYTES at GPU address GVA is not mapped"
+  (declare (type (unsigned-byte 64) gva bytes))
+  (let ((at 0))
+    (declare (type (unsigned-byte 64) at))
+    (loop
+      (when (>= at bytes) (return 0))
+      (let ((run (gmmu-translate-run (wrap 64 (+ gva at)) (- bytes at))))
+        (declare (type (unsigned-byte 128) run))
+        (when (= (ldb (byte 64 64) run) 0) (return 1))
+        (setq at (+ at (ldb (byte 64 64) run)))))))
+
+(defun mx-vk-box-mapped-p (gva gobs-x block-rows block-bytes x0 x1 y0 y1 z0 z1)
+  "1 when a page of the block-linear blocks X0 to X1, Y0 to Y1 and Z0 to Z1 (each the last one) of the level at GVA is
+   mapped: GOBS-X blocks a row, BLOCK-ROWS rows a slab, BLOCK-BYTES a block"
+  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) gobs-x block-rows block-bytes x0 x1 y0 y1 z0 z1))
+  (loop for z of-type (unsigned-byte 32) from z0 to z1 do
+    (loop for y of-type (unsigned-byte 32) from y0 to y1 do
+      (loop for x of-type (unsigned-byte 32) from x0 to x1 do
+        (let* ((z64 z) (rows64 block-rows) (gobs64 gobs-x) (bytes64 block-bytes)
+               (base (* (+ (* (+ (* z64 rows64) y) gobs64) x) bytes64))
+               (off 0))
+          (declare (type (unsigned-byte 64) z64 rows64 gobs64 bytes64 base off))
+          (loop
+            (when (>= off bytes64) (return))
+            (when (/= (gmmu-translate (wrap 64 (+ gva base off))) 0)
+              (return-from mx-vk-box-mapped-p 1))
+            (setq off (+ off 4096)))))))
+  0)
+
+(defun mx-vk-volume-tiles (image level gva w h d wb rows bh bd)
+  "ask for the tiles of LEVEL (W x H x D texels, WB bytes a row of 4x4 blocks, ROWS rows of them, at GVA) of sparse
+   IMAGE that have a mapped page, and give them memory -> 0, or -1 when there is none"
+  (declare (type (unsigned-byte 32) image level w h d wb rows bh bd) (type (unsigned-byte 64) gva))
+  (let ((tile (present:host-vkp-texture-tile image level)))
+    (declare (type (unsigned-byte 32) tile))
+    (when (= tile 0) (return-from mx-vk-volume-tiles 0))
+    (let* ((tw (ldb (byte 10 0) tile)) (th (ldb (byte 10 10) tile)) (td (ldb (byte 10 20) tile))
+           (texel-block (floor wb (floor (+ w 3) 4)))             ; the bytes of a 4x4 block
+           (gobs-x (floor (+ wb 63) 64))
+           (rows-shift (+ bh 3))                                  ; the rows of 4x4 blocks in a block-linear block
+           (block-rows (ash (+ rows (- (ash 1 rows-shift) 1)) (- rows-shift)))
+           (block-bytes (ash 512 (+ bh bd))))
+      (declare (type (unsigned-byte 32) tw th td texel-block gobs-x rows-shift block-rows block-bytes))
+      (loop for z of-type (unsigned-byte 32) from 0 below d by td for tz of-type (unsigned-byte 32) from 0 do
+        (loop for y of-type (unsigned-byte 32) from 0 below h by th for ty of-type (unsigned-byte 32) from 0 do
+          (loop for x of-type (unsigned-byte 32) from 0 below w by tw for tx of-type (unsigned-byte 32) from 0 do
+            (let ((xe (- (min w (+ x tw)) 1)) (ye (- (min h (+ y th)) 1)) (ze (- (min d (+ z td)) 1)))
+              (declare (type (unsigned-byte 32) xe ye ze))
+              (when (= (mx-vk-box-mapped-p gva gobs-x block-rows block-bytes
+                                           (ash (* (ash x -2) texel-block) -6)
+                                           (ash (- (* (+ (ash xe -2) 1) texel-block) 1) -6)
+                                           (ash (ash y -2) (- rows-shift)) (ash (ash ye -2) (- rows-shift))
+                                           (ash z (- bd)) (ash ze (- bd)))
+                       1)
+                (present:host-vkp-texture-tile-want image level tx ty tz))))))
+      (present:host-vkp-texture-tiles-bind image level))))
+
+(defun mx-vk-upload-volume (p image gva code host-vkf dec-kind out-bpp tx-mode host-bpp bpp w h
+                            base-w base-h base-d layers-total levels-total tex-flags level layer
+                            d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
+                            wb rows full-rows bl bh bd pitch srgb-astc st-off has-ds-stencil
+                            can-flush gather-slice gather-band band-gy0 band-ngobs slot)
+  "MX-VK-UPLOAD-REGION, and before a level's first part: a big block-linear 3D texture of a BCn format (VkFormat
+   131 to 146) that has holes is made sparse, and the level's tiles get their memory"
+  (declare (type present:present p)
+           (type (unsigned-byte 32) image code host-vkf dec-kind out-bpp tx-mode host-bpp bpp w h
+                 base-w base-h base-d layers-total levels-total tex-flags level layer
+                 d-slice y-base z-base wb rows full-rows bh bd pitch srgb-astc band-gy0 band-ngobs slot)
+           (type (unsigned-byte 64) gva reg-size lin-bytes dec-bytes repack-bytes)
+           (type (signed-byte 32) st-off)
+           (type u8 bl has-ds-stencil can-flush gather-slice gather-band))
+  (let ((made 0) (lw (max 1 (ash base-w (- level)))) (lh (max 1 (ash base-h (- level))))
+        (ld (max 1 (ash base-d (- level)))))
+    (declare (type (unsigned-byte 32) made lw lh ld))
+    (when (and (logbitp 1 tex-flags) (= bl 1) (= dec-kind 0) (= y-base 0) (= z-base 0)
+               (>= host-vkf 131) (<= host-vkf 146))
+      (when (and (= image 0) (= level 0))
+        (let ((bytes (mx-bl-size wb full-rows ld bh bd)))
+          (declare (type (unsigned-byte 64) bytes))
+          (when (and (>= bytes +mx-sparse-min-bytes+) (= (mx-vk-holes-p gva bytes) 1))
+            (setq made (present:host-vkp-texture base-w base-h base-d layers-total levels-total host-vkf
+                                                 (logior tex-flags 16))
+                  image made))))
+      (when (and (/= image 0) (= (mx-vk-volume-tiles image level gva lw lh ld wb full-rows bh bd) -1) (/= made 0))
+        ;; no memory for the first tiles: the image is made whole, as without this
+        (present:host-vkp-image-free made)
+        (setq made 0 image 0)))
+    (let ((r (mx-vk-upload-region p image gva code host-vkf dec-kind out-bpp tx-mode host-bpp bpp w h
+                                  base-w base-h base-d layers-total levels-total tex-flags level layer
+                                  d-slice y-base z-base reg-size lin-bytes dec-bytes repack-bytes
+                                  wb rows full-rows bl bh bd pitch srgb-astc st-off has-ds-stencil
+                                  can-flush gather-slice gather-band band-gy0 band-ngobs slot)))
+      (declare (type (unsigned-byte 32) r))
+      ;; nobody else knows an image made here whose first upload did not go through
+      (when (and (/= made 0) (or (= r 0) (= r #xFFFFFFFE)))
+        (present:host-vkp-image-free made))
+      r)))
+
 (defun mx-vk-texture-at (p ch u handle corner &optional (raw-p 0))
   "texture and sampler unit U of *MX-GFX* from HANDLE through channel CH's pools; when CORNER is 1, a sub-rect
    of a compatible active render target binds the target itself instead of cropping -> image, or 0"
@@ -1018,7 +1125,7 @@
                is-3d layers w h d wb rows bl bl-flag eff-levels bh bd pitch
                layout tile-key tex-flags srgb-astc st-off
                full-fits0 band-plan0 band-fits0 layer-stride total-bytes gen)
-              :upload-fn mx-vk-upload-region :hash-fn mx-bytes-hash :pitch-band-hash-fn mx-pitch-band-hash
+              :upload-fn mx-vk-upload-volume :hash-fn mx-bytes-hash :pitch-band-hash-fn mx-pitch-band-hash
               :row-bytes-fn mx-tex-row-bytes :block-rows-fn mx-tex-block-rows
               :mip-bh-fn isel:mxgfx-mip-bh :mip-bd-fn isel:mxgfx-mip-bd
               :bl-size-fn mx-bl-size :band-step-fn mx-band-step :bl-gobs-x-fn mx-bl-gobs-x
