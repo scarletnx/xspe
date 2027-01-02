@@ -46,6 +46,7 @@
   (fn-start) (nflab) (flab +opt-lab-cap+) (flab-pin +opt-lab-cap+ (unsigned-byte 8))
   (fn-p1-n +funcs-cap+) (cs-mask)
   (fn-lab) (fn-sym) (fn-skip nil (unsigned-byte 8))
+  (copies nil (unsigned-byte 8))       ; 1: a word became a copy that no forward pass has gone over yet
   ;; per-word metadata for current function (index k = word - fn-start)
   (wflag +opt-fn-cap+ (unsigned-byte 8))
   (br-lab +opt-fn-cap+)
@@ -655,6 +656,11 @@
           do (setq cur (- (opt rcopy cur) 1) steps (+ steps 1)))
     cur))
 
+(defun opt-resolve-low (r w)
+  "R, or the register that R extends from W bits or more: an operation of W bits reads no other bits of it"
+  (declare (type (unsigned-byte 32) r w))
+  (if (and (/= (opt rtrunc-src r) 0) (>= (opt rtrunc-w r) w)) (- (opt rtrunc-src r) 1) r))
+
 (defun opt-set-copy (d a)
   (declare (type (unsigned-byte 32) d a))
   (let ((root (opt-resolve-copy a)))
@@ -855,6 +861,7 @@
         (big (lw big (lw fi))))
     (declare (type (unsigned-byte 32) fs big))
     (opt-fwd-reset)
+    (setf (opt copies) 0)
     (dotimes (k n)
       (when (= (opt is-tgt k) 1) (opt-fwd-reset))
       (when (= (logand (opt wflag k) +of-dead+) 0)
@@ -870,7 +877,11 @@
           (declare (type (unsigned-byte 64) lanes) (type (unsigned-byte 32) idx op w d a b fl source) (type (unsigned-byte 64) v))
           ;; Step 1a: source copy propagation
           (cond
-            ((or (opt-alu-dab-p op) (opt-fp-dab-p op)
+            ((opt-alu-dab-p op)
+             (setq a (opt-resolve-low (opt-resolve-copy a) w) b (opt-resolve-low (opt-resolve-copy b) w)))
+            ((or (= op +o-zext+) (= op +o-sext+))
+             (setq a (opt-resolve-low (opt-resolve-copy a) w)))
+            ((or (opt-fp-dab-p op)
                  (and (>= op +o-amoadd+) (<= op +o-amoxchg+)))
              (setq a (opt-resolve-copy a) b (opt-resolve-copy b)))
             ((= op +o-cas+)
@@ -885,10 +896,14 @@
             ((or (= op +o-bnz+) (= op +o-bz+))
              (setq d (opt-resolve-copy d))))
 
+          ;; a constant goes second where the operands can change places, where the rules below and the hosts look for it
+          (when (and (or (= op +o-add+) (= op +o-mul+) (= op +o-and+) (= op +o-or+) (= op +o-xor+) (= op +o-eq+) (= op +o-ne+))
+                     (= (opt rkonst-ok a) 1) (= (opt rkonst-ok b) 0))
+            (rotatef a b))
+
           ;; Snapshot before destructive operations. The low byte of a generation
           ;; names the register, the remaining bits identify its defining word.
           (when (or (= op +o-zext+) (= op +o-and+) (= op +o-or+) (= op +o-shru+) (= op +o-shl+))
-            (when (and (= op +o-and+) (= (opt rkonst-ok a) 1)) (rotatef a b))
             (setq lanes (opt-byte-op op w a b) source (opt-lane-source a))
             (when (and (= op +o-or+) (/= lanes 0) (= source (opt rgen (logand source 255))))
               (let ((zw (opt-zwidth-of lanes)))
@@ -1028,7 +1043,8 @@
                   (setf (opt rkonst-ok d) 1 (opt rkonst-v d) res
                         (opt rzero-w d) (opt-zwidth-of res)
                         (opt rsext-w d) (opt-swidth-of res))))
-               ((<= (opt rsext-w a) w)
+               ;; a value of fewer bits than W is not negative at W
+               ((or (<= (opt rsext-w a) w) (< (opt rzero-w a) w))
                 (if (= d a)
                     (setf (opt wflag k) (logior fl +of-dead+))
                     (progn (setf (lw w idx) (opt-pack +o-zext+ 3 d a 0))
@@ -1372,9 +1388,7 @@
              (let ((off (opt-s16 d)))
                (declare (type (signed-byte 64) off))
                ;; Narrow store only reads low 8<<w bits: bypass redundant zext/sext of width >= w
-               (when (and (< w 3) (= (logand fl +of-save+) 0)
-                          (/= (opt rtrunc-src b) 0) (>= (opt rtrunc-w b) w))
-                 (setq b (- (opt rtrunc-src b) 1)))
+               (when (= (logand fl +of-save+) 0) (setq b (opt-resolve-low b w)))
                ;; Fold base + off into st offset
                (when (and (= (logand fl +of-save+) 0) (/= (opt rbase a) 0))
                  (let* ((rb (- (opt rbase a) 1))
@@ -1699,7 +1713,7 @@
                        ((and (or (opt-pure-def-p op)
                                  ;; LIH reads the old low half only when its result is live.
                                  (= op +o-lih+)
-                                 (and (= op +o-ld+) (/= (logand fl +of-save+) 0)))
+                                 (and (= op +o-ld+) (= (logand fl +of-vol+) 0)))
                              (/= d +r-sp+)
                              (= (opt-bit-get larr 0 d) 0))
                         (setf (opt wflag k) (logior fl +of-dead+) (opt coal-k d) 0 (opt sred-k d) 0 (opt ztest-k d) 0))
@@ -1953,7 +1967,10 @@
   ;; the registers the function's words name, the only ones followed
   (nr) (regs +rng-regs+) (used +rng-regs+ (unsigned-byte 8))
   ;; the calls of opt-pass-cfg seen since opt-fn-end began
-  (calls))
+  (calls)
+  ;; the loop passes read an index's sign extension (sext32(i)*S, sext32(iv+off)), so one that is a copy stays until they
+  ;; are over: 1, such a one is there; 2, they are over
+  (signs))
 (defaccess rng *rng*)
 
 (defun opt-rng-result (lo hi)
@@ -1971,6 +1988,11 @@
   "whether a value of at most HI is itself at width W"
   (declare (type (unsigned-byte 32) hi w))
   (if (and (< hi +rng-top+) (<= hi (opt-wmask w))) 1 0))
+
+(defun opt-rng-truth (op a b)
+  "1 when OP asks of A whether it is not B, 0, and A is at most 1: the answer is A"
+  (declare (type (unsigned-byte 32) op a b))
+  (if (and (= op +o-ne+) (= (rng hi b) 0) (<= (rng hi a) 1)) 1 0))
 
 (defun opt-rng-nonneg (hi w)
   "whether a value of at most HI is itself, not negative, as a signed value of width W"
@@ -2119,6 +2141,7 @@
              (opt-rng-new d 0 +rng-top+))))
       ((and (= op +o-zext+) (= (opt-rng-fits (rng hi a) w) 1) (< w 3))
        (opt-rng-copy d a))
+      ((= (opt-rng-truth op a b) 1) (opt-rng-copy d a))
       ((or (and (= op +o-zext+) (= w 3)) (and (= op +o-addi+) (= b 0)))
        (opt-rng-copy d a))
       ((= op +o-zext+) (opt-rng-new d 0 (if (< w 2) (opt-wmask w) +rng-top+)))
@@ -2228,8 +2251,26 @@
       (setf (rng reach to) 1 (rng dirty to) 1)))
   0)
 
+(defun opt-rng-extension (k)
+  "word K, an extension or a test against 0 of a value whose range it leaves as it is, becomes a copy"
+  (declare (type (unsigned-byte 32) k))
+  (let* ((at (+ (opt fn-start) k)) (v (lw w at)) (op (ldb (byte 8 56) v)) (w (ldb (byte 4 52) v))
+         (d (ldb (byte 16 32) v)) (a (ldb (byte 16 16) v)))
+    (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) at op w d a))
+    (when (and (= op +o-sext+) (< w 3) (= (opt-rng-nonneg (rng hi a) w) 1) (< (rng signs) 2))
+      (setf (rng signs) 1)
+      (return-from opt-rng-extension 0))
+    (when (or (and (< w 3)
+                   (or (and (= op +o-zext+) (= (opt-rng-fits (rng hi a) w) 1))
+                       (and (= op +o-sext+) (= (opt-rng-nonneg (rng hi a) w) 1))))
+              (= (opt-rng-truth op a (ldb (byte 16 0) v)) 1))
+      ;; a copy of a register to itself goes in the next pass
+      (setf (lw w at) (opt-pack +o-zext+ 3 d a 0) (opt copies) 1)))
+  0)
+
 (defun opt-rng-block (bi n rewrite)
-  "run block BI from its state: along its edges, or REWRITE its branch where the state decides it"
+  "run block BI from its state: along its edges, or REWRITE its branch where the state decides it, and the extensions that
+   it makes copies"
   (declare (type (unsigned-byte 32) bi n rewrite))
   (let ((fs (opt fn-start)) (base (* bi +rng-regs+)) (last #xFFFFFFFF))
     (declare (type (unsigned-byte 32) fs base last))
@@ -2241,6 +2282,7 @@
     (loop for k from (opt b-start bi) below (opt b-end bi)
           do (when (= (logand (opt wflag k) +of-dead+) 0)
                (setq last k)
+               (when (= rewrite 1) (opt-rng-extension k))
                (opt-rng-word (lw w (+ fs k)) (opt wflag k))))
     (let ((s0 (opt b-s0 bi)) (s1 (opt b-s1 bi)) (v 0) (op 0) (d 0))
       (declare (type (unsigned-byte 32) s0 s1 op d) (type (unsigned-byte 64) v))
@@ -2281,18 +2323,19 @@
 
 (defun opt-pass-ranges (n)
   (declare (type (unsigned-byte 32) n))
-  (let ((fs (opt fn-start)) (branches 0))
-    (declare (type (unsigned-byte 32) fs branches))
+  (let ((fs (opt fn-start)) (asks 0))
+    (declare (type (unsigned-byte 32) fs asks))
     ;; at the second and third calls of opt-pass-cfg for a function: the forward pass has forwarded the locals by
-    ;; then, and the calls after find next to nothing at the same price
+    ;; then, and the calls after find next to nothing at the same price, but for the sign extensions left to the loop passes
     (setf (rng calls) (+ (rng calls) 1))
-    (unless (and (>= (rng calls) 2) (<= (rng calls) 3)) (return-from opt-pass-ranges 0))
+    (unless (or (= (rng signs) 2) (and (>= (rng calls) 2) (<= (rng calls) 3))) (return-from opt-pass-ranges 0))
     (dotimes (k n)
       (when (= (logand (opt wflag k) +of-dead+) 0)
         (let ((op (ldb (byte 8 56) (lw w (+ fs k)))))
           (declare (type (unsigned-byte 32) op))
-          (when (or (= op +o-bnz+) (= op +o-bz+)) (setq branches 1)))))
-    (when (= branches 0) (return-from opt-pass-ranges 0))
+          ;; a function without one of these asks nothing that a range answers
+          (when (or (= op +o-bnz+) (= op +o-bz+) (= op +o-ne+)) (setq asks 1)))))
+    (when (= asks 0) (return-from opt-pass-ranges 0))
     ;; every branch target must start a block: not every caller of opt-pass-cfg has marked them since its words
     ;; moved
     (opt-mark-targets n)
@@ -2341,17 +2384,20 @@
   0)
 
 ;; A branch whose target only computes constants and tests them is sent past the test: C's `int r; if (a) r = x < y;
-;; else r = 0; if (r)` builds a 0 or 1 on one path and tests it again. Followed from the branch are li, the
-;; integer operations on known values, br and one bnz/bz; the edge's known values are the constants set earlier
-;; in the branch's own block, and 0 in the tested register on the taken edge of a bz. The words skipped have
-;; no effect but the registers they write, so the branch may go on to where the test would, when none of those
-;; registers is live there. The words stay for their other entries.
+;; else r = 0; if (r)` builds a 0 or 1 on one path and tests it again, and so does `if (a) r = a; else r = b; if (r)`.
+;; Followed from the branch are the words that do nothing but write a register, br and one bnz/bz; what the edge
+;; knows is the constants set earlier in the branch's own block, 0 in the tested register on one edge of a bz or
+;; bnz and that it is not 0 on the other, and the copies of them. The words skipped have no effect but the registers
+;; they write, so the branch may go on to where the test would, when none of those registers is live there. The
+;; words stay for their other entries.
 (defconstant +thr-regs+ 256)
 (defconstant +thr-steps+ 8 "words followed from a branch")
 
 (defstore thr *thr*
-  (epoch) (at +thr-regs+) (v +thr-regs+ (unsigned-byte 64))
-  (nc) (creg +thr-steps+) (cval +thr-steps+ (unsigned-byte 64))
+  ;; the value V of each register whose AT is this EPOCH, and the registers not zero whose NZ is
+  (epoch) (at +thr-regs+) (v +thr-regs+ (unsigned-byte 64)) (nz +thr-regs+)
+  ;; the registers that the followed path wrote, and what it wrote: CVAL where CHOW is 1, not zero where it is 2
+  (nc) (creg +thr-steps+) (cval +thr-steps+ (unsigned-byte 64)) (chow +thr-steps+)
   (val nil (unsigned-byte 64)) (live))
 (defaccess thr *thr*)
 
@@ -2361,7 +2407,7 @@
   0)
 
 (defun opt-thr-known (r)
-  "whether R is known on the followed path, its value then to VAL"
+  "what the followed path knows of R: 1 its value, to VAL, 2 that it is not zero, 0 nothing"
   (declare (type (unsigned-byte 32) r))
   (let ((i (thr nc)))
     (declare (type (unsigned-byte 32) i))
@@ -2369,14 +2415,14 @@
           do (setq i (- i 1))
              (when (= (thr creg i) r)
                (setf (thr val) (thr cval i))
-               (return-from opt-thr-known 1))))
-  (if (= (thr at r) (thr epoch))
-      (progn (setf (thr val) (thr v r)) 1)
-      0))
+               (return-from opt-thr-known (thr chow i)))))
+  (cond ((= (thr at r) (thr epoch)) (setf (thr val) (thr v r)) 1)
+        ((= (thr nz r) (thr epoch)) 2)
+        (t 0)))
 
-(defun opt-thr-def (r v)
-  (declare (type (unsigned-byte 32) r) (type (unsigned-byte 64) v))
-  (setf (thr creg (thr nc)) r (thr cval (thr nc)) v (thr nc) (+ (thr nc) 1))
+(defun opt-thr-def (r how v)
+  (declare (type (unsigned-byte 32) r how) (type (unsigned-byte 64) v))
+  (setf (thr creg (thr nc)) r (thr cval (thr nc)) v (thr chow (thr nc)) how (thr nc) (+ (thr nc) 1))
   0)
 
 (defun opt-thr-at (l n)
@@ -2408,27 +2454,33 @@
            (when (= (opt br-lab k) 0) (return-from opt-thr-follow n))
            (setq k (opt-thr-at (opt br-lab k) n)))
           ((or (= op +o-bnz+) (= op +o-bz+))
-           (when (or (= (opt br-lab k) 0) (= (opt-thr-known d) 0)) (return-from opt-thr-follow n))
-           (return-from opt-thr-follow
-             (if (if (= op +o-bnz+) (/= (thr val) 0) (= (thr val) 0))
-                 (opt-thr-at (opt br-lab k) n)
-                 (opt-next-live (+ k 1) n))))
+           (let ((how (if (/= (opt br-lab k) 0) (opt-thr-known d) 0)))
+             (declare (type (unsigned-byte 32) how))
+             (when (= how 0) (return-from opt-thr-follow n))
+             (return-from opt-thr-follow
+               (if (eq (= op +o-bz+) (and (= how 1) (= (thr val) 0)))
+                   (opt-thr-at (opt br-lab k) n)
+                   (opt-next-live (+ k 1) n)))))
           (t
-           (cond
-             ((and (= op +o-li+) (= (logand (opt wflag k) +of-addr+) 0))
-              (opt-thr-def d (ldb (byte 64 0) (opt-s32 (logior (ash a 16) b)))))
-             ((or (= op +o-zext+) (= op +o-sext+))
-              (when (= (opt-thr-known a) 0) (return-from opt-thr-follow n))
-              (opt-thr-def d (if (= op +o-zext+) (logand (thr val) (opt-wmask wd)) (opt-sext-w (thr val) wd))))
-             ((opt-alu-dab-p op)
-              (when (= (opt-thr-known a) 0) (return-from opt-thr-follow n))
-              (let ((va (thr val)))
-                (declare (type (unsigned-byte 64) va))
-                (when (or (= (opt-thr-known b) 0)
-                          (and (>= op +o-divu+) (<= op +o-rems+) (= (logand (thr val) (opt-wmask wd)) 0)))
-                  (return-from opt-thr-follow n))
-                (opt-thr-def d (opt-eval-bin op wd va (thr val)))))
-             (t (return-from opt-thr-follow n)))
+           (unless (or (opt-pure-def-p op)
+                       (and (>= op +o-divu+) (<= op +o-rems+) (= (opt-thr-known b) 1)
+                            (/= (logand (thr val) (opt-wmask wd)) 0)))
+             (return-from opt-thr-follow n))
+           (let ((how 0) (x 0))
+             (declare (type (unsigned-byte 32) how) (type (unsigned-byte 64) x))
+             (cond
+               ((= op +o-li+)
+                (when (= (logand (opt wflag k) +of-addr+) 0)
+                  (setq how 1 x (ldb (byte 64 0) (opt-s32 (logior (ash a 16) b))))))
+               ((or (= op +o-zext+) (= op +o-sext+))
+                (setq how (opt-thr-known a))
+                (cond ((= how 1) (setq x (if (= op +o-zext+) (logand (thr val) (opt-wmask wd)) (opt-sext-w (thr val) wd))))
+                      ((/= wd 3) (setq how 0))))
+               ((and (opt-alu-dab-p op) (= (opt-thr-known a) 1))
+                (setq x (thr val))
+                (when (= (opt-thr-known b) 1)
+                  (setq how 1 x (opt-eval-bin op wd x (thr val))))))
+             (opt-thr-def d how x))
            (setq k (opt-next-live (+ k 1) n)))))))
   n)
 
@@ -2477,11 +2529,12 @@
           (cond
             ((or (= op +o-br+) (= op +o-bnz+) (= op +o-bz+))
              (when (/= (opt br-lab k) 0)
-               (let ((had (thr at d)) (old (thr v d)) (to 0))
-                 (declare (type (unsigned-byte 32) had to) (type (unsigned-byte 64) old))
-                 (when (= op +o-bz+) (opt-thr-set d 0))
+               (let ((had (thr at d)) (old (thr v d)) (was (thr nz d)) (to 0))
+                 (declare (type (unsigned-byte 32) had was to) (type (unsigned-byte 64) old))
+                 (cond ((= op +o-bz+) (opt-thr-set d 0))
+                       ((= op +o-bnz+) (setf (thr nz d) (thr epoch))))
                  (setq to (opt-thr-follow (opt br-lab k) n))
-                 (when (= op +o-bz+) (setf (thr at d) had (thr v d) old))
+                 (setf (thr at d) had (thr v d) old (thr nz d) was)
                  (when (and (< to n) (/= to (opt-thr-at (opt br-lab k) n)))
                    ;; liveness once, when the first branch has somewhere to go: redirecting only removes uses
                    (when (= (thr live) 0)
@@ -2492,15 +2545,21 @@
                        (when (/= l 0)
                          (setf (opt br-lab k) l (opt is-tgt to) 1)))))))
              (cond ((= op +o-br+) (setf (thr epoch) (+ (thr epoch) 1)))
-                   ((= op +o-bnz+) (opt-thr-set d 0))))
+                   ((= op +o-bnz+) (opt-thr-set d 0))
+                   (t (setf (thr nz d) (thr epoch)))))
             ((or (= op +o-jr+) (= op +o-tail+) (= op +o-halt+) (= op +o-call+) (= op +o-callr+) (= op +o-sys+)
                  (= op +o-hcall+))
              (setf (thr epoch) (+ (thr epoch) 1)))
             ((and (= op +o-li+) (= (logand (opt wflag k) +of-addr+) 0))
+             (setf (thr nz d) 0)
              (opt-thr-set d (ldb (byte 64 0)
                                  (opt-s32 (logior (ash (ldb (byte 16 16) v) 16) (ldb (byte 16 0) v))))))
+            ((and (= op +o-zext+) (= (ldb (byte 4 52) v) 3))
+             (let ((a (ldb (byte 16 16) v)))
+               (declare (type (unsigned-byte 32) a))
+               (setf (thr at d) (thr at a) (thr v d) (thr v a) (thr nz d) (thr nz a))))
             ((not (or (= op +o-st+) (= op +o-stl+) (= op +o-fence+)))
-             (setf (thr at d) 0)))))))
+             (setf (thr at d) 0 (thr nz d) 0)))))))
   0)
 
 (defun opt-pass-cfg (n)
@@ -6815,7 +6874,7 @@
     (setf (opt active) 0)
     ;; Mark label targets and run fast O(N) rounds + LVN load/address pinning + loop opts + constant sinking + local coloring
     ;; both passes over a function count the range pass's calls from 0: their words must be as many
-    (setf (opt pin-mask) 0 (rng calls) 0)
+    (setf (opt pin-mask) 0 (rng calls) 0 (rng signs) 0 (opt copies) 0)
     (opt-mark-targets n)
     (opt-pass-cfg n)
     (opt-mark-targets n)
@@ -6889,6 +6948,14 @@
         (opt-pass-forward n)
         (opt-pass-backward n)
         (opt-pass-cfg n)))
+    (when (= (rng signs) 1)
+      (setf (rng signs) 2)
+      (opt-pass-cfg n)
+      (setf (rng signs) 0))
+    (when (= (opt copies) 1)
+      (opt-mark-targets n)
+      (opt-pass-forward n)
+      (opt-pass-backward n))
     (opt-pass-sink-const n dbg0)
     (when (= (opt-pass-2addr n 1) 1)
       (opt-mark-targets n)
