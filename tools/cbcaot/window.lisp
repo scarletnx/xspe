@@ -32,7 +32,7 @@
      register field of BASE its constant is for, or an address, :AK a constant, :AV one with a constant stored and :AX a scaled register and a constant")
 
   (defparameter *window-operators*
-    '(+ - * logand logior logxor lognot ash wrap sext if = /= < <= > >= reg)
+    '(+ - * logand logior logxor lognot ash wrap sext if b2i = /= < <= > >= reg)
     "the operators of an integer value a window is made of")
 
   (defun window-open (x)

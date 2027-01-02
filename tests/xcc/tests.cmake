@@ -1187,8 +1187,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 "-DCORE=${XSPE_CORE}" "-DPPC=${XSPE_PPC}"
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_be
                 -P ${cc_t}/ppc64be.cmake)
+        find_program(XSPE_LLVM_OBJDUMP NAMES llvm-objdump llvm-objdump-23 HINTS "${cc_c_dir}")
         add_test(NAME xcc_ppc64_obj
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT_PPC64=$<TARGET_FILE:cbcaot_ppc64>
+                $<$<BOOL:${XSPE_LLVM_OBJDUMP}>:-DOBJDUMP=${XSPE_LLVM_OBJDUMP}>
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_obj
                 -P ${cc_t}/ppc64obj.cmake)
     endif()

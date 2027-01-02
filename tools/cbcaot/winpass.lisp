@@ -23,7 +23,7 @@
 (in-package :rec)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *win-operators* '(+ - * logand logior logxor lognot ash wrap sext if = /= < <= > >= and or not)
+  (defparameter *win-operators* '(+ - * logand logior logxor lognot ash wrap sext if b2i = /= < <= > >= and or not)
     "the operators of a value AOT-WIN-VALUE works out")
 
   (defun win-integer-p (x)
@@ -42,7 +42,7 @@
 
   (defun win-compare-p (base)
     "is BASE a comparison (its value 1 or 0 by a test)?"
-    (let ((x (isa.cbc::window-value (find-insn 'isa.cbc::cbc base)))) (and (consp x) (eq (car x) 'if))))
+    (let ((x (isa.cbc::window-value (find-insn 'isa.cbc::cbc base)))) (and (consp x) (eq (car x) 'b2i))))
 
   (defun win-a64-kind (base operand)
     "on AArch64, the fpreg.lisp emitter category for window (BASE, OPERAND):

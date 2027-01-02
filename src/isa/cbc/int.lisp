@@ -56,17 +56,17 @@
 ;;; ---- comparisons ([C23] 6.5.8, 6.5.9): 1 or 0 ---------------------------------------------
 
 (defcbcw eq #x10 :dab (:asm "eq" rd ra rb) (:doc "Equal")
-  (set-reg gpr rd (if (= (src w ra) (src w rb)) 1 0)))
+  (set-reg gpr rd (b2i (= (src w ra) (src w rb)))))
 (defcbcw ne #x11 :dab (:asm "ne" rd ra rb) (:doc "Not equal")
-  (set-reg gpr rd (if (/= (src w ra) (src w rb)) 1 0)))
+  (set-reg gpr rd (b2i (/= (src w ra) (src w rb)))))
 (defcbcw ltu #x12 :dab (:asm "ltu" rd ra rb) (:doc "Less than, unsigned")
-  (set-reg gpr rd (if (< (src w ra) (src w rb)) 1 0)))
+  (set-reg gpr rd (b2i (< (src w ra) (src w rb)))))
 (defcbcw lts #x13 :dab (:asm "lts" rd ra rb) (:doc "Less than, signed")
-  (set-reg gpr rd (if (< (ssrc w ra) (ssrc w rb)) 1 0)))
+  (set-reg gpr rd (b2i (< (ssrc w ra) (ssrc w rb)))))
 (defcbcw leu #x14 :dab (:asm "leu" rd ra rb) (:doc "Less than or equal, unsigned")
-  (set-reg gpr rd (if (<= (src w ra) (src w rb)) 1 0)))
+  (set-reg gpr rd (b2i (<= (src w ra) (src w rb)))))
 (defcbcw les #x15 :dab (:asm "les" rd ra rb) (:doc "Less than or equal, signed")
-  (set-reg gpr rd (if (<= (ssrc w ra) (ssrc w rb)) 1 0)))
+  (set-reg gpr rd (b2i (<= (ssrc w ra) (ssrc w rb)))))
 
 ;;; ---- conversions ([C23] 6.3.1.3) and constants ---------------------------------------------
 
