@@ -439,6 +439,16 @@
         ((and (= (a64-wait cpu) 2) (= (a64-event cpu) 1)) (setf (a64-wait cpu) 0 (a64-event cpu) 0) 1)
         (t 0)))
 
+(defun a64-wfx-note (cpu code)
+  "a WFI (CODE 1) or WFE (CODE 2) executed: latch it even when a pending interrupt or event completes the
+   wait at once and A64-WAIT stays 0 (Arm ARM [ARMARM], Wait for Interrupt mechanism, D1.7.2 in the
+   current online DDI 0487: WFI wake events are never masked by PSTATE.{A,I,F}, and a masked pending
+   interrupt completes WFI but is not taken). The machine's wait boundary consumes the latch, so a warm
+   reset asked for (RMR_EL3.RR) is still done at that WFI/WFE, as at one that sleeps"
+  (declare (type a64 cpu) (type (unsigned-byte 2) code))
+  (setf (a64-wfx cpu) code)
+  nil)
+
 ;;; ---- the generic timer -----------------------------------------------------------------
 
 ;; a timer's output: ENABLE (CTL bit 0) and not IMASK (bit 1), and the count at or past CVAL
@@ -486,7 +496,7 @@
     (setf (aref (a64-sr cpu) +sr-mpidr-phys+) (a64-mpidr cpu))
     (setf (a64-pstate cpu) #x3CD (a64-nzcv cpu) 0)
     (setf (a64-pc cpu) (a64-rvbar cpu) (a64-npc cpu) (a64-rvbar cpu))
-    (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-unpriv cpu) 0
+    (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-wfx cpu) 0 (a64-unpriv cpu) 0
           (a64-warm-req cpu) 0 (a64-refused cpu) 0 (a64-claim cpu) 0 (a64-pmcnten cpu) 0 (a64-pmovs cpu) 0 (a64-pmint cpu) 0)
     (a64-excl-clear cpu)
     (a64-tlb-flush cpu)

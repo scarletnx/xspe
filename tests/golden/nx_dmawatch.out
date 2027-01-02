@@ -1,0 +1,14 @@
+ok dev-dma-from-flat to watched page bumps *soc-watch-gen*
+ok dev-dma-from-flat wrote expected bytes
+ok cross-page dev-dma-from-flat into watched page 1 bumps *soc-watch-gen*
+ok multi-page dev-dma-from-flat hitting watched page 2 bumps *soc-watch-gen*
+ok dev-dma-write32 to watched DRAM page bumps *soc-watch-gen*
+ok dev-dma-write8 to watched DRAM page bumps *soc-watch-gen*
+ok dev-dma-write32 to watched IRAM page bumps *soc-watch-gen*
+ok cross-page DMA calls soc-marked-code-written on exact page 6 chunk
+ok cross-page DMA calls soc-code-written once per page chunk
+ok DMA to unwatched DRAM page does not bump *soc-watch-gen*
+ok MMIO scratchpad write does not bump *soc-watch-gen* or call soc-code-written
+ok SE RNG DMA to watched DRAM page bumps *soc-watch-gen*
+nx_dmawatch: all passed
+[exit 0]

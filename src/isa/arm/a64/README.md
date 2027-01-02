@@ -169,6 +169,7 @@ steps them in turn and sets their inputs:
 | `a64-step`, `a64-run` | one step (an interrupt taken, or an instruction; nothing while waiting), steps to a pc |
 | `a64-irq`, `a64-fiq`, `a64-serror`, `a64-virq`, `a64-vfiq` | the inputs, levels (1 asserted), routed by SCR_EL3 and HCR_EL2 |
 | `a64-wait`, `a64-event` | 1 in WFI, 2 in WFE (a step does nothing until an interrupt pends, or for WFE the event register); the event register, which another core's SEV sets |
+| `a64-wfx` | the last WFI (1) or WFE (2) executed, set even when a pending interrupt or event completes it at once and `a64-wait` stays 0; the machine's wait boundary clears it, so that WFI/WFE is still seen (a pending warm reset is done there) |
 | `a64-send-event` | notinline: SEV's message to the other cores (nothing by default) |
 | `a64-tlb-flush-asid-others` | notinline: as `a64-tlb-flush-others`, for a TLBI of one ASID, with `a64-tlb-flush-asid` |
 | `a64-tlb-flush-others` | notinline: a TLBI that reaches the Inner Shareable domain (the `...IS` forms; `HCR_EL2.FB`): the machine empties the other cores' TLBs with `a64-tlb-flush` (nothing by default) |

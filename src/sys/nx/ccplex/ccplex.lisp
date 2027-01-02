@@ -7,9 +7,11 @@
 ;;;; at a cold reset, MPIDR_EL1 8000_000nh (core n of cluster 0), RVBAR_EL3
 ;;;; the reset vector SB_AA64_RESET_LOW/HIGH hold (SOC-CPU-RESET-VECTOR);
 ;;;; held in reset again, it stops and starts over at its next release. A
-;;;; core's warm reset request (RMR_EL3.RR, A64-WARM-REQ) is done when the
-;;;; core then waits (WFI or WFE, as Atmosphère's loader stub does after the
-;;;; request): a warm reset (A64-WARM-RESET) at RVBAR the SoC holds then.
+;;;; core's warm reset request (RMR_EL3.RR, A64-WARM-REQ) is done at the next
+;;;; WFI or WFE (as Atmosphère's loader stub does after the request), also when
+;;;; a pending interrupt or event completes that wait at once and the core does
+;;;; not sleep: the WFx instruction is the boundary, not the sleep. It is a
+;;;; warm reset (A64-WARM-RESET) at RVBAR the SoC holds then.
 ;;;;
 ;;;; The bus: A64-BUS-READ8 .. A64-BUS-WRITE64 are defined again here over
 ;;;; the SoC's (SOC-READ, SOC-WRITE), each access with the core's number and
@@ -308,15 +310,16 @@
   nil)
 
 (defun soc-ram-changed ()
-  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* and *A64-UPPER-NG* on carveout, reset, or
-   state change"
+  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* and *A64-UPPER-NG* on per-turn resume
+   or non-carveout MC writes (leaves cached A57 blocks intact)"
   (dotimes (n +ccplex-cores+) (a64-upper-ng-note (aref *ccplex* n)))
   (a64-fetch-flush-all)
   (a64-data-flush-all)
   (ccplex-sync-excl-mask))
 
 (defun soc-ram-replaced ()
-  "RAM holds other bytes (a reset, a loaded state): the recompiled code goes too"
+  "RAM bytes or security rules changed (reset, state load, MC carveouts, SE_TZRAM_SECURITY): drop cached A57 blocks
+   and links, then flush L0 caches"
   (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (setq *a64-upper-ng* 0)               ; SOC-RAM-CHANGED finds it again in the TLBs, now and after a load
   (soc-ram-changed))
@@ -683,15 +686,22 @@
 
 (declaim (notinline ccplex-on-wait))
 (defun ccplex-on-wait (n c)
-  "core N (C) entered WFI or WFE: handle a pending warm reset request or sync with the flow controller"
+  "core N (C) executed WFI or WFE: A64-WAIT is 1 or 2 when it slept, and A64-WFX names the instruction always.
+   Do a pending warm reset at this boundary, then sync the flow controller with the core's real GIC, LIC and
+   event lines; a WFx that did not sleep (WAIT 0) asks for no power gate"
   (declare (type u32 n) (type a64 c))
   (when (= (a64-warm-req c) 1)
     (setf (a64-rvbar c) (soc-cpu-reset-vector))
     (a64-warm-reset c)
     (say 1 "nx ccplex: core " (udec n) " warm reset at "
          (hex (a64-pc c) 10)))
+  (setf (a64-wfx c) 0)
   (when (/= (a64-wait c) 0)
-    (flow-cpu-sync n 0 0 0 (a64-wait c)))
+    (flow-cpu-sync n
+                   (logior (gic-irq *gic* n) (ash *lic-cpu-irq-line* 1))
+                   (logior (gic-fiq *gic* n) (ash *lic-cpu-fiq-line* 1))
+                   (a64-event c)
+                   (a64-wait c)))
   nil)
 
 ;; alone while nothing it does reaches an input of a core: the loop compares those that CCPLEX-STRETCH names
@@ -741,15 +751,17 @@
         (when (>= *fmt-verbose* 2)
           (when (> (a64-el c) el) (ccplex-note-entry n c el))
           (when (= (a64-el c) 0) (ccplex-note-return n c))))
-      (unless (and (< ran most) (= (a64-wait c) 0) (= (a64-exc c) 0)
+      (unless (and (< ran most) (= (a64-wait c) 0) (= (a64-wfx c) 0) (= (a64-exc c) 0)
                    (= *soc-touch-gen* touch) (= (a64-timer-gen) tgen)
                    (= (gic-irq-out *gic*) irqout) (= (gic-fiq-out *gic*) fiqout))
         (setq on 0)))
     (setq *soc-cpu* 0)
-    (setf (aref *ccplex-ahead* n) (if (and (> ran most) (= (a64-wait c) 0) (= (a64-exc c) 0)) (- ran most) 0))
+    (setf (aref *ccplex-ahead* n)
+          (if (and (> ran most) (= (a64-wait c) 0) (= (a64-wfx c) 0) (= (a64-exc c) 0))
+              (- ran most) 0))
     (when (> ran most) (setq ran most))
     (setf (aref *ccplex-insns* n) (+ (aref *ccplex-insns* n) ran))
-    (when (/= (a64-wait c) 0) (ccplex-on-wait n c))
+    (when (or (/= (a64-wait c) 0) (/= (a64-wfx c) 0)) (ccplex-on-wait n c))
     (unless (= (a64-exc c) 0) (ccplex-refused n))
     ran))
 

@@ -320,6 +320,8 @@
                    (/= (a64-pc cpu) (wrap 64 (+ pc 4)))
                    (/= (isa.a64::a64-pstate cpu) pstate)
                    (/= (a64-wait cpu) 0)
+                   ;; a warm reset is due at this WFI or WFE, though it did not wait
+                   (and (/= (isa.a64::a64-warm-req cpu) 0) (/= (isa.a64::a64-wfx cpu) 0))
                    (rec-a57-mem-leave-p cpu))))))
       '(progn
          (defun rec-fetch (addr)
@@ -651,6 +653,9 @@
                (declare (type u64 h))
                (if (or (= h 0) (= h #xFFFFFFFFFFFFFFFF)) (wrap 64 (+ 4 class)) h)))
 
+           ;; A known limit (#6639, C1): a link's key is the pc XOR its context, and an exit does not look at the pc's bits
+           ;; 58..40 first. A guest that branches to an address that is not canonical, whose bits there are the XOR of two
+           ;; live contexts, goes on by another space's link. The check costs 3 to 4 host instructions an indirect branch
            (defun rec-a57-alloc-ctx ()
              "allocate a fresh 19-bit link-context epoch in bits 58..40 (bit 59 = 0 so TTBR0 and TTBR1 never collide)"
              (loop

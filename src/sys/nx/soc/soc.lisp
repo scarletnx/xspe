@@ -364,6 +364,26 @@
     (when (logbitp 2 m) (soc-marked-code-written pa bytes)))
   (soc-code-written pa bytes)
   nil)
+
+(defun soc-ram-pa-p (pa)
+  "true when physical PA lies in DRAM, IRAM or TZRAM"
+  (declare (type u64 pa))
+  (or (and (>= pa +dram+) (< (- pa +dram+) *dram-size*))
+      (and (>= pa +iram+) (< pa (+ +iram+ +iram-size+)))
+      (and (>= pa +tzram+) (< pa (+ +tzram+ +tzram-size+)))))
+
+(defun dev-dma-stored (pa size)
+  "a device's DMA wrote SIZE bytes of physical memory at PA: notify each 4 KiB RAM page touched"
+  (declare (type u64 pa) (type u32 size))
+  (when (and (> size 0) (soc-ram-pa-p pa))
+    (let ((at pa) (left size))
+      (declare (type u64 at) (type u32 left))
+      (loop while (> left 0) do
+        (let ((chunk (min left (- #x1000 (wrap 32 (logand at #xFFF))))))
+          (declare (type u32 chunk))
+          (soc-watch-store at chunk)
+          (setq at (+ at chunk) left (- left chunk))))))
+  nil)
 ;; the keys a TSEC keygen firmware leaves in the SE (an HLE answer, an open issue: dev/soc/tegra/tsec.lisp):
 ;; words 0-3 the TSEC key (slot 12), 4-7 the TSEC root key (slot 13), from --keys (soc/boot.lisp); words
 ;; 8-11 the secure boot key (the fuses' SBK, which the boot ROM leaves in slot 14: SOC-SBK)
@@ -1506,11 +1526,25 @@
                (csr-off (flow-cpu-csr-off n))
                (ce (case n (0 14) (1 9) (2 10) (t 11)))
                (csr (dev-reg *flow* csr-off))
+               (halt-reg (dev-reg *flow* halt-off))
+               (mode (ash halt-reg -29))
+               ;; this wait loses power when CPU<n>_CSR.ENABLE (bit 0) and its bitmap name it
+               (gate (and (not pwrgated) (= (flow-cpu-gates-p n wait-state) 1)))
+               ;; modes 4..6 and a gate end on the GIC's lines even with no HALT_EVENTS bit (the docstring)
+               (gic-any (or (= mode 4) (= mode 5) (= mode 6) pwrgated gate))
+               (irq-wake (or (and (logbitp 0 irq) (or (logbitp 9 halt-reg) gic-any))
+                             (and (logbitp 1 irq) (logbitp 11 halt-reg))))
+               (fiq-wake (or (and (logbitp 0 fiq) (or (logbitp 8 halt-reg) gic-any))
+                             (and (logbitp 1 fiq) (logbitp 10 halt-reg))))
+               (evt-wake (and (/= event 0)
+                              (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6))))
+               (wake (or irq-wake fiq-wake evt-wake))
                (woken 0))
-          ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set; ENABLE_EXT (13:12) = 1 also clears
-          ;; C0NC (15) and = 2 clears C0NC (15) + CRAIL (0) once all CEn (14, 9, 10, 11 = 4E00h) are off
-          ;; ([AMS] tegra_flow_ctlr.hpp, secmon_smc_power_management.cpp, sc7fw_main.cpp)
-          (when (and (not (logbitp n *flow-cpu-pwrgated*)) (= (flow-cpu-gates-p n wait-state) 1))
+          ;; Enter the gate only when no line that ends the wait is already up: a WFI/WFE whose wake event is
+          ;; pending completes at once, and the core must not lose power and start again in the same turn.
+          ;; ENABLE_EXT (13:12) = 1 also clears C0NC (15) and = 2 clears C0NC (15) + CRAIL (0) once all CEn
+          ;; (14, 9, 10, 11 = 4E00h) are off ([AMS] tegra_flow_ctlr.hpp, secmon_smc_power_management.cpp, sc7fw_main.cpp)
+          (when (and gate (not wake))
             (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
                   *flow-cpu-halted* (logior *flow-cpu-halted* bit)
                   *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1)))
@@ -1520,33 +1554,23 @@
                 (declare (type u32 ext))
                 (cond ((= ext 1) (dev-clear-bits *pmc* #x38 #x8000))
                       ((= ext 2) (dev-clear-bits *pmc* #x38 #x8001))))))
-          ;; Wakeup when halted or powergated. A gated core needs the rail (CRAIL, 0), which the way into SC7 takes away and
-          ;; only the warm boot gives back; the cluster's C0NC (15) comes back with whichever core wakes first
-          (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
-            (let* ((halt-reg (dev-reg *flow* halt-off))
-                   (mode (ash halt-reg -29))
-                   (pwrgated (logbitp n *flow-cpu-pwrgated*))
-                   (gic-any (or (= mode 4) (= mode 5) (= mode 6) pwrgated))
-                   (irq-wake (or (and (logbitp 0 irq) (or (logbitp 9 halt-reg) gic-any))
-                                 (and (logbitp 1 irq) (logbitp 11 halt-reg))))
-                   (fiq-wake (or (and (logbitp 0 fiq) (or (logbitp 8 halt-reg) gic-any))
-                                 (and (logbitp 1 fiq) (logbitp 10 halt-reg))))
-                   (evt-wake (and (/= event 0)
-                                  (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6)))))
-              (when (and (or irq-wake fiq-wake evt-wake)
-                         (or (not pwrgated) (logbitp 0 (dev-reg *pmc* #x38))))
-                (when (or irq-wake fiq-wake)
-                  (dev-set-bits *flow* csr-off #x8000))
-                (when evt-wake
-                  (dev-set-bits *flow* csr-off #x4000))
-                (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
-                (when (/= mode 0)
-                  (dev-clear-bits *flow* halt-off #xE0000000))
-                (when pwrgated
-                  (dev-set-bits *pmc* #x38 (logior (ash 1 ce) #x8000))
-                  (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
-                        woken 1))
-                (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))))
+          ;; An existing halt or gate ends on a wake line: latch its flag, clear the mode and restore power.
+          ;; A gated core needs the rail (CRAIL, 0), which the way into SC7 takes away and only the warm boot
+          ;; gives back; the cluster's C0NC (15) comes back with whichever core wakes first.
+          (when (and (or halted pwrgated) wake
+                     (or (not pwrgated) (logbitp 0 (dev-reg *pmc* #x38))))
+            (when (or irq-wake fiq-wake)
+              (dev-set-bits *flow* csr-off #x8000))
+            (when evt-wake
+              (dev-set-bits *flow* csr-off #x4000))
+            (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
+            (when (/= mode 0)
+              (dev-clear-bits *flow* halt-off #xE0000000))
+            (when pwrgated
+              (dev-set-bits *pmc* #x38 (logior (ash 1 ce) #x8000))
+              (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
+                    woken 1))
+            (setq *soc-touch-gen* (wrap 64 (+ *soc-touch-gen* 1))))
           woken))))
 
 ;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, the
@@ -1642,11 +1666,10 @@
                              (soc-write32 apb v #xFFFFFFFF))
                            (let ((v (soc-read32 apb)))
                              (unless (= pa +tmc-fault+)
-                               (soc-watch-store pa n)
-                               (when (> n 1) (soc-watch-store (+ pa (1- n)) 1))
                                (cond ((= n 4) (dev-dma-write32 pa v))
-                                     ((= n 2) (wmem-write 16 pa v :le))
-                                     (t (dotimes (i n) (dev-dma-write8 (+ pa i) (ldb (byte 8 (* 8 i)) v))))))))
+                                     ((= n 2) (wmem-write 16 pa v :le) (dev-dma-stored pa 2))
+                                     (t (dotimes (i n) (wmem-write 8 (+ pa i) (ldb (byte 8 (* 8 i)) v) :le))
+                                        (dev-dma-stored pa n))))))
                        (tapb-moved *apbdma* ch n)
                        (setq guard (1+ guard)))))))
       (soc-serial))
@@ -2334,7 +2357,7 @@
 (defun soc-dram-write (a v mask)
   (declare (type u64 a) (type u32 v mask))
   (unless (soc-dram-refused-p a 1)
-    (dev-dma-write32 a (if (= mask #xFFFFFFFF) v (dev-merge (dev-dma-read32 a) v mask))))
+    (wmem-write 32 a (if (= mask #xFFFFFFFF) v (dev-merge (wmem-read 32 a :le) v mask)) :le))
   nil)
 
 (defun soc-dc-incr (d off v mask)
@@ -2367,10 +2390,27 @@
   0)
 
 (defun soc-se-write (off v mask)
-  "SE_CRYPTO_SECURITY (008h) is locked by PMC_SEC_DISABLE (F4h) bit 0"
+  "SE_CRYPTO_SECURITY (008h) is locked by PMC_SEC_DISABLE (F4h) bit 0;
+   SE_TZRAM_SECURITY (004h) changes TZRAM access rules and drops cached A57 blocks and links"
   (declare (type u32 off v mask))
-  (unless (and (= off #x008) (logbitp 0 (dev-reg *pmc* #x0F4)))
-    (tse-write-ns *se* off v mask *soc-ns*))
+  (let ((old (if (= off #x004) (dev-reg *se* #x004) 0)))
+    (declare (type u32 old))
+    (unless (and (= off #x008) (logbitp 0 (dev-reg *pmc* #x0F4)))
+      (tse-write-ns *se* off v mask *soc-ns*))
+    (when (and (= off #x004) (/= (dev-reg *se* #x004) old))
+      (soc-ram-replaced)))
+  nil)
+
+(defun soc-mc-write (off v mask)
+  "MC register write: a TZDRAM or carveout register change drops cached A57 blocks and links too"
+  (declare (type u32 off v mask))
+  (let* ((carve (tmc-region-reg-p off))
+         (old (if carve (dev-reg *mc* off) 0)))
+    (declare (type u32 old))
+    (tmc-write-ns *mc* off v mask *soc-ns*)
+    (if (and carve (/= (dev-reg *mc* off) old))
+        (soc-ram-replaced)
+        (soc-ram-changed)))
   nil)
 
 (defun soc-emc-write (off v mask)
@@ -2388,7 +2428,7 @@
 (defun soc-unclaimed-write (pa a v mask)
   (declare (type u64 pa a) (type u32 v mask))
   (soc-unmapped pa)
-  (when (soc-mmio-plain-p a) (dev-dma-write32 a (dev-merge (dev-dma-read32 a) v mask)))
+  (when (soc-mmio-plain-p a) (wmem-write 32 a (dev-merge (wmem-read 32 a :le) v mask) :le))
   nil)
 
 ;;; ---- the bus ---------------------------------------------------------------------------------
@@ -2615,16 +2655,14 @@
      :write (soc-se-write off v mask))
   (mc #x70019000 #x1000
      :read (tmc-read *mc* off)
-     :write (tmc-write-ns *mc* off v mask *soc-ns*)
-     :after-write (soc-ram-changed))
+     :write (soc-mc-write off v mask))
   (emc #x7001B000 #x1000
      :read (temc-read *emc0* off)
      :write (soc-emc-write off v mask))
   (mc01 #x7001C000 #x2000
      :read (tmc-read *mc* off)
-     :write (tmc-write-ns *mc* off v mask *soc-ns*)
-     :mirror #x1000
-     :after-write (soc-ram-changed))
+     :write (soc-mc-write off v mask)
+     :mirror #x1000)
   (emc0 #x7001E000 #x1000
      :read (temc-read *emc0* off)
      :write (temc-write *emc0* off v mask))
@@ -2719,12 +2757,13 @@
 
 (declaim (notinline soc-ram-changed))
 (defun soc-ram-changed ()
-  "hook called when RAM access rules (MC carveouts, reset, state load) change; overridden by CCPLEX"
+  "hook called on per-turn resume or non-carveout MC writes; overridden by CCPLEX (does not drop A57 code)"
   nil)
 
 (declaim (notinline soc-ram-replaced))
 (defun soc-ram-replaced ()
-  "hook called when RAM's bytes change all at once (reset, state load); overridden by CCPLEX"
+  "hook called when RAM bytes or security rules (reset, state load, MC carveouts, SE_TZRAM_SECURITY) change;
+   overridden by CCPLEX to drop cached A57 blocks and links"
   (soc-ram-changed))
 
 (defun soc-ram-fetch-direct-p (pa-page ns)

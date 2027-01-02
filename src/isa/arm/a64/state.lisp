@@ -61,6 +61,10 @@
       ;; 0 running, 1 in WFI, 2 in WFE (el.lisp); the event register
       (wait 0 :type (unsigned-byte 2))
       (event 0 :type (unsigned-byte 1))
+      ;; the last WFI (1) or WFE (2) executed, even when a pending interrupt or event completed it at once and
+      ;; WAIT stayed 0; the machine that parks the core consumes it (ccplex), so a wait that does not wait is
+      ;; still a boundary for a pending warm reset and the flow controller
+      (wfx 0 :type (unsigned-byte 2))
       ;; the core's warm reset request (WARMRSTREQ): RMR_EL3.RR written 1; the machine resets it (A64-WARM-RESET)
       (warm-req 0 :type (unsigned-byte 1))
       ;; the synchronous exception an instruction raised (:sync): EC, ISS, FAR (when FARV 1), the target EL
