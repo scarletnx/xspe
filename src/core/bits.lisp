@@ -981,15 +981,33 @@
                      (t (cons (car x) (mapcar #'strip (cdr x)))))))
       (or (equal a b) (equal (strip a) (strip b)))))
 
-  (defun sat-spec (expr)
+  (defun sat-other-side (test simp-fn)
+    "TEST as both sides of a saturation's test, ((< e lo) (> e hi)), where it is one of them and the other is never true by
+     SIMP-FN, which left it out for that; else nil. E is a sum, a shift or a choice of them, what the readers of a
+     saturation know: any other value compared with a bound is a plain minimum."
+    (when (and simp-fn (consp test) (member (car test) '(< >)) (= (length test) 3) (integerp (third test))
+               (consp (second test)) (member (car (second test)) '(+ - ash if)))
+      (let* ((e (second test)) (b (third test)) (up (eq (car test) '>))
+             (low `(< ,e ,(if up (if (nth-value 1 (sat-bounds-kind 0 b)) 0 (- (1+ b))) b))) (high `(> ,e ,(if up b (1- (- b))))))
+        (when (and (nth-value 1 (sat-bounds-kind (third low) (third high))) (null (funcall simp-fn (if up low high))))
+          (list low high)))))
+
+  (defun sat-spec (expr &optional simp-fn)
     "Parse a saturating value form (sats/satu k e) or (if (< e lo) lo (if (> e hi) hi e)),
-     optionally wrapped in (wrap ww ...) (or with wrap pushed into the if branches).
+     optionally wrapped in (wrap ww ...) (or with wrap pushed into the if branches), or with one of its two tests where
+     SIMP-FN says that the other never holds (SAT-OTHER-SIDE).
      Returns (values signed-p k e wrap-w) or nil."
     (let* ((wrap-w (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr)) (second expr)))
            (inner (if wrap-w (third expr) expr)))
       ;; Unwrap redundant nested (wrap k ...) matching outer wrap-w
       (when (and wrap-w (consp inner) (eq (car inner) 'wrap) (= (length inner) 3) (eql (second inner) wrap-w))
         (setq inner (third inner)))
+      (let ((sides (and (consp inner) (eq (car inner) 'if) (= (length inner) 4) (sat-other-side (second inner) simp-fn))))
+        (destructuring-bind (&optional low high) sides
+          (when sides
+            (setq inner (if (eq (car (second inner)) '>)
+                            `(if ,low ,(third low) ,inner)
+                            `(if ,low ,(third inner) (if ,high ,(third high) ,(fourth inner))))))))
       (when (consp inner)
         (cond ((and (member (car inner) '(sats satu)) (= (length inner) 3) (integerp (second inner)))
                (values (eq (car inner) 'sats) (second inner) (third inner) (or wrap-w (second inner))))
@@ -1015,14 +1033,16 @@
                               (sat-same-mod-p el-br e k))
                      (values signed-p k e (or wrap-w k))))))))))
 
-  (defun sat-flag-spec (expr)
+  (defun sat-flag-spec (expr &optional simp-fn)
     "Parse a saturation overflow predicate form: (sats-p/satu-p k e), (= (sats-p/satu-p k e) 1),
-     (b2i (= (sats-p/satu-p k e) 1)), (or (< e lo) (> e hi)), or (if (< e lo) (< e lo) (> e hi)),
+     (b2i (= (sats-p/satu-p k e) 1)), (or (< e lo) (> e hi)), (if (< e lo) (< e lo) (> e hi)), or one of its two tests where
+     SIMP-FN says that the other never holds (SAT-OTHER-SIDE),
      optionally wrapped in (wrap ww ...). Returns (values signed-p k e bool-p wrap-w) or nil."
     (let* ((wrap-w (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr)) (second expr)))
            (x (if wrap-w (third expr) expr))
-           (as-int (and (consp x) (eq (car x) 'b2i) (= (length x) 2))))
-      (when as-int (setq x (second x)))
+           (as-int (and (consp x) (eq (car x) 'b2i) (= (length x) 2)))
+           (sides (progn (when as-int (setq x (second x))) (sat-other-side x simp-fn))))
+      (when sides (setq x `(or ,@sides)))
       (when (consp x)
         (cond ((and (member (car x) '(sats-p satu-p)) (= (length x) 3) (integerp (second x)) (not as-int))
                (values (eq (car x) 'sats-p) (second x) (third x) nil wrap-w))
@@ -1078,7 +1098,7 @@
         `(wrap ,k (ash (wrap ,k (* ,(third e) ,(fourth e))) 1))
         `(wrap ,k ,e)))
 
-  (defun sat-single-top-rewrite (expr range-fn)
+  (defun sat-single-top-rewrite (expr range-fn &optional simp-fn)
     "Rewrite signed single-top saturation (xl > -2^(k-1), xh = 2^(k-1)) in EXPR when E contains
      a narrower (sext v ...) (v < k), before widening register extraction discards that bound.
      Leave a standalone top-level saturation flag intact for vector-level saturation-flags-differ.
@@ -1104,14 +1124,14 @@
                                  (same (every #'eq kids nkids))
                                  (y (if same x (cons (car x) nkids)))
                                  (res y))
-                            (multiple-value-bind (sp k e ww) (sat-spec y)
+                            (multiple-value-bind (sp k e ww) (sat-spec y simp-fn)
                               (when (and sp k (eql ww k) (narrow-sext-in-p e k))
                                 (multiple-value-bind (xl xh) (funcall range-fn e)
                                   (let ((top (ash 1 (1- k))) (ones (1- (ash 1 k))) (we (sat-wrap-e k e)))
                                     (when (and xl (> xl (- top)) (= xh top))
                                       (setq res `(wrap ,k (+ ,we (if (= ,we ,top) ,ones 0)))))))))
                             (when (and (eq res y) (not top-p))
-                              (multiple-value-bind (sp k e bp ww) (sat-flag-spec y)
+                              (multiple-value-bind (sp k e bp ww) (sat-flag-spec y simp-fn)
                                 (when (and sp k (not bp) (narrow-sext-in-p e k))
                                   (multiple-value-bind (xl xh) (funcall range-fn e)
                                     (let ((top (ash 1 (1- k))) (we (sat-wrap-e k e)))
@@ -1227,9 +1247,9 @@
               (values `(if ,neg ,r-expr ,l-sat)
                       `(if ,neg 0 (b2i ,ov))))))))
 
-  (defun sat-value-alts (expr w range-fn fits-fn &optional lane-p)
+  (defun sat-value-alts (expr w range-fn fits-fn &optional lane-p simp-fn)
     "Pure arch-neutral alternatives for saturating integer value expressions at width W."
-    (multiple-value-bind (signed-p k e wrap-w) (sat-spec expr)
+    (multiple-value-bind (signed-p k e wrap-w) (sat-spec expr simp-fn)
       (when (and k (<= k w))
         (let* ((lo (if signed-p (- (ash 1 (1- k))) 0))
                (hi (if signed-p (1- (ash 1 (1- k))) (1- (ash 1 k))))
@@ -1349,17 +1369,17 @@
                         (push val out)))))))
             (nreverse out))))))
 
-  (defun sat-flag-alts (expr w range-fn fits-fn &optional lane-p)
+  (defun sat-flag-alts (expr w range-fn fits-fn &optional lane-p simp-fn)
     "Pure arch-neutral alternatives for saturation overflow flag predicates at width W."
     (let* ((if-ww (and (consp expr) (eq (car expr) 'wrap) (= (length expr) 3) (integerp (second expr)) (second expr)))
            (if-e (if if-ww (third expr) expr)))
       (when (and (consp if-e) (eq (car if-e) 'if) (= (length if-e) 4)
-                 (sat-flag-spec (second if-e)))
+                 (sat-flag-spec (second if-e) simp-fn))
         (return-from sat-flag-alts
-          (loop for test in (sat-flag-alts (second if-e) w range-fn fits-fn lane-p)
+          (loop for test in (sat-flag-alts (second if-e) w range-fn fits-fn lane-p simp-fn)
                 for r = `(if ,test ,(third if-e) ,(fourth if-e))
                 collect (if if-ww `(wrap ,if-ww ,r) r)))))
-    (multiple-value-bind (signed-p k e bool-p wrap-w) (sat-flag-spec expr)
+    (multiple-value-bind (signed-p k e bool-p wrap-w) (sat-flag-spec expr simp-fn)
       (when (and k (<= k w))
         (let* ((lo (if signed-p (- (ash 1 (1- k))) 0))
                (hi (if signed-p (1- (ash 1 (1- k))) (1- (ash 1 k))))

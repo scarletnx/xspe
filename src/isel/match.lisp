@@ -1032,10 +1032,11 @@
                                          (= (logand (third x) (1+ (third x))) 0)
                                          (uwidth (second x)) (<= (uwidth (second x)) (integer-length (third x))))
                                     (return-from simp-hit (second x)))
-                                   ((and (eq op '+) (member 0 (cdr x)))
+                                   ((and (eq op 'logand) (member 0 (cdr x))) (return-from simp-hit 0))
+                                   ((and (member op '(+ logior)) (member 0 (cdr x)))
                                     (let ((terms (remove 0 (cdr x))))
                                       (return-from simp-hit
-                                        (cond ((null terms) 0) ((null (cdr terms)) (car terms)) (t (cons '+ terms))))))))
+                                        (cond ((null terms) 0) ((null (cdr terms)) (car terms)) (t (cons op terms))))))))
                             (mod
                              (when (and (= (length x) 3) (integerp (third x)) (> (third x) 0) (= (logcount (third x)) 1))
                                (return-from simp-hit
@@ -1069,8 +1070,10 @@
                                        (return-from simp-hit
                                          (simp (list op (list 'wrap w (if (= (second a) w) (third a) a))
                                                      (list 'wrap w (if (= (second b) w) (third b) b))))))))
-                                 (when (and (integerp a) (integerp b))
-                                   (return-from simp-hit (and (funcall op a b) t))))))
+                                 (when (integerp b)
+                                   (multiple-value-bind (lo hi) (range-bounds a)
+                                     (let ((d (decide-comparison-from-bounds op lo hi b b)))
+                                       (unless (eq d :unknown) (return-from simp-hit d))))))))
                             (not
                              (when (and (consp (second x)) (eq (car (second x)) 'if)
                                         (let ((c (second x)))
@@ -1090,11 +1093,7 @@
                             (if
                              (when (= (length x) 4)
                                (let ((c (second x)))
-                                 (cond ((member c '(t nil)) (return-from simp-hit (if c (third x) (fourth x))))
-                                       ((and (consp c) (member (car c) '(= /=)) (= (length c) 3)
-                                             (integerp (second c)) (integerp (third c)))
-                                        (return-from simp-hit
-                                          (if (eq (= (second c) (third c)) (eq (car c) '=)) (third x) (fourth x))))))))))
+                                 (when (member c '(t nil)) (return-from simp-hit (if c (third x) (fourth x)))))))))
                         ;; core's identities as normal forms, where no rule above took X (src/core/rules.lisp)
                         (let ((r (identity-rewrite x))) (if r (simp r) x)))))
                  (when sk (hcons-record sk val pair))

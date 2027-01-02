@@ -1968,9 +1968,6 @@
                                   (cond ((and (eq (car x) 'if) (= (length x) 4) (member (second x) '(t nil)))
                                          (if (second x) (third x) (fourth x)))
                                         ((and (eq (car x) 'not) (member (second x) '(t nil))) (not (second x)))
-                                        ((and (member (car x) '(< <= > >= = /=)) (= (length x) 3)
-                                              (integerp (second x)) (integerp (third x)))
-                                         (and (funcall (car x) (second x) (third x)) t))
                                         ((and (eq (car x) 'b2i) (member (second x) '(t nil))) (if (second x) 1 0))
                                         ((not (eq (static-decided x) :unknown)) (static-decided x))
                                         (t (simp x)))))))))
@@ -2317,7 +2314,7 @@
                  (pure-int-p (x) (or (integerp x) (and (consp x) (member (car x) '(+ - * > < = >= <= sext wrap)) (every #'pure-int-p (cdr x))))))
           (dolist (r (lane-value-alternatives expr w #'fits (lambda (x) (tile-matches x (lane-kind w))))) (push r out)) ; core's
           (let ((rf (lambda (x) (lane-range x w))))
-            (dolist (r (append (sat-value-alts expr w rf #'fits t) (sat-flag-alts expr w rf #'fits t) (mulh-double-alts expr w #'fits rf t)))
+            (dolist (r (append (sat-value-alts expr w rf #'fits t #'simp) (sat-flag-alts expr w rf #'fits t #'simp) (mulh-double-alts expr w #'fits rf t)))
               (push r out)))
           ;; (if p x 0) -> (logand (if p ones 0) x) etc., skipping pure-integer shift-guard tests
           (when (and (eq (car expr) 'if) (= (length expr) 4) (consp (second expr)) (not (pure-int-p (second expr))))
@@ -3559,11 +3556,12 @@
          ;; 64-bit pattern or a signed one of 64 bits or fewer, which is 0 when its low 64 bits are
          (when (and (eq (car expr) 'b2i) (= (length expr) 2) (consp (second expr)) (eq (car (second expr)) '/=)
                     (= (length (second expr)) 3) (eql (third (second expr)) 0))
-           (let ((e (second (second expr))))
-             (when (and (consp e) (eq (car e) 'if) (= (length e) 4) (consp (second e)) (eq (car (second e)) '>=)
-                        (eql (third (second e)) 64))
-               (let ((k (second (second e))) (v (third e)) (low (fourth e)))
-                 (when (and (not (static-p k)) (let ((u (uwidth k))) (and u (<= u 8)))
+           (let* ((e (second (second expr))) (if-p (and (consp e) (eq (car e) 'if) (= (length e) 4))) (low (if if-p (fourth e) e)))
+             ;; a count of 6 bits is below 64, and its value has no choice
+             (when (and (consp low) (eq (car low) 'logand) (consp (third low)) (consp (second (third low))))
+               (let ((k (third (second (third low)))) (v (second low)))
+                 (when (and (not (static-p k)) (let ((u (uwidth k))) (and u (<= u (if if-p 8 6))))
+                            (or (not if-p) (equal e `(if (>= ,k 64) ,v ,low)))
                             (equal low `(logand ,v (- (ash 1 ,k) 1)))
                             (or (let ((u (uwidth v))) (and u (<= u 64)))
                                 (and (consp v) (eq (car v) 'sext) (integerp (second v)) (<= (second v) 64))))
@@ -3645,8 +3643,8 @@
                (push `(b2i (/= (logior (wrap 64 ,v) (wrap 64 (ash ,v -64))) 0)) out))))
          ;; scalar integer saturation and doubled-multiply alternatives
          (flet ((scalar-fits (x) (let ((u (uwidth x))) (and u (<= u 64)))))
-           (dolist (r (sat-value-alts expr 64 #'const-range #'scalar-fits)) (push r out))
-           (dolist (r (sat-flag-alts expr 64 #'const-range #'scalar-fits)) (push r out))
+           (dolist (r (sat-value-alts expr 64 #'const-range #'scalar-fits nil #'simp)) (push r out))
+           (dolist (r (sat-flag-alts expr 64 #'const-range #'scalar-fits nil #'simp)) (push r out))
            (dolist (r (mulh-double-alts expr 64 #'scalar-fits #'const-range)) (push r out)))
          ;; a vector's high quadword, masked to the low 64 bits as an extract of a quadword by index writes it
          (when (and (eq (car expr) 'ash) (eql (third expr) -64)
@@ -4488,7 +4486,7 @@
                                                    (funcall walk (fourth x)))))
                                     t))
                            (t (values nil nil))))))
-          (let* ((body (sat-single-top-rewrite body #'const-range))
+          (let* ((body (sat-single-top-rewrite body #'const-range #'simp))
                  (b (dag-rewrite #'rewrite body))
                  (used-p (loop for p in params for a in args when (mentions-p b (list p)) collect p))
                  (used-a (loop for p in params for a in args when (mentions-p b (list p)) collect a))

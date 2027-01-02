@@ -1,0 +1,24 @@
+(< (bit-field (:reg b) 0 6) 64) -> t
+(< (bit-field (:reg b) 0 6) 63) -> (< (bit-field (:reg b) 0 6) 63)
+(<= (bit-field (:reg b) 0 6) 63) -> t
+(<= (bit-field (:reg b) 0 6) 62) -> (<= (bit-field (:reg b) 0 6) 62)
+(> (bit-field (:reg b) 0 6) 63) -> nil
+(> (bit-field (:reg b) 0 6) 62) -> (> (bit-field (:reg b) 0 6) 62)
+(>= (bit-field (:reg b) 0 6) 64) -> nil
+(>= (bit-field (:reg b) 0 6) 63) -> (>= (bit-field (:reg b) 0 6) 63)
+(>= (bit-field (:reg b) 0 6) 0) -> t
+(< (bit-field (:reg b) 0 6) 0) -> nil
+(= (bit-field (:reg b) 0 6) 64) -> nil
+(= (bit-field (:reg b) 0 6) 63) -> (= (bit-field (:reg b) 0 6) 63)
+(/= (bit-field (:reg b) 0 6) 64) -> t
+(/= (bit-field (:reg b) 0 6) 63) -> (/= (bit-field (:reg b) 0 6) 63)
+(< (sext 8 (:reg b)) 128) -> t
+(< (sext 8 (:reg b)) -128) -> nil
+(< (sext 8 (:reg b)) 0) -> (< (sext 8 (:reg b)) 0)
+(if (>= (bit-field (:reg b) 0 6) 64) (:reg a) (:reg c)) -> (:reg c)
+(if (>= (bit-field (:reg b) 0 7) 64) (:reg a) (:reg c)) -> (if (>= (bit-field (:reg b) 0 7) 64) (:reg a) (:reg c))
+sraw on the PowerPC: 20, 42
+srawi on the PowerPC: 17, 39
+srad on the PowerPC: 29, 51
+sradi on the PowerPC: 20, 42
+[exit 0]
