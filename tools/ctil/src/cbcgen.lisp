@@ -6,6 +6,8 @@
 ;;;; variables, r252 the thread's block, r253 a far place's address, r254 the return address, r255 the frame. No
 ;;;; register but the frame's lives across a call. So a variable is a register when no call stands between its
 ;;;; declaration and the end of its block, and eight bytes of the frame otherwise; cbcaot makes registers of those.
+;;;; A value of an expression that waits for another one is a register up to r63, and eight bytes of the frame too past
+;;;; it or when the other one calls (HOLD). So an expression may be as deep as it is, and one node finds r64 to r77 free.
 ;;;;
 ;;;; A frame starts at 16: [r255] has the return address. Its first two words and its end are those that cbcaot knows a
 ;;;; function with a place of its own for the return address by (src/rec/aot.lisp, AOT-FN-SHAPE).
@@ -19,7 +21,9 @@
 (defconstant +cg-stack+ 65536)
 
 (defconstant +r-temp+ 16)
+(defconstant +r-wait-end+ 64 "a value that waits is in a register below this one")
 (defconstant +r-temp-end+ 78)
+(defconstant +r-pair+ 78 "a u128 is made in this one and the next when few others are left")
 (defconstant +r-var+ 80)
 (defconstant +r-var-end+ 244)
 (defconstant +r-tls+ 252)
@@ -134,7 +138,9 @@
 
 (defun width-of (ty)
   (declare (type u32 ty))
-  (let ((n (cb tsize ty))) (declare (type u32 n)) (cond ((= n 1) 0) ((= n 2) 1) ((= n 4) 2) (t 3))))
+  (let ((n (cb tsize ty)))
+    (declare (type u32 n))
+    (case n (1 0) (2 1) (4 2) (t 3))))
 
 ;;; ---- the frame ----------------------------------------------------------------------------------
 
@@ -174,16 +180,34 @@
     (setf (cg td) (+ t0 1))
     t0))
 
-(defun hold (r spill)
-  "the register R, or a piece of the frame with its value when SPILL is not 0"
-  (declare (type u32 r spill))
-  (if (= spill 0)
+(defun temp2 ()
+  "the first of two registers that a u128 is made in"
+  (let ((lo (cg td)))
+    (declare (type u32 lo))
+    (cond ((< (+ lo 1) +r-wait-end+) (setf (cg td) (+ lo 2)) lo)
+          (t +r-pair+))))
+
+(defun hold (r spill td)
+  "where R's value waits: R, or a piece of the frame when SPILL is not 0 or few registers are left. Those from TD on are
+free then"
+  (declare (type u32 r spill td))
+  (if (and (= spill 0) (or (< r +r-wait-end+) (>= r +r-var+)))
       r
-      (let ((at (frame-take 8))) (declare (type u32 at)) (st 3 +r-sp+ at r) (+ at +cg-frame+))))
+      (let ((at (frame-take 8)))
+        (declare (type u32 at))
+        (st 3 +r-sp+ at r)
+        (setf (cg td) td)
+        (+ at +cg-frame+))))
 
 (defun unhold (h)
   (declare (type u32 h))
-  (if (< h +cg-frame+) h (let ((r (temp))) (declare (type u32 r)) (ld 3 r +r-sp+ (- h +cg-frame+)) r)))
+  (if (< h +cg-frame+) h (held-at h (temp))))
+
+(defun held-at (h r)
+  "the register that has what waits at H: its own, or R from the frame"
+  (declare (type u32 h r))
+  (cond ((< h +cg-frame+) h)
+        (t (ld 3 r +r-sp+ (- h +cg-frame+)) r)))
 
 (defun place-var (v call)
   "where the variable V is: a register when no call comes before its end"
@@ -275,9 +299,8 @@
 (defun gen2 (a b op w rd)
   "RD = A OP B"
   (declare (type u32 a b op w rd))
-  (let* ((td (cg td)) (live (cg nlive)) (ha (hold (gen a) (calls-p b))))
+  (let* ((td (cg td)) (live (cg nlive)) (ha (hold (gen a) (calls-p b) td)))
     (declare (type u32 td live ha))
-    (when (>= ha +cg-frame+) (setf (cg td) td))
     (let* ((rb (gen b)) (ra (unhold ha)))
       (declare (type u32 rb ra))
       (setf (cg td) td)
@@ -511,12 +534,11 @@
          (declare (type u32 r))
          (gen-to value r)
          (setf (cg td) r)
-         (setf (cb vat v) (if (= calls 0) (temp) (hold r 1)))))
-      (t (let* ((td (cg td)) (lo (temp)) (hi (temp)))
-           (declare (type u32 td lo hi))
-           (gen-pair value lo hi)
-           (cond ((= calls 0) (setf (cb vat v) lo (cb vat (+ v 1)) hi (cg td) (+ hi 1)))
-                 (t (setf (cb vat v) (hold lo 1) (cb vat (+ v 1)) (hold hi 1) (cg td) td))))))
+         (setf (cb vat v) (hold (temp) calls r))))
+      (t (let* ((td (cg td)) (lo (temp2)))
+           (declare (type u32 td lo))
+           (gen-pair value lo (+ lo 1))
+           (setf (cb vat v) (hold lo calls td) (cb vat (+ v 1)) (hold (+ lo 1) calls td)))))
     0))
 
 (defun gen-pair (n lo hi)
@@ -528,7 +550,7 @@
       ((= op +n-pair+)
        (gen-to a lo)
        (setf (cg td) td)
-       (let ((h (hold lo (calls-p b))))
+       (let ((h (hold lo (calls-p b) td)))
          (declare (type u32 h))
          (gen-to b hi)
          (setf (cg td) td)
@@ -629,18 +651,18 @@
     (declare (type u32 a b ty td live local at))
     (cond
       ((= ty +ty-u128+)
-       (let ((lo (temp)) (hi (temp)) (ca (calls-p a)))
-         (declare (type u32 lo hi ca))
+       (let* ((lo (temp2)) (hi (+ lo 1)))
+         (declare (type u32 lo hi))
          (gen-pair b lo hi)
          (cond ((and (/= local 0) (< at +cg-frame+)) (mov at lo) (mov (+ at 1) hi))
                ((/= local 0) (st 3 +r-sp+ (- at +cg-frame+) lo) (st 3 +r-sp+ (- (+ at 8) +cg-frame+) hi))
-               (t (when (/= ca 0) (cb-fail +cbf-form+ +n-call+))
+               (t (setq lo (hold lo (calls-p a) td) hi (hold hi (calls-p a) td))
                   (gen-address (cb na a) (cb nv a))
                   (let ((base (cg base)) (off (cg off)))
                     (declare (type u32 base) (type u64 off))
                     (when (= base +r-far+) (setq base (temp)) (mov base +r-far+))
-                    (st 3 base off lo)
-                    (st 3 base (wrap 64 (+ off 8)) hi))))))
+                    (st 3 base off (held-at lo 10))
+                    (st 3 base (wrap 64 (+ off 8)) (held-at hi 10)))))))
       ((not (type-reg-p ty))
        ;; a call's result goes where it is for when that is a variable, which no argument has the address of
        (cond ((and (= (cb op b) +n-call+) (/= local 0) (= (args-address-p (cb nb b) local) 0)) (gen-call b at))
@@ -650,15 +672,14 @@
        (let ((r (gen b)))
          (declare (type u32 r))
          (st (if (= (logand (cb vflag local) +vf-mem+) 0) 3 (width-of ty)) +r-sp+ (- at +cg-frame+) r)))
-      (t (let ((h (hold (gen b) (calls-p (cb na a)))))
+      (t (let ((h (hold (gen b) (calls-p (cb na a)) td)))
            (declare (type u32 h))
            (gen-address (cb na a) (cb nv a))
            (let ((base (cg base)) (off (cg off)))
              (declare (type u32 base) (type u64 off))
-             (let ((r (if (< h +cg-frame+) h 10)))
-               (declare (type u32 r))
-               (when (= r 10) (ld 3 10 +r-sp+ (- h +cg-frame+)))
-               (ins +op-st+ (width-of ty) (wrap 16 off) base r))))))
+             ;; the frame's own far place takes the same register
+             (when (and (= base +r-far+) (>= h +cg-frame+)) (setq base (temp)) (mov base +r-far+))
+             (ins +op-st+ (width-of ty) (wrap 16 off) base (held-at h 10))))))
     (setf (cg td) td)
     (frame-drop live)))
 
@@ -706,7 +727,7 @@
     (when (and host (not (type-reg-p (cb ty n))) (/= (cb ty n) +ty-void+)) (setq words (+ words 1)))
     (when (> words 8) (setq area (frame-take (* 8 (- words 8)))))
     (when (not direct)
-      (let ((calls 0)) (declare (type u32 calls)) (when (> last 0) (setq calls 1)) (setq target (hold (gen f) calls))))
+      (let ((calls 0)) (declare (type u32 calls)) (when (> last 0) (setq calls 1)) (setq target (hold (gen f) calls td))))
     (let ((p args))
       (declare (type u32 p))
       (loop while (/= p 0)
@@ -715,24 +736,23 @@
                  (setq i (+ i 1))
                  (cond
                    ((and wide host)
-                    (let* ((t0 (cg td)) (place (frame-take 16)) (lo (temp)) (hi (temp)))
-                      (declare (type u32 t0 place lo hi))
-                      (gen-pair a lo hi)
+                    (let* ((t0 (cg td)) (place (frame-take 16)) (lo (temp2)))
+                      (declare (type u32 t0 place lo))
+                      (gen-pair a lo (+ lo 1))
                       (st 3 +r-sp+ place lo)
-                      (st 3 +r-sp+ (+ place 8) hi)
+                      (st 3 +r-sp+ (+ place 8) (+ lo 1))
                       (lea lo +r-sp+ place)
                       (cond (now (put-arg k lo area) (setf (cg td) t0))
-                            (t (push-held (hold lo spill)) (when (= spill 1) (setf (cg td) t0))))
+                            (t (push-held (hold lo spill t0))))
                       (setq k (+ k 1))))
                    (wide
-                    (let* ((t0 (cg td)) (direct-p (and now (< (+ k 1) 8))) (lo (if direct-p k (temp)))
-                           (hi (if direct-p (+ k 1) (temp))))
+                    (let* ((t0 (cg td)) (direct-p (and now (< (+ k 1) 8))) (lo (if direct-p k (temp2)))
+                           (hi (+ lo 1)))
                       (declare (type u32 t0 lo hi))
                       (gen-pair a lo hi)
                       (cond (direct-p)
                             (now (put-arg k lo area) (put-arg (+ k 1) hi area) (setf (cg td) t0))
-                            (t (push-held (hold lo spill)) (push-held (hold hi spill))
-                               (when (= spill 1) (setf (cg td) t0))))
+                            (t (push-held (hold lo spill t0)) (push-held (hold hi spill t0))))
                       (setq k (+ k 2))))
                    ((not (type-reg-p ty))
                     (let ((t0 (cg td)) (r 0))
@@ -741,14 +761,13 @@
                       (setq r (temp))
                       (lea r (cg base) (cg off))
                       (cond (now (put-arg k r area) (setf (cg td) t0))
-                            (t (push-held (hold r spill)) (when (= spill 1) (setf (cg td) t0))))
+                            (t (push-held (hold r spill t0))))
                       (setq k (+ k 1))))
                    ((and now (< k 8)) (gen-to a k) (setq k (+ k 1)))
                    (now (let ((t0 (cg td))) (declare (type u32 t0)) (put-arg k (gen a) area) (setf (cg td) t0)) (setq k (+ k 1)))
                    (t (let ((t0 (cg td)))
                         (declare (type u32 t0))
-                        (push-held (hold (gen a) spill))
-                        (when (= spill 1) (setf (cg td) t0))
+                        (push-held (hold (gen a) spill t0))
                         (setq k (+ k 1))))))
                (setq p (cb nx p))))
     ;; those that waited
@@ -851,10 +870,10 @@
          (gen-effect (wrap 32 (cb nv n)))
          (here end)))
       ((= op +n-stl+)
-       (let* ((h (hold (gen a) (calls-p b))) (r (gen b)))
+       (let* ((h (hold (gen a) (calls-p b) td)) (r (gen b)))
          (declare (type u32 h r))
          (ins +op-stl+ (width-of (cb ty n)) 0 (unhold h) r)))
-      ((= (cb ty n) +ty-u128+) (let ((lo (temp)) (hi (temp))) (declare (type u32 lo hi)) (gen-pair n lo hi)))
+      ((= (cb ty n) +ty-u128+) (let ((lo (temp2))) (declare (type u32 lo)) (gen-pair n lo (+ lo 1))))
       (t (gen n)))
     (setf (cg td) td)
     (frame-drop live)))
