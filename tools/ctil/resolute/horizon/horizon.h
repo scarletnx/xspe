@@ -10,12 +10,14 @@
 
 #include <stdint.h>
 
-/* the software table of 4 KiB pages (unix.h) is off: a guest's aliased pages are refused by name */
+/* flat guest memory has no software table of 4 KiB pages (unix.h): a guest's aliased pages in it are refused by name */
 #if defined(CTIL_FORCE_SOFT_ALIAS) && CTIL_FORCE_SOFT_ALIAS
-#error "the horizon resolute has no software page table: CTIL_FORCE_SOFT_ALIAS is not for it"
+#error "the horizon resolute has no software page table for flat guest memory: CTIL_FORCE_SOFT_ALIAS is not for it"
 #endif
 #undef CTIL_SOFT_ALIAS
 #define CTIL_SOFT_ALIAS 0
+/* the guest's wide space has no range of addresses here: each page of it has memory from its first touch on (conwide.h) */
+#define CTIL_WMEM_DEMAND 1
 
 /* the sound's frames are stored in the output's own buffers (unix.h has the stubs of a build that has none) */
 #ifdef CTIL_AUDIO_HORIZON_AUDOUT

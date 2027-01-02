@@ -1,7 +1,7 @@
 /* gpuown_mbox.h - deadlock-free GPU-thread fault mailbox for wide-memory page traps (pure C99).
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Included by win32.c and unix.c after host_sched_held / host_sched_signal.
+ * Included by conwide.h, and by win32.c and unix.c after host_sched_held / host_sched_signal.
  * Serializes concurrent guest CPU page faults on GPU-owned pages and hands them
  * off to the GPU thread (or handles inline when self-thread, deterministic, or
  * caller holds sched_lock while GPU is idle) so the GPU thread flushes & unguards
@@ -22,7 +22,8 @@ uint64_t CTIL_N(host_gpuown_mbox_pa)(void);
 uint32_t CTIL_N(host_gpuown_mbox_write)(void);
 void CTIL_N(host_gpuown_mbox_reply)(uint32_t res);
 
-#ifdef CTIL_ONE_THREAD
+/* one thread hands nothing to another; nor does a host that takes no fault of the wide space's pages (CTIL_WMEM_DEMAND) */
+#if defined(CTIL_ONE_THREAD) || CTIL_WMEM_DEMAND
 
 #ifndef CTIL_HOST_BODY_HOST_GPUOWN_MBOX_ARM
 void CTIL_N(host_gpuown_mbox_arm)(uint32_t unit_who, uint8_t on) { (void)unit_who; (void)on; }
@@ -52,7 +53,7 @@ uint32_t CTIL_N(host_gpuown_mbox_write)(void) { return 0u; }
 void CTIL_N(host_gpuown_mbox_reply)(uint32_t res) { (void)res; }
 #endif
 
-#else /* !CTIL_ONE_THREAD */
+#else /* threads, and pages that fault */
 
 #if defined(_WIN32)
 typedef SRWLOCK gpuown_mbox_mtx_t;

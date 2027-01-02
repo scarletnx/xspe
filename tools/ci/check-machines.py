@@ -84,8 +84,8 @@ check_hosts = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_hosts)
 
 # the C files of a console's kit beside those that they include: the platform's, the window's and the card's (cmake/lv2plat.cmake,
-# cmake/horizonplat.cmake, cmake/window.cmake)
-CONSOLES = {'lv2': ('lv2/*.c', 'window/*lv2*.c', 'rsx/*.c'), 'horizon': ('horizon/*.c',)}
+# cmake/horizonplat.cmake, cmake/window.cmake), and the steps of a guest's thread, which the kit's own C includes
+CONSOLES = {'lv2': ('lv2/*.c', 'window/*lv2*.c', 'rsx/*.c', 'step/step.h'), 'horizon': ('horizon/*.c', 'step/step.h')}
 
 # (machine, gpu, exclude_basenames) combinations covering the hosts: both Vulkan (vk) and
 # no-Vulkan (sw), other cards, platforms, and each recompiler pair. Every machine's every mode
@@ -130,6 +130,7 @@ DEFAULT_CASES = (
     ('n64', 'sw+lv2', ()),
     ('gba', 'rsx+lv2', ()),
     ('gba', 'sw+horizon', ()),
+    ('nx', 'sw+horizon', ()),
     ('ps2', 'vk+none', ()),
     # with the recompiler, a case a pair: heaviest first so snake partitioning separates psp and ps2 and starts them at idx 0
     ('psp', 'sw+rec', ()),
@@ -274,10 +275,12 @@ if(XSPE_PLATFORM STREQUAL "lv2")
     set(XSPE_WINDOW_HOST "lv2_rsx")
     set(XSPE_FILE_HOST "lv2_fs")
     set(XSPE_WAIT_HOST "native")
+    set(XSPE_MEDIA_HOST "lisp") # as a console's kit: its platform has no decoder in C, nor media.c's answer that there is none
 elseif(XSPE_PLATFORM STREQUAL "horizon")
     set(XSPE_HOST "a64")
     set(XSPE_FILE_HOST "horizon_fs")
     set(XSPE_WAIT_HOST "native")
+    set(XSPE_MEDIA_HOST "lisp")
 elseif(DEFINED XSPE_PLATFORM)
     message(FATAL_ERROR "check-machines: no hosts are named here for XSPE_PLATFORM=${XSPE_PLATFORM}")
 endif()
@@ -824,23 +827,11 @@ def hosts_missing(root: Path, kit_c: Path, resolute: str):
     """the host functions that the C of KIT_C calls and its resolute does not have: unix, those that no header it
     includes declares; a console, those that none of its files defines (check-hosts.py's list), as it shares unix.h's
     declarations and has its own part of the functions behind them"""
-    resolutes = root / 'tools/ctil/resolute'
-    todo = [resolutes / 'unix/unix.h', resolutes / 'common/ctilrt.h']
-    if resolute != 'unix':
-        todo = [p for pattern in CONSOLES[resolute] for p in resolutes.glob(pattern)]
-    seen, has = set(), set()
-    while todo:
-        path = todo.pop().resolve()
-        if path in seen:
-            continue
-        seen.add(path)
-        text = path.read_text(encoding='utf-8', errors='replace')
-        if resolute == 'unix':
-            has.update(re.findall(r'CTIL_N\((host_\w+)\)', text))
-        for name in re.findall(r'^\s*#\s*include\s+"([^"]+)"', text, re.M):
-            todo += [p for p in (path.parent / name, *sorted(resolutes.glob(f'*/{name}'))) if p.is_file()][:1]
-    if resolute != 'unix':
-        files = {p.relative_to(resolutes.resolve()).as_posix() for p in seen}
+    files = check_hosts.compiled(root, *CONSOLES.get(resolute, ('unix/unix.h', 'common/ctilrt.h')))
+    if resolute == 'unix':
+        base = root / check_hosts.RESOLUTES
+        has = {n for f in files for n in re.findall(r'CTIL_N\((host_\w+)\)', (base / f).read_text(encoding='utf-8', errors='replace'))}
+    else:
         has = {n for _, where, n in check_hosts.definitions(root, all=True) if where.split('resolute/')[1].split(':')[0] in files}
     text = kit_c.read_text(encoding='utf-8', errors='replace')
     missing = set(re.findall(r'\bkit_(host_\w+)\(', text)) - has

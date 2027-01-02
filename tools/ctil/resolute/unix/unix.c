@@ -8203,35 +8203,67 @@ void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes)
 /* ---- two views of the same pages: aliases (src/core/mem.lisp) ---- */
 
 #if CTIL_SOFT_ALIAS
-#define SOFT_SLAB_PAGES 64u
-
-/* 64-byte-aligned 4 KiB page followed by slab free-list / refcount metadata */
-struct soft_page {
-	uint8_t data[4096];
-	union {
-		struct {
-			struct soft_page *next_free;
-			uint32_t refs;
-		} m;
-		uint8_t pad[64];
-	} u;
-};
-
-struct soft_slab {
-	struct soft_page pages[SOFT_SLAB_PAGES];
-	struct soft_slab *next;
-	size_t map_bytes;
-};
-
-struct soft_pool {
-	struct soft_slab *slabs;
-	struct soft_page *free_list;
-	unsigned shared;   /* pages seen at two places or more: the aliases live now (a state refuses the wide space's) */
-};
-
 static pthread_mutex_t alias_lock = PTHREAD_MUTEX_INITIALIZER;
+#define SOFT_LOCK() pthread_mutex_lock(&alias_lock)
+#define SOFT_UNLOCK() pthread_mutex_unlock(&alias_lock)
+
+static size_t soft_mem_whole(size_t bytes)
+{
+	size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
+	return (bytes + host_page - 1) & ~(host_page - 1);
+}
+
+static void *soft_mem(size_t bytes, const char *what, const char *who)
+{
+	void *m = mmap(NULL, soft_mem_whole(bytes), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+	if (m == MAP_FAILED) {
+		char why[160];
+		snprintf(why, sizeof why, "mmap of %zu bytes (%s) failed: %s", bytes, what, strerror(errno));
+		CTIL_TRAP_HOST(why, who);
+	}
+	return m;
+}
+
+static void soft_mem_back(void *p, size_t bytes) { munmap(p, soft_mem_whole(bytes)); }
+
+/* (the space is mapped whole under the table) */
+static uint8_t *soft_below(uint64_t ea) { return wmem_ptr(ea); }
+
+#include "../common/wmem_soft.h"
+
 static struct soft_pool fmem_pool;
-static struct soft_pool wmem_pool;
+
+static void soft_pool_reset(struct soft_pool *pool)
+{
+	struct soft_slab *s = pool->slabs;
+	while (s) {
+		struct soft_slab *next = s->next;
+		soft_mem_back(s, sizeof *s);
+		s = next;
+	}
+	pool->slabs = NULL;
+	pool->free_list = NULL;
+	pool->shared = 0;
+}
+
+/* the table and every page of it given back */
+static void wmem_soft_forget(void)
+{
+	uint8_t ***l1;
+	SOFT_LOCK();
+	l1 = CTIL_N(wmem_soft);
+	if (l1) {
+		size_t n1 = CTIL_N(wmem_soft_n), i1;
+		__atomic_store_n(&CTIL_N(wmem_soft), (uint8_t ***)NULL, __ATOMIC_RELEASE);
+		for (i1 = 0; i1 < n1; i1++)
+			if (l1[i1])
+				soft_mem_back(l1[i1], 4096u * sizeof(uint8_t *));
+		soft_mem_back(l1, n1 * sizeof(uint8_t **));
+		CTIL_N(wmem_soft_n) = 0;
+	}
+	soft_pool_reset(&wmem_pool);
+	SOFT_UNLOCK();
+}
 
 static int alias_use_soft(void)
 {
@@ -8248,91 +8280,11 @@ static int alias_use_soft(void)
 #endif
 }
 
-static int soft_page_is_zero(const uint8_t *p)
-{
-	const uint64_t *w = (const uint64_t *)(const void *)p;
-	size_t k;
-	for (k = 0; k < 4096 / sizeof(uint64_t); k++)
-		if (w[k] != 0)
-			return 0;
-	return 1;
-}
-
-static uint8_t *soft_page_alloc(struct soft_pool *pool, const uint8_t *src, const char *who)
-{
-	struct soft_page *sp;
-	int reused = 0;
-	if (pool->free_list) {
-		sp = pool->free_list;
-		pool->free_list = sp->u.m.next_free;
-		reused = 1;
-	} else {
-		size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
-		size_t bytes = (sizeof(struct soft_slab) + host_page - 1) & ~(host_page - 1);
-		struct soft_slab *slab = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-		unsigned k;
-		if (slab == MAP_FAILED)
-			CTIL_TRAP_HOST("mmap of a soft alias slab failed", who);
-		slab->next = pool->slabs;
-		slab->map_bytes = bytes;
-		pool->slabs = slab;
-		for (k = SOFT_SLAB_PAGES - 1; k >= 1; k--) {
-			slab->pages[k].u.m.next_free = pool->free_list;
-			pool->free_list = &slab->pages[k];
-		}
-		sp = &slab->pages[0];
-	}
-	if (!soft_page_is_zero(src))
-		memcpy(sp->data, src, 4096);
-	else if (reused)
-		memset(sp->data, 0, 4096);
-	sp->u.m.refs = 1;
-	sp->u.m.next_free = NULL;
-	return sp->data;
-}
-
-/* PG seen at one place more */
-static void soft_page_ref(struct soft_pool *pool, uint8_t *pg)
-{
-	if (++((struct soft_page *)(void *)pg)->u.m.refs == 2)
-		pool->shared++;
-}
-
-static void soft_page_release(struct soft_pool *pool, uint8_t *pg)
-{
-	struct soft_page *sp = (struct soft_page *)(void *)pg;
-	if (--sp->u.m.refs == 0) {
-		sp->u.m.next_free = pool->free_list;
-		pool->free_list = sp;
-	} else if (sp->u.m.refs == 1) {
-		pool->shared--;
-	}
-}
-
-static void soft_pool_reset(struct soft_pool *pool)
-{
-	struct soft_slab *s = pool->slabs;
-	while (s) {
-		struct soft_slab *next = s->next;
-		size_t bytes = s->map_bytes;
-		munmap(s, bytes);
-		s = next;
-	}
-	pool->slabs = NULL;
-	pool->free_list = NULL;
-	pool->shared = 0;
-}
-
 static uint8_t **fmem_soft_ensure(const char *who)
 {
 	uint8_t **tab = CTIL_N(fmem_soft);
 	if (!tab) {
-		size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
-		size_t bytes = (((size_t)(CTIL_MEM_SIZE >> 12) * sizeof(uint8_t *)) + host_page - 1) & ~(host_page - 1);
-		void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-		if (m == MAP_FAILED)
-			CTIL_TRAP_HOST("mmap of the flat alias table failed", who);
-		tab = m;
+		tab = soft_mem((size_t)(CTIL_MEM_SIZE >> 12) * sizeof(uint8_t *), "the table of guest memory's pages", who);
 		__atomic_store_n(&CTIL_N(fmem_soft), tab, __ATOMIC_RELEASE);
 	}
 	return tab;
@@ -8383,129 +8335,6 @@ static void fmem_soft_unalias(uint32_t to, uint32_t size)
 			__atomic_store_n(&tab[tp], NULL, __ATOMIC_RELEASE);
 			soft_page_release(&fmem_pool, old_pg);
 		}
-	}
-	pthread_mutex_unlock(&alias_lock);
-}
-
-static uint8_t ***wmem_soft_ensure_l1(const char *who)
-{
-	uint8_t ***l1 = CTIL_N(wmem_soft);
-	if (!l1) {
-		size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
-		size_t n1 = (size_t)((wmem_size + ((1ull << 24) - 1)) >> 24);
-		size_t bytes = ((n1 * sizeof(uint8_t **)) + host_page - 1) & ~(host_page - 1);
-		void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-		if (m == MAP_FAILED)
-			CTIL_TRAP_HOST("mmap of the wide alias directory failed", who);
-		CTIL_N(wmem_soft_n) = n1;
-		l1 = m;
-		__atomic_store_n(&CTIL_N(wmem_soft), l1, __ATOMIC_RELEASE);
-	}
-	return l1;
-}
-
-static uint8_t **wmem_soft_slot_create(uint8_t ***l1, uint64_t pn, const char *who)
-{
-	size_t i1 = (size_t)(pn >> 12);
-	uint8_t **l2 = l1[i1];
-	if (!l2) {
-		size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
-		size_t bytes = (4096u * sizeof(uint8_t *) + host_page - 1) & ~(host_page - 1);
-		void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-		if (m == MAP_FAILED)
-			CTIL_TRAP_HOST("mmap of a wide alias page table failed", who);
-		l2 = m;
-		__atomic_store_n(&l1[i1], l2, __ATOMIC_RELEASE);
-	}
-	return &l2[pn & 4095u];
-}
-
-static uint8_t **wmem_soft_slot_find(uint8_t ***l1, uint64_t pn)
-{
-	size_t i1 = (size_t)(pn >> 12);
-	uint8_t **l2;
-	if (!l1 || i1 >= CTIL_N(wmem_soft_n))
-		return NULL;
-	l2 = l1[i1];
-	return l2 ? &l2[pn & 4095u] : NULL;
-}
-
-static void wmem_soft_alias(uint64_t to, uint64_t from, uint64_t size, const char *who)
-{
-	uint8_t ***l1;
-	uint64_t npages = size >> 12, k;
-	uint64_t tp0 = to >> 12, fp0 = from >> 12;
-	pthread_mutex_lock(&alias_lock);
-	l1 = wmem_soft_ensure_l1(who);
-	for (k = 0; k < npages; k++) {
-		uint64_t tp = tp0 + k, fp = fp0 + k;
-		uint8_t **fslot, **tslot, *pg, *old_pg;
-		if (tp == fp)
-			continue;
-		fslot = wmem_soft_slot_create(l1, fp, who);
-		pg = *fslot;
-		if (!pg) {
-			pg = soft_page_alloc(&wmem_pool, wmem_ptr(fp << 12), who);
-			__atomic_store_n(fslot, pg, __ATOMIC_RELEASE);
-		}
-		tslot = wmem_soft_slot_create(l1, tp, who);
-		old_pg = *tslot;
-		if (old_pg == pg)
-			continue;
-		soft_page_ref(&wmem_pool, pg);
-		__atomic_store_n(tslot, pg, __ATOMIC_RELEASE);
-		if (old_pg)
-			soft_page_release(&wmem_pool, old_pg);
-	}
-	pthread_mutex_unlock(&alias_lock);
-}
-
-static void wmem_soft_unalias(uint64_t to, uint64_t size)
-{
-	uint8_t ***l1;
-	uint64_t npages = size >> 12, k;
-	uint64_t tp0 = to >> 12;
-	pthread_mutex_lock(&alias_lock);
-	l1 = CTIL_N(wmem_soft);
-	for (k = 0; k < npages; k++) {
-		uint64_t tp = tp0 + k;
-		uint8_t *dst = wmem_ptr(tp << 12);
-		uint8_t **tslot = wmem_soft_slot_find(l1, tp);
-		uint8_t *old_pg = tslot ? *tslot : NULL;
-		if (!soft_page_is_zero(dst))
-			memset(dst, 0, 4096);
-		if (old_pg) {
-			__atomic_store_n(tslot, NULL, __ATOMIC_RELEASE);
-			soft_page_release(&wmem_pool, old_pg);
-		}
-	}
-	pthread_mutex_unlock(&alias_lock);
-}
-
-/* The SIZE bytes at TO, on any byte, are zeros in the pages that the table has, where they are read and not in the space.
- * A whole page is the space's again, which the caller has made zeros; an alias that shows it keeps its bytes */
-static void wmem_soft_zero(uint64_t to, uint64_t size)
-{
-	uint64_t ea = to, end = to + size;
-	uint8_t ***l1;
-	pthread_mutex_lock(&alias_lock);
-	l1 = CTIL_N(wmem_soft);
-	while (l1 && ea < end && (ea >> 24) < CTIL_N(wmem_soft_n)) {
-		uint64_t room = 4096u - (ea & 4095u), n = end - ea < room ? end - ea : room;
-		uint8_t **l2 = l1[ea >> 24], **slot, *pg;
-		if (!l2) { /* 16 MiB with no page */
-			ea = ((ea >> 24) + 1) << 24;
-			continue;
-		}
-		slot = &l2[(ea >> 12) & 4095u];
-		pg = *slot;
-		if (pg && n == 4096u) {
-			__atomic_store_n(slot, NULL, __ATOMIC_RELEASE);
-			soft_page_release(&wmem_pool, pg);
-		} else if (pg) {
-			memset(pg + (ea & 4095u), 0, (size_t)n);
-		}
-		ea += n;
 	}
 	pthread_mutex_unlock(&alias_lock);
 }
@@ -8842,89 +8671,22 @@ void CTIL_N(host_wmem_zero)(uint64_t to, uint64_t size)
 		wmem_watch_note_write(to, size);
 }
 
-uint32_t CTIL_N(host_wmem_copy_from_flat)(uint64_t dst, uint32_t src, uint32_t n)
+/* the N bytes at EA of a copy are in the wide space, or the run ends and names them */
+static void wmem_copy_check(uint64_t ea, uint32_t n, const char *who)
 {
-	uint32_t i;
-	if (n == 0)
-		return 0;
-#if !CTIL_WMEM_NATIVE
+#if CTIL_WMEM_NATIVE
+	(void)ea, (void)n, (void)who;
+#else
+	char why[160];
 	if (!wmem_reserved)
-		CTIL_TRAP_HOST("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_from_flat)");
-	if (!wmem_ea_in_reserved(dst, n)) {
-		char why[160];
-		snprintf(why, sizeof why, "a copy of 0x%" PRIx32 " bytes at 0x%" PRIx64 " is outside the wide space", n, dst);
-		CTIL_TRAP_HOST(why, "CTIL_N(host_wmem_copy_from_flat)");
+		CTIL_TRAP_HOST("a copy of the wide space before host_wmem_reserve", who);
+	if (!wmem_ea_in_reserved(ea, n)) {
+		snprintf(why, sizeof why, "a copy of 0x%" PRIx32 " bytes at 0x%" PRIx64 " is outside the wide space", n, ea);
+		CTIL_TRAP_HOST(why, who);
 	}
 #endif
-	if (n - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(src, n)) {
-		uint8_t *pf = CTIL_N(mem_span)(src, n);
-		uint8_t *pw = CTIL_N(wmem_span)(dst, n);
-		if (CTIL_MEM_SPAN_OK(pf) && CTIL_WMEM_SPAN_OK(pw)) {
-			memcpy(pw, pf, n);
-			return n;
-		}
-		{
-			uint32_t left = n;
-			while (left > 0) {
-				uint32_t cf = 4096u - (src & 4095u);
-				uint32_t cw = 4096u - (uint32_t)(dst & 4095u);
-				uint32_t chunk = cf < cw ? cf : cw;
-				if (chunk > left)
-					chunk = left;
-				memcpy(CTIL_N(wmem_at)(dst), CTIL_N(mem_at)(src), chunk);
-				dst += chunk;
-				src += chunk;
-				left -= chunk;
-			}
-		}
-		return n;
-	}
-	for (i = 0; i < n; i++)
-		*CTIL_N(wmem_at)(dst + i) = *CTIL_N(mem_at)((uint32_t)(src + i));
-	return n;
 }
-
-uint32_t CTIL_N(host_wmem_copy_to_flat)(uint32_t dst, uint64_t src, uint32_t n)
-{
-	uint32_t i;
-	if (n == 0)
-		return 0;
-#if !CTIL_WMEM_NATIVE
-	if (!wmem_reserved)
-		CTIL_TRAP_HOST("a copy of the wide space before host_wmem_reserve", "CTIL_N(host_wmem_copy_to_flat)");
-	if (!wmem_ea_in_reserved(src, n)) {
-		char why[160];
-		snprintf(why, sizeof why, "a copy of 0x%" PRIx32 " bytes at 0x%" PRIx64 " is outside the wide space", n, src);
-		CTIL_TRAP_HOST(why, "CTIL_N(host_wmem_copy_to_flat)");
-	}
-#endif
-	if (n - 1u <= CTIL_MEM_TOP && CTIL_MEM_FITS(dst, n)) {
-		uint8_t *pf = CTIL_N(mem_span)(dst, n);
-		uint8_t *pw = CTIL_N(wmem_span)(src, n);
-		if (CTIL_MEM_SPAN_OK(pf) && CTIL_WMEM_SPAN_OK(pw)) {
-			memcpy(pf, pw, n);
-			return n;
-		}
-		{
-			uint32_t left = n;
-			while (left > 0) {
-				uint32_t cf = 4096u - (dst & 4095u);
-				uint32_t cw = 4096u - (uint32_t)(src & 4095u);
-				uint32_t chunk = cf < cw ? cf : cw;
-				if (chunk > left)
-					chunk = left;
-				memcpy(CTIL_N(mem_at)(dst), CTIL_N(wmem_at)(src), chunk);
-				dst += chunk;
-				src += chunk;
-				left -= chunk;
-			}
-		}
-		return n;
-	}
-	for (i = 0; i < n; i++)
-		*CTIL_N(mem_at)((uint32_t)(dst + i)) = *CTIL_N(wmem_at)(src + i);
-	return n;
-}
+#include "../common/wmem_flat.h"
 
 /* ---- the wide space in a state (host_state_save, host_state_load) ---- */
 
@@ -9029,21 +8791,7 @@ static void wmem_forget(void)
 {
 	unsigned i;
 #if CTIL_SOFT_ALIAS
-	pthread_mutex_lock(&alias_lock);
-	if (CTIL_N(wmem_soft)) {
-		uint8_t ***l1 = CTIL_N(wmem_soft);
-		size_t host_page = (size_t)sysconf(_SC_PAGESIZE), n1 = CTIL_N(wmem_soft_n), i1;
-		size_t l2_bytes = (4096u * sizeof(uint8_t *) + host_page - 1) & ~(host_page - 1);
-		size_t l1_bytes = ((n1 * sizeof(uint8_t **)) + host_page - 1) & ~(host_page - 1);
-		__atomic_store_n(&CTIL_N(wmem_soft), (uint8_t ***)NULL, __ATOMIC_RELEASE);
-		for (i1 = 0; i1 < n1; i1++)
-			if (l1[i1])
-				munmap(l1[i1], l2_bytes);
-		munmap(l1, l1_bytes);
-		CTIL_N(wmem_soft_n) = 0;
-	}
-	soft_pool_reset(&wmem_pool);
-	pthread_mutex_unlock(&alias_lock);
+	wmem_soft_forget();
 #endif
 	for (i = 0; i < wmem_nshared; i++)
 		close(wmem_shared[i].fd);
@@ -9942,10 +9690,8 @@ static void fmem_forget(void)
 	pthread_mutex_lock(&alias_lock);
 	if (CTIL_N(fmem_soft)) {
 		uint8_t **tab = CTIL_N(fmem_soft);
-		size_t host_page = (size_t)sysconf(_SC_PAGESIZE);
-		size_t bytes = (((size_t)(CTIL_MEM_SIZE >> 12) * sizeof(uint8_t *)) + host_page - 1) & ~(host_page - 1);
 		__atomic_store_n(&CTIL_N(fmem_soft), (uint8_t **)NULL, __ATOMIC_RELEASE);
-		munmap(tab, bytes);
+		soft_mem_back(tab, (size_t)(CTIL_MEM_SIZE >> 12) * sizeof(uint8_t *));
 	}
 	soft_pool_reset(&fmem_pool);
 	pthread_mutex_unlock(&alias_lock);

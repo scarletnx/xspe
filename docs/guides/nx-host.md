@@ -8,6 +8,7 @@
 * [The calls come from the descriptions](#the-calls-come-from-the-descriptions)
 * [The shared layer of a console](#the-shared-layer-of-a-console)
 * [The recompiler's code](#the-recompilers-code)
+* [A 64-bit guest's memory](#a-64-bit-guests-memory)
 * [Host threads](#host-threads)
 * [What a run does](#what-a-run-does)
 * [What is left](#what-is-left)
@@ -27,10 +28,8 @@ cmake -S . -B build-hz -G Ninja -DCMAKE_C_COMPILER=clang -DXSPE_PLATFORM=horizon
 cmake --build build-hz --target kit
 ```
 
-The configure needs an A64 building machine now. On an x86-64 one it stops at `XSPE_COST_CPU=skl: no such A64 cost
-model`, because `cmake/hostcpu.cmake` takes the building machine's CPU for the kit's (it does so for every platform
-but Android). `-DXSPE_COST_CPU=generic` passes the configure, and the build then stops at `there is no package named
-ISA.X86`; `-DXSPE_CPU_MODEL=armv8.0-a` stops at the building compiler's flags. Tried on FreeBSD/amd64 with clang 23.
+The building machine may have any processor. The kit is always for the console's Cortex-A57 (`cmake/hostcpu.cmake`), with
+its cost model and the instructions that every A64 processor has. `-DXSPE_A64_FEATURES=<features>` adds others.
 
 `XSPE_HOST` is `a64`. Guest memory is a window (`XSPE_HOST_MEM_WINDOW`, default 256 MiB or the machine's
 `XSPE_MACHINE_MEM_WINDOW`). The window is taken from the heap, so a kit whose window is past 256 MiB (`subleq` has
@@ -59,7 +58,8 @@ buffer of a list other than X, A or B, an SVC value in two registers.
 
 `tools/ctil/resolute/console` holds what LV2 and Horizon do alike, over a few file primitives of each system:
 `conhost.h` (the console and the log, the options' file, memory calls, the guest's files and host files),
-`connone.h` (what a console's host has none of), `conscrn.h` (the screen over the window) and `mathcon.h`. A third
+`conblob.h` (the store of shaders and of the recompiler's kept blocks), `connone.h` (what a console's host has none of),
+`conwide.h` (a 64-bit guest's memory), `conscrn.h` (the screen over the window) and `mathcon.h`. A third
 console adds its primitives and includes these.
 
 ## The recompiler's code
@@ -70,6 +70,11 @@ a CodeMemory object of a part of the heap (`svcCreateCodeMemory`), then maps it 
 the program runs. The region is `XSPE_HORIZON_CODE_MIB` (12 MiB). The blocks, stubs, links and counters are
 `console/concode.h`, which LV2 uses too.
 
+The blocks are kept from run to run ([rec.md](../rec.md)) in `shader-cache` beside the guest's files. Horizon gives an array all
+its memory at once, so `cmake/switch.cmake` says how much they may have (`:room-left`): what applet mode leaves beside the
+window, the code, the kit and the threads, or what an application has where the window is too big for applet mode. 36 parts
+of 2 MiB with a window of 256 MiB, all 64 with one of 1 GiB.
+
 The loader must say that the program may call these (the config's hint of SVCs). Else the run ends and names
 `--interp`. A program that returns removes the two views first; when Horizon refuses one, the process ends and not the
 program alone, for the loader's heap is still lent. Horizon gives no auxiliary vector, so the host's crypto
@@ -78,6 +83,20 @@ instructions are not used.
 The `nx` kit maps the two views as the same pages (the `codemem-alias` switch, [design.md](../design.md)), though its
 recompiler does not hear of code changed in place yet (#4571). Without `codemem-alias`, a view is a copy and this
 kit's code would not run there.
+
+## A 64-bit guest's memory
+
+The `nx` machine's guest has an address space of 39 bits, and so has a program on Horizon: no range that large is left
+for it. `console/conwide.h` gives it page by page. A table of two levels finds the memory of each 4 KiB page, and a page
+that was never touched takes none (`CTIL_WMEM_DEMAND`, `unix/unix.h`). Two views of the same pages are two entries of
+the table. The table is `common/wmem_soft.h`, which a PC whose pages are larger than 4 KiB uses too.
+
+- Each access of the guest asks the table, which is slower than an address. No speed was measured.
+- The blocks of the `a64` recompiler add one base to every address of the space, so the guest's `A64` code runs in the
+  interpreter here. The configure says so (`XSPE_REC_NO_PLATFORM_a64`, `cmake/recpairs.cmake`).
+- This build takes no fault of its own pages. So no write to the space is seen (`host_wmem_watch_supported` answers 0, and a
+  copy of guest memory for the graphics is made again for each use), and no page can be closed (`host_wmem_guard` answers
+  -1). The log says each once.
 
 ## Host threads
 
@@ -98,6 +117,7 @@ are host threads needs `--interp` or `--deterministic` here.
   with the result of the homebrew ABI, and the key is said.
 - Output: `<name>.log` there (the run before as `<name>.old.log`), and `svcOutputDebugString`.
 - The guest's files are below `fs/` there, or `--fs-root`.
+- The `nx` kit reads the user's `prod.keys` and `title.keys` in place: from that folder, else from `/switch`.
 - The program returns to the loader when the loader gave a return address. Else it calls `svcExitProcess`. The
   loader's process goes on, so each way back closes the files and the services first, a trap's too.
 - An exception of the processor (a wrong instruction, a wrong address) comes in at the NRO's first word. The log says
@@ -109,7 +129,7 @@ are host threads needs `--interp` or `--deterministic` here.
 
 | Part | State |
 | --- | --- |
-| Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`); one host thread runs blocks. No speed was measured |
+| Recompiler | built for the guests that have an `a64` pair (`cmake/recpairs.cmake`) but the 64-bit one; one host thread runs blocks. No speed was measured |
 | Host threads | asked for with `XSPE_THREADS_HOST=ON`; off by default. The `n64` kit ran with them on our test ROM; no other machine's did |
 | Display | frames of the program's memory reach the display through `vi:u`, `nvdrv`'s nvmap and the buffer queue (`horizon/disphz.c`, in the test program, whose three frames the nx kit shows byte for byte, and under [a tool of the build](../run.md#a-tool-where-there-is-no-terminal)). Not on a console: the buffers are pitch linear, the graphic buffer has the fields of `service/layout.lisp`'s declarations alone, and no `am` applet layer is made. No kit presents through it |
 | Pads | `XSPE_INPUT_HOST=horizon_pad`, the default (`horizon/padhz.c`): hid's shared memory, player K in slot K and the handheld controls in slot 0. No applet resource id is sent, the triggers have no travel, and there is no touch or keyboard |

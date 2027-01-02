@@ -1,6 +1,6 @@
 /* fstest.c - the horizon resolute's calls under a main of the test's own: the options, the guest's files with a save
- * made anew over the old one, renames, listings and host files, and the recompiler's code memory with blocks of the
- * test's own. With the option stop-trap or stop-exception it opens
+ * made anew over the old one, renames, listings and host files, the wide space of a 64-bit guest, and the recompiler's
+ * code memory with blocks of the test's own. With the option stop-trap or stop-exception it opens
  * files and stops there. With --code-on-a-thread a second thread runs a block, which ends the run, and else host
  * threads run with the machine lock and its waits. SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -60,6 +60,103 @@ static void reads(const char *name, const char *text)
 static int64_t stat_of(const char *name) { return CTIL_N(host_fs_stat)(NAME, put(NAME, name)); }
 
 static int32_t entry(const char *dir, uint32_t i) { return CTIL_N(host_fs_dirent)(NAME, put(NAME, dir), i, BACK, 32); }
+
+/* the kit's big tables (ctilrt.h, valloc): 0s behind guest memory, each its own, the second in the heap that the first made
+ * bigger or in one bigger still */
+static void tables(void)
+{
+	enum { BIG = 5000001 };
+	uint8_t *a = CTIL_N(valloc)(BIG), *b = CTIL_N(valloc)(BIG);
+	uint32_t i;
+	CHECK(a >= CTIL_N(mem) + CTIL_MEM_SIZE && b >= a + BIG);
+	for (i = 0; i < BIG; i++)
+		CHECK(a[i] == 0 && b[i] == 0);
+	memset(a, 1, BIG);
+	memset(b, 2, BIG);
+	CHECK(a[BIG - 1] == 1 && b[0] == 2 && CTIL_N(mem)[CTIL_MEM_SIZE - 1] == 0);
+}
+
+/* the blob cache (console/conblob.h) lies beside the guest's files: a part comes back whole or not at all, the newer one
+ * takes the older one's place, and the folder of a kit that no list names goes with its files */
+static void blobs(void)
+{
+	static const uint8_t first[] = "the first part", second[] = "second";
+	uint8_t got[16];
+	CHECK(CTIL_N(host_fs_mkdir)(NAME, put(NAME, "/shader-cache")) == 0);
+	CHECK(CTIL_N(host_fs_mkdir)(NAME, put(NAME, "/shader-cache/00000000000000aa")) == 0);
+	save("/shader-cache/00000000000000aa/0000000000000004_0000000000000003.bin", "old");
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 0);
+	CHECK(stat_of("/shader-cache/00000000000000aa") == CON_FS_ENOENT);
+	reads("/shader-cache/kits", "0000000000000001\n");
+	CHECK(CTIL_N(host_blobcache_kit_put_beside)(1, 3, 4, first, 4, 10) == 1);
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 10 && !memcmp(got, first + 4, 10));
+	CHECK(CTIL_N(host_blobcache_kit_put)(1, 3, 4, second, 6) == 1);
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 6 && !memcmp(got, second, 6));
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, 5) == 0);
+	save("/shader-cache/0000000000000001/0000000000000004_0000000000000003.bin", "another program's, of more than 24 bytes");
+	CHECK(CTIL_N(host_blobcache_kit_get)(1, 3, 4, got, sizeof got) == 0);
+}
+
+/* a 64-bit guest's space of 39 bits (console/conwide.h), pages of 4 KiB that come where they are touched: accesses on a
+ * page and across two, two views of the same pages, zeros, copies to and from flat memory, a file read into it */
+static void wide_space(void)
+{
+	const uint64_t a = 0x7100004000ull, b = 0x2000008000ull, end = 1ull << 39;
+	int32_t h;
+	CTIL_N(host_wmem_reserve)(39);
+	/* the very first touch is a copy of three pages, as a loader's is: each page of it has a place of its own */
+	CTIL_N(host_mem_write32)(DATA + 0x2FFC, 0x600DF00Du);
+	CHECK(CTIL_N(host_wmem_copy_from_flat)(b, DATA, 0x3000) == 0x3000);
+	CHECK(CTIL_N(host_wmem_read32)(b + 0x2FFC) == 0x0DF00D60u && CTIL_N(host_wmem_read32)(b + 0x3000) == 0);
+	CHECK(CTIL_N(host_wmem_read64)(a + 0xFFC) == 0);
+	CTIL_N(host_wmem_write64)(a + 0xFFC, 0x1122334455667788ull);
+	CHECK(CTIL_N(host_wmem_read64)(a + 0xFFC) == 0x1122334455667788ull);
+	CHECK(CTIL_N(host_wmem_read32)(a + 0x1000) == 0x11223344 && CTIL_N(host_wmem_read8)(a + 0xFFF) == 0x55);
+	CTIL_N(host_wmem_write32)(end - 4, 0xA5A5A5A5u);
+	CHECK(CTIL_N(host_wmem_read32)(end - 4) == 0xA5A5A5A5u && CTIL_N(host_wmem_read32)(0) == 0);
+
+	/* B shows A's pages: a write at either is at both, and the first view that ends leaves the other */
+	CTIL_N(host_wmem_write32)(b, 99);
+	CTIL_N(host_wmem_alias)(b, a, 0x3000);
+	CHECK(CTIL_N(host_wmem_read64)(b + 0xFFC) == 0x1122334455667788ull && CTIL_N(host_wmem_read32)(b) == 0);
+	CTIL_N(host_wmem_write32)(b + 0x2000, 7);
+	CTIL_N(host_wmem_write32)(a + 0x10, 8);
+	CHECK(CTIL_N(host_wmem_read32)(a + 0x2000) == 7 && CTIL_N(host_wmem_read32)(b + 0x10) == 8);
+	CTIL_N(host_wmem_unalias)(b, 0x1000);
+	CHECK(CTIL_N(host_wmem_read32)(b + 0x10) == 0 && CTIL_N(host_wmem_read32)(a + 0x10) == 8);
+	CHECK(CTIL_N(host_wmem_read32)(b + 0x2000) == 7);
+
+	/* zeros from the middle of a page to the middle of another, seen by the view too but for the whole page, which is A's
+	 * own from then on; what lies beside them stays */
+	CTIL_N(host_wmem_write32)(a + 0x2FFC, 5);
+	CTIL_N(host_wmem_zero)(a + 0xFFE, 0x1006);
+	CHECK(CTIL_N(host_wmem_read64)(a + 0xFFC) == 0x7788 && CTIL_N(host_wmem_read32)(a + 0x1000) == 0);
+	CHECK(CTIL_N(host_wmem_read32)(b + 0x1000) == 0x11223344);
+	CHECK(CTIL_N(host_wmem_read32)(a + 0x2000) == 0 && CTIL_N(host_wmem_read32)(b + 0x2FFC) == 5);
+	CTIL_N(host_wmem_zero)(0, end);
+	CHECK(CTIL_N(host_wmem_read32)(end - 4) == 0 && CTIL_N(host_wmem_read32)(b + 0x2FFC) == 0);
+
+	/* a section: its views keep it when it goes */
+	CTIL_N(host_wmem_share_zero)(a, 0x2000);
+	CTIL_N(host_wmem_alias)(b, a + 0x1000, 0x1000);
+	CTIL_N(host_wmem_write32)(a + 0x1000, 6);
+	CTIL_N(host_wmem_unshare)(a, 0x2000);
+	CHECK(CTIL_N(host_wmem_read32)(b) == 6 && CTIL_N(host_wmem_read32)(a + 0x1000) == 0);
+
+	CHECK(CTIL_N(host_wmem_copy_from_flat)(a + 0xFFA, DATA, put(DATA, "twelve bytes")) == 12);
+	CHECK(CTIL_N(host_wmem_copy_to_flat)(BACK, a + 0xFFA, 12) == 12 && back_is(BACK, "twelve bytes"));
+	h = CTIL_N(host_file_open)(NAME, put(NAME, "fstest.txt"));
+	CHECK(h >= 0 && CTIL_N(host_file_read_wide)((uint32_t)h, 2, a + 0xFFF, 3) == 3);
+	CHECK(CTIL_N(host_wmem_read8)(a + 0xFFF) == 't' && CTIL_N(host_wmem_read16)(a + 0x1000) == ('h' | 'e' << 8));
+	CHECK(CTIL_N(host_file_read_wide)((uint32_t)h, 1 << 20, a, 3) == 0);
+	CHECK(CTIL_N(host_file_close)((uint32_t)h) == 0);
+
+	CHECK(CTIL_N(host_wmem_span)(a, 4096) != 0 && CTIL_N(host_wmem_span)(a + 1, 4096) == 0);
+	CHECK(CTIL_N(host_wmem_plain_p)(a, 1 << 20, 1) == 1 && CTIL_N(host_wmem_plain_p)(end - 4, 8, 0) == 0);
+	/* no page faults here: no write is seen, and a point in time that says "not written since" is never given */
+	CHECK(CTIL_N(host_wmem_watch_supported)() == 0 && CTIL_N(host_wmem_watch_clock)() == 0);
+	CHECK(CTIL_N(host_wmem_watch_arm)(a, 4096) == -1 && CTIL_N(host_wmem_guard)(a, 4096, 1) == -1);
+}
 
 #define NOP 0xD503201Fu
 #define RET 0xD65F03C0u
@@ -322,12 +419,38 @@ void CTIL_N(main)(void)
 	CHECK(CTIL_N(host_fs_close)((uint32_t)h) == 0);
 	reads("/d/save", "secoXYZW");
 
+	/* cut, and longer again with zeros; a file opened to be read alone keeps its size */
+	h = CTIL_N(host_fs_open)(NAME, put(NAME, "/d/save"), CON_O_WRONLY);
+	CHECK(h >= 0 && CTIL_N(host_fs_ftruncate)((uint32_t)h, 4) == 0 && CTIL_N(host_fs_ftruncate)((uint32_t)h, 6) == 0);
+	CHECK(CTIL_N(host_fs_close)((uint32_t)h) == 0);
+	h = CTIL_N(host_fs_open)(NAME, put(NAME, "/d/save"), 0);
+	CHECK(h >= 0 && CTIL_N(host_fs_size)((uint32_t)h) == 6 && CTIL_N(host_fs_read)((uint32_t)h, BACK, 8) == 6);
+	CHECK(CTIL_N(host_mem_read8)(BACK + 3) == 'o' && CTIL_N(host_mem_read16)(BACK + 4) == 0);
+	CHECK(CTIL_N(host_fs_ftruncate)((uint32_t)h, 1) == CON_FS_EBADF);
+	CHECK(CTIL_N(host_fs_close)((uint32_t)h) == 0);
+	save("/d/save", "secoXYZW");
+
+	/* the nx machine's keys files: the one that is there, by its name (build.cmake makes it, with no key in it) */
+	CHECK(CTIL_N(host_nx_keys_path)(0, BACK, 64) == -1);
+	CHECK(CTIL_N(host_nx_keys_path)(1, BACK, 64) == 18 && back_is(BACK, "/switch/title.keys"));
+	CHECK(CTIL_N(host_nx_keys_path)(1, BACK, 17) == -1);
+
+	/* when it changed: after 2020, and no time for a file that is not there */
+	CHECK(CTIL_N(host_fs_mtime)(NAME, put(NAME, "/d/save")) > 1577836800);
+	CHECK(CTIL_N(host_fs_mtime)(NAME, put(NAME, "/d/none")) == CON_FS_ENOENT);
+	CHECK(CTIL_N(host_file_time)(NAME, put(NAME, "fstest.txt")) > 1577836800);
+	CHECK(CTIL_N(host_file_time)(NAME, put(NAME, "none.txt")) == -1);
+	CHECK(CTIL_N(host_fs_name_max)() == 255);
+
 	/* a rename onto a file that is there */
 	save("/d/b", "bee");
 	n = put(NAME, "/d/save");
 	m = put(NAME2, "/d/b");
 	CHECK(CTIL_N(host_fs_rename)(NAME, n, NAME2, m) == 0);
 	reads("/d/b", "secoXYZW");
+	blobs();
+	tables();
+	wide_space();
 	CHECK(stat_of("/d/save") == CON_FS_ENOENT);
 
 	/* a listing, in order */
@@ -342,6 +465,10 @@ void CTIL_N(main)(void)
 	CHECK(CTIL_N(host_fs_unlink)(NAME, put(NAME, "/d/a")) == 0);
 	CHECK(entry("/d", 0) == 1 && back_is(BACK, "b"));
 	CHECK(CTIL_N(host_fs_unlink)(NAME, put(NAME, "/d")) == CON_FS_ENOTEMPTY);
+	CHECK(CTIL_N(host_fs_rmdir)(NAME, put(NAME, "/d")) == CON_FS_ENOTEMPTY);
+	CHECK(CTIL_N(host_fs_rmdir)(NAME, put(NAME, "/d/b")) == CON_FS_ENOTDIR);
+	CHECK(CTIL_N(host_fs_rmdir)(NAME, put(NAME, "/d/e")) == 0 && stat_of("/d/e") == CON_FS_ENOENT);
+	CHECK(CTIL_N(host_fs_rmdir)(NAME, put(NAME, "/d/e")) == CON_FS_ENOENT);
 
 	/* a host file, by its name in the program's folder */
 	h = CTIL_N(host_file_open)(NAME, put(NAME, "fstest.txt"));
@@ -349,6 +476,12 @@ void CTIL_N(main)(void)
 	CHECK(CTIL_N(host_file_size)((uint32_t)h) > 20);
 	CHECK(CTIL_N(host_file_read)((uint32_t)h, 2, BACK, 3) == 3 && back_is(BACK, "the"));
 	CHECK(CTIL_N(host_file_close)((uint32_t)h) == 0);
+	/* the bytes of a folder's entries, by the folder's name on the SD card */
+	n = put(NAME, "/new/saves/d");
+	CHECK(CTIL_N(host_file_dirent)(NAME, n, 0, BACK, 32) == 1 && back_is(BACK, "b"));
+	CHECK(CTIL_N(host_file_dirent_size)(NAME, n, 0) == 8 && CTIL_N(host_file_dirent_size)(NAME, n, 1) == 0);
+	CHECK(CTIL_N(host_file_dirent_size)(NAME, n, 99) == CON_FS_ENOENT);
+	CHECK(CTIL_N(host_file_dirent_size)(NAME, put(NAME, "/"), 0) == CON_FS_EISDIR);
 
 	/* the clock goes on across a sleep */
 	{

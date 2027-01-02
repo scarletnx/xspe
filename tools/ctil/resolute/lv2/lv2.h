@@ -17,6 +17,8 @@
 #endif
 #undef CTIL_SOFT_ALIAS
 #define CTIL_SOFT_ALIAS 0
+/* the guest's wide space has no range of addresses here: each page of it has memory from its first touch on (conwide.h) */
+#define CTIL_WMEM_DEMAND 1
 
 /* the sound's frames are stored in the port's own blocks (unix.h has the stubs of a build that has none) */
 #ifdef CTIL_AUDIO_LV2_AUDIO

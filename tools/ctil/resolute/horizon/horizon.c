@@ -35,6 +35,7 @@ HZ_IPC(fs_delete_dir, "nn::fssrv::sf::IFileSystem", "DeleteDirectory");
 HZ_IPC(fs_rename_file, "nn::fssrv::sf::IFileSystem", "RenameFile");
 HZ_IPC(fs_rename_dir, "nn::fssrv::sf::IFileSystem", "RenameDirectory");
 HZ_IPC(fs_entry_type, "nn::fssrv::sf::IFileSystem", "GetEntryType");
+HZ_IPC(fs_time_stamp, "nn::fssrv::sf::IFileSystem", "GetFileTimeStampRaw");
 HZ_IPC(fs_open_file, "nn::fssrv::sf::IFileSystem", "OpenFile");
 HZ_IPC(fs_open_dir, "nn::fssrv::sf::IFileSystem", "OpenDirectory");
 HZ_IPC(file_read, "nn::fssrv::sf::IFile", "Read");
@@ -47,6 +48,7 @@ HZ_IPC(dir_read, "nn::fssrv::sf::IDirectory", "Read");
 HZ_CONST(rc-fs-path-not-found);
 HZ_CONST(rc-fs-path-already-exists);
 HZ_CONST(rc-fs-directory-not-empty);
+HZ_CONST(rc-fs-out-of-range);
 HZ_CONST(dir-entry-size);
 HZ_CONST(dir-entry-type-at);
 HZ_CONST(fs-open-read);
@@ -68,6 +70,7 @@ HZ_CONST(hbl-key-process-handle);
 HZ_CONST(path-max);
 HZ_CONST(+heap-unit+);
 HZ_CONST(rc-not-handled);
+HZ_CONST(thread-max);
 HZ_CONST(exc-frame-lr);
 HZ_CONST(exc-frame-pc);
 HZ_CONST(exc-frame-far);
@@ -183,9 +186,12 @@ static int64_t gfs_read(int32_t fd, void *p, uint64_t n);
 static int64_t gfs_write(int32_t fd, const void *p, uint64_t n);
 static int64_t gfs_seek(int32_t fd, int64_t off, uint32_t whence);
 static int64_t gfs_size(int32_t fd);
+static int64_t gfs_truncate(int32_t fd, uint64_t n);
+static int64_t gfs_mtime(const char *path, int32_t quiet);
 static int64_t gfs_stat(const char *path, int *is_dir, uint64_t *size, int32_t quiet);
 static int64_t gfs_mkdir(const char *path, int32_t quiet);
 static int64_t gfs_unlink(const char *path, int32_t quiet);
+static int64_t gfs_rmdir(const char *path, int32_t quiet);
 static int64_t gfs_rename(const char *from, const char *to, int32_t quiet);
 static int64_t gfs_opendir(const char *path, uint64_t *dir, int32_t quiet);
 static int64_t gfs_readdir(uint64_t dir, char name[256], int *is_dir);
@@ -194,6 +200,7 @@ static void gfs_closedir(uint64_t dir);
 #define CON_SYSTEM "Horizon"
 #define CON_PATH_BYTES HZ_PATH_MAX
 #define CON_PATH_DRIVE 0 /* the SD card is the root */
+#define CON_KEYS_DIR "/switch" /* where the homebrew that reads a console's keys leaves them, and other homebrew finds them */
 static void con_fatal(const char *what, const char *where) { hz_fatal(what, where); }
 static void con_tty(int err, const char *buf, unsigned n)
 {
@@ -227,6 +234,13 @@ static unsigned con_depth;
 		text_refuse("Horizon", what, &said_);                                                                  \
 	} while (0)
 #include "connone.h"
+static void con_pause(void) { hz_svc_SleepThread(100000); }
+#include "conblob.h"
+#include "conwide.h"
+static uint64_t con_ticks(void) { return hz_ticks(); }
+static uint64_t con_tick_hz(void) { return tick_hz; }
+static void con_sleep_usec(uint64_t us) { hz_svc_SleepThread((int64_t)(us * 1000u)); }
+#include "conwait.h"
 
 void hz_say_result(const char *what, uint32_t rc)
 {
@@ -335,10 +349,6 @@ static int64_t gfs_open(const char *path, uint32_t flags)
 {
 	struct fsp_path p = fsp_path(path);
 	uint32_t h, session = 0, mode, rc;
-	for (h = 0; h < HZ_FILES && hz_files[h].session; h++)
-		;
-	if (h == HZ_FILES)
-		return CON_FS_EMFILE;
 	if (flags & CON_O_CREATE) {
 		rc = hz_fs_create_file(sd_fs, 0, 0, p.s);
 		if (rc && !(rc == HZ_RC_FS_PATH_ALREADY_EXISTS && !(flags & CON_O_EXCLUDE)))
@@ -356,7 +366,16 @@ static int64_t gfs_open(const char *path, uint32_t flags)
 			return hz_fs_result(rc, path, 0);
 		}
 	}
-	hz_files[h].session = session;
+	/* (two threads may open at once: a place is its first taker's) */
+	for (h = 0; h < HZ_FILES; h++) {
+		uint32_t none = 0;
+		if (__atomic_compare_exchange_n(&hz_files[h].session, &none, session, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+			break;
+	}
+	if (h == HZ_FILES) {
+		hz_session_close(session);
+		return CON_FS_EMFILE;
+	}
 	hz_files[h].pos = 0;
 	return h;
 }
@@ -377,6 +396,8 @@ static int64_t gfs_read(int32_t fd, void *p, uint64_t n)
 		int64_t got = 0;
 		uint32_t rc = hz_file_read(hz_files[fd].session, 0, hz_files[fd].pos, (int64_t)(n - done),
 					   (uint8_t *)p + done, n - done, &got);
+		if (rc == HZ_RC_FS_OUT_OF_RANGE)
+			break; /* from past the file's end: no bytes, as everywhere */
 		if (rc)
 			return hz_fs_result(rc, "a file's bytes", 0);
 		if (got <= 0)
@@ -404,6 +425,11 @@ static int64_t gfs_size(int32_t fd)
 	int64_t n = 0;
 	uint32_t rc = hz_file_get_size(hz_files[fd].session, &n);
 	return rc ? hz_fs_result(rc, "a file's size", 0) : n;
+}
+
+static int64_t gfs_truncate(int32_t fd, uint64_t n)
+{
+	return n > INT64_MAX ? CON_FS_EINVAL : hz_fs_result(hz_file_set_size(hz_files[fd].session, (int64_t)n), "a file's size", 0);
 }
 
 static int64_t gfs_seek(int32_t fd, int64_t off, uint32_t whence)
@@ -450,6 +476,22 @@ static int64_t gfs_stat(const char *path, int *is_dir, uint64_t *size, int32_t q
 	return 0;
 }
 
+/* nn::fs::FileTimeStampRaw: made, changed and read, seconds since 1970, then a byte that says whether they are known */
+static int64_t gfs_mtime(const char *path, int32_t quiet)
+{
+	struct fsp_path p = fsp_path(path);
+	struct {
+		int64_t made, changed, read;
+		uint8_t known, pad[7];
+	} t = { 0 };
+	uint32_t rc = hz_fs_time_stamp(sd_fs, p.s, &t);
+	if (rc)
+		return hz_fs_result(rc, path, quiet);
+	if (!t.known)
+		CON_REFUSE("the time of a file that the file system keeps none of: 0, the start of 1970, is given");
+	return t.known ? t.changed : 0;
+}
+
 static int64_t gfs_mkdir(const char *path, int32_t quiet)
 {
 	struct fsp_path p = fsp_path(path);
@@ -466,6 +508,8 @@ static int64_t gfs_unlink(const char *path, int32_t quiet)
 		return r;
 	return hz_fs_result(is_dir ? hz_fs_delete_dir(sd_fs, p.s) : hz_fs_delete_file(sd_fs, p.s), path, quiet);
 }
+
+static int64_t gfs_rmdir(const char *path, int32_t quiet) { return gfs_unlink(path, quiet); }
 
 /* fsp-srv renames onto nothing that is there (src/os/horizon/fs/files.lisp) */
 static int64_t gfs_rename(const char *from, const char *to, int32_t quiet)
@@ -490,7 +534,7 @@ static int64_t gfs_opendir(const char *path, uint64_t *dir, int32_t quiet)
 
 static int64_t gfs_readdir(uint64_t dir, char name[256], int *is_dir)
 {
-	static uint8_t e[HZ_DIR_ENTRY_SIZE];
+	uint8_t e[HZ_DIR_ENTRY_SIZE];
 	int64_t got = 0;
 	uint32_t rc = hz_dir_read((uint32_t)dir, e, sizeof e, &got);
 	if (rc)
@@ -617,7 +661,11 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	CTIL_N(host_sleep_usec)(usec);
 }
 void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
+void CTIL_N(host_sched_broadcast)(void) {}
 uint32_t CTIL_N(host_sched_threads)(void) { return 1u; }
+/* (no slot has a host thread of its own, so this one is none of them, src/core/sched/hosts.lisp) */
+uint32_t CTIL_N(host_sched_self)(void) { return HZ_THREAD_MAX; }
+uint64_t CTIL_N(host_sched_usec)(void) { return hz_usec(); }
 #endif
 
 /* ---- the loader's config ---- */
@@ -671,6 +719,11 @@ uint32_t hz_config_refused(const void *config)
 /* N bytes up to the units that svcSetHeapSize takes */
 static uint64_t heap_whole(uint64_t n) { return (n + HZ_HEAP_UNIT - 1) / HZ_HEAP_UNIT * HZ_HEAP_UNIT; }
 
+static uint8_t *heap;      /* its start */
+static uint64_t heap_used; /* and the bytes of it that have a use */
+static uint64_t heap_size;
+static int heap_lent; /* 1: the loader's, as big as it gave it */
+
 static void mem_init(const void *config)
 {
 	uint64_t window = heap_whole(CTIL_MEM_SIZE), want = window, v[2], at = 0;
@@ -690,14 +743,18 @@ static void mem_init(const void *config)
 			hz_fatal("the loader's heap is smaller than guest memory's window, the code and the stacks",
 				 "mem_init");
 		at = v[0];
+		heap_size = v[1];
+		heap_lent = 1;
 	} else {
 		rc = hz_svc_SetHeapSize(&at, want);
 		if (rc) {
 			hz_say_result("the heap for guest memory", rc);
 			hz_fatal("Horizon gives no guest memory", "mem_init");
 		}
+		heap_size = want;
 	}
-	CTIL_N(mem) = (uint8_t *)(uintptr_t)at;
+	heap_used = want;
+	CTIL_N(mem) = heap = (uint8_t *)(uintptr_t)at;
 #ifdef CTIL_HZ_CODE_MIB
 	hz_code_source = CTIL_N(mem) + window;
 #endif
@@ -708,6 +765,30 @@ static void mem_init(const void *config)
 	hz_threads_init((uint32_t)v[0], CTIL_N(mem) + want - HZ_THREADS * (uint64_t)hz_thread_area());
 #endif
 	memset(CTIL_N(mem), 0, (size_t)CTIL_MEM_SIZE);
+}
+
+/* memory of 0s for the kit's big tables (ctilrt.h), once at its start and for good: the heap behind what has a use.
+ * Horizon gives all of it at once, so a build says how much it takes (cmake/switch.cmake, :room-left) */
+void *CTIL_N(valloc)(size_t bytes)
+{
+	uint8_t *p = heap + heap_used;
+	uint64_t need = heap_used + (((uint64_t)bytes + 4095) & ~(uint64_t)4095), at = 0;
+	uint32_t rc;
+	if (need > heap_size) {
+		if (heap_lent)
+			hz_fatal("the loader's heap is smaller than guest memory's window, the code, the stacks and the tables",
+				 "valloc");
+		rc = hz_svc_SetHeapSize(&at, heap_whole(need));
+		if (rc) {
+			hz_say_result("the heap for the kit's tables", rc);
+			hz_fatal("Horizon gives no memory for the kit's tables", "valloc");
+		}
+		heap_size = heap_whole(need);
+	}
+	if (heap_lent) /* what the program before left there */
+		memset(p, 0, bytes);
+	heap_used = need;
+	return p;
 }
 
 /* ---- the command line ---- */

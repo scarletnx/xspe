@@ -12,6 +12,7 @@
  *   void con_tty(err, buf, n)       the debugger's text (ERR: the error channel)
  *   uint64_t con_usec(void)         monotonic microseconds, any origin
  *   const char *con_dir(void)       the program's folder
+ *   CON_KEYS_DIR                    the system's folder of the user's keys files, where it has one
  *
  * and the files. Each answers 0 or more, or a CON_FS_E* code, and says its own failures but the code QUIET:
  *
@@ -21,8 +22,11 @@
  *   gfs_write(fd, p, n)             -> n
  *   gfs_seek(fd, off, whence)       -> the position
  *   gfs_size(fd)
+ *   gfs_truncate(fd, n)             the file has N bytes: cut, or zeros behind what it had
  *   gfs_stat(path, &is_dir, &size, quiet)
+ *   gfs_mtime(path, quiet)          -> its last change, seconds since 1970
  *   gfs_mkdir(path, quiet), gfs_unlink(path, quiet)
+ *   gfs_rmdir(path, quiet)          an empty folder
  *   gfs_rename(from, to, quiet)     one that renames onto no file that is there answers CON_FS_EEXIST
  *   gfs_opendir(path, &dir, quiet), gfs_closedir(dir)
  *   gfs_readdir(dir, name, &is_dir) -> 1 with a name (256 bytes, ended), 0 at the end
@@ -267,12 +271,6 @@ uint8_t CTIL_N(host_mem_plain_p)(uint32_t ea, uint32_t len, uint8_t write)
 	return ((uint64_t)ea + (uint64_t)len - 1u <= (uint64_t)CTIL_MEM_TOP) ? 1u : 0u;
 }
 
-uint8_t CTIL_N(host_wmem_plain_p)(uint64_t ea, uint64_t len, uint8_t write)
-{
-	(void)ea, (void)write;
-	return len == 0u ? 1u : 0u;
-}
-
 /* ---- the command line: the options' file's, then the system's ---- */
 
 #define ARGS_MAX 64u
@@ -400,6 +398,7 @@ static int guest_string(uint32_t ea, uint32_t n, char *buf)
 static struct {
 	int32_t fd;                /* the system's descriptor + 1, 0: not open */
 	uint32_t anew;             /* written as PATH.part */
+	uint32_t writes;           /* opened to be written */
 	int64_t failed;            /* the first write's error */
 	char path[CON_PATH_BYTES]; /* of a file made anew */
 } fs_files[FS_MAX];
@@ -429,11 +428,9 @@ static void make_folders(const char *path)
 
 static int con_slash(char c) { return c == '/' || c == '\\'; }
 
-/* the host's path of the guest's LEN bytes at EA, in BUF -> 0, or -1: too long, or one that climbs (..) */
-static int fs_path(uint32_t ea, uint32_t len, char *buf)
+/* the folder of the guest's files, made by the first that asks */
+static const char *fs_root_dir(void)
 {
-	char g[CON_PATH_BYTES];
-	const char *p;
 	if (!fs_root[0]) {
 		const char *given = CTIL_N(setting)("FS_ROOT");
 		if (given && given[0] == '/' && strlen(given) < sizeof fs_root)
@@ -442,6 +439,15 @@ static int fs_path(uint32_t ea, uint32_t len, char *buf)
 			con_fatal("the folder of the guest's files has too long a path:", given ? given : "fs");
 		make_folders(fs_root);
 	}
+	return fs_root;
+}
+
+/* the host's path of the guest's LEN bytes at EA, in BUF -> 0, or -1: too long, or one that climbs (..) */
+static int fs_path(uint32_t ea, uint32_t len, char *buf)
+{
+	char g[CON_PATH_BYTES];
+	const char *p;
+	fs_root_dir();
 	if (guest_string(ea, len, g))
 		return -1;
 	/* (a backslash parts names too: a system's file service may take it for a slash) */
@@ -526,6 +532,7 @@ int32_t CTIL_N(host_fs_open)(uint32_t path, uint32_t len, uint32_t flags)
 		fs_changes++;
 	fs_files[h].fd = (int32_t)fd + 1;
 	fs_files[h].anew = anew;
+	fs_files[h].writes = (flags & CON_O_ACC) != 0;
 	fs_files[h].failed = 0;
 	if (anew)
 		strcpy(fs_files[h].path, p);
@@ -631,6 +638,27 @@ int64_t CTIL_N(host_fs_stat)(uint32_t path, uint32_t len)
 	return is_dir ? CON_FS_EISDIR : (int64_t)size;
 }
 
+int64_t CTIL_N(host_fs_mtime)(uint32_t path, uint32_t len)
+{
+	char p[CON_PATH_BYTES];
+	int64_t r;
+	if (fs_path(path, len, p))
+		return CON_FS_EINVAL;
+	r = gfs_mtime(p, CON_FS_ENOENT);
+	return r == CON_FS_ENOENT && fs_recover(p) ? gfs_mtime(p, 0) : r;
+}
+
+/* (a name of a folder's entry on both systems: 256 bytes with its 0, gfs_readdir) */
+uint32_t CTIL_N(host_fs_name_max)(void) { return 255; }
+
+int32_t CTIL_N(host_fs_ftruncate)(uint32_t h, uint64_t size)
+{
+	int32_t fd = fs_fd(h);
+	if (fd < 0 || !fs_files[h].writes)
+		return CON_FS_EBADF;
+	return (int32_t)gfs_truncate(fd, size);
+}
+
 int32_t CTIL_N(host_fs_mkdir)(uint32_t path, uint32_t len)
 {
 	char p[CON_PATH_BYTES];
@@ -652,6 +680,24 @@ int32_t CTIL_N(host_fs_unlink)(uint32_t path, uint32_t len)
 	/* nor is it found again (fs_recover) */
 	if (!fs_beside(whole, p, FS_NEW))
 		gfs_unlink(whole, CON_FS_ENOENT);
+	fs_changes++;
+	return (int32_t)r;
+}
+
+int32_t CTIL_N(host_fs_rmdir)(uint32_t path, uint32_t len)
+{
+	char p[CON_PATH_BYTES];
+	int is_dir = 0;
+	uint64_t size = 0;
+	int64_t r;
+	if (fs_path(path, len, p))
+		return CON_FS_EINVAL;
+	r = gfs_stat(p, &is_dir, &size, CON_FS_ENOENT);
+	if (r)
+		return (int32_t)r;
+	if (!is_dir)
+		return CON_FS_ENOTDIR;
+	r = gfs_rmdir(p, CON_FS_ENOTEMPTY);
 	fs_changes++;
 	return (int32_t)r;
 }
@@ -886,11 +932,39 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 	return r < 0 ? -5 : r;
 }
 
+#if CTIL_WMEM_DEMAND
+/* (the wide space's pages lie anywhere: by a buffer, so that a big file is not one call to the system for every 4 KiB) */
 int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n)
 {
-	(void)h; (void)off; (void)ea; (void)n;
-	return -5;
+	static uint8_t some[65536];
+	int32_t fd = host_file_fd(h);
+	uint32_t done = 0;
+	int64_t r = 0;
+	if (fd < 0)
+		return -4;
+	CON_LOCK();
+	while (done < n) {
+		uint32_t want = n - done < sizeof some ? n - done : (uint32_t)sizeof some, k = 0;
+		r = gfs_seek(fd, (int64_t)(off + done), 0);
+		if (r >= 0)
+			r = gfs_read(fd, some, want);
+		if (r <= 0)
+			break;
+		while (k < (uint32_t)r) {
+			uint32_t part = 4096u - (uint32_t)((ea + done) & 4095u);
+			if (part > (uint32_t)r - k)
+				part = (uint32_t)r - k;
+			memcpy(CTIL_N(wmem_at)(ea + done), some + k, part);
+			k += part;
+			done += part;
+		}
+		if ((uint32_t)r < want)
+			break;
+	}
+	CON_UNLOCK();
+	return r < 0 ? -5 : done;
 }
+#endif
 
 int32_t CTIL_N(host_file_close)(uint32_t h)
 {
@@ -973,18 +1047,72 @@ uint32_t CTIL_N(host_file_confined_p)(uint32_t root, uint32_t rlen, uint32_t pat
 	return (pl == rl || con_slash(r[rl - 1]) || con_slash(p[rl])) ? 1u : 0u;
 }
 
+/* the LEN bytes at EA as a path of the system's, one that starts with no / in the program's folder -> 0, or -1 */
+static int host_path(uint32_t ea, uint32_t len, char *buf)
+{
+	char raw[CON_PATH_BYTES];
+	if (guest_string(ea, len, raw))
+		return -1;
+	return raw[0] == '/' ? path_join(buf, "", raw + 1) : path_join(buf, con_dir(), raw);
+}
+
+/* the user's keys files of the nx machine (src/os/horizon/loader/keys.lisp): WHICH 0 is prod.keys, 1 title.keys -> the
+ * length of the first path that is a file, written at EA (at most MAX bytes), or -1. In the program's folder, then in the
+ * system's own for them, where it has one (CON_KEYS_DIR) */
+int32_t CTIL_N(host_nx_keys_path)(uint32_t which, uint32_t ea, uint32_t max)
+{
+	const char *dirs[2] = { con_dir(), NULL };
+	char p[CON_PATH_BYTES];
+	uint32_t i;
+#ifdef CON_KEYS_DIR
+	dirs[1] = CON_KEYS_DIR;
+#endif
+	for (i = 0; i < 2 && dirs[i]; i++) {
+		int is_dir = 0;
+		uint64_t size = 0;
+		if (path_join(p, dirs[i], which ? "title.keys" : "prod.keys") || strlen(p) > max ||
+		    gfs_stat(p, &is_dir, &size, CON_FS_ENOENT) || is_dir)
+			continue;
+		CTIL_N(host_mem_put)((const uint8_t *)p, ea, (uint32_t)strlen(p));
+		return (int32_t)strlen(p);
+	}
+	return -1;
+}
+
 int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max)
 {
-	char raw[CON_PATH_BYTES], full[CON_PATH_BYTES];
-	const char *p = raw;
-	if (guest_string(path, len, raw))
+	char p[CON_PATH_BYTES];
+	return host_path(path, len, p) ? CON_FS_EINVAL : dir_entry_at(p, index, name, max);
+}
+
+/* the bytes of a folder's entry, a folder's own are CON_FS_EISDIR */
+int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t index)
+{
+	char p[CON_PATH_BYTES], e[CON_PATH_BYTES];
+	int is_dir = 0;
+	uint64_t size = 0;
+	int64_t r;
+	if (host_path(path, len, p))
 		return CON_FS_EINVAL;
-	if (raw[0] != '/') {
-		if (path_join(full, con_dir(), raw))
-			return CON_FS_EINVAL;
-		p = full;
-	}
-	return dir_entry_at(p, index, name, max);
+	r = fs_list(p);
+	if (r)
+		return r;
+	if (index >= list.n)
+		return CON_FS_ENOENT;
+	if (list.text[list.at[index] - 1])
+		return CON_FS_EISDIR;
+	if (path_join(e, p, list.text + list.at[index]))
+		return CON_FS_EINVAL;
+	r = gfs_stat(e, &is_dir, &size, 0);
+	return r ? r : (int64_t)size;
+}
+
+/* -1: it is not there */
+int64_t CTIL_N(host_file_time)(uint32_t path, uint32_t len)
+{
+	char p[CON_PATH_BYTES];
+	int64_t r = host_path(path, len, p) ? -1 : gfs_mtime(p, CON_FS_ENOENT);
+	return r < 0 ? -1 : r;
 }
 #endif
 

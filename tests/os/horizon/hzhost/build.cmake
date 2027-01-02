@@ -20,9 +20,14 @@ xspe_hzgen_inputs(inputs ${TOP})
 xspe_hzgen_decls(decls ${TOP})
 list(JOIN decls "," decls)
 list(JOIN inputs "|" inputs)
-run(${CMAKE_COMMAND} -DCTIL=${CTIL} "-DINPUT=${inputs}"
-    "-DSETS=callers=${rt}/horizon/horizon.c,${rt}/horizon/hzsend.h,${rt}/horizon/codehz.c,${rt}/horizon/threadhz.c,${rt}/horizon/disphz.c,${rt}/horizon/placehz.c,${rt}/horizon/padhz.c,${rt}/horizon/audhz.c,${rt}/horizon/toolhost.h|decls=${decls}" -DOUT=${OUT}/gen/hzsys.h
-    -P ${TOP}/tools/isagen/buildgen.cmake)
+set(callers horizon.c hzsend.h codehz.c threadhz.c disphz.c placehz.c padhz.c audhz.c toolhost.h)
+list(TRANSFORM callers PREPEND ${rt}/horizon/)
+function(hzsys out)
+    list(JOIN ARGN "," callers)
+    run(${CMAKE_COMMAND} -DCTIL=${CTIL} "-DINPUT=${inputs}" "-DSETS=callers=${callers}|decls=${decls}" -DOUT=${out}
+        -P ${TOP}/tools/isagen/buildgen.cmake)
+endfunction()
+hzsys(${OUT}/gen/hzsys.h ${callers})
 
 xspe_horizon_flags(cflags ldflags ${TOP} ${LD})
 set(defs -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_WINDOW_NO_VULKAN
@@ -60,7 +65,15 @@ function(program gen nro main)
 endfunction()
 
 program(${OUT}/gen ${OUT}/root/nx/sdmc/switch/fstest.nro fstest)
+# a kit without host threads (XSPE_THREADS_HOST=OFF, the default) has no threadhz.c, nor what that asks of hzsys.h: its
+# horizon.c compiles; it has no run here
+file(MAKE_DIRECTORY ${OUT}/genone)
+list(FILTER callers EXCLUDE REGEX "threadhz")
+hzsys(${OUT}/genone/hzsys.h ${callers})
+run(${CC} ${cflags} ${defs} -DCTIL_ONE_THREAD ${incs} -I${OUT}/genone -I${OUT}/gen -Werror -c ${rt}/horizon/horizon.c
+    -o ${OUT}/genone/horizon.o)
 file(WRITE ${OUT}/root/nx/sdmc/switch/fstest.txt "# the test's options\n--first one two\nsecond\n")
+file(WRITE ${OUT}/root/nx/sdmc/switch/title.keys "# no key\n")
 # frames: a folder of its own for the run that dumps what the display shows (the program makes folders in it, once)
 file(COPY ${OUT}/root/ DESTINATION ${OUT}/frames)
 # pads: the program reads its pad, and pads.txt is the kit's script

@@ -1240,12 +1240,24 @@ uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint
  * touched), with a page past its end so that an access at its top end stays
  * in the reservation. The description masks each address to the space's
  * bits before the access. Its accesses are little-endian. */
+#if !CTIL_WMEM_DEMAND
 extern uint8_t *CTIL_N(wmem) CTIL_KIT_GLOBAL;
+#endif
 extern uint64_t CTIL_N(wmem_mask) CTIL_KIT_GLOBAL;
-#if CTIL_SOFT_ALIAS
+/* CTIL_WMEM_DEMAND: the system gives no range of addresses as large as the space (a console), so nothing is reserved and
+ * the software page table is the space: a page has memory from its first touch on, which wmem_page gives it
+ * (../console/conwide.h) */
+#ifndef CTIL_WMEM_DEMAND
+#define CTIL_WMEM_DEMAND 0
+#endif
+#define CTIL_WMEM_SOFT (CTIL_SOFT_ALIAS || CTIL_WMEM_DEMAND)
+#if CTIL_WMEM_SOFT
 /* its software page table, as guest memory's (fmem_soft): a plain load of the pointer, an acquire fence once seen */
 extern uint8_t ***CTIL_N(wmem_soft) CTIL_KIT_GLOBAL;
 extern size_t CTIL_N(wmem_soft_n) CTIL_KIT_GLOBAL;
+#endif
+#if CTIL_WMEM_DEMAND
+uint8_t *CTIL_N(wmem_page)(uint64_t ea);
 #endif
 void CTIL_N(host_wmem_reserve)(uint8_t bits);
 uint8_t CTIL_N(host_wmem_is_identity)(void);
@@ -1277,51 +1289,66 @@ static inline uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 	return (uint8_t *)(uintptr_t)ea;
 }
 #else
+#if CTIL_WMEM_SOFT
+/* the host address of EA, which is in the space, by the table L1 that was just seen, or NULL: the table has no page there */
+CTIL_INLINE uint8_t *CTIL_N(wmem_soft_at)(uint8_t ***l1, uint64_t ea)
+{
+	size_t i1 = (size_t)(ea >> 24);
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	if (i1 < CTIL_N(wmem_soft_n)) {
+		uint8_t **l2 = __atomic_load_n(&l1[i1], __ATOMIC_ACQUIRE);
+		if (l2 != NULL) {
+			uint8_t *pg = __atomic_load_n(&l2[(ea >> 12) & 4095u], __ATOMIC_ACQUIRE);
+			if (__builtin_expect(pg != NULL, CTIL_WMEM_DEMAND))
+				return pg + (ea & 4095u);
+		}
+	}
+	return NULL;
+}
+#endif
+
+/* the host address of EA, which is in the space and not in the table */
+CTIL_INLINE uint8_t *CTIL_N(wmem_bare)(uint64_t ea)
+{
+#if CTIL_WMEM_DEMAND
+	return CTIL_N(wmem_page)(ea);
+#else
+	return (uint8_t *)((uintptr_t)CTIL_N(wmem) + (uintptr_t)ea);
+#endif
+}
+
 CTIL_INLINE uint8_t *CTIL_N(wmem_at)(uint64_t ea)
 {
 	ea &= CTIL_N(wmem_mask);
-#if CTIL_SOFT_ALIAS
+#if CTIL_WMEM_SOFT
 	uint8_t ***l1 = __atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_RELAXED);
-	if (__builtin_expect(l1 != NULL, 0)) {
-		size_t i1 = (size_t)(ea >> 24);
-		__atomic_thread_fence(__ATOMIC_ACQUIRE);
-		if (i1 < CTIL_N(wmem_soft_n)) {
-			uint8_t **l2 = __atomic_load_n(&l1[i1], __ATOMIC_ACQUIRE);
-			if (l2 != NULL) {
-				uint8_t *pg = __atomic_load_n(&l2[(ea >> 12) & 4095u], __ATOMIC_ACQUIRE);
-				if (__builtin_expect(pg != NULL, 0))
-					return pg + (ea & 4095u);
-			}
-		}
+	if (__builtin_expect(l1 != NULL, CTIL_WMEM_DEMAND)) {
+		uint8_t *p = CTIL_N(wmem_soft_at)(l1, ea);
+		if (__builtin_expect(p != NULL, CTIL_WMEM_DEMAND))
+			return p;
 	}
 #endif
-	return (uint8_t *)((uintptr_t)CTIL_N(wmem) + (uintptr_t)ea);
+	return CTIL_N(wmem_bare)(ea);
 }
 
 CTIL_INLINE uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 {
 	ea &= CTIL_N(wmem_mask);
-#if CTIL_SOFT_ALIAS
+#if CTIL_WMEM_SOFT
 	uint8_t ***l1 = __atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_RELAXED);
-	if (__builtin_expect(l1 != NULL, 0)) {
-		size_t i1;
+	/* (pages that come on demand lie apart before the first one is there too, when there is no table yet) */
+	if (__builtin_expect(CTIL_WMEM_DEMAND || l1 != NULL, CTIL_WMEM_DEMAND)) {
+		uint8_t *p;
 		if (n > 4096u - (uint32_t)(ea & 4095u))
 			return NULL;
-		__atomic_thread_fence(__ATOMIC_ACQUIRE);
-		i1 = (size_t)(ea >> 24);
-		if (i1 < CTIL_N(wmem_soft_n)) {
-			uint8_t **l2 = __atomic_load_n(&l1[i1], __ATOMIC_ACQUIRE);
-			if (l2 != NULL) {
-				uint8_t *pg = __atomic_load_n(&l2[(ea >> 12) & 4095u], __ATOMIC_ACQUIRE);
-				if (__builtin_expect(pg != NULL, 0))
-					return pg + (ea & 4095u);
-			}
-		}
+		p = l1 != NULL ? CTIL_N(wmem_soft_at)(l1, ea) : NULL;
+		if (__builtin_expect(p != NULL, CTIL_WMEM_DEMAND))
+			return p;
 	}
 #else
 	(void)n;
 #endif
-	return (uint8_t *)((uintptr_t)CTIL_N(wmem) + (uintptr_t)ea);
+	return CTIL_N(wmem_bare)(ea);
 }
 #endif
 
@@ -1329,7 +1356,7 @@ CTIL_INLINE uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
  * page table is used), wmem_span never splits across a page boundary: this is the constant 1, so the fallback
  * path after it is not compiled. Testing P != NULL in CTIL_WMEM_NATIVE lets GCC take the fallback path as an
  * access at address 0 (-Werror=array-bounds on uint8_t[0]). */
-#if !CTIL_WMEM_NATIVE && CTIL_SOFT_ALIAS
+#if !CTIL_WMEM_NATIVE && CTIL_WMEM_SOFT
 #define CTIL_WMEM_SPAN_OK(p) ((p) != NULL)
 #else
 #define CTIL_WMEM_SPAN_OK(p) 1

@@ -157,7 +157,7 @@
     (let ((r (host-fs-unlink path len)))
       (if (< r 0) (fs-host-error r) cell_ok))))
 
-(deflv2 813 "sys_fs_rmdir" ((path u32))
+(deflv2 "sys_fs_rmdir" ; path
   (when (= path 0) (return-from hle cell_efault))
   (fs-write-wait-idle)
   (fs-with-path (path len err) path 0
@@ -189,7 +189,7 @@
                        ((< r 0) (fs-host-error r))
                        (t cell_ok))))))))
 
-(deflv2 832 "sys_fs_ftruncate" ((fd u32) (size u64))
+(deflv2 "sys_fs_ftruncate" ; fd size
   (cond ((< (fs-host fd) 0) cell_ebadf)
         ((fs-read-only-fd-p fd) cell_ebadf)
         (t (let ((i (fs-fd-acquire fd)))

@@ -27,6 +27,10 @@ set(XSPE_REC_NO_HOST_sh   i386 a64)
 set(XSPE_REC_NO_HOST_spu  ppc)
 set(XSPE_REC_NO_HOST_vu   i386 a64 ppc)
 set(XSPE_REC_NO_HOST_z80  i386 ppc)
+# The systems (XSPE_PLATFORM) where a guest has no recompiler yet, whatever the CPU host. AArch64's blocks add one base to
+# every address of a space of 39 bits (host-code-run-chain-wide), and Horizon gives no range that large: it has the space
+# page by page (tools/ctil/resolute/console/conwide.h)
+set(XSPE_REC_NO_PLATFORM_a64 horizon)
 # SuperH's guest stack takes the generic way on PowerPC
 set(XSPE_REC_AUTO_REGMAP_shppc ":stack-host nil")
 # VU1 (src/rec/vu.lisp): its VI in the derived GPR aliases but r12, which holds a block's first cycle
@@ -105,6 +109,26 @@ function(xspe_rec_host_ok out recdir root host)
         xspe_auto_pair_host_ok(_ok "${root}" "${host}")
     endif()
     set(${out} ${_ok} PARENT_SCOPE)
+endfunction()
+
+# xspe_rec_platform(PAIRS WHY HOST PLATFORM): the list PAIRS without those that PLATFORM cannot run, and WHY, empty with none
+function(xspe_rec_platform _pairs_var _why_var host platform)
+    set(_kept)
+    set(_gone)
+    foreach(_p ${${_pairs_var}})
+        string(REGEX REPLACE "${host}$" "" _g "${_p}")
+        if(platform IN_LIST XSPE_REC_NO_PLATFORM_${_g})
+            list(APPEND _gone ${_g})
+        else()
+            list(APPEND _kept ${_p})
+        endif()
+    endforeach()
+    set(${_pairs_var} "${_kept}" PARENT_SCOPE)
+    set(${_why_var} "" PARENT_SCOPE)
+    if(_gone)
+        string(REPLACE ";" " " _gone "${_gone}")
+        set(${_why_var} "the recompiled blocks of ${_gone} need the guest's whole space at one base, which XSPE_PLATFORM=${platform} does not give (XSPE_REC_NO_PLATFORM_<guest>, cmake/recpairs.cmake)" PARENT_SCOPE)
+    endif()
 endfunction()
 
 function(xspe_rec_pairs out recdir host cpu)

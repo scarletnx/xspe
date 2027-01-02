@@ -146,6 +146,10 @@ foreach(guest ${XSPE_MACHINE_REC})
 endforeach()
 xspe_rec_pairs(XSPE_MACHINE_REC_PAIRS ${CMAKE_CURRENT_LIST_DIR}/../src/rec ${XSPE_HOST} "${XSPE_MACHINE_CPU}"
     ${XSPE_MACHINE_REC})
+xspe_rec_platform(XSPE_MACHINE_REC_PAIRS xspe_rec_platform_why ${XSPE_HOST} "${XSPE_PLATFORM}")
+if(xspe_rec_platform_why)
+    set(XSPE_MACHINE_NO_REC_WHY "${xspe_rec_platform_why}")
+endif()
 if(XSPE_MACHINE_REC_PAIRS AND NOT XSPE_MACHINE_REC_ON_REQUEST_${XSPE_HOST})
     set(xspe_interp_default OFF)
 else()
@@ -201,7 +205,7 @@ if(XSPE_REC_SPU)
     endif()
 endif()
 if(NOT XSPE_MACHINE_INTERP AND NOT XSPE_MACHINE_REC_PAIRS)
-    if(XSPE_MACHINE_REC)
+    if(XSPE_MACHINE_REC AND NOT xspe_rec_platform_why)
         string(REPLACE ";" " " xspe_rec_names "${XSPE_MACHINE_REC}")
         string(CONCAT xspe_rec_why "none of its recompiled guests (${xspe_rec_names}) has a register map onto it for "
             "its CPU (${XSPE_MACHINE_CPU}), src/rec/<guest>${XSPE_HOST}m.lisp and cmake/recpairs.cmake")
@@ -2133,6 +2137,18 @@ elseif(XSPE_PLATFORM STREQUAL "horizon")
     set(XSPE_HORIZON_CODE_MIB 12)
     math(EXPR xspe_code_size_lisp "${XSPE_HORIZON_CODE_MIB} * 1048576")
     set(xspe_code_size_lisp " :code-size ${xspe_code_size_lisp}")
+    # :room-left, what the blocks kept from run to run may have (src/rec/kept.lisp), for the heap gives an array all its
+    # memory at once: of a program's 400 MiB in applet mode, or of an application's 3285 (src/os/horizon/params.lisp) where
+    # guest memory's window takes more, less the window, the code, and 64 for the kit, its loader and 32 threads' stacks
+    math(EXPR xspe_hz_taken_mib "${XSPE_HOST_MEM_WINDOW} / 1048576 + ${XSPE_HORIZON_CODE_MIB} + 64")
+    set(xspe_hz_room_mib 0)
+    foreach(mib 3285 400)
+        if(mib GREATER xspe_hz_taken_mib)
+            math(EXPR xspe_hz_room_mib "${mib} - ${xspe_hz_taken_mib}")
+        endif()
+    endforeach()
+    math(EXPR xspe_hz_room "${xspe_hz_room_mib} * 1048576")
+    string(APPEND xspe_code_size_lisp " :room-left ${xspe_hz_room}")
 endif()
 # :rec-slot-bits, the machine's upper bound on the recompiler block table's slot count (2^N slots, 2^(N-1) blocks;
 # src/rec/regmap.lisp, src/rec/block.lisp): from its machine.cmake (XSPE_MACHINE_REC_SLOT_BITS), optional (nil:
