@@ -68,8 +68,9 @@
 (defparameter *opt-rails* 0)                  ; 0 joycons, 1 none
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
-(declaim (type u64 *opt-hook-verify* *opt-gpuwb* *opt-no-gpuwb* *opt-no-idle-skip*))
+(declaim (type u64 *opt-hook-verify* *opt-program* *opt-gpuwb* *opt-no-gpuwb* *opt-no-idle-skip*))
 (defparameter *opt-hook-verify* 0)
+(defparameter *opt-program* 0)                ; the program of a dump with several
 (defparameter *opt-gpuwb* 0)
 (defparameter *opt-no-gpuwb* 0)
 (defparameter *opt-no-idle-skip* 0)
@@ -98,6 +99,7 @@
        (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
        (:path "--update" *opt-update* "FILE" "an update's NSP or XCI, laid over the game's (default: the one IMAGE holds, if any)")
+       (:number "--program" *opt-program* "N" "the program to run of a dump that holds several, a collection's (default 0: the first, its launcher)" :range (0 255))
        (:path "--mod" *opt-mod* "DIR" "a mod folder (exefs/, romfs/) laid over the game's ExeFS and extracted RomFS; repeatable, later wins")
        (:path "--mods-dir" *opt-mods-dir* "DIR" "a parent folder of mod subdirectories (ScarletNX mods/ layout), applied in sorted order")
        (:setting "--save" "SAVE" "DIR" "save data root directory (default: FS-ROOT/nx/save)")
@@ -506,6 +508,7 @@
                   (tk (stage-path-arg *opt-title-keys*)) (tn *path-arg-len*))
              (declare (type u32 u un fw fwn k kn tk tn))
              (dump-options u un k kn tk tn)
+             (dump-set-program-index (wrap 32 *opt-program*))
              (fw-set-dir fw fwn)
              (nx-apply-mod-options)
              (let ((r (program-load-image p n)))
