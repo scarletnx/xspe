@@ -2627,6 +2627,7 @@
     (declare (type u8 r0) (type u32 named n))
     (cond ((= indirect 1) (if (< named n) named n))
           ((or (> nsig 14) (not (aot-host-is :x86-64))
+               (/= (logand *aot-flags* +aot-flag-ctil-calls+) 0)
                (and (> nsig 10) (or (> (aot-sig-agg r0) 0) (> (aot-sig-deref-bytes r0) 0))))
            n)
           (t 32))))
