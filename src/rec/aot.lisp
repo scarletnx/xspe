@@ -1796,6 +1796,43 @@
   (declare (type u32 g))
   (and (rec-aot-native-call-p) (= g 255)))
 
+;;; In an object of one frame the convention's registers that a function keeps for its caller, and the stack pointer, are in
+;;; the same registers of the host in every function: as in the host's own convention, a function that uses one puts it on
+;;; the stack first and takes it back at its end, which the bitcode says already. So nothing stores or loads them at a
+;;; call, a return or a block's entry, and a call into C, which keeps them too, changes none.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun aot-pin-guests ()
+    "the numbers of the guest registers, the stack pointer first, then those a called function keeps (src/core/abi.lisp)"
+    (let* ((sp (abi-number core::xcc :sp)))
+      (cons sp (remove sp (abi-callee-saved-numbers 'core::xcc)))))
+  (defun aot-pins-most ()
+    "how many of them this host has registers for: aliases that the host's convention keeps across a call"
+    (if (and (fboundp 'regmap) (boundp '*rec-regmap*) *rec-regmap*)
+        (let ((cs (abi (aot-host-abi) :callee-saved)))
+          (min (length (aot-pin-guests))
+               (or (position-if-not (lambda (r) (member (symbol-name r) cs :test #'string-equal)) (regmap-opt :gpr-alias))
+                   (length (regmap-opt :gpr-alias)))))
+        0)))
+
+(defmacro aot-pin-slot-of (g)
+  "the place of guest register G among *REC-ALIAS-REGS* where it has the same in every function, 255 none"
+  `(case ,g ,@(loop for p in (aot-pin-guests) for k from 0 below (aot-pins-most) collect `(,p ,k)) (t 255)))
+
+(defun aot-pin-p (g)
+  "true when guest register G is in the same register of the host in every function of this object"
+  (declare (type u32 g))
+  (and (/= *rec-aot-pins* 0) (< (the u32 (aot-pin-slot-of g)) *rec-aot-pins*)))
+
+(defmacro aot-pins-count () (aot-pins-most))
+
+(defun aot-pins-plan ()
+  "the frame's plan begins with them"
+  (when (/= *rec-aot-pins* 0)
+    (dotimes (g 256)
+      (when (aot-pin-p g) (setf (aref *rec-aot-plan* (the u32 (aot-pin-slot-of g))) (wrap 16 g)))))
+  nil)
+
 (defun aot-frame-store (&optional (skip-csave 0) (args 0))
   "before an exit from a function's frame: each alias stored (another block of the frame may have written it)
    that the exit leaves live: at a call or a return of the convention (the block's last word, aot-lv-exit) those
@@ -1813,7 +1850,7 @@
              (dotimes (j *rec-nalias*)
                (let ((g (aref *rec-aot-plan* j)))
                  (declare (type u32 g))
-                 (when (and (< g 256) (or (aot-sp-kept-p g) (aot-live-at-p *rec-insn-pc* g)))
+                 (when (and (< g 256) (not (aot-pin-p g)) (or (aot-sp-kept-p g) (aot-live-at-p *rec-insn-pc* g)))
                    (setq m (logior m (ash 1 j))))))
              (dotimes (e *rec-aot-extra-n*)
                (let ((g (aref *rec-aot-extra-gpr* e)))
@@ -1822,7 +1859,7 @@
                    (setq m (logior m (ash 1 (+ *rec-nalias* e)))))))
              (when (/= (aot-lv-flow k) 4) (setq fm (rec-aot-fp-live-mask 0))))
             ((= x 0)
-             (setq m (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*)))
+             (setq m (logandc2 (1- (ash 1 (+ *rec-nalias* *rec-aot-extra-n*))) (1- (ash 1 *rec-aot-pins*)))
                    fm (rec-aot-fp-live-mask 0)))
             (t
              (aot-lv-abi-bits x)
@@ -1835,6 +1872,7 @@
                  (when (and (< g 256)
                             (logbitp (logand g 63) (aref *aot-lv-bits* (ash g -6)))
                             (not (aot-sp-kept-p g))
+                            (not (aot-pin-p g))
                             (not (and (= skip-csave 1) (>= g 244) (< g 252))))
                    (setq m (logior m (ash 1 j))))))
              (dotimes (e *rec-aot-extra-n*)
@@ -5711,7 +5749,7 @@
   "after a call into C: the aliases live at PC from the state, and r255's register, which the stubs read"
   (declare (type u64 pc))
   (dotimes (g *rec-gprs-held*)
-    (when (and (/= (aref *rec-alias* g) +no-reg+)
+    (when (and (/= (aref *rec-alias* g) +no-reg+) (not (aot-pin-p g))
                (or (aot-sp-kept-p g) (aot-live-at-p pc g)))
       (rec-load-gpr (aref *rec-alias* g) g)))
   (rec-aot-fp-load-frame-live pc)
@@ -5743,7 +5781,7 @@
             (rec-store-gpr g (aot-arg-reg g))))))
     (dotimes (g *rec-gprs-held*)
       (when (and (/= (aref *rec-alias* g) +no-reg+)
-                 (not (aot-sp-kept-p g))
+                 (not (aot-sp-kept-p g)) (not (aot-pin-p g))
                  (not (and (< g +aot-nargs+) (logbitp g args) (= (aref *rec-alias* g) (aot-arg-reg g))))
                  (aot-live-at-p *aot-blk-pc* g))
         (rec-load-gpr (aref *rec-alias* g) g))))
@@ -6051,6 +6089,7 @@
                   (when (and (>= r 16) (< r 80) (= hb 0))
                     (setq tot (max 1 (- tot (ash tot -2)))))
                   (setf (aref *aot-int-wts* r) tot))))))
+      (dotimes (r 256) (when (aot-pin-p r) (setf (aref *aot-fp-wts* r) 0 (aref *aot-int-wts* r) 0)))
       (let* ((max-fp (rec-aot-fp-max))
              (min-left (if (= has-sw 1) 3 2))
              (max-ecap (if (rec-aot-extra-suspend-p)
@@ -6058,8 +6097,9 @@
                                 (if (> +rec-nscratch+ min-left) (- +rec-nscratch+ min-left) 0))
                            base-ecap))
              (ecap base-ecap)
-             ;; r255 is no candidate with native calls: the first alias register is its own in every function
-             (sp-slot (if (rec-aot-native-call-p) (progn (setf (aref *aot-int-wts* 255) 0) 1) 0))
+             ;; r255 is no candidate with native calls: the first alias register is its own in every function. In an
+             ;; object of one frame the same holds of every register that AOT-PIN-P names
+             (sp-slot (if (rec-aot-native-call-p) (progn (setf (aref *aot-int-wts* 255) 0) 1) *rec-aot-pins*))
              (max-gpr (min 16 (- (+ *rec-nalias* max-ecap) sp-slot)))
              (packed-fp (core:loopres-select-regs 256 *aot-fp-wts* *aot-int-wts* max-fp 0 2
                                                   *aot-fp-plan* *aot-gpr-plan*))
@@ -6104,7 +6144,9 @@
                   (setq ecap (+ base-ecap 2)))))))
         (setq ngpr (min ngpr (- (+ *rec-nalias* ecap) sp-slot)))
         (rec-frame-plan-clear)
-        (when (= sp-slot 1) (setf (aref *rec-aot-plan* 0) 255))
+        (if (/= *rec-aot-pins* 0)
+            (aot-pins-plan)
+            (when (= sp-slot 1) (setf (aref *rec-aot-plan* 0) 255)))
         (if (and (= *aot-fn-pure-leaf* 1) (> ecap 0))
             ;; Tiny pure-leaf x86-64 function: assign ONLY host caller-saved extra aliases!
             ;; Guarantees ZERO writes to host callee-saved {r12..r15} and ZERO writes to XMM!
@@ -6120,7 +6162,7 @@
                   (aot-plan-args ngpr ecap)
                   (rec-frame-assign-partitioned *aot-gpr-plan* ngpr ecap sp-slot 244 252
                                                 *aot-mem-wts* *aot-callr-wts*))
-                (rec-frame-assign-plain *aot-gpr-plan* ngpr ecap)))
+                (rec-frame-assign-plain *aot-gpr-plan* ngpr ecap sp-slot)))
         (rec-aot-fp-plan-set nfp *aot-fp-plan*))))
   nil)
 
@@ -6453,6 +6495,7 @@
     (aot-shrink-frames)
     (setq *rec-aot-object* (if (and (= *aot-tu-obj* 1) (aot-direct-entry-p) (not (aot-win64-active-p))) 1 0))
     (when (= *rec-aot-object* 1) (setq *rec-mem-flat* (wrap 8 (logand *aot-flags* 1))))
+    (setq *rec-aot-pins* (if (aot-one-frame-p) (min *rec-nalias* (aot-pins-count)) 0))
     (setq *rec-aot* 1 *rec-chain* 0 *rec-aot-frame* 0 *rec-aot-internal* 0
           *rec-aot-data-be* (if (aot-image-be-p) 1 0)
           *aot-tramp-off* #xFFFFFFFF
