@@ -834,10 +834,10 @@
           (t (or (sx-reads-state-p (car x)) (sx-reads-state-p (cdr x))))))
 
   (defun sx-trap (test w)
-    "the writes W and one more trap condition TEST, in *TRAP-PLACE*"
-    (let* ((key (list :place *trap-place*))
-           (old (assoc key w :test #'equal)))
-      (cons (cons key `(logior ,(if old (cdr old) *trap-place*) (b2i ,test))) w)))
+    "the writes W and one more trap condition TEST, in *TRAP-PLACE*, where it has TEST not yet"
+    (let* ((key (list :place *trap-place*)) (old (assoc key w :test #'equal)) (all (if old (cdr old) *trap-place*)))
+      (if (loop for x = all then (second x) while (eq (car x) 'logior) thereis (equal (third x) `(b2i ,test)))
+          w (cons (cons key `(logior ,all (b2i ,test))) w))))
 
   (defvar *static-test-p* nil
     "a function (test) -> true when TEST is decided when the instruction is

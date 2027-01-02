@@ -1239,7 +1239,9 @@
   ;; its physical one when added. An access that finds its page there is one of the wide space at that address, with no
   ;; other effect; each other one (another page, an address that is not a multiple of the size) is left as above. The
   ;; alignment is part of the look-up's one comparison: the low bits of the address that must be 0 are kept in what
-  ;; the page's word is compared with. Who fills the table answers for what an entry says
+  ;; the page's word is compared with. Who fills the table answers for what an entry says. The accesses of one
+  ;; instruction through one table, at one address plus constants (a pair's), are one span with one look-up and one
+  ;; comparison (GUEST-PAGE-SPAN): a span that leaves its page is left as an access that does
   (defmacro define-guest-page-map (isa function &key (address 1) (size 2) value at (entries 64) (page-bits 12)
                                                   (order :le) unaligned)
     "declare that a call (FUNCTION cpu ...) of ISA's is an access of SIZE bytes at the virtual address ADDRESS (the
@@ -1272,18 +1274,62 @@
               ((and guard (not (eq when t))) `(if (not ,(of when)) (core::raise :address-map) ,(of value)))
               (t (of value))))))
 
-  (defun guest-page-map-expr (map va bytes args guard)
-    "the access of BYTES at VA by a call with ARGS through the table that MAP (:pages ...) is"
+  (defun guest-page-access (map form env)
+    "-> (values KEY OFFSET BYTES BASE INTO) of FORM, a call of MAP's function, where MAP is a table of pages and the size
+     a constant: the access is at the address in KEY plus OFFSET, and accesses of one KEY are through one table and of
+     one size. In FORM it is at BASE, a form of its scope, plus INTO. ENV: ((variable . form) ...) in FORM's scope"
+    (destructuring-bind (address size ranges &rest when) (cddr map)
+      (declare (ignore when))
+      (let* ((args (cdr form)) (va (nth address args)) (bytes (if (consp size) (second size) (and size (nth size args)))))
+        (flet ((split (x)
+                 (let ((at 0))
+                   (loop (cond ((and (consp x) (eq (first x) 'wrap) (eql (second x) 64)) (setq x (third x)))
+                               ((and (consp x) (eq (car x) '+) (= (length x) 3) (integerp (third x)))
+                                (setq at (+ at (third x)) x (second x)))
+                               (t (return (values x at))))))))
+          (when (and (consp ranges) (eq (car ranges) :pages) va (integerp bytes))
+            (multiple-value-bind (base into) (split va)
+              (multiple-value-bind (x at) (split (sublis env va))
+                (values (list x bytes (loop for k in '(:at :entries :page-bits) collect (getf (cdr ranges) k)))
+                        at bytes base into))))))))
+
+  (defun guest-page-span (map form env seen)
+    "-> (values START SPAN) where FORM is not the only access with its KEY (GUEST-PAGE-ACCESS) in the list that is SEEN's
+     car, to which it is added: the address where the first of them starts and how many bytes they all are"
+    (multiple-value-bind (key at bytes base into) (guest-page-access map form env)
+      (when key
+        (pushnew (list key at bytes) (car seen) :test #'equal)
+        (let ((low at) (high (+ at bytes)))
+          (dolist (a (car seen))
+            (when (equal (first a) key)
+              (setq low (min low (second a)) high (max high (+ (second a) (third a))))))
+          (when (> (- high low) bytes)
+            (let ((by (+ into (- low at))))
+              (values `(wrap 64 ,(if (= by 0) base `(+ ,base ,by))) (- high low))))))))
+
+  (defun guest-page-map-call (map form env guard seen)
+    "FORM, a call of the function of MAP, a table of pages, as GUEST-PAGE-MAP-EXPR's access; nil when its size is not a
+     constant. SEEN: (LIST), LIST the accesses of its instruction that were found so far, which a second look at the
+     instruction has all of"
+    (let* ((args (cdr form)) (va (nth (third map) args)) (size (fourth map))
+           (bytes (if (consp size) (second size) (and size (nth size args)))))
+      (when (and va (or (null size) (integerp bytes)))
+        (multiple-value-call #'guest-page-map-expr (fifth map) va bytes args guard (guest-page-span map form env seen)))))
+
+  (defun guest-page-map-expr (map va bytes args guard &optional start (span bytes))
+    "the access of BYTES at VA by a call with ARGS through the table that MAP (:pages ...) is. START: it is one of its
+     instruction's in the SPAN bytes from there (GUEST-PAGE-SPAN), all of them in the one page looked up"
     (destructuring-bind (&key value at entries page-bits order unaligned) (cdr map)
       (let* ((v 'va) (e 'entry) (n (* 8 (or bytes 0))) (value (and value (nth value args))) (row (* 16 (1- entries)))
              (pa `(wrap 64 (+ ,v (wmem-read 64 (wrap 64 (+ ,e 8)) :le))))
              (access (cond ((null bytes) pa) (value `(wmem-write ,n ,pa (wrap ,n ,value) ,order)) (t `(wmem-read ,n ,pa ,order))))
-             (page (- (ash 1 64) (ash 1 page-bits))) (past (1- (or bytes 1)))
+             (page (- (ash 1 64) (ash 1 page-bits))) (past (1- (or bytes 1))) (first (or start v))
              ;; the last byte's page: in the next page it is another entry's, which this one is not
-             (tag (if (and unaligned (> past 0))
-                      `(logand (wrap 64 (+ ,v ,past)) ,page)
-                      `(logand ,v ,(logior page past)))))
-        `(let* ((,v ,va) (,e (wrap 64 (+ ,at (logand (ash ,v ,(- 4 page-bits)) ,row)))))
+             (end `(logand (wrap 64 (+ ,first ,(1- (or span 1)))) ,page))
+             (tag (cond ((and unaligned (> (or span 1) 1)) end)
+                        (start `(logior ,end (logand ,first ,past)))
+                        (t `(logand ,v ,(logior page past))))))
+        `(let* ((,v ,va) (,e (wrap 64 (+ ,at (logand (ash ,first ,(- 4 page-bits)) ,row)))))
            ,(if guard
                 `(if (/= (wmem-read 64 ,e :le) ,tag) (core::raise :address-map) ,access)
                 access)))))
