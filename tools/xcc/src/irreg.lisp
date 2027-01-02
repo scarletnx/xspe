@@ -9,10 +9,12 @@
 ;;;;
 ;;;; Each node of a function gets a position in the order of the text. An object is live from its declaration
 ;;;; to its last use; a use inside a loop that the declaration is outside of keeps it live to the end of that
-;;;; loop. A use counts 8 times more for each loop around it. A call inside the live range costs a store and a
-;;;; load, with the same weight, since the callee has the same registers and the caller keeps what is live. The
-;;;; objects with the largest gain get registers first; two objects share a register when their live ranges do
-;;;; not meet. An object with no gain, or with no register left, has none.
+;;;; loop. A use counts as often as its place is expected to run (IR-OFTEN-...): 8 times more in a loop, half in an arm
+;;;; of an if, a share in one of a switch's. A call inside the live range costs a store and a load, as often as the call's
+;;;; place runs, since the callee has the same registers and the caller keeps what is live; a register that is the
+;;;; callee's to save costs a store and a load a run of the function. The objects with the largest gain get registers
+;;;; first; two objects share a register when their live ranges do not meet. An object with no gain, or with no register
+;;;; left, has none.
 ;;;;
 ;;;; Each register's live ranges are a segment of one pool (RI), moved to the pool's end when it grows, as
 ;;;; lower.c's realloc; the candidates are ranked by a heap sort (lower.c's qsort: the order is total, so any
@@ -78,33 +80,49 @@
             (ra reg v) 1))              ; a candidate, until the choice
   0)
 
+;;; How often a place of the function runs, OFTEN: the exponent of a power of two, 2^+OFTEN-ONCE+ for what runs once a call
+;;; of the function. What a loop, an arm of an if or a switch's does to it are guesses: no run has been counted.
+
+(defconstant +often-once+ 16 "of what runs once each time the function is called: an arm in 65536 is as good as none")
+(defconstant +often-most+ 40 "the most: a store and a load at +CALLS-CAP+ places still fit 64 bits")
+
+(defun ir-often-loop (often)
+  "of the body of a loop at a place of OFTEN"
+  (declare (type (unsigned-byte 32) often))
+  (min (+ often 3) +often-most+))
+
+(defun ir-often-arm (often arms)
+  "of one of ARMS arms at a place of OFTEN, each as likely"
+  (declare (type (unsigned-byte 32) often arms))
+  (- often (min often (integer-length (- (max arms 1) 1)))))
+
+(defun weight (often)
+  (declare (type (unsigned-byte 32) often))
+  (the (unsigned-byte 64) (ash 1 (min often +often-most+))))
+
 (defun ir-vreg-param (v)
   "V, a candidate, holds a parameter: it lives from the function's start and its entry counts as a use"
   (declare (type (unsigned-byte 32) v))
   (ir-vreg-live v 0)
-  (setf (ra weight v) 1)
+  (setf (ra weight v) (weight +often-once+))
   0)
 
-(defun weight (depth)
-  (declare (type (unsigned-byte 32) depth))
-  (ash 1 (* 3 (min depth 6))))
-
-(defun ir-vreg-use (v pos depth)
-  "V is read or written at POS, DEPTH loops deep (nothing for a V that is no candidate)"
-  (declare (type (unsigned-byte 32) v pos depth))
+(defun ir-vreg-use (v pos often)
+  "V is read or written at POS, a place of OFTEN (nothing for a V that is no candidate)"
+  (declare (type (unsigned-byte 32) v pos often))
   (when (/= (ra reg v) 0)
-    (setf (ra hi v) pos (ra weight v) (+ (ra weight v) (weight depth))))
+    (setf (ra hi v) pos (ra weight v) (+ (ra weight v) (weight often))))
   0)
 
-(defun ir-vreg-init (v depth)
+(defun ir-vreg-init (v often)
   "the candidate V takes its initial value here, after that value is worked out. A V with no use inside that
    value is not live until here: a call in it keeps nothing of V"
-  (declare (type (unsigned-byte 32) v depth))
+  (declare (type (unsigned-byte 32) v often))
   (when (= (ra weight v) 0)
     (let ((dpos (+ (ra counter) 1)))
       (declare (type (unsigned-byte 32) dpos))
       (setf (ra counter) dpos (ra decl v) dpos (ra hi v) dpos)))
-  (setf (ra weight v) (+ (ra weight v) (weight depth)))
+  (setf (ra weight v) (+ (ra weight v) (weight often)))
   0)
 
 (defun ir-ra-loop (st)
@@ -176,12 +194,12 @@
                    (setf (ra hi v) pos))))))
   0)
 
-(defun ir-ra-call (pos depth)
-  "a call at POS, DEPTH loops deep, whose callee has the same registers"
-  (declare (type (unsigned-byte 32) pos depth))
+(defun ir-ra-call (pos often)
+  "a call at POS, a place of OFTEN, whose callee has the same registers"
+  (declare (type (unsigned-byte 32) pos often))
   (if (>= (ra ncall) +calls-cap+)
       (lw-full-k 8)
-      (setf (ra cpos (ra ncall)) pos (ra cw (ra ncall)) (weight depth) (ra ncall) (+ (ra ncall) 1)))
+      (setf (ra cpos (ra ncall)) pos (ra cw (ra ncall)) (weight often) (ra ncall) (+ (ra ncall) 1)))
   0)
 
 (defun above-calls (x)
@@ -263,9 +281,9 @@
   (setf (ra fregs fi) (ra nregsym))
   ;; the gain: the uses, less a store and a load at each call it is live at; the calls' positions rise, so
   ;; the ones in a range are a difference of sums.
-  ;; First tier: hot call-spanning locals get the callee-saved registers (0 per-call save/reload cost,
-  ;; only 2 words once in function prologue/epilogue!).
-  ;; Second tier: remaining locals get caller-saved ones when sweight > call_cost.
+  ;; First the callee-saved registers, for what they save over the better of the two other ways: the frame, a load or a
+  ;; store each use, and a caller-saved register, both at each call. The first object in one of them costs the function
+  ;; its save. Then the caller-saved ones, where the uses outweigh the calls.
   (setf (ra pre 0) 0)
   (dotimes (j (ra ncall)) (setf (ra pre (+ j 1)) (+ (ra pre j) (* 2 (ra cw j)))))
   (dotimes (i (ra n))
@@ -273,19 +291,21 @@
            (cost (- (ra pre (above-calls (ra hi s))) (ra pre (above-calls (ra decl s))))))
       (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) cost))
       (setf (ra reg s) 0
-            (ra rgain i) (if (and (>= cost 16) (> (ra weight s) 2)) (ra weight s) 0)
+            (ra rgain i) (min (ra weight s) cost)
             (ra rat i) i)))
   (rank-sort (ra n))
   (setf (ra ritop) 0)
   (dotimes (r +nobj+) (setf (ra ri-n r) 0 (ra ri-cap r) 0 (ra ri-start r) 0))
-  ;; Pass A: pack top call-spanning locals into the callee-saved registers
+  ;; Pass A: the callee-saved registers
   (dotimes (i (ra n))
     (when (/= (ra rgain i) 0)
       (let ((s (ra sym (ra rat i))) (k 0) (r +cs-slot+) (found 0))
         (declare (type (unsigned-byte 32) s k r found))
         (loop while (and (= found 0) (< r +nobj+))
               do (setq k (above-ri r (ra hi s)))
-                 (if (or (= k 0) (< (ra ri-hi (+ (ra ri-start r) k -1)) (ra decl s)))
+                 (if (if (= k 0)
+                         (or (/= (ra ri-n r) 0) (> (ra rgain i) (* 2 (weight +often-once+))))
+                         (< (ra ri-hi (+ (ra ri-start r) k -1)) (ra decl s)))
                      (setq found 1)
                      (setq r (+ r 1))))
         (when (= found 1)
