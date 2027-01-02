@@ -69,7 +69,7 @@ LACKS = (
     (('host_code_run_spu',), ('lv2', 'horizon'), "with the blocks of a guest's SPUs (spu.lisp)"),
     (('host_code_base', 'host_code_stub'), ('dos',), "whose layer has the lookup's stub, which IA-32's has not"),
     (('host_mem_base',), ('lv2', 'horizon'), 'for IA-32'),
-    (('host_mem_is_identity', 'host_wmem_is_identity'), ('lv2', 'horizon'), 'whose guest memory may lie at its own addresses (BUILD-IDENTITY-ADMISSIBLE-P)'),
+    (('host_mem_is_identity',), ('lv2', 'horizon'), 'whose guest memory may lie at its own addresses (BUILD-IDENTITY-ADMISSIBLE-P)'),
     (('host_console_file',), ('dos', 'lv2', 'horizon'), 'that count their blocks (XSPE_REC_HEAT)'),
     (('host_lv2_sync',), ('unix', 'android', 'win32', 'dos', 'horizon'), "that write a unit's code for the host's SPUs (XSPE_REC_SPU), which LV2 alone has"),
 )

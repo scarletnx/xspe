@@ -189,7 +189,7 @@
                        ((< r 0) (fs-host-error r))
                        (t cell_ok))))))))
 
-(deflv2 832 "sys_fs_ftruncate" ((fd u32) (size u64))
+(deflv2 "sys_fs_ftruncate" ; fd size
   (cond ((< (fs-host fd) 0) cell_ebadf)
         ((fs-read-only-fd-p fd) cell_ebadf)
         (t (let ((i (fs-fd-acquire fd)))

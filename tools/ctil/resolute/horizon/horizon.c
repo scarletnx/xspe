@@ -35,6 +35,7 @@ HZ_IPC(fs_delete_dir, "nn::fssrv::sf::IFileSystem", "DeleteDirectory");
 HZ_IPC(fs_rename_file, "nn::fssrv::sf::IFileSystem", "RenameFile");
 HZ_IPC(fs_rename_dir, "nn::fssrv::sf::IFileSystem", "RenameDirectory");
 HZ_IPC(fs_entry_type, "nn::fssrv::sf::IFileSystem", "GetEntryType");
+HZ_IPC(fs_time_stamp, "nn::fssrv::sf::IFileSystem", "GetFileTimeStampRaw");
 HZ_IPC(fs_open_file, "nn::fssrv::sf::IFileSystem", "OpenFile");
 HZ_IPC(fs_open_dir, "nn::fssrv::sf::IFileSystem", "OpenDirectory");
 HZ_IPC(file_read, "nn::fssrv::sf::IFile", "Read");
@@ -47,6 +48,7 @@ HZ_IPC(dir_read, "nn::fssrv::sf::IDirectory", "Read");
 HZ_CONST(rc-fs-path-not-found);
 HZ_CONST(rc-fs-path-already-exists);
 HZ_CONST(rc-fs-directory-not-empty);
+HZ_CONST(rc-fs-out-of-range);
 HZ_CONST(dir-entry-size);
 HZ_CONST(dir-entry-type-at);
 HZ_CONST(fs-open-read);
@@ -68,6 +70,7 @@ HZ_CONST(hbl-key-process-handle);
 HZ_CONST(path-max);
 HZ_CONST(+heap-unit+);
 HZ_CONST(rc-not-handled);
+HZ_CONST(thread-max);
 HZ_CONST(exc-frame-lr);
 HZ_CONST(exc-frame-pc);
 HZ_CONST(exc-frame-far);
@@ -183,6 +186,8 @@ static int64_t gfs_read(int32_t fd, void *p, uint64_t n);
 static int64_t gfs_write(int32_t fd, const void *p, uint64_t n);
 static int64_t gfs_seek(int32_t fd, int64_t off, uint32_t whence);
 static int64_t gfs_size(int32_t fd);
+static int64_t gfs_truncate(int32_t fd, uint64_t n);
+static int64_t gfs_mtime(const char *path, int32_t quiet);
 static int64_t gfs_stat(const char *path, int *is_dir, uint64_t *size, int32_t quiet);
 static int64_t gfs_mkdir(const char *path, int32_t quiet);
 static int64_t gfs_unlink(const char *path, int32_t quiet);
@@ -195,6 +200,7 @@ static void gfs_closedir(uint64_t dir);
 #define CON_SYSTEM "Horizon"
 #define CON_PATH_BYTES HZ_PATH_MAX
 #define CON_PATH_DRIVE 0 /* the SD card is the root */
+#define CON_KEYS_DIR "/switch" /* where the homebrew that reads a console's keys leaves them, and other homebrew finds them */
 static void con_fatal(const char *what, const char *where) { hz_fatal(what, where); }
 static void con_tty(int err, const char *buf, unsigned n)
 {
@@ -230,6 +236,11 @@ static unsigned con_depth;
 #include "connone.h"
 static void con_pause(void) { hz_svc_SleepThread(100000); }
 #include "conblob.h"
+#include "conwide.h"
+static uint64_t con_ticks(void) { return hz_ticks(); }
+static uint64_t con_tick_hz(void) { return tick_hz; }
+static void con_sleep_usec(uint64_t us) { hz_svc_SleepThread((int64_t)(us * 1000u)); }
+#include "conwait.h"
 
 void hz_say_result(const char *what, uint32_t rc)
 {
@@ -385,6 +396,8 @@ static int64_t gfs_read(int32_t fd, void *p, uint64_t n)
 		int64_t got = 0;
 		uint32_t rc = hz_file_read(hz_files[fd].session, 0, hz_files[fd].pos, (int64_t)(n - done),
 					   (uint8_t *)p + done, n - done, &got);
+		if (rc == HZ_RC_FS_OUT_OF_RANGE)
+			break; /* from past the file's end: no bytes, as everywhere */
 		if (rc)
 			return hz_fs_result(rc, "a file's bytes", 0);
 		if (got <= 0)
@@ -412,6 +425,11 @@ static int64_t gfs_size(int32_t fd)
 	int64_t n = 0;
 	uint32_t rc = hz_file_get_size(hz_files[fd].session, &n);
 	return rc ? hz_fs_result(rc, "a file's size", 0) : n;
+}
+
+static int64_t gfs_truncate(int32_t fd, uint64_t n)
+{
+	return n > INT64_MAX ? CON_FS_EINVAL : hz_fs_result(hz_file_set_size(hz_files[fd].session, (int64_t)n), "a file's size", 0);
 }
 
 static int64_t gfs_seek(int32_t fd, int64_t off, uint32_t whence)
@@ -456,6 +474,22 @@ static int64_t gfs_stat(const char *path, int *is_dir, uint64_t *size, int32_t q
 		return r;
 	*size = (uint64_t)r;
 	return 0;
+}
+
+/* nn::fs::FileTimeStampRaw: made, changed and read, seconds since 1970, then a byte that says whether they are known */
+static int64_t gfs_mtime(const char *path, int32_t quiet)
+{
+	struct fsp_path p = fsp_path(path);
+	struct {
+		int64_t made, changed, read;
+		uint8_t known, pad[7];
+	} t = { 0 };
+	uint32_t rc = hz_fs_time_stamp(sd_fs, p.s, &t);
+	if (rc)
+		return hz_fs_result(rc, path, quiet);
+	if (!t.known)
+		CON_REFUSE("the time of a file that the file system keeps none of: 0, the start of 1970, is given");
+	return t.known ? t.changed : 0;
 }
 
 static int64_t gfs_mkdir(const char *path, int32_t quiet)
@@ -627,7 +661,11 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	CTIL_N(host_sleep_usec)(usec);
 }
 void CTIL_N(host_sched_signal)(uint32_t who) { (void)who; }
+void CTIL_N(host_sched_broadcast)(void) {}
 uint32_t CTIL_N(host_sched_threads)(void) { return 1u; }
+/* (no slot has a host thread of its own, so this one is none of them, src/core/sched/hosts.lisp) */
+uint32_t CTIL_N(host_sched_self)(void) { return HZ_THREAD_MAX; }
+uint64_t CTIL_N(host_sched_usec)(void) { return hz_usec(); }
 #endif
 
 /* ---- the loader's config ---- */

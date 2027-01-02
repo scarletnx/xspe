@@ -152,4 +152,6 @@ uint32_t CTIL_N(host_wmem_watch_written_since_p)(uint64_t pa, uint64_t bytes, ui
 void CTIL_N(host_wmem_watch_note_write)(uint64_t pa, uint64_t bytes) { (void)pa, (void)bytes; }
 void CTIL_N(host_wmem_watch_reset)(void) {}
 
+#include "../common/gpuown_mbox.h"
+
 #endif

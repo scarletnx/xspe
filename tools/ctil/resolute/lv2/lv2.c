@@ -40,8 +40,6 @@
 #include "lv2parts.h" /* CTIL_LV2_PARTS, the build's (cmake/lv2plat.cmake) */
 
 uint8_t *CTIL_N(mem);
-uint8_t *CTIL_N(wmem);
-uint64_t CTIL_N(wmem_mask) = UINT64_MAX;
 #ifndef CTIL_HAVE_HOST_VAR_STOP_SIGNAL
 volatile int32_t lv2_stop;
 #endif
@@ -125,6 +123,11 @@ static int64_t gfs_size(int32_t fd)
 	return r ? fs_error(r) : (int64_t)st.size;
 }
 
+static int64_t gfs_truncate(int32_t fd, uint64_t n)
+{
+	return fs_answer(LV2_CALL(0, "a file's size", sys_fs_ftruncate, fd, n));
+}
+
 /* up to N bytes -> the bytes read, fewer at the file's end only */
 static void prof_io_enter(const void *p, uint64_t n);
 static void prof_io_leave(void);
@@ -181,6 +184,13 @@ static int64_t gfs_stat(const char *path, int *is_dir, uint64_t *size, int32_t q
 	*is_dir = (st.mode & S_FMT) == S_DIR;
 	*size = st.size;
 	return 0;
+}
+
+static int64_t gfs_mtime(const char *path, int32_t quiet)
+{
+	struct lv2_stat st = { 0 };
+	int64_t r = LV2_CALL(quiet_error(quiet), path, sys_fs_stat, lv2_ptr(path), lv2_ptr(&st));
+	return r ? fs_error(r) : st.mtime;
 }
 
 static int64_t gfs_mkdir(const char *path, int32_t quiet)
@@ -1396,92 +1406,13 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 #define CTIL_LINE_YIELD() LV2_SC(sys_timer_usleep, 50u)
 #endif
 #include "../common/linestripe.h"
-#include "../common/waitword.h"
 
-/* ---- wait lateness & spin/sleep waits (src/core/wait.lisp) ---- */
+/* ---- the waits ---- */
 
-static uint64_t lv2_wait_late_ns;
-static uint32_t lv2_wait_late_done;
-
-uint64_t CTIL_N(host_wait_late)(void)
-{
-	uint32_t st = __atomic_load_n(&lv2_wait_late_done, __ATOMIC_ACQUIRE);
-	if (st == 2u)
-		return lv2_wait_late_ns;
-	st = 0u;
-	if (__atomic_compare_exchange_n(&lv2_wait_late_done, &st, 1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-		uint64_t late[7];
-		int i, j;
-		for (i = 0; i < 7; i++) {
-			uint64_t t0 = CTIL_N(host_dev_now_ns)();
-			LV2_SC(sys_timer_usleep, 100u);
-			uint64_t dt = CTIL_N(host_dev_now_ns)() - t0;
-			late[i] = dt > 100000u ? dt - 100000u : 0u;
-		}
-		for (i = 1; i < 7; i++) {
-			uint64_t v = late[i];
-			for (j = i; j > 0 && late[j - 1] > v; j--)
-				late[j] = late[j - 1];
-			late[j] = v;
-		}
-		lv2_wait_late_ns = late[3];
-		__atomic_store_n(&lv2_wait_late_done, 2u, __ATOMIC_RELEASE);
-		return lv2_wait_late_ns;
-	}
-	while (__atomic_load_n(&lv2_wait_late_done, __ATOMIC_ACQUIRE) == 1u)
-		LV2_SC(sys_timer_usleep, 100u);
-	return lv2_wait_late_ns;
-}
-
-static uint8_t never_changed(const void *what, uint32_t was)
-{
-	(void)what;
-	(void)was;
-	return 0u;
-}
-
-void CTIL_N(host_wait_run)(uint64_t ns, uint8_t way, uint32_t mhz)
-{
-	uint64_t end;
-	(void)mhz;
-	if (way == 1 || way < 1 || way > 5) {
-		CTIL_N(host_sleep_usec)((ns + 999u) / 1000u);
-		return;
-	}
-	end = ctil_wait_end(lv2_ticks(), ns, lv2_tick_hz);
-	if (way == 4 || way == 5) {
-		uint64_t late = CTIL_N(host_wait_late)();
-		if (ns > late)
-			CTIL_N(host_sleep_usec)((ns - late) / 1000u);
-	}
-	ctil_wait_loop(never_changed, NULL, 0, end, lv2_ticks);
-}
-
-/* a word of guest memory that no host address has as a whole */
-static uint8_t guest_word_changed(const void *ea, uint32_t was)
-{
-	return CTIL_N(host_mem_read32)(*(const uint32_t *)ea) != was;
-}
-
-uint8_t CTIL_N(host_wait_word)(uint32_t ea, uint32_t expected, uint64_t ns, uint8_t way, uint32_t mhz)
-{
-	uint64_t end;
-	if (CTIL_N(host_mem_read32)(ea) != expected)
-		return 1u;
-	if (ns == 0u)
-		return 0u;
-	if (way == 1u || way < 1u || way > 5u || mhz == 0u) {
-		CTIL_N(host_sleep_usec)((ns + 999u) / 1000u);
-		return CTIL_N(host_mem_read32)(ea) != expected ? 1u : 0u;
-	}
-	end = ctil_wait_end(lv2_ticks(), ns, lv2_tick_hz);
-	if ((ea & 3u) == 0u && CTIL_MEM_FITS(ea, 4u)) {
-		uint8_t *sp = CTIL_N(mem_span)(ea, 4u);
-		if (CTIL_MEM_SPAN_OK(sp))
-			return ctil_wait_loop(ctil_wait_word_changed, sp, CTIL_MEM_BE32(expected), end, lv2_ticks);
-	}
-	return ctil_wait_loop(guest_word_changed, &ea, expected, end, lv2_ticks);
-}
+static uint64_t con_ticks(void) { return lv2_ticks(); }
+static uint64_t con_tick_hz(void) { return lv2_tick_hz; }
+static void con_sleep_usec(uint64_t us) { LV2_SC(sys_timer_usleep, us); }
+#include "conwait.h"
 
 /* ---- /dev/ntsync multi-object syncpoints: none on LV2 ---- */
 
@@ -2499,6 +2430,7 @@ uint64_t CTIL_N(hid_clock_ns)(void) { return lv2_tick_hz ? lv2_usec() * 1000u : 
 
 #define CON_REFUSE(what) REFUSE(what)
 #include "connone.h"
+#include "conwide.h"
 
 /* ---- the start ---- */
 

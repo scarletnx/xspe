@@ -2629,7 +2629,7 @@ void CTIL_N(host_mem_written_note)(uint32_t ea, uint32_t bytes) { (void)ea, (voi
 
 uint32_t CTIL_N(host_wmem_watch_supported)(void) { return 0u; }
 int32_t CTIL_N(host_wmem_watch_arm)(uint64_t pa, uint64_t bytes) { (void)pa, (void)bytes; return -1; }
-uint64_t CTIL_N(host_wmem_watch_clock)(void) { return 1u; }
+uint64_t CTIL_N(host_wmem_watch_clock)(void) { return 0u; } /* no point in time: no write is seen */
 uint32_t CTIL_N(host_wmem_watch_written_since_p)(uint64_t pa, uint64_t bytes, uint64_t since)
 {
 	(void)pa, (void)bytes, (void)since;

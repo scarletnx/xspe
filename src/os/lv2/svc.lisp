@@ -117,4 +117,5 @@
 (defsvc-decl 818 sys-fs-lseek "sys_fs_lseek" :ret s32
   :args ((fd u32) (offset s64) (whence u32) (pos (out u64))))
 (defsvc-decl 820 sys-fs-fsync "sys_fs_fsync" :ret s32 :args ((fd u32)))
+(defsvc-decl 832 sys-fs-ftruncate "sys_fs_ftruncate" :ret s32 :args ((fd u32) (size u64)))
 (defsvc-decl 834 sys-fs-chmod "sys_fs_chmod" :ret s32 :args ((path u32) (mode s32)))

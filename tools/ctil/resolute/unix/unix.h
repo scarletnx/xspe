@@ -1336,11 +1336,12 @@ CTIL_INLINE uint8_t *CTIL_N(wmem_span)(uint64_t ea, uint32_t n)
 	ea &= CTIL_N(wmem_mask);
 #if CTIL_WMEM_SOFT
 	uint8_t ***l1 = __atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_RELAXED);
-	if (__builtin_expect(l1 != NULL, CTIL_WMEM_DEMAND)) {
+	/* (pages that come on demand lie apart before the first one is there too, when there is no table yet) */
+	if (__builtin_expect(CTIL_WMEM_DEMAND || l1 != NULL, CTIL_WMEM_DEMAND)) {
 		uint8_t *p;
 		if (n > 4096u - (uint32_t)(ea & 4095u))
 			return NULL;
-		p = CTIL_N(wmem_soft_at)(l1, ea);
+		p = l1 != NULL ? CTIL_N(wmem_soft_at)(l1, ea) : NULL;
 		if (__builtin_expect(p != NULL, CTIL_WMEM_DEMAND))
 			return p;
 	}
