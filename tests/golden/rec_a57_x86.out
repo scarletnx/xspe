@@ -92,6 +92,7 @@ data pages: another page after a TLBI, and after a state is loaded, code on a pa
 data pages: of 21 loads and 21 stores of pairs 0 stepped, with another core's monitor armed 21 ok
 a page that 40 spaces have elsewhere, at EL0 and by LDTR and STTR at EL1: same, 0 stepped where the page was found before
 accesses at odd addresses, in a page, over its end and with SCTLR_EL1.A: same, 0 stepped where the page was found before
+pairs in a page, over its end and into no page, the base written back: same, 0 stepped where the page was found before
 random a57 programs: 12 x 3 passes, failures 0
 a loop that fills 4000 bytes same
 a block that clears 168 bytes same
@@ -99,14 +100,6 @@ stxp-32: 2 of 26 stepped
 stxp-64: 2 of 26 stepped
 stlxp-32: 2 of 26 stepped
 stlxp-64: 2 of 26 stepped
-rec: a64 ld1-mult3 at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld1-mult3: 24 of 26 stepped
-rec: a64 ld1-mult3-post at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld1-mult3-post: 24 of 26 stepped
-rec: a64 ld1-mult4 at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld1-mult4: 24 of 26 stepped
-rec: a64 ld1-mult4-post at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
-ld1-mult4-post: 24 of 26 stepped
 rec: a64 ld2-advsimd-mult at 0000000040000010 holds more registers at once than the map's 8 general scratch registers: interpreted
 ld2-advsimd-mult: 24 of 26 stepped
 rec: a64 ld2-advsimd-mult-post-inc at 0000000040000000 holds more registers at once than the map's 8 general scratch registers: interpreted
@@ -129,7 +122,7 @@ st2-sngl-h: 10 of 26 stepped
 st2-sngl-h-post: 10 of 26 stepped
 st2-sngl-s: 11 of 26 stepped
 st2-sngl-s-post: 10 of 26 stepped
-each load and store with a plan, 213 of them in 12 forms, pages found or not: 0 differ, 28 stepped in part
+each load and store with a plan, 213 of them in 12 forms, pages found or not: 0 differ, 24 stepped in part
 MRS and MSR of a register, 39 forms at EL1h, EL1t and EL0: 0 differ, 0 stepped at EL1h
 invariant MRS, 6 words: 0 differ, 0 stepped
 mpidr el3/el2/ns-el1/s-el1: 0 differ, 0 stepped

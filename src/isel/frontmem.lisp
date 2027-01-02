@@ -26,10 +26,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 
-  (defun guest-address-map-call (map form &optional env (guard t))
+  (defun guest-address-map-call (map form &optional env (guard t) (seen (list nil)))
     "FORM, a call of MAP's function, as the header's guarded expression, or nil when its size is not a
      constant or its address is the translator's (below). ENV: ((variable . form) ...), the LET
-     bindings in scope, for what a variable address reads"
+     bindings in scope, for what a variable address reads. SEEN: GUEST-PAGE-MAP-CALL's"
     (destructuring-bind (isa fn address size ranges &optional (when t)) map
       (declare (ignore fn))
       (let* ((args (cdr form))
@@ -37,8 +37,7 @@
              (bytes (if (consp size) (second size) (and size (nth size args)))))
         (case (car ranges)
           (:value (return-from guest-address-map-call (guest-call-value-expr ranges args guard)))
-          (:pages (return-from guest-address-map-call
-                    (and va (or (null size) (integerp bytes)) (guest-page-map-expr ranges va bytes args guard)))))
+          (:pages (return-from guest-address-map-call (guest-page-map-call map form env guard seen))))
         ;; an address of the pc and the fields alone (a branch's target) is the translator's: the call stays,
         ;; and the translator runs it (frontflow.lisp)
         (when (and va (or (null size) (integerp bytes))
@@ -49,7 +48,7 @@
     "BODY (forms) with each call (or :mem access) of ISA's declared address maps read as its guarded
      expression, with no exception pending at its start; BODY itself when ISA declares none or no form is
      rewritten. A second value: true when one was. GUARD nil: the expressions alone"
-    (let* ((maps (guest-address-maps isa)) (mem-map (find :mem maps :key #'second)) (hit nil))
+    (let* ((maps (guest-address-maps isa)) (mem-map (find :mem maps :key #'second)) (hit nil) (seen (list nil)))
       (if (null maps)
           (values body nil)
           (labels ((walk (x env)
@@ -69,7 +68,7 @@
                            (t (let* ((x (cons (walk (car x) env)
                                               (if (listp (cdr x)) (mapcar (lambda (y) (walk y env)) (cdr x)) (cdr x))))
                                      (m (and (symbolp (car x)) (find (car x) maps :key #'second)))
-                                     (r (and m (guest-address-map-call m x env guard))))
+                                     (r (and m (guest-address-map-call m x env guard seen))))
                                 (cond (r (setq hit t) r)
                                       ((and mem-map (member (car x) '(mem-read mem-write)) (integerp (second x)) (third x))
                                        (setq hit t)
@@ -83,6 +82,7 @@
                                             (position '(core::raise :address-map) x :test #'equal))
                                        (subseq x 0 (1+ (position '(core::raise :address-map) x :test #'equal))))
                                       (t x)))))))
+            (dolist (y body) (walk y nil))    ; SEEN has every access then
             (let ((out (mapcar (lambda (y) (walk y nil)) body)))
               (values (if (and hit guard) (guest-address-map-start isa out) out) hit))))))
 
