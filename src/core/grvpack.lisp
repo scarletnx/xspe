@@ -760,6 +760,21 @@
               (incf *grv-pk-nact*))))))
     0))
 
+(defun grv-pk-release-scratch ()
+  "Return transient DAG/schedule/allocator scratch tables to lazy uniform state after packing."
+  (fill *grv-pk-indeg* 0)
+  (fill *grv-pk-ready* 0)
+  (fill *grv-pk-gstart* 0)
+  (fill *grv-pk-gend* 0)
+  (fill *grv-pk-use-to* 0)
+  (fill *grv-pk-cands* 0)
+  (fill *grv-pk-use-head* +grv-none+)
+  (fill *grv-pk-use-next* +grv-none+)
+  (fill *grv-pk-done* 0)
+  (fill *grv-pk-want* 0)
+  (fill *grv-pk-sched-seen* 0)
+  nil)
+
 (defun grv-pk-pack (first-reg max-regs cost-op cost-move cost-lit max-in max-const has-inline-lit4)
   "Pack live region-0 nodes into 4-component vector groups (searched by host cost) and allocate
    4-component registers from FIRST-REG..MAX-REGS into *GRV-RA-REG* -> 0 on success, 5 out of registers, 7 edge overflow."
@@ -774,6 +789,11 @@
         *grv-pk-saved-ops* 0
         *grv-pk-saved-lits* 0)
   (grv-pk-build-deps)
-  (when (/= *grv-pk-edge-overflow* 0) (return-from grv-pk-pack 7))
+  (when (/= *grv-pk-edge-overflow* 0)
+    (grv-pk-release-scratch)
+    (return-from grv-pk-pack 7))
   (grv-pk-schedule)
-  (grv-pk-alloc-vregs first-reg max-regs))
+  (let ((rc (grv-pk-alloc-vregs first-reg max-regs)))
+    (declare (type u32 rc))
+    (grv-pk-release-scratch)
+    rc))

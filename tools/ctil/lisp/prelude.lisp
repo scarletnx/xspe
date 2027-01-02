@@ -1322,6 +1322,7 @@
       (if (listp seq)
           (progn (rplaca at item) (setq at (cdr at)))
           (setf (elt seq i) item)))))
+(%native-eval 'fill)
 
 (%defun replace (dst src &key (start1 0) end1 (start2 0) end2)
   ;; a list on either side walked once from its start (NTHCDR, then a CDR an element): ELT walks a list from its

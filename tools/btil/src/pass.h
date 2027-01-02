@@ -45,6 +45,7 @@ void pass_fn_pass(spec *s);
 void pass_fn_done(spec *s);
 void pass_fn_end(void);
 void pass_spec_done(spec *s);
+int pass_spec_no_gpu_kern(const spec *s);
 
 /* The facts of a body: what it does, counted as it is lowered, for a pass that plans a loop. A place is where a
  * count would go: in how many loops */

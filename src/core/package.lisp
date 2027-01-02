@@ -195,7 +195,7 @@
     #:dtree-pred-bound-form #:dtree-guard-pred-form #:dtree-guard-pred-slot #:dtree-pred-writes-form
     #:dtree-reg-writes-form #:dtree-static-values
     #:bit-field #:bits-f32 #:bits-f64 #:bswap #:carry-out #:clz #:copy-insn-info #:copy-isa-info
-    #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:defhost-32 #:defhost-64 #:defhost-abi #:define-host-word-bits #:host-lisp-type #:defos-call #:host-buf-addr
+    #:cpu #:ctz #:decode-tree #:build-setting #:*grown* #:+image-bytes+ #:cap #:cap-grow #:defaccess #:defstore-grown #:defhost #:defhost-32 #:defhost-64 #:defhost-abi #:define-host-word-bits #:host-lisp-type #:defos-call #:host-buf-addr
     #:host-peek8 #:host-peek16 #:host-peek32 #:host-peek64
     #:host-poke8 #:host-poke16 #:host-poke32 #:host-poke64
     #:host-atomic-load32 #:host-atomic-store32 #:atomic-aref #:atomic-set-aref #:host-os-errno

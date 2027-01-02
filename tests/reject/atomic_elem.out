@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/atomic_elem.lisp:<line>: ATOMIC-AREF requires an integer array of at most 64 bits: (CORE:ATOMIC-AREF CORE::*F* 0)
+ctil: <src>/tests/reject/atomic_elem.lisp:<line>: ATOMIC-AREF requires an integer array of at most 64 bits (in MAIN): (CORE:ATOMIC-AREF CORE::*F* 0)
 [exit 1]

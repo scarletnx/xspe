@@ -48,7 +48,7 @@
 
 ;;; ---- capacities ---------------------------------------------------------------------------------
 
-(defconstant +hp-conses+ 4194304)
+(defconstant +hp-conses+ 8388608)
 (defconstant +hp-symbols+ 262144)
 (defconstant +hp-bigs+ 65536)
 (defconstant +hp-limbs+ 2097152 "+hp-bigs+ * +big-limbs+")

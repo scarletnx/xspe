@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ctil_errline_ceiling: with --max-committed-mib in force, an error deep inside a multi-line DEFUN names the
+# function's first line (line 3, not masked) and says so explicitly, while emitted C stays byte-for-byte identical.
+# cmake -DCTIL=<ctil> "-DINPUT=files..." "-DCORE=files..." -DOUT=<dir> -P errline_ceiling.cmake
+cmake_minimum_required(VERSION 3.28)
+file(REMOVE_RECURSE ${OUT})
+file(MAKE_DIRECTORY ${OUT})
+execute_process(COMMAND ${CTIL} --max-committed-mib 200 --emit ${OUT}/err.c ${INPUT}
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 1)
+    message(FATAL_ERROR "ctil_errline_ceiling: expected exit 1, got ${rc}:\n${out}${err}")
+endif()
+if(NOT err MATCHES "errline\\.lisp:3: ")
+    message(FATAL_ERROR "ctil_errline_ceiling: expected function first line :3: under ceiling, got:\n${err}")
+endif()
+if(NOT err MATCHES "run without --max-committed-mib for the form's own line")
+    message(FATAL_ERROR "ctil_errline_ceiling: expected explicit function-line fallback notice, got:\n${err}")
+endif()
+file(WRITE ${OUT}/valid_trap.lisp ";; SPDX-License-Identifier: GPL-3.0-or-later
+(in-package :core)
+(defvar *errline-arr* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (simple-array (unsigned-byte 32) (8)) *errline-arr*))
+(defun read-deep (idx)
+  (declare (type (unsigned-byte 32) idx))
+  (let ((a (+ idx 1)))
+    (let ((b (+ a 1)))
+      (aref *errline-arr* b))))
+(define-entry main \"main\" ()
+  (host-write-udec (read-deep 1))
+  (host-newline))
+")
+execute_process(COMMAND ${CTIL} --set made=0 --emit ${OUT}/unconstrained.c ${CORE} ${OUT}/valid_trap.lisp
+    OUTPUT_VARIABLE out_u ERROR_VARIABLE err_u RESULT_VARIABLE rc_u)
+if(NOT rc_u EQUAL 0)
+    message(FATAL_ERROR "ctil_errline_ceiling: unconstrained emit failed (${rc_u}):\n${out_u}${err_u}")
+endif()
+execute_process(COMMAND ${CTIL} --max-committed-mib 200 --set made=0 --emit ${OUT}/ceiling.c ${CORE} ${OUT}/valid_trap.lisp
+    OUTPUT_VARIABLE out_c ERROR_VARIABLE err_c RESULT_VARIABLE rc_c)
+if(NOT rc_c EQUAL 0)
+    message(FATAL_ERROR "ctil_errline_ceiling: ceiling emit failed (${rc_c}):\n${out_c}${err_c}")
+endif()
+file(SHA256 ${OUT}/unconstrained.c sha_u)
+file(SHA256 ${OUT}/ceiling.c sha_c)
+if(NOT sha_u STREQUAL sha_c)
+    message(FATAL_ERROR "ctil_errline_ceiling: emitted C differs under --max-committed-mib 200 (${sha_u} vs ${sha_c})")
+endif()

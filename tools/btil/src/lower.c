@@ -944,6 +944,9 @@ struct ts_store *ts_st;
 static uint32_t ts_n;                              /* entries made; entry 0 is none */
 uint32_t *ts_slot;                           /* dynamic open-addressing index, 0 empty */
 uint32_t ts_cap;                             /* power of two, grows on demand up to TS_SLOTS */
+static uint32_t lowering_spid;               /* active spec->id during lower_body, 0 outside */
+static uint8_t *spec_kern_keep;              /* 1 when settled spec->id may be walked by kern.c */
+static uint32_t spec_kern_cap;
 
 typedef struct sdef {
 	L name;
@@ -1068,9 +1071,16 @@ static char *cond_text(const char *e)
 
 char *newtmp(fctx *c, const char *base) { return fmt("%s%d", base, ++c->tmp); }
 
+static L lowering_fn_form = ABSENT;
+
 char *where(L form)
 {
-	L w = form != ABSENT && OBJ_LINE(form) ? form : ctil_cur_form;
+	/* Use the enclosing function's canonical definition site so emitted C trap locations
+	 * (and therefore partition sizes) stay byte-for-byte identical with and without a
+	 * memory ceiling; compile-time errors (ctil_error) still report each form's own line. */
+	L w = lowering_fn_form != ABSENT && OBJ_LINE(lowering_fn_form)
+		      ? lowering_fn_form
+		      : (form != ABSENT && OBJ_LINE(form) ? form : ctil_cur_form);
 	if (w != ABSENT && OBJ_LINE(w)) {
 		const char *f = ctil_file_name(OBJ_FILE(w)), *s = strrchr(f, '/');
 		return fmt("\"%s:%u\"", s ? s + 1 : f, OBJ_LINE(w));
@@ -1113,6 +1123,84 @@ static void ts_grow(void)
 	ts_cap = ncap;
 }
 
+static void spec_kern_set_keep(uint32_t id, uint8_t keep)
+{
+	if (id >= spec_kern_cap) {
+		uint32_t nc = spec_kern_cap ? spec_kern_cap : 1024u;
+		uint8_t *nb;
+		while (nc <= id)
+			nc *= 2u;
+		nb = realloc(spec_kern_keep, nc);
+		if (!nb) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		memset(nb + spec_kern_cap, 0, nc - spec_kern_cap);
+		spec_kern_keep = nb;
+		spec_kern_cap = nc;
+	}
+	spec_kern_keep[id] = keep;
+}
+
+static void ts_slot_del(uint32_t idx, uint32_t mask)
+{
+	uint32_t j = idx;
+	ts_slot[idx] = 0;
+	for (;;) {
+		uint32_t e, r;
+		j = (j + 1u) & mask;
+		e = ts_slot[j];
+		if (!e)
+			break;
+		r = ts_hash_raw(ts_spec[e], ts_key[e], ts_var[e]) & mask;
+		if ((idx <= j) ? (idx < r && r <= j) : (idx < r || r <= j))
+			continue;
+		ts_slot[idx] = e;
+		ts_slot[j] = 0;
+		idx = j;
+	}
+}
+
+static void ts_compact_from(uint32_t mark)
+{
+	uint32_t e, dst = mark, old_n = ts_n, mask;
+	if (ts_n <= mark || !ts_st || !ts_cap)
+		return;
+	mask = ts_cap - 1u;
+	for (e = mark + 1u; e <= old_n; e++) {
+		uint32_t sp = ts_spec[e];
+		uint32_t idx = ts_find(sp, ts_key[e], ts_var[e]);
+		if (sp < spec_kern_cap && spec_kern_keep[sp]) {
+			dst++;
+			if (dst != e) {
+				ts_spec[dst] = sp;
+				ts_key[dst] = ts_key[e];
+				ts_var[dst] = ts_var[e];
+				ts_t[dst] = ts_t[e];
+				ts_lastit[dst] = ts_lastit[e];
+				ts_nchg[dst] = ts_nchg[e];
+				ts_frozen[dst] = ts_frozen[e];
+				ts_assigned[dst] = ts_assigned[e];
+				if (ts_slot[idx] == e)
+					ts_slot[idx] = dst;
+			}
+		} else if (ts_slot[idx] == e) {
+			ts_slot_del(idx, mask);
+		}
+	}
+	for (e = dst + 1u; e <= old_n; e++) {
+		ts_spec[e] = 0;
+		ts_key[e] = NIL;
+		ts_var[e] = NIL;
+		ts_t[e] = NULL;
+		ts_lastit[e] = 0;
+		ts_nchg[e] = 0;
+		ts_frozen[e] = 0;
+		ts_assigned[e] = 0;
+	}
+	ts_n = dst;
+}
+
 static void ts_release(void)
 {
 	if (ts_st) {
@@ -1123,6 +1211,9 @@ static void ts_release(void)
 	ts_slot = NULL;
 	ts_n = 0;
 	ts_cap = 0;
+	free(spec_kern_keep);
+	spec_kern_keep = NULL;
+	spec_kern_cap = 0;
 	free(lt_const_tab);
 	lt_const_tab = NULL;
 	lt_const_cap = lt_const_n = 0;
@@ -1349,8 +1440,16 @@ typedef struct {
 	uint8_t tag;
 } memo_ent;
 
+typedef struct {
+	L form;
+	uint32_t spid;
+	uint8_t tag;
+} memo_log_ent;
+
 static memo_ent *memo_ents;
 static size_t memo_cap, memo_n;
+static memo_log_ent *memo_log;
+static size_t memo_log_n, memo_log_cap;
 static int memo_rooted;
 
 static void memo_mark(void)
@@ -1435,6 +1534,22 @@ void memo_put(L form, int tag, L val)
 			memo_ents[s].val = val;
 			memo_ents[s].tag = t;
 			memo_n++;
+			if (lowering_spid) {
+				if (memo_log_n == memo_log_cap) {
+					size_t nc = memo_log_cap ? memo_log_cap * 2 : 4096;
+					memo_log_ent *nl = realloc(memo_log, nc * sizeof *nl);
+					if (!nl) {
+						fputs("ctil: out of memory\n", stderr);
+						exit(2);
+					}
+					memo_log = nl;
+					memo_log_cap = nc;
+				}
+				memo_log[memo_log_n].form = form;
+				memo_log[memo_log_n].spid = lowering_spid;
+				memo_log[memo_log_n].tag = t;
+				memo_log_n++;
+			}
 			return;
 		}
 		if (f == form && memo_ents[s].tag == t) {
@@ -1445,18 +1560,84 @@ void memo_put(L form, int tag, L val)
 	}
 }
 
+static void memo_slot_del(L form, uint8_t t)
+{
+	size_t mask, idx, j;
+	if (!memo_cap)
+		return;
+	mask = memo_cap - 1;
+	idx = memo_hash(form, t) & mask;
+	for (;;) {
+		L f = memo_ents[idx].form;
+		if (f == ABSENT)
+			return;
+		if (f == form && memo_ents[idx].tag == t)
+			break;
+		idx = (idx + 1) & mask;
+	}
+	memo_ents[idx].form = ABSENT;
+	memo_ents[idx].val = ABSENT;
+	memo_ents[idx].tag = 0;
+	memo_n--;
+	j = idx;
+	for (;;) {
+		size_t r;
+		j = (j + 1) & mask;
+		if (memo_ents[j].form == ABSENT)
+			break;
+		r = memo_hash(memo_ents[j].form, memo_ents[j].tag) & mask;
+		if ((idx <= j) ? (idx < r && r <= j) : (idx < r || r <= j))
+			continue;
+		memo_ents[idx] = memo_ents[j];
+		memo_ents[j].form = ABSENT;
+		memo_ents[j].val = ABSENT;
+		memo_ents[j].tag = 0;
+		idx = j;
+	}
+}
+
+static void memo_compact_from(size_t mark)
+{
+	size_t i, dst = mark;
+	for (i = mark; i < memo_log_n; i++) {
+		uint32_t sp = memo_log[i].spid;
+		uint8_t t = memo_log[i].tag;
+		int keep = (t == 11) || (ctil_opt.indep_debug && (t == 40 || t == 41)) ||
+			   (sp < spec_kern_cap && spec_kern_keep[sp] && (t == 4 || t == 104 || t == 30));
+		if (keep)
+			memo_log[dst++] = memo_log[i];
+		else
+			memo_slot_del(memo_log[i].form, t);
+	}
+	memo_log_n = dst;
+}
+
 void lower_release_memos(void)
 {
 	free(memo_ents);
 	memo_ents = NULL;
 	memo_cap = 0;
 	memo_n = 0;
+	free(memo_log);
+	memo_log = NULL;
+	memo_log_n = memo_log_cap = 0;
 	free(lt_const_tab);
 	lt_const_tab = NULL;
 	lt_const_cap = lt_const_n = 0;
 	free(kw_const_cache);
 	kw_const_cache = NULL;
 	kw_const_cap = 0;
+}
+
+void lower_release_spec_bodies(void)
+{
+	spec *s;
+	for (s = specs; s; s = s->next)
+		if (KIND(s->fn) == K_FN) {
+			FN_BODY(s->fn) = NIL;
+			FN_ENV(s->fn) = NIL;
+			FN_FENV(s->fn) = NIL;
+		}
 }
 
 L mexpand(L form, L fenv)
@@ -1545,10 +1726,8 @@ static L cmexpand1(L form, L fenv)
 		if (r != ABSENT)
 			return r;
 		r = apply_fn(fn, list2(form, fenv));
-		if (r != form && CONSP(r)) {
-			OBJ_FILE(r) = OBJ_FILE(form);
-			OBJ_LINE(r) = OBJ_LINE(form);
-		}
+		if (r != form && CONSP(r))
+			obj_set_pos(r, OBJ_FILE(form), OBJ_LINE(form));
 		memo_put(form, 5, r);
 		return r;
 	}
@@ -1557,10 +1736,8 @@ static L cmexpand1(L form, L fenv)
 		if (macro_key_eq(CAR(CAR(r)), fenv))
 			return CDR(CAR(r));
 	r = apply_fn(fn, list2(form, fenv));
-	if (r != form && CONSP(r)) {
-		OBJ_FILE(r) = OBJ_FILE(form);
-		OBJ_LINE(r) = OBJ_LINE(form);
-	}
+	if (r != form && CONSP(r))
+		obj_set_pos(r, OBJ_FILE(form), OBJ_LINE(form));
 	memo_put(form, 105, cons(cons(macro_key(fenv), r), v != ABSENT ? v : NIL));
 	return r;
 }
@@ -4429,8 +4606,7 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				L call = cons(intern("%CALL-REQUIRED"), cons(fsym, nreverse(callargs)));
 				L f2 = list3(intern("LET*"), nreverse(outer),
 					     list3(intern("LET*"), nreverse(inner), call));
-				OBJ_FILE(f2) = OBJ_FILE(form);
-				OBJ_LINE(f2) = OBJ_LINE(form);
+				obj_set_pos(f2, OBJ_FILE(form), OBJ_LINE(form));
 				memo_put(form, 1, f2);
 				return lw_tail(c, f2, 1);
 			}
@@ -4640,7 +4816,7 @@ static cv lw_one(fctx *c, L form, int want)
 {
 	L save = ctil_cur_form;
 	cv r;
-	if (OBJ_LINE(form))
+	if (OBJ_LINE(form) && (!c->sp || !OBJ_FILE(c->sp->fn) || OBJ_FILE(form) == OBJ_FILE(c->sp->fn)))
 		ctil_cur_form = form;
 	if (KIND(form) == K_SYM)
 		r = lw_symbol(c, form, form);
@@ -5404,8 +5580,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		{
 			L h = host_entry(name);
 			L f2 = cons(name, CDR(a));
-			OBJ_FILE(f2) = OBJ_FILE(form);
-			OBJ_LINE(f2) = OBJ_LINE(form);
+			obj_set_pos(f2, OBJ_FILE(form), OBJ_LINE(form));
 			if (h != ABSENT)
 				return lw_host_call(c, h, f2);
 			return lw_call(c, name, CDR(a), f2);
@@ -5509,6 +5684,82 @@ static spec *get_spec(L sym, L fn, lt **plt, int n, L form)
 	return s;
 }
 
+static FILE *spec_spool;
+static int lowering_has_out;
+
+static void spec_spool_close(void)
+{
+	if (spec_spool) {
+		fclose(spec_spool);
+		spec_spool = NULL;
+	}
+}
+
+static uint64_t spec_spool_put(const char *p, size_t n)
+{
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	__int64 pos;
+#else
+	long pos;
+#endif
+	if (!n)
+		return 0;
+	if (!spec_spool) {
+		spec_spool = ctil_tmpfile();
+		if (!spec_spool)
+			ctil_error(ABSENT, "cannot make a temporary file");
+		setvbuf(spec_spool, NULL, _IOFBF, 65536);
+	}
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (_fseeki64(spec_spool, 0, SEEK_END) != 0 || (pos = _ftelli64(spec_spool)) < 0)
+#else
+	if (fseek(spec_spool, 0, SEEK_END) != 0 || (pos = ftell(spec_spool)) < 0)
+#endif
+		ctil_error(ABSENT, "cannot seek a temporary file");
+	if (fwrite(p, 1, n, spec_spool) != n)
+		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+	return (uint64_t)pos;
+}
+
+static void spec_spool_copy(uint64_t off, size_t len, FILE *dst)
+{
+	char buf[65536];
+	if (!len)
+		return;
+	if (!spec_spool || fflush(spec_spool) != 0 || ferror(spec_spool))
+		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (_fseeki64(spec_spool, (__int64)off, SEEK_SET) != 0)
+#else
+	if (fseek(spec_spool, (long)off, SEEK_SET) != 0)
+#endif
+		ctil_error(ABSENT, "cannot read back a temporary file");
+	while (len > 0) {
+		size_t chunk = len < sizeof buf ? len : sizeof buf;
+		if (fread(buf, 1, chunk, spec_spool) != chunk)
+			ctil_error(ABSENT, "cannot read back a temporary file");
+		if (fwrite(buf, 1, chunk, dst) != chunk)
+			ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+		len -= chunk;
+	}
+}
+
+void spec_emit_code(const spec *s, FILE *dst)
+{
+	if (s->code)
+		fputs(s->code, dst);
+	else if (s->has_code && s->code_len)
+		spec_spool_copy(s->code_off, s->code_len, dst);
+}
+
+void spec_emit_par(const spec *s, FILE *dst)
+{
+	if (s->par)
+		fputs(s->par, dst);
+	else if (s->has_par && s->par_len)
+		spec_spool_copy(s->par_off, s->par_len, dst);
+}
+
 /* lower S's body until its own types settle, with the returns found so far of the specs it calls:
  * 1 when its return is not the one found before */
 static int lower_body(spec *s)
@@ -5517,12 +5768,19 @@ static int lower_body(spec *s)
 	lt *before = s->ret;
 	L params = FN_PARAMS(s->fn), body;
 	L save_pkg = code_pkg;
+	L save_cf = ctil_cur_form;
+	L save_fn_form = lowering_fn_form;
 	const char *save_fn = lowering_fn;
+	uint32_t save_spid = lowering_spid;
 	const ctil_text_mark text = ctil_text_now();
 	s->state = 1;
 	pass_fn_begin(s);
 	code_pkg = FN_PKG(s->fn);
+	if (OBJ_LINE(s->fn))
+		ctil_cur_form = s->fn;
+	lowering_fn_form = s->fn;
 	lowering_fn = SYM_NAME(s->sym);
+	lowering_spid = s->id;
 	{
 		sbuf out = {0, 0, 0};
 		for (iter = 0; iter < 32; iter++) {
@@ -5602,7 +5860,10 @@ static int lower_body(spec *s)
 		ctil_error(s->fn, "types of %s do not settle", SYM_NAME(s->sym));
 	s->state = 3;
 	code_pkg = save_pkg;
+	ctil_cur_form = save_cf;
+	lowering_fn_form = save_fn_form;
 	lowering_fn = save_fn;
+	lowering_spid = save_spid;
 	pass_fn_end();
 	ctil_text_release(text);
 	return !lt_same(before, s->ret);
@@ -5617,6 +5878,8 @@ static void lower_spec(spec *s)
 {
 	static spec *top; /* the specs not done, the last found first */
 	static int found;
+	uint32_t ts_mark = ts_n;
+	size_t memo_mark_n = memo_log_n;
 	spec *m, *first;
 	int round, changed;
 	s->index = s->low = ++found;
@@ -5648,7 +5911,24 @@ static void lower_spec(spec *s)
 			if (m->ret->k == LT_BOT)
 				m->ret = lt_k(LT_NONE); /* no pass found a value: it never returns */
 			pass_spec_done(m);
+			m->has_code = m->code != NULL;
+			m->code_len = m->code ? strlen(m->code) : 0;
+			m->code_blocks_inline = (uint8_t)(m->code && (strstr(m->code, "static ") != NULL ||
+								      strstr(m->code, "__attribute__") != NULL));
+			m->has_par = m->par != NULL;
+			m->par_len = m->par ? strlen(m->par) : 0;
+			if (lowering_has_out) {
+				m->code_off = m->code_len ? spec_spool_put(m->code, m->code_len) : 0;
+				m->par_off = m->par_len ? spec_spool_put(m->par, m->par_len) : 0;
+			}
+			free(m->code);
+			m->code = NULL;
+			free(m->par);
+			m->par = NULL;
+			spec_kern_set_keep(m->id, (uint8_t)!pass_spec_no_gpu_kern(m));
 		} while (m != s);
+		ts_compact_from(ts_mark);
+		memo_compact_from(memo_mark_n);
 	}
 }
 
@@ -6107,8 +6387,10 @@ int value_zero(L v, lt *t)
 			if ((long)arr_n(v) != t->n)
 				return 0;
 			if (KIND(v) == K_PVEC && pv_raw(v, t->elem)) {
-				if (!PVEC_DIRTY(v) || !PVEC_P(v))
+				if (!PVEC_DIRTY(v))
 					return 1;
+				if (!PVEC_P(v))
+					return t->n == 0;
 				{
 					size_t bytes = arr_n(v) * pv_size(PVEC_TYPE(v)), off = 0;
 					const unsigned char *base = (const unsigned char *)PVEC_P(v);
@@ -6488,7 +6770,7 @@ static void emit_gvars(FILE *out, sbuf *ginit)
 }
 
 #define CTIL_VALLOC_MIN_BYTES 4096u
-#define CTIL_VALLOC_ARENA_MAX ((size_t)1024u * 1024u * 1024u)
+#define CTIL_VALLOC_ARENA_MAX ((size_t)256u * 1024u * 1024u)
 
 static int sym_in_spec(L sym, L parts)
 {
@@ -6665,64 +6947,77 @@ void emit_valloc_arena_defs(FILE *out, int narenas, int is_part0, sbuf *valloc_g
 static int classify_engine_arena(sbuf *z_out)
 {
 	gvar *g;
-	int any = 0;
+	int narenas = 0;
+	size_t cur_bytes = 0;
+	unsigned cur_field = 0;
 	for (g = gvars; g; g = g->next) {
+		size_t sz;
 		g->in_engine_arena = 0;
+		g->engine_arena = 0;
+		g->engine_field = 0;
 		if (g->is_tls || g->is_host_var || pass_in_state(g))
 			continue;
 		if (g->t->k != LT_STRUCT && g->t->k != LT_ARRAY)
 			continue;
-		if (value_zero(SYM_VALUE(g->sym), g->t)) {
-			g->in_engine_arena = 1;
-			any = 1;
+		if (!value_zero(SYM_VALUE(g->sym), g->t) && !pass_zeroed(z_out, g))
 			continue;
+		sz = lt_approx_bytes(g->t);
+		if (narenas == 0) {
+			narenas = 1;
+			cur_bytes = 0;
+			cur_field = 0;
+		} else if (cur_field > 0 && sz > CTIL_VALLOC_ARENA_MAX - cur_bytes) {
+			narenas++;
+			cur_bytes = 0;
+			cur_field = 0;
 		}
-		if (pass_zeroed(z_out, g)) {
-			g->in_engine_arena = 1;
-			any = 1;
-		}
+		g->in_engine_arena = 1;
+		g->engine_arena = narenas - 1;
+		g->engine_field = cur_field++;
+		cur_bytes = sz > SIZE_MAX - cur_bytes ? SIZE_MAX : cur_bytes + sz;
 	}
-	return any;
+	return narenas;
 }
 
-static int emit_engine_gvars_block(FILE *out, sbuf *ginit)
+static int emit_engine_gvars_block(FILE *out, int narenas, sbuf *ginit)
 {
-	sbuf fields = {0, 0, 0}, defs = {0, 0, 0};
+	int a;
 	gvar *g;
-	unsigned idx = 0;
-	for (g = gvars; g; g = g->next) {
-		if (g->in_engine_arena) {
-			char abuf[32];
-			const char *apfx = pass_gvar_align(g, abuf, sizeof abuf);
-			if (g->t->k == LT_STRUCT)
-				sb_printf(&fields, "\t%sstruct %s m_%u;\n", apfx, struct_cname(g->t->sname), idx);
-			else
-				sb_printf(&fields, "\t%s%s m_%u[%ld];\n", apfx,
-					  g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
-								     : lt_ctype(g->t->elem),
-					  idx, g->t->n);
-			sb_printf(&defs, "#define %s (ctil_ea->m_%u)\n", g->cname, idx);
-			idx++;
-		}
-	}
-	if (idx == 0) {
-		free(fields.p);
-		free(defs.p);
+	if (narenas <= 0) {
 		fprintf(out, "#define CTIL_EA_BIND\n");
 		emit_gvars(out, ginit);
 		return 0;
 	}
-	fprintf(out, "struct ctil_engine_arena {\n%s};\n", fields.p);
-	fprintf(out, "static struct ctil_engine_arena *ctil_engine_arena_p;\n");
-	fprintf(out, "#define CTIL_EA_BIND struct ctil_engine_arena *const ctil_ea = ctil_engine_arena_p; (void)ctil_ea;\n");
-	fputs(defs.p, out);
-	free(fields.p);
-	free(defs.p);
+	for (a = 0; a < narenas; a++) {
+		fprintf(out, "struct ctil_engine_arena_%d {\n", a);
+		for (g = gvars; g; g = g->next) {
+			char abuf[32];
+			const char *apfx;
+			if (!g->in_engine_arena || g->engine_arena != a)
+				continue;
+			apfx = pass_gvar_align(g, abuf, sizeof abuf);
+			if (g->t->k == LT_STRUCT)
+				fprintf(out, "\t%sstruct %s m_%u;\n", apfx, struct_cname(g->t->sname), g->engine_field);
+			else
+				fprintf(out, "\t%s%s m_%u[%ld];\n", apfx,
+					g->t->elem->k == LT_STRUCT ? fmt("struct %s", struct_cname(g->t->elem->sname))
+								   : lt_ctype(g->t->elem),
+					g->engine_field, g->t->n);
+		}
+		fprintf(out, "};\nstatic struct ctil_engine_arena_%d *ctil_ea_%d;\n", a, a);
+	}
+	fprintf(out, "#define CTIL_EA_BIND\n");
+	for (g = gvars; g; g = g->next)
+		if (g->in_engine_arena)
+			fprintf(out, "#define %s (ctil_ea_%d->m_%u)\n", g->cname, g->engine_arena, g->engine_field);
 	emit_gvars(out, ginit);
-	fprintf(out, "\nstatic void ctil_engine_arena_init(void)\n{\n"
-		     "\tstruct ctil_engine_arena *const ctil_ea = (struct ctil_engine_arena *)ctil_valloc(sizeof *ctil_ea);\n"
-		     "\tctil_engine_arena_p = ctil_ea;\n"
-		     "\t(void)ctil_ea;\n");
+	fprintf(out, "\nstatic int ctil_engine_arena_done;\n"
+		     "static void ctil_engine_arena_init(void)\n{\n"
+		     "\tif (ctil_engine_arena_done)\n\t\treturn;\n"
+		     "\tctil_engine_arena_done = 1;\n");
+	for (a = 0; a < narenas; a++)
+		fprintf(out, "\tctil_ea_%d = (struct ctil_engine_arena_%d *)ctil_valloc(sizeof *ctil_ea_%d);\n",
+			a, a, a);
 	if (ginit->p) {
 		fputs(ginit->p, out);
 		free(ginit->p);
@@ -6750,7 +7045,7 @@ void entry_functions(lowered *p, int arena)
 		sb_printf(&p->protos, "%s);\n", i ? "" : "void");
 		sb_printf(&p->wrappers, "%s)\n{\n", i ? "" : "void");
 		if (arena)
-			sb_add(&p->wrappers, "\tif (!ctil_engine_arena_p)\n\t\tctil_engine_arena_init();\n");
+			sb_add(&p->wrappers, "\tif (!ctil_engine_arena_done)\n\t\tctil_engine_arena_init();\n");
 		else if (p->n_valloc_arenas > 0)
 			sb_add(&p->wrappers, "\tif (!ctil_valloc_done)\n\t\tctil_valloc_init();\n");
 		sb_printf(&p->wrappers, "\t%s%s(", vd ? "" : "return ", sp->cname);
@@ -6785,7 +7080,7 @@ static void emit_program(FILE *final, lowered *p)
 	}
 	fprintf(out, "\n");
 	if (p->engine) {
-		(void)emit_engine_gvars_block(out, &p->ginit);
+		(void)emit_engine_gvars_block(out, arena, &p->ginit);
 	} else {
 		emit_valloc_arena_decls(out, p->n_valloc_arenas, 0);
 		emit_valloc_arena_defs(out, p->n_valloc_arenas, 0, &p->valloc_ginit);
@@ -6795,14 +7090,16 @@ static void emit_program(FILE *final, lowered *p)
 	fprintf(out, "\n");
 	emit_state(out);
 	for (s = specs; s; s = s->next) {
-		if (s->par)
-			fputs(s->par, out);
+		if (s->has_par)
+			spec_emit_par(s, out);
 		if (s->local_inline)
-			fprintf(out, "static inline %s%s\n{\n%s%s}\n\n", s->force_inline ? "CTIL_FORCE_INLINE " : "",
-				spec_proto_nostatic(s), arena ? "\tCTIL_EA_BIND\n" : "", s->code);
+			fprintf(out, "static inline %s%s\n{\n%s", s->force_inline ? "CTIL_FORCE_INLINE " : "",
+				spec_proto_nostatic(s), arena ? "\tCTIL_EA_BIND\n" : "");
 		else
-			fprintf(out, "%s%s\n{\n%s%s}\n\n", pass_spec_attr(s), s->proto,
-				arena ? "\tCTIL_EA_BIND\n" : "", s->code);
+			fprintf(out, "%s%s\n{\n%s", pass_spec_attr(s), s->proto,
+				arena ? "\tCTIL_EA_BIND\n" : "");
+		spec_emit_code(s, out);
+		fputs("}\n\n", out);
 	}
 	fputs(p->wrappers.p ? p->wrappers.p : "", out);
 	if (p->engine)
@@ -6826,6 +7123,10 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	size_t i;
 	int k = 0;
 	lower_syms_init();
+	spec_spool_close();
+	lowering_has_out = out != NULL;
+	ctil_cur_form = ABSENT;
+	lowering_fn_form = ABSENT;
 	host_tab_sym = ABSENT;
 	host_tab_head = ABSENT;
 	for (i = 0; i < slayout_cap; i++) {
@@ -6871,20 +7172,29 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		if (p.sps[k]->state == 0)
 			lower_spec(p.sps[k]);
 	}
+	ctil_cur_form = ABSENT;
+	lowering_fn_form = ABSENT;
 	ts_release();
 	lower_release_memos();
+	digest_release_forms();
 	gc_collect();
 	ctil_memory_note("it is lowered");
 	if (!pass_program(out, &p)) {
-		if (out)
+		bc_release_all();
+		lower_release_memos();
+		if (out) {
+			lower_release_spec_bodies();
+			gc_collect();
 			emit_program(out, &p);
-		else {
-			lower_release_memos();
+		} else {
 			gc_collect();
 		}
 	} else {
+		bc_release_all();
 		lower_release_memos();
 		gc_collect();
 	}
+	spec_spool_close();
+	lowering_has_out = 0;
 	ctil_text_release(text);
 }

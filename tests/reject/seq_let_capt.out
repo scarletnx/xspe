@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/seq_let_capt.lisp:<line>: REVERSE has no runtime definition: (REVERSE CORE::A)
+ctil: <src>/tests/reject/seq_let_capt.lisp:<line>: REVERSE has no runtime definition (in F): (REVERSE CORE::A)
 [exit 1]

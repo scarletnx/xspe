@@ -135,10 +135,8 @@ L cl_sym(const char *name) { return pkg_intern(pkg_cl, name, strlen(name)); }
 
 L copy_loc(L dst, L src)
 {
-	if (CONSP(dst) && CONSP(src)) {
-		OBJ_FILE(dst) = OBJ_FILE(src);
-		OBJ_LINE(dst) = OBJ_LINE(src);
-	}
+	if (CONSP(dst) && CONSP(src) && OBJ_LINE(src))
+		obj_set_pos(dst, OBJ_FILE(src), OBJ_LINE(src));
 	return dst;
 }
 

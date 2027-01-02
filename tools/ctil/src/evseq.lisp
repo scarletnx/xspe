@@ -574,7 +574,7 @@
                     (= n (nm-literal "REMOVE-IF-NOT")) (= n (nm-literal "POSITION-IF"))
                     (= n (nm-literal "POSITION")) (= n (nm-literal "FIND"))
                     (= n (nm-literal "MAKE-HASH-TABLE")) (= n (nm-literal "STRING="))
-                    (= n (nm-literal "SEARCH"))))
+                    (= n (nm-literal "SEARCH")) (= n (nm-literal "FILL"))))
               a0)
              (t (ev-error-start form) (pr-lit "%NATIVE-EVAL: no native for ") (pr-name (sym-name a0))
                 (pr-lit " (builtin.c's natives[] names them)") (ev-error-form form) +nil+)))

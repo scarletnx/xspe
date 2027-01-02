@@ -3580,10 +3580,20 @@ if(Python3_Interpreter_FOUND)
         add_test(NAME ctil_bigtable COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/bigtable.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bigtable
             -P ${xspe_tests}/ctil/bigtable.cmake)
+        add_test(NAME ctil_committed_200m COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/committed_200m.py
+            --ctil $<TARGET_FILE:ctil> --cmake ${CMAKE_COMMAND} --out ${CMAKE_CURRENT_BINARY_DIR}/committed_200m)
+        add_test(NAME ctil_errline COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+            "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/errline.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/errline
+            -P ${xspe_tests}/ctil/errline.cmake)
+        add_test(NAME ctil_errline_ceiling COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+            "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/errline.lisp"
+            "-DCORE=${XSPE_CORE}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/errline_ceiling
+            -P ${xspe_tests}/ctil/errline_ceiling.cmake)
         add_test(NAME ctil_madename COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/madename
             -P ${xspe_tests}/ctil/madename.cmake)
-        add_test(NAME ctil_memory COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+        add_test(NAME ctil_memory COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
             "-DINPUT=${XSPE_CORE};${xspe_tests}/ctil/madename.lisp" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ctilmemory
             -P ${xspe_tests}/ctil/memory.cmake)
         if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
