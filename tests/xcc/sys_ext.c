@@ -18,15 +18,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __FreeBSD__
+#include <sched.h>
+#include <sys/procctl.h>
+#include <sys/resource.h>
+#include <sys/thr.h>
+#else
 #include <sys/auxv.h>
+#include <sys/syscall.h>
+#include <sys/sysmacros.h>
+#endif
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/shm.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/sysmacros.h>
 #include <sys/uio.h>
 #include <sys/un.h>
 #include <sys/utsname.h>
@@ -323,12 +330,33 @@ main(int argc, char **argv)
 	close(pfd[0]);
 	close(pfd[1]);
 
+#ifdef __FreeBSD__
+	long tid;
+	struct rusage usage;
+	cpu_set_t cpus;
+	int sig = 0;
+	if (procctl(P_PID, 0, PROC_PDEATHSIG_CTL, NULL) != -1 || errno != EFAULT ||
+	    procctl(P_PID, 1, PROC_PDEATHSIG_CTL, &sig) != -1 || errno != EINVAL)
+		return fail(92, "procctl invalid arguments");
+	if (sched_getaffinity(0, sizeof cpus, &cpus) != 0)
+		return fail(93, "sched_getaffinity");
+	if (thr_self(&tid) != 0 || tid <= 0)
+		return fail(50, "thr_self");
+	/* A short process can finish before FreeBSD samples its resident size. */
+	memset(&usage, 0xff, sizeof usage);
+	if (getrusage(RUSAGE_SELF, &usage) != 0 || usage.ru_maxrss < 0 || usage.ru_nivcsw < 0 ||
+	    (unsigned long)usage.ru_utime.tv_usec >= 1000000 || (unsigned long)usage.ru_stime.tv_usec >= 1000000)
+		return fail(91, "getrusage");
+	if (getuid() == (uid_t)-1)
+		return fail(55, "getuid");
+#else
 	if (syscall(SYS_gettid) <= 0)
 		return fail(50, "syscall SYS_gettid");
 
 	/* the user the kernel gave the program at its start (AT_UID; 0 is root's, or a host that gives none) */
 	if (getuid() == (uid_t)-1 || (getauxval(11) != 0 && getauxval(11) != getuid()))
 		return fail(55, "getuid");
+#endif
 
 	/* a lock is its opener's: a second opener of the file has to wait for it */
 	{
@@ -371,11 +399,16 @@ main(int argc, char **argv)
 			return fail(57, "the group's signal");
 	}
 
-	/* a device's number and its two parts, as Linux lays them out in 64 bits */
+	/* a device's number and its two parts, as the system lays them out in 64 bits */
 	if (major((dev_t)0xe201) != 226 || minor((dev_t)0xe201) != 1 || makedev(226, 1) != 0xe201)
 		return fail(60, "a small device number");
+#ifdef __FreeBSD__
+	if (major((dev_t)0x1234567890abcdef) != 0x123456cd || minor((dev_t)0x1234567890abcdef) != 0x90ab78ef ||
+	    makedev(0x123456cd, 0x90ab78ef) != 0x1234567890abcdef)
+#else
 	if (major((dev_t)0x1234567890abcdef) != 0x12345bcd || minor((dev_t)0x1234567890abcdef) != 0x67890aef ||
 	    makedev(0x12345bcd, 0x67890aef) != 0x1234567890abcdef)
+#endif
 		return fail(61, "a large device number");
 
 	/* System V's shared memory: marked for removal while attached, it lives until the last detach */

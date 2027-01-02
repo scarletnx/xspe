@@ -61,9 +61,12 @@
 #include <sys/sysctl.h>
 #endif
 #if defined(__FreeBSD__)
+#include <sys/procctl.h>
+#include <sys/thr.h>
+#ifndef __xspe_cc__
 #include <sys/param.h>
 #include <sys/cpuset.h>
-#include <sys/thr.h>
+#endif
 #endif
 #if defined(__APPLE__) || (defined(__ANDROID__) && (!defined(__ANDROID_API__) || __ANDROID_API__ >= 21))
 #include <dlfcn.h>
@@ -1184,11 +1187,17 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 	case 23: /* alarm (seconds) -> the seconds left of the one before */
 		return (int64_t)alarm((unsigned)a0);
 	case 24: /* parent-death (signal): the signal this process gets when its parent ends */
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
 		if (a0 >= 32 || (a0 != 0 && cbc_sig_host[a0] == 0))
 			return cbc_err(EINVAL);
-		return prctl(PR_SET_PDEATHSIG, (unsigned long)(a0 ? cbc_sig_host[a0] : 0), 0UL, 0UL, 0UL) == 0
-			? 0 : cbc_err(errno);
+		{
+			int sig = a0 ? cbc_sig_host[a0] : 0;
+#ifdef __FreeBSD__
+			return procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &sig) == 0 ? 0 : cbc_err(errno);
+#else
+			return prctl(PR_SET_PDEATHSIG, (unsigned long)sig, 0UL, 0UL, 0UL) == 0 ? 0 : cbc_err(errno);
+#endif
+		}
 #else
 		return cbc_err(ENOSYS);
 #endif
@@ -1241,8 +1250,16 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 	}
 	case 28: /* touch (fd): its times now */
 		return futimens((int)a0, NULL) == 0 ? 0 : cbc_err(errno);
-	case 29: { /* exec (path, argv): argv the bitcode's array of 64-bit string addresses, ended by 0; at most
-		    * 255 arguments of 4095 bytes each. The environment is this process's */
+	case 29: { /* exec (path, argv), inheriting this process's environment */
+#if CTIL_WMEM_NATIVE && UINTPTR_MAX == UINT64_MAX
+		/* Native CBC already uses the host's null-terminated vector of pointers.
+		 * Leave argument count and length limits to the kernel. */
+		fflush(stdout);
+		fflush(stderr);
+		execv((const char *)(uintptr_t)a0, (char *const *)(uintptr_t)a1);
+		return cbc_err(errno);
+#else
+		/* With translated memory, copy the vector and each string to host storage. */
 		static char arg[256][4096];
 		char *av[257];
 		uint64_t ea;
@@ -1266,6 +1283,7 @@ static int64_t cbc_sys_process(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 		fflush(stderr);
 		execv(p0, av);
 		return cbc_err(errno);
+#endif
 	}
 	case 30: /* umask (mask) -> the mask before */
 		return (int64_t)umask((mode_t)(a0 & 0777));
@@ -1742,6 +1760,34 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 			long tid = 0;
 			return thr_self(&tid) < 0 ? cbc_err(errno) : (int64_t)tid;
 		}
+#ifndef __xspe_cc__
+		if (a0 == 203 || a0 == 204) { /* sched_setaffinity / sched_getaffinity of the caller */
+			cpuset_t set;
+			unsigned char mask[sizeof set];
+			size_t n = a2 < sizeof mask ? (size_t)a2 : sizeof mask;
+			if (a1 || !n)
+				return cbc_err(EINVAL);
+			CPU_ZERO(&set);
+			if (a0 == 203) {
+				if (!cbc_get(a3, mask, n))
+					return cbc_err(EFAULT);
+				for (size_t i = 0; i < n * 8; i++)
+					if (mask[i / 8] & (1u << (i % 8)))
+						CPU_SET(i, &set);
+				return cpuset_setaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof set, &set) < 0 ? cbc_err(errno) : 0;
+			}
+			if (cpuset_getaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof set, &set) < 0)
+				return cbc_err(errno);
+			memset(mask, 0, sizeof mask);
+			for (size_t i = 0; i < sizeof mask * 8; i++)
+				if (CPU_ISSET(i, &set)) {
+					if (i >= n * 8)
+						return cbc_err(EINVAL);
+					mask[i / 8] |= 1u << (i % 8);
+				}
+			return CTIL_N(cbc_put)(a3, mask, n) ? (int64_t)n : cbc_err(EFAULT);
+		}
+#endif
 #elif defined(__APPLE__)
 		if (a0 == 186) { /* gettid */
 			uint64_t tid = 0;
@@ -3127,9 +3173,27 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
 	if (k >= 57 && k <= 83)
 		return cbc_sys_mt_sock(k, a0, a1, a2, a3, a4, a5);
+#if !defined(__xspe_cc__) || defined(__FreeBSD__)
+	if (k == 91) { /* getrusage: two timevals followed by the resource counters */
+		struct rusage u;
+		if (!a1)
+			return cbc_err(EFAULT);
+		if ((int64_t)a0 != 0 && (int64_t)a0 != -1)
+			return cbc_err(EINVAL);
+		if (getrusage(a0 ? RUSAGE_CHILDREN : RUSAGE_SELF, &u) < 0)
+			return cbc_err(errno);
+		int64_t w[] = { u.ru_utime.tv_sec, u.ru_utime.tv_usec, u.ru_stime.tv_sec, u.ru_stime.tv_usec,
+			u.ru_maxrss, u.ru_ixrss, u.ru_idrss, u.ru_isrss, u.ru_minflt, u.ru_majflt, u.ru_nswap,
+			u.ru_inblock, u.ru_oublock, u.ru_msgsnd, u.ru_msgrcv, u.ru_nsignals, u.ru_nvcsw, u.ru_nivcsw };
+#ifdef __APPLE__
+		w[4] /= 1024;
+#endif
+		return CTIL_N(cbc_put)(a1, w, sizeof w) ? 0 : cbc_err(EFAULT);
+	}
+#endif
 	if (k == 84)
 		return cbc_sys_rlimit(a0, a1, a2);
-	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 84 reach the host, 0 ends "
+	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 0 ends "
 	    "the program in the bitcode): -ENOSYS\n", k);
 	return -38;
 }
@@ -10259,13 +10323,21 @@ int32_t CTIL_N(host_sched_affinity)(uint64_t lo, uint64_t hi)
 	}
 	return syscall(SYS_sched_setaffinity, 0, sizeof m, m) == 0 ? 0 : -1;
 #elif defined(__FreeBSD__)
+#ifdef __xspe_cc__
+	cpu_set_t set;
+#else
 	cpuset_t set;
+#endif
 	int n;
 	CPU_ZERO(&set);
 	for (n = 0; n < 128 && n < CPU_SETSIZE; n++)
 		if (n < 64 ? (lo >> n) & 1 : (hi >> (n - 64)) & 1)
 			CPU_SET(n, &set);
+#ifdef __xspe_cc__
+	return sched_setaffinity(0, sizeof set, &set);
+#else
 	return cpuset_setaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof set, &set) == 0 ? 0 : -1;
+#endif
 #elif defined(__APPLE__)
 	int tier;
 	if ((lo | hi) == 0)
@@ -10308,6 +10380,15 @@ uint32_t CTIL_N(host_sched_threads)(void)
 				n++;
 		}
 		if (n > 0)
+			return n;
+	}
+#elif defined(__FreeBSD__) && defined(__xspe_cc__)
+	cpu_set_t set;
+	if (sched_getaffinity(0, sizeof set, &set) == 0) {
+		uint32_t n = 0;
+		for (int i = 0; i < CPU_SETSIZE; i++)
+			n += CPU_ISSET(i, &set);
+		if (n)
 			return n;
 	}
 #elif defined(__FreeBSD__)
