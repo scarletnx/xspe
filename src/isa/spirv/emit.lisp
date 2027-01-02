@@ -31,8 +31,11 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; (key capacity-in-words), in module order
   (defparameter *spv-sections*
-    '((:cap 64) (:ext 64) (:import 16) (:model 4) (:entry 256) (:mode 256)
-      (:debug 4096) (:annot 32768) (:types 32768) (:code 524288)))
+    ;; Budget one two-way OpPhi per graph node (header, type, result
+    ;; and two value/label pairs). Keep the existing minimum for emitters
+    ;; without a graph. SPV-FINISH still detects larger expansions.
+    `((:cap 64) (:ext 64) (:import 16) (:model 4) (:entry 256) (:mode 256)
+      (:debug 4096) (:annot 32768) (:types 32768) (:code ,(max 524288 (* 7 (core::grv-nodes-cap))))))
 
   (defun spv-sec-sym (key suffix)
     (intern (concatenate 'string "SPVM-" (symbol-name key) suffix) :isa.spirv))

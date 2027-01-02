@@ -2553,6 +2553,29 @@ Returns the number of packed items."
                        (htag-bank1 b) (htag-off1 b) (htag-bank1 c) (htag-off1 c)))
           (t 0))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(htrack-tag htag-match-lut3))
+  (defun htrack-tag (form kind)
+    "FORM (of KIND :int or :tag) as a form of a tag"
+    (if (eq kind :int) `(htag-of (logand ,form #xFFFFFFFFFFFFFFFF)) form))
+
+  (defun htag-match-lut3 (e)
+    "Read the selector and three operands of an expanded truth table."
+    (labels ((or2 (e) (and (consp e) (eq (car e) 'logior) (= (length e) 3)))
+             (mterm (e) (and (consp e) (eq (car e) 'logand) (= (length e) 3) (consp (second e)) (eq (car (second e)) 'wrap)
+                             (consp (third e)) (eq (car (third e)) 'logand) (consp (second (third e))) (eq (car (second (third e))) 'logand))))
+      (when (and (or2 e) (or2 (second e)) (or2 (third e))
+                 (or2 (second (second e))) (or2 (third (second e))) (or2 (second (third e))) (or2 (third (third e))))
+        (let ((m0 (second (second (second e)))) (m7 (third (third (third e)))))
+          (when (and (mterm m0) (mterm m7))
+            (let* ((a (second (second (third m7)))) (b (third (second (third m7)))) (c (third (third m7)))
+                   (s7 (third (second m7))) (lut-ash (and (consp s7) (eq (car s7) '-) (consp (third s7)) (eq (car (third s7)) 'logand) (second (third s7)))))
+              (when (and (consp lut-ash) (eq (car lut-ash) 'ash) (eql (third lut-ash) -7)
+                         (equal (second (second (third m0))) `(wrap 32 (lognot ,a)))
+                         (equal (third (second (third m0))) `(wrap 32 (lognot ,b)))
+                         (equal (third (third m0)) `(wrap 32 (lognot ,c))))
+                (values (second lut-ash) a b c)))))))))
+
 (defun htag-lut3 (lut a b c)
   "3-input LUT on tags A, B, C (handles all-immediate and bindless combine/mask/mux LUTs)."
   (declare (type (unsigned-byte 32) lut) (type (unsigned-byte 64) a b c))

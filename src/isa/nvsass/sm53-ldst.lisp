@@ -101,9 +101,15 @@
   (let ((a (shared-address)))
     (cond
       ((< size 4)
-       ;; Two lanes can update different bytes of one word. Keep the
-       ;; serial form until the workgroup store can update only its lane.
-       (setf (shared-word (ash a -2)) (subword-put (shared-word (ash a -2)) a size (reg gpr rd))))
+       ;; Lanes may store disjoint subwords of the same shared word.
+       ;; Both atomic operations preserve every bit outside this lane.
+       (let* ((base (logand a #xFFFFFFFC))
+              (shift (logand (wrap 32 (ash a 3)) (if (< size 2) 24 16)))
+              (mask (if (< size 2) #xFF #xFFFF))
+              (field (wrap 32 (ash mask (logand shift 31))))
+              (bits (wrap 32 (ash (logand (reg gpr rd) mask) (logand shift 31)))))
+         (shade-atomic-shared-void 1 base (logxor field #xFFFFFFFF))
+         (shade-atomic-shared-void 2 base bits)))
       ((= size 4) (smem-write core:*shade-shared* 16 32 (logand a (lognot 3)) (reg gpr rd) :word))
       ((= size 5) (let ((base (logand a (lognot 3)))) (sts-words 2 base)))
       (t (let ((base (logand a (lognot 3)))) (sts-words 4 base))))))
@@ -204,30 +210,32 @@
 ;; ATOMS: shared memory atomic; size 0 U32, 1 S32, 2 U64 (EXCH only, op 8).
 ;; HYPOTHESIS: single-lane sequential access on core:*shade-shared*
 (defsm53 atoms (:doc "ATOMS: atomic operation on shared memory")
-  (cond ((or (= size 0) (= size 1))
-         (if (> f52w4 8)
-             (raise :not-described)
-             (if (= rd 255)
-                 (shade-atomic-shared-void (sm53-atomic-op f52w4 size)
-                                           (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
-                                           (reg gpr rb))
-                 (set-reg gpr rd (shade-atomic-shared (sm53-atomic-op f52w4 size)
-                                                      (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
-                                                      (reg gpr rb))))))
-        ((= size 2)
-         (if (/= f52w4 8)
-             (raise :not-described)
-             (let* ((idx (shared-atomic-word-index))
-                    (next-idx (wrap 32 (1+ idx)))
-                    (old-lo (shared-word idx))
-                    (old-hi (shared-word next-idx))
-                    (new-lo (reg gpr rb))
-                    (new-hi (reg gpr (next-reg rb))))
-               (smem-write core:*shade-shared* 16 32 (wrap 32 (ash idx 2)) new-lo :word)
-               (smem-write core:*shade-shared* 16 32 (wrap 32 (ash next-idx 2)) new-hi :word)
-               (set-reg gpr rd old-lo)
-               (set-reg gpr (next-reg rd) old-hi))))
-        (t (raise :not-described))))
+  (case size
+    ((0 1)
+      (cond
+        ((> f52w4 8) (raise :not-described))
+        ((= rd 255)
+          (shade-atomic-shared-void (sm53-atomic-op f52w4 size)
+                                    (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
+                                    (reg gpr rb)))
+        (t
+          (set-reg gpr rd (shade-atomic-shared (sm53-atomic-op f52w4 size)
+                                               (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
+                                               (reg gpr rb))))))
+    (2
+      (if (/= f52w4 8)
+          (raise :not-described)
+          (let* ((idx (shared-atomic-word-index))
+                 (next-idx (wrap 32 (1+ idx)))
+                 (old-lo (shared-word idx))
+                 (old-hi (shared-word next-idx))
+                 (new-lo (reg gpr rb))
+                 (new-hi (reg gpr (next-reg rb))))
+            (smem-write core:*shade-shared* 16 32 (wrap 32 (ash idx 2)) new-lo :word)
+            (smem-write core:*shade-shared* 16 32 (wrap 32 (ash next-idx 2)) new-hi :word)
+            (set-reg gpr rd old-lo)
+            (set-reg gpr (next-reg rd) old-hi))))
+    (t (raise :not-described))))
 
 ;; ATOM.CAS: 32-bit global compare-and-swap (cmp in Rb, new in Rb + 1);
 ;; 64-bit (size = 1) and unpacked layouts (layout /= 0) are not described
@@ -254,13 +262,14 @@
 ;; ATOMS.CAS: 32-bit shared compare-and-swap (op = 4, size = 0; cmp in Rb,
 ;; new in Rb + 1) ([SCARLETNX] forms.c). HYPOTHESIS: single-lane sequential
 (defsm53 atoms-cas (:doc "ATOMS.CAS: shared atomic compare-and-swap")
-  (if (or (/= op 4) (/= size 0))
-      (raise :not-described)
-      (if (= rd 255)
-          (shade-atomic-shared-cas-void (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
-                                        (reg gpr rb) (reg gpr (min 255 (1+ rb))))
-          (set-reg gpr rd (shade-atomic-shared-cas (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
-                                                   (reg gpr rb) (reg gpr (min 255 (1+ rb))))))))
+  (cond
+    ((or (/= op 4) (/= size 0)) (raise :not-described))
+    ((= rd 255)
+      (shade-atomic-shared-cas-void (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
+                                    (reg gpr rb) (reg gpr (min 255 (1+ rb)))))
+    (t
+      (set-reg gpr rd (shade-atomic-shared-cas (wrap 32 (+ (reg gpr ra) (wrap 32 (ash (sext 22 offset) 2))))
+                                               (reg gpr rb) (reg gpr (min 255 (1+ rb))))))))
 
 ;; RED and ATOM: 32-bit global reduction/atomic; size 0 U32, 1 S32, 3 F32
 ;; (ADD or EXCH only; HYPOTHESIS: IEEE F32 add with :rne as SPIR-V OpFAdd,

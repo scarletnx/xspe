@@ -189,6 +189,14 @@
     (or (and (symbolp name) (gethash (symbol-name name) *models-by-name*))
         (and errorp (error "no model ~S is loaded (DEFMODEL)" name))))
 
+  ;; On LV2 (213 MiB program memory budget, #4709) size the GRV shader IR and pass pools for
+  ;; RSX/NV47 shaders (<=512 instructions; 8192 nodes gives >16x headroom while cutting ~14.5 MiB
+  ;; of static .bss from every LV2 kit). Other hosts use 131072-node pools.
+  (defun grv-lv2-p ()
+    (let ((m (find-model 'build nil)))
+      (and m (eq (getf m :platform :unix) :lv2))))
+  (defun grv-nodes-cap () (if (grv-lv2-p) 8192 131072))
+
   (defun isa-model (isa &optional (errorp t))
     "the name of ISA's model"
     (or (gethash isa *isa-models*)

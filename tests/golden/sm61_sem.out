@@ -118,6 +118,8 @@ ldg s8 of #x80                   FFFFFF80
 ldg 32 at #x2001: no fault       00000000
 sts.u16 at 6, lds 32 at 4        ABCD0000
 lds.s16 at 6                     FFFFABCD
+sts.s16 preserves the adjacent half ABCD4321
+sts.u8 replaces one byte         ABCD0821
 stl.64, ldl the high word        00000009
 ldc.dyn c[2 + 1][8 + 4]          8899AABB
 ldc.s8 c[3][15]                  FFFFFF88
