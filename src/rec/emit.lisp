@@ -202,7 +202,9 @@
 (defparameter *rec-aot-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535)
   "the frame's guest GPR of each alias register (*rec-alias-regs*' order), 65535 none")
 (defparameter *rec-aot-inner* 0 "where the block's prologue ends: its entry from its frame's blocks")
-(declaim (type u8 *rec-aot-pins*))
+(declaim (type u8 *rec-aot-pins* *rec-aot-result-reg*))
+(defparameter *rec-aot-result-reg* #xFF
+  "the host register that r0 comes back in from a call between an object's blocks (aot-one-frame-plan); +no-reg+ where it is in the state")
 (defparameter *rec-aot-pins* 0
   "the first so many alias registers hold the same guest GPRs in every function of the object (aot.lisp, AOT-PIN-P), the
    stack pointer first: what the state says of them is old")

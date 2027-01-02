@@ -1529,6 +1529,7 @@
   (rec-emit-frame-in)
   (rec-aot-sp-in)
   (rec-aot-direct-local-call stub blk-off)
+  (when (/= *rec-aot-result-reg* +no-reg+) (rec-store-gpr 0 *rec-aot-result-reg*))
   (rec-emit-pops)
   nil)
 

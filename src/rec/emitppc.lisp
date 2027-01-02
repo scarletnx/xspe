@@ -1170,7 +1170,9 @@
 
 (define-rec-entry-call :a0 +ppc-a0+ :target +ppc-ip1+ :base-mem rec-ppc-base-mem
   :pre (setq *rec-br-kept* 0)
-  :aot (progn (rec-ppc-b 0 1) (rec-aot-note addr kind) (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0)))
+  ;; the linker writes the TOC's reload over the word after a call of a symbol; a call of a block has none
+  :aot (progn (rec-ppc-b 0 1) (rec-aot-note addr kind)
+              (unless (or (= kind 3) (= kind 8) (= kind 16)) (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0))))
   :pre-jit (rec-ppc (ppcw std :rs +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
   :call-reg (progn (rec-ppc-call-target) (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
                    (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))))
@@ -1794,6 +1796,7 @@
   (rec-emit-frame-in)
   (rec-aot-sp-in)
   (rec-aot-direct-local-call stub blk-off)
+  (when (/= *rec-aot-result-reg* +no-reg+) (rec-store-gpr 0 *rec-aot-result-reg*))
   (rec-emit-pops)
   nil)
 
