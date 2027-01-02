@@ -337,14 +337,8 @@
     (setf (aref *thr-state* slot) thread-free
           (aref *thr-wait* slot) wait-none
           (aref *thr-stack* slot) 0)
-    (when (and was-handler
-               (or (> *gcm-vblank-handlers* 0)
-                   (> *gcm-second-v-handlers* 0)
-                   (> *gcm-vblanks-queued* 0)
-                   (and (gcm-vblank-needed-p)
-                        (>= (clock-now) (vblank-time (+ *plat-vblanks* 1))))))
-      (sched-periodic-handler-done (clock-now) +plat-vb-defer-max-us+ +thr-woke-insns+
-                                   ppu-thread-max slot)))
+    (when was-handler
+      (sched-periodic-handler-done)))
   nil)
 
 (defun thread-exit (slot code)

@@ -139,31 +139,39 @@
 ;; (SCHED-HOST-YIELD-WAIT, SCHED-HOST-TURN-HOLD). Written with the lock held; SCHED-REST waits until all are 0
 (declaim (type (simple-array (unsigned-byte 8) (256)) *thr-turn*))
 (defparameter *thr-turn* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
-;; Bounded periodic-handler deferral after an asynchronous unit publishes a guest-visible notice
-;; (label, semaphore, reference, or report) or between consecutive overdue periodic handlers.
-;; Per-slot *SCHED-NOTICE-GRANT* holds 0 when inactive, else:
-;;   bits 56..63: remaining guest instruction budget (1..255)
-;;   bit  55:     +SCHED-NOTICE-STARTED+ (set once the thread begins a post-notice turn)
-;;   bits  0..54: short wait deadline low 55 bits (or 0 when granted while ready).
-;; All reads and writes occur under sched_lock (or during reset).
-(defconstant +sched-notice-started+ #x0080000000000000)
-(defconstant +sched-notice-deadline-mask+ #x007FFFFFFFFFFFFF)
-(declaim (type (unsigned-byte 64) *sched-notice-defer-until* *sched-notice-waited* *sched-notice-capped*
-                                     *sched-notice-handler-until*)
-         (type (unsigned-byte 32) *sched-notice-count*)
-         (type (simple-array (unsigned-byte 64) (256)) *sched-notice-grant*))
-(defparameter *sched-notice-defer-until* 0
-  "host-thread deadline cap (us) while periodic handler invocation yields one turn after an async notice (0: none)")
-(defparameter *sched-notice-count* 0
-  "number of thread slots with a non-zero *SCHED-NOTICE-GRANT*")
-(defparameter *sched-notice-handler-until* 0
-  "the waiting periodic handler's deadline (us): the end of the first window it waited in (0: none waits)")
-(defparameter *sched-notice-waited* 0
-  "total periodic handler invocations deferred to yield a turn after an async unit notice")
-(defparameter *sched-notice-capped* 0
-  "total deferred periodic handler invocations that waited until the deferral cap expired")
-(defparameter *sched-notice-grant* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
-  "per-slot pending one-turn grant (high 8 bits: budget, bit 55: started, low 55 bits: short wait deadline or 0)")
+;; A periodic handler that falls due starts after every thread that a notice already made able to run has had its turn
+;; (a console runs such a thread at once). A notice is a number that goes up: a unit's turn that ran something, a
+;; handler's end, and what the machine has of its own (OS-NOTICES). A thread's turn saves the number it began with;
+;; the slots are walked only when a handler falls due.
+(declaim (type (unsigned-byte 64) *sched-unit-notices* *sched-handler-limit* *sched-handler-since* *sched-handler-notice*
+               *sched-notice-waited* *sched-notice-capped* *sched-notice-waited-us* *sched-notice-max-us*
+               *sched-notice-handlers*)
+         (type (unsigned-byte 32) *sched-notice-count* *sched-notice-insns*)
+         (type (simple-array (unsigned-byte 64) (256)) *sched-seen* *sched-pending*)
+         (type (simple-array (unsigned-byte 32) (256)) *sched-turn-ran*)
+         (type (simple-array (unsigned-byte 8) (256)) *sched-waits*))
+(defparameter *sched-unit-notices* 0
+  "notices of the core's own: a unit's turn that ran something, and a periodic handler's end")
+(defparameter *sched-handler-limit* 0
+  "when the waiting periodic handler runs whatever happens (us): its own next deadline (0: none waits)")
+(defparameter *sched-handler-since* 0 "when the waiting handler fell due (us)")
+(defparameter *sched-handler-notice* 0 "the notice number when the waiting handler fell due")
+(defparameter *sched-notice-count* 0 "threads that the waiting handler waits for")
+(defparameter *sched-notice-insns* 0
+  "guest instructions that make a turn (or a block) after a notice, from the last handler that asked")
+(defparameter *sched-notice-waited* 0 "periodic handlers that had to wait")
+(defparameter *sched-notice-capped* 0 "of those, the ones that ran at their limit with a thread still waited for")
+(defparameter *sched-notice-waited-us* 0 "microseconds that periodic handlers waited, all together")
+(defparameter *sched-notice-max-us* 0 "the longest that a periodic handler waited (us)")
+(defparameter *sched-notice-handlers* 0 "handler calls that ended, waited or not")
+(defparameter *sched-seen* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per thread slot: the notice number its last full turn (or block) began with")
+(defparameter *sched-pending* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+  "per thread slot: the notice number at the start of its turn")
+(defparameter *sched-turn-ran* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+  "per thread slot: guest instructions run since the turn that first saw *SCHED-PENDING*")
+(defparameter *sched-waits* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+  "per thread slot: 1 while the waiting handler waits for it")
 (weak-globals :own *thr-weak* *thr-weak-stop* *thr-conc-weak* *thr-weak-ok* *thr-held-core*)
 ;; the mode of a run and its host clock epoch are set before its boot/reset
 (weak-globals :frozen *sched-host* *guests-at-once* *clock-host0*)
@@ -287,8 +295,10 @@
                           *sched-lock-prof* *sched-lock-check* *sched-lock-held-active* *sched-lock-held-since* *sched-lock-held-caller*
                           *sched-lock-calls* *sched-lock-hold-us* *sched-lock-max-us* *sched-lock-wait-us*
                           *sched-lock-wake-us* *sched-lock-sig-us*
-                          *sched-notice-defer-until* *sched-notice-count* *sched-notice-handler-until*
-                          *sched-notice-waited* *sched-notice-capped* *sched-notice-grant*
+                          *sched-unit-notices* *sched-handler-limit* *sched-handler-since* *sched-handler-notice*
+                          *sched-notice-count* *sched-notice-insns* *sched-notice-waited* *sched-notice-capped*
+                          *sched-notice-waited-us* *sched-notice-max-us* *sched-notice-handlers*
+                          *sched-seen* *sched-pending* *sched-turn-ran* *sched-waits*
                           *ref-sched-held* *ref-sched-usec* *ref-sched-wait-buckets* *ref-sched-epoch*)))
 
 ;;; ---- the reset ------------------------------------------------------------------------
@@ -310,9 +320,10 @@
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1 (aref *thr-core-grant* i) 255
           (aref *thr-turn* i) 0 (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1
-          (aref *sched-notice-grant* i) 0))
-  (setq *sched-world-stop* 0 *sched-notice-defer-until* 0 *sched-notice-count* 0
-        *sched-notice-handler-until* 0 *sched-notice-waited* 0 *sched-notice-capped* 0)
+          (aref *sched-seen* i) 0 (aref *sched-pending* i) 0 (aref *sched-turn-ran* i) 0 (aref *sched-waits* i) 0))
+  (setq *sched-world-stop* 0 *sched-unit-notices* 0 *sched-handler-limit* 0 *sched-notice-count* 0
+        *sched-notice-insns* 0 *sched-notice-waited* 0 *sched-notice-capped* 0 *sched-notice-waited-us* 0
+        *sched-notice-max-us* 0 *sched-notice-handlers* 0)
   (when host-p
     ;; wake any threads or unit workers parked in either mask before zeroing them, plus any
     ;; started unit workers and live guest host threads, then wait for guest host threads to exit
@@ -352,23 +363,21 @@
       (sched-threads-reset-body (and (build-has :threads-host) (/= *sched-host* 0))))
   nil)
 
-(defun sched-notice-window-clear ()
-  "clear the deferral window and its grants; a waiting handler keeps its deadline"
-  (setq *sched-notice-defer-until* 0 *sched-notice-count* 0)
-  (dotimes (i thread-max)
-    (setf (aref *sched-notice-grant* i) 0))
-  nil)
-
 (defun sched-notice-reset ()
-  "clear any pending notice-driven periodic-handler deferral across all thread slots"
-  (sched-notice-window-clear)
-  (setq *sched-notice-handler-until* 0)
+  "the waiting handler, if any, waits for nobody"
+  (setq *sched-handler-limit* 0 *sched-notice-count* 0)
+  (dotimes (i thread-max)
+    (setf (aref *sched-waits* i) 0))
   nil)
 
 (defun sched-notice-active-p ()
-  "T while a periodic handler invocation is deferred awaiting a granted CPU thread turn"
-  (/= *sched-notice-defer-until* 0))
+  "T while a periodic handler waits for a thread's turn"
+  (/= *sched-handler-limit* 0))
 
 (defun sched-periodic-defer-deadline ()
-  "deadline cap (us) of an active periodic-handler deferral, or NO-DEADLINE when none"
-  (if (= *sched-notice-defer-until* 0) no-deadline *sched-notice-defer-until*))
+  "when the waiting periodic handler runs at the latest, NO-DEADLINE when none waits"
+  (if (= *sched-handler-limit* 0) no-deadline *sched-handler-limit*))
+
+(defun sched-notice-now ()
+  "the number of guest-visible notices so far: it goes up with each one"
+  (wrap 64 (+ *sched-unit-notices* (os-notices))))

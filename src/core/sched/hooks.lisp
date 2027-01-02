@@ -92,7 +92,7 @@
                     os-expire os-next-deadline os-slice-begin os-slice-done os-slice-stop-p os-slice-usec os-host-tick os-exit-p os-busy-p os-idle-run
                     os-units-dispatch os-unit-count os-unit-ready-p os-unit-recheck os-unit-begin os-unit-run os-unit-end os-unit-role
                     os-unit-worker-init os-unit-urgent-p os-unit-urgent-run
-                    os-stall-dump os-host-core-limit os-host-quantum os-host-post-turn os-wait-word-ea sched-units-say-plan))
+                    os-stall-dump os-notices os-host-core-limit os-host-quantum os-host-post-turn os-wait-word-ea sched-units-say-plan))
 
 (defun os-setup (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
 (defun os-call-p (slot) (declare (type (unsigned-byte 32) slot) (ignorable slot)) nil)
@@ -150,6 +150,7 @@
 (defun os-unit-urgent-run (w)
   (declare (type (unsigned-byte 32) w) (ignorable w))
   nil)
+(defun os-notices () 0)        ; notices of the machine's own, beside the units' turns (table.lisp)
 (defun os-host-core-limit () 0)
 (defun os-host-quantum (slot default)
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) default) (ignorable slot))

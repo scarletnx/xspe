@@ -428,6 +428,8 @@
                      (sched-host-relocked)
                      (setf (aref *unit-running* u) 0)
                      (setq *sched-ran* (wrap 64 (+ *sched-ran* n)))
+                     ;; what the turn wrote may be what a guest thread waits for
+                     (when (> n 0) (setq *sched-unit-notices* (wrap 64 (+ *sched-unit-notices* 1))))
                      (os-unit-end u n)
                      ;; a stopping loop waits for the units' turns to end (unit.lisp's wmask was already woken by os-unit-end)
                      (unless (= *sched-stop* sched-stop-running) (sched-lock-signal thread-max))))))))))))
@@ -1163,9 +1165,9 @@
                      (os-setup slot))
                    (setf (aref *thr-weak-ok* slot) 0
                          (aref *thr-conc-weak* slot) (if (os-weak-allow-p slot) (sched-conc-try-weak-p slot) 0))
-                   (let ((notice-g0 (sched-notice-begin-turn slot))
-                         (turn-q (sched-notice-quantum slot (os-host-quantum slot (sched-host-quantum)))))
-                     (declare (type (unsigned-byte 64) notice-g0 turn-q))
+                   (sched-notice-begin-turn slot)
+                   (let ((turn-q (sched-notice-quantum slot (os-host-quantum slot (sched-host-quantum)))))
+                     (declare (type (unsigned-byte 64) turn-q))
                      (setq *sched-unlocked* (+ *sched-unlocked* 1))
                      (sched-lock-leave)
                      (let ((n (sched-host-run slot turn-q)))
@@ -1178,8 +1180,7 @@
                          (setq *sched-switch* 0 *sched-yield-any* 0))
                        (setq *thr-current* slot
                              *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n)))
-                       (when (/= notice-g0 0)
-                         (sched-notice-consume slot n))
+                       (sched-notice-consume slot n)
                        (os-host-post-turn slot)
                        (let ((wok (aref *thr-weak-ok* slot))
                              (wup (if (sched-weak-held-p slot) 1 0)))
@@ -1201,8 +1202,7 @@
                                ((/= *sched-stop* sched-stop-running) nil)
                                ((os-call-p slot)
                                 (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
-                                (when (/= notice-g0 0)
-                                  (sched-notice-consume slot 1))
+                                (sched-notice-consume slot *sched-notice-insns*)
                                 (let ((r (os-call slot)))
                                   (unless (= r 0) (sched-thread-stop slot r)))
                                 (sched-host-spawn-unlocked +sched-lc-thread+)
@@ -1411,101 +1411,64 @@
     (sched-lock-leave)
     n))
 
-;;; ---- bounded periodic-handler deferral after asynchronous unit notices --------------------
+;;; ---- a periodic handler waits for the turns that notices owe (table.lisp) ---------------
 
-(defun sched-unit-notice-published (now cap-us insns nslots exclude-slot)
-  "Under sched_lock in host-thread mode: an asynchronous unit turn just published a guest-visible
-   notice (label, semaphore, reference, or report). Grant ready CPU threads and short-deadline
-   timed sleepers (deadline <= NOW + CAP-US) one turn of INSNS guest instructions before the next
-   periodic handler invocation. Never shifts the clock or periodic timestamps, and never extends an
-   already-active deferral cap. The cap belongs to the handler that waits: a later window ends by the end
-   of the first one it waited in, and past that none is opened until the handler was let run."
-  (declare (type (unsigned-byte 64) now cap-us insns) (type (unsigned-byte 32) nslots exclude-slot))
-  (when (and (sched-host-mode-p) (> cap-us 0) (> insns 0)
-             (or (= *sched-notice-handler-until* 0) (< now *sched-notice-handler-until*)))
-    (when (and (/= *sched-notice-defer-until* 0) (<= *sched-notice-defer-until* now))
-      (sched-notice-window-clear))
-    (let ((cap (cond ((/= *sched-notice-defer-until* 0) *sched-notice-defer-until*)
-                     ((= *sched-notice-handler-until* 0) (+ now cap-us))
-                     (t (min (+ now cap-us) *sched-notice-handler-until*))))
-          (ins (min insns 255))
-          (armed nil))
-      (declare (type (unsigned-byte 64) cap ins))
-      (dotimes (i (min nslots thread-max))
-        (unless (= i exclude-slot)
-          (let ((st (aref *thr-state* i)))
-            (declare (type (unsigned-byte 8) st))
-            (cond
-              ((= st thread-ready)
-               (when (= (aref *sched-notice-grant* i) 0)
-                 (setf (aref *sched-notice-grant* i) (ash ins 56))
-                 (setq *sched-notice-count* (+ *sched-notice-count* 1)))
-               (setq armed t))
-              ((= st thread-waiting)
-               (let ((dl (aref *thr-deadline* i)))
-                 (declare (type (unsigned-byte 64) dl))
-                 (when (and (/= dl no-deadline) (<= dl cap))
-                   (when (= (aref *sched-notice-grant* i) 0)
-                     (setf (aref *sched-notice-grant* i)
-                           (logior (ash ins 56) (logand dl +sched-notice-deadline-mask+)))
-                     (setq *sched-notice-count* (+ *sched-notice-count* 1)))
-                   (when (<= dl now)
-                     (os-timeout i)
-                     (sched-spawn-arm))
-                   (setq armed t))))))))
-      (when (and armed (= *sched-notice-defer-until* 0))
-        (setq *sched-notice-defer-until* cap))))
+(defun sched-periodic-handler-done ()
+  "under sched_lock: a periodic handler ended; what it wrote is a notice too"
+  (setq *sched-unit-notices* (wrap 64 (+ *sched-unit-notices* 1))
+        *sched-notice-handlers* (wrap 64 (+ *sched-notice-handlers* 1)))
   nil)
 
-(defun sched-periodic-handler-done (now cap-us insns nslots exclude-slot)
-  "Under sched_lock in host-thread mode: a periodic handler just finished while another overdue
-   periodic event is pending. Grant ready and short-sleeping CPU threads one turn (bounded by
-   CAP-US) so consecutive overdue periodic handlers never run back-to-back without yielding."
-  (declare (type (unsigned-byte 64) now cap-us insns) (type (unsigned-byte 32) nslots exclude-slot))
-  (sched-unit-notice-published now cap-us insns nslots exclude-slot))
+(defun sched-handler-wait-end (now)
+  (declare (type (unsigned-byte 64) now))
+  (let ((us (wrap 64 (- now *sched-handler-since*))))
+    (declare (type (unsigned-byte 64) us))
+    (setq *sched-notice-waited-us* (wrap 64 (+ *sched-notice-waited-us* us))
+          *sched-notice-max-us* (max *sched-notice-max-us* us)))
+  (sched-notice-reset))
 
-(defun sched-periodic-handler-defer-p (now nslots exclude-slot)
-  "Under sched_lock in host-thread mode: T while starting a periodic handler should yield one turn
-   to CPU threads granted a turn by SCHED-UNIT-NOTICE-PUBLISHED or SCHED-PERIODIC-HANDLER-DONE.
-   Bounded strictly by *SCHED-NOTICE-DEFER-UNTIL*; clears expired/satisfied grants and returns NIL
-   once every granted thread has taken its turn or the cap is reached."
-  (declare (type (unsigned-byte 64) now) (type (unsigned-byte 32) nslots exclude-slot))
-  (when (or (not (sched-host-mode-p)) (= *sched-notice-defer-until* 0))
-    (setq *sched-notice-handler-until* 0)   ; the handler runs now
+(defun sched-periodic-handler-defer-p (now limit slack insns nslots exclude-slot)
+  "Under sched_lock in host-thread mode: T while a periodic handler that is due waits. It waits for the threads that
+   were able to run when it fell due (ready, or asleep with a deadline within SLACK us of now: the host's measured
+   lateness) and have had no turn of INSNS instructions since the last notice. LIMIT is the handler's own next
+   deadline, as given when it fell due: at it the handler runs."
+  (declare (type (unsigned-byte 64) now limit slack insns) (type (unsigned-byte 32) nslots exclude-slot))
+  (unless (sched-host-mode-p) (return-from sched-periodic-handler-defer-p nil))
+  (setq *sched-notice-insns* (min insns #xFFFFFFFF))
+  (cond
+    ((= *sched-handler-limit* 0)
+     (let ((notice (sched-notice-now)))
+       (declare (type (unsigned-byte 64) notice))
+       (dotimes (i (min nslots thread-max))
+         (unless (or (= i exclude-slot) (= (aref *sched-seen* i) notice))
+           (let ((st (aref *thr-state* i))
+                 (dl (aref *thr-deadline* i)))
+             (declare (type (unsigned-byte 8) st) (type (unsigned-byte 64) dl))
+             (when (or (= st thread-ready)
+                       (and (= st thread-waiting) (/= dl no-deadline) (<= dl (+ now slack))))
+               (setf (aref *sched-waits* i) 1)
+               (setq *sched-notice-count* (+ *sched-notice-count* 1))))))
+       (when (= *sched-notice-count* 0)
+         (return-from sched-periodic-handler-defer-p nil))
+       (setq *sched-handler-limit* (max limit 1) *sched-handler-since* now *sched-handler-notice* notice
+             *sched-notice-waited* (+ *sched-notice-waited* 1))))
+    ((>= now *sched-handler-limit*)
+     (when (/= *sched-notice-count* 0)
+       (setq *sched-notice-capped* (+ *sched-notice-capped* 1)))
+     (sched-handler-wait-end now)
+     (return-from sched-periodic-handler-defer-p nil)))
+  (dotimes (i (min nslots thread-max))
+    (when (/= (aref *sched-waits* i) 0)
+      (let ((st (aref *thr-state* i))
+            (dl (aref *thr-deadline* i)))
+        (declare (type (unsigned-byte 8) st) (type (unsigned-byte 64) dl))
+        (cond ((= st thread-ready))
+              ((and (= st thread-waiting) (/= dl no-deadline) (<= dl now))
+               (os-timeout i)
+               (sched-spawn-arm))
+              ((and (= st thread-waiting) (/= dl no-deadline) (<= dl *sched-handler-limit*)))
+              (t (sched-notice-unwait i))))))
+  (when (= *sched-notice-count* 0)
+    (sched-handler-wait-end now)
     (return-from sched-periodic-handler-defer-p nil))
-  (when (>= now *sched-notice-defer-until*)
-    (when (/= *sched-notice-handler-until* 0)
-      (setq *sched-notice-capped* (+ *sched-notice-capped* 1)))
-    (sched-notice-reset)
-    (return-from sched-periodic-handler-defer-p nil))
-  (let ((waiting nil))
-    (dotimes (i (min nslots thread-max))
-      (unless (= i exclude-slot)
-        (let ((g (aref *sched-notice-grant* i)))
-          (declare (type (unsigned-byte 64) g))
-          (when (/= g 0)
-            (let ((st (aref *thr-state* i)))
-              (declare (type (unsigned-byte 8) st))
-              (cond
-                ((= st thread-ready)
-                 (setq waiting t))
-                ((= st thread-waiting)
-                 (let ((dl (aref *thr-deadline* i)))
-                   (declare (type (unsigned-byte 64) dl))
-                   (cond
-                     ((and (/= dl no-deadline) (<= dl now))
-                      (os-timeout i)
-                      (sched-spawn-arm)
-                      (setq waiting t))
-                     ((and (/= dl no-deadline) (<= dl *sched-notice-defer-until*))
-                      (setq waiting t))
-                     (t
-                      (sched-notice-clear i)))))
-                (t
-                 (sched-notice-clear i))))))))
-    (if waiting
-        (when (= *sched-notice-handler-until* 0)
-          (setq *sched-notice-handler-until* *sched-notice-defer-until*
-                *sched-notice-waited* (+ *sched-notice-waited* 1)))
-        (sched-notice-reset))
-    waiting))
+  t)
