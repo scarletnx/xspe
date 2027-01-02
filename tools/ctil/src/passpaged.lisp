@@ -163,7 +163,9 @@
             (when (= r +absent+)
               (paged-memo-put op (cl-sym "T"))
               (let* ((fn (sym-fn op))
-                     (mine (pg-walk-list (body-forms (fn-body fn)) (fn-fenv fn) (hp-empty) d)))
+                     (mine (if (= (fn-body fn) +absent+)
+                               +absent+
+                               (pg-walk-list (body-forms (fn-body fn)) (fn-fenv fn) (hp-empty) d))))
                 (declare (type u32 fn mine))
                 (setq r (if (= mine +absent+) (hp-cons (cl-sym "T") +nil+) (hp-cons +nil+ mine)))
                 (paged-memo-put op r)))

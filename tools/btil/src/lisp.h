@@ -223,6 +223,11 @@ void obj_set_pos(L o, unsigned short file, unsigned line);
 #define FN_NAME(o) (g_objs.fn.name[H_IDX(o)])
 #define FN_PARAMS(o) (g_objs.fn.params[H_IDX(o)])
 #define FN_BODY(o) (g_objs.fn.body[H_IDX(o)])
+/* Sentinel stored in FN_BODY(fn) once lowering releases a function's AST body.
+ * Distinct from NIL (an empty body evaluating to NIL) so any unexpected call
+ * or inspection fails closed instead of silently returning NIL. */
+#define FN_BODY_DROPPED ABSENT
+static inline int fn_body_dropped_p(L fn) { return KIND(fn) == K_FN && FN_BODY(fn) == FN_BODY_DROPPED; }
 #define FN_ENV(o) (g_objs.fn.env[H_IDX(o)])
 #define FN_FENV(o) (g_objs.fn.fenv[H_IDX(o)])
 #define FN_PKG(o) (g_objs.fn.pkg[H_IDX(o)])
@@ -328,6 +333,9 @@ size_t ctil_os_page_size(void);
 void ctil_set_memory_budget(uint64_t bytes);
 size_t ctil_active_phase_limit(void);
 int ctil_has_memory_ceiling(void);
+void obj_sole_fn_callers(const L *entry_syms, int nentries, uint32_t **out_caller, uint8_t **out_sole_site,
+			 uint32_t **out_conses, uint8_t **out_pinned, uint32_t **out_fn_sym, uint32_t *out_fn_top,
+			 uint32_t *out_cap);
 void gc_root(L *p);               /* a static variable holding an object */
 void gc_root_fn(void (*fn)(void)); /* called at mark time; uses gc_mark */
 void gc_pre_fn(void (*fn)(void));  /* called before each collection (caches) */
@@ -530,6 +538,7 @@ char *print_lisp(L x, int escape); /* the same for PRIN1, PRINC and FORMAT: *PRI
 /* ---- hash tables, equality, streams (builtin.c) ------------------------- */
 
 L mk_hash(int test);
+void hash_drop(L h);
 L hash_get(L h, L key, int *found);
 void hash_put(L h, L key, L val);
 int hash_rem(L h, L key);

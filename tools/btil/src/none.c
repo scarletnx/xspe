@@ -145,6 +145,7 @@ int pass_in_state(const gvar *g) { (void)g; return 0; }
 /* one engine, as one C file */
 L pass_entries(void) { ctil_error(ABSENT, "btil lowers an engine alone (--engine)"); }
 void pass_program_begin(void) {}
+void pass_program_pre_lower(lowered *p) { (void)p; }
 int pass_program(FILE *out, lowered *p) { (void)out, (void)p; return 0; }
 void pass_mark(void) {}
 const char *pass_entry_abi(const lowered *p, int k) { (void)p, (void)k; return ""; }

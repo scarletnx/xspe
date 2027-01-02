@@ -1043,6 +1043,7 @@ L pass_entries(void)
 
 void pass_program_begin(void)
 {
+	pass_lock_nevers_reset();
 	host_vars_sym = sym_in("CORE", "*CTIL-HOST-VARS*");
 	host_vars_known = 1;
 	os_externs_reset();
@@ -1508,6 +1509,12 @@ void emit_parts(FILE *out, lowered *p)
 	free(sbytes);
 }
 
+void pass_program_pre_lower(lowered *p)
+{
+	if (!p->engine)
+		refuse_lock_nevers(p->syms, p->n);
+}
+
 /* what is refused of a whole program, and what is made of it beside one C file: 1 when nothing is left to write */
 int pass_program(FILE *out, lowered *p)
 {
@@ -1519,8 +1526,6 @@ int pass_program(FILE *out, lowered *p)
 				get_gvar(CAR(CAR(l)), CAR(l));
 	}
 	refuse_shared_places();
-	if (!p->engine)
-		refuse_lock_nevers(p->syms, p->n);
 	check_globals();
 	if (!out) {
 		addr_entries = NIL;

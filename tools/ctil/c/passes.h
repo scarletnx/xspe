@@ -127,6 +127,7 @@ L core_value(const char *name);
 void pass_weak_check(fctx *c, L lock, L body, L fsym);
 cv lw_weak_section(fctx *c, L form, int want);
 void refuse_lock_nevers(L *esyms, int nent);
+void pass_lock_nevers_reset(void);
 extern pfacts *pf_cur;
 extern int pf_depth;
 extern uint32_t pf_mult;

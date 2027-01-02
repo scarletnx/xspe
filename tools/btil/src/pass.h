@@ -80,6 +80,7 @@ int pass_in_state(const gvar *g);		  /* G is saved with the program's state */
 
 L pass_entries(void);				  /* the entries, when no engine is named */
 void pass_program_begin(void);
+void pass_program_pre_lower(lowered *p);	  /* whole-program AST checks before lowering releases bodies */
 int pass_program(FILE *out, lowered *p);	  /* P is lowered; 1 when the pass writes it */
 void pass_mark(void);				  /* for the collector: the Lisp objects the passes hold */
 

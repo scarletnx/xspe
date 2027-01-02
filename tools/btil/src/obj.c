@@ -210,6 +210,9 @@ void ctil_text_release(ctil_text_mark m)
 	if (text_top) {
 		memset(text_top->b + m.used, '@', text_top->used - m.used);
 		text_top->used = m.used;
+	} else if (text_spare) {
+		free(text_spare);
+		text_spare = NULL;
 	}
 }
 
@@ -1410,14 +1413,16 @@ static void gc_collect_inner(void)
 	for (k = 0; k < K_NKINDS; k++) {
 		box *b = &g_box[k];
 		uint32_t w, nw = (b->top + 63) / 64, first_w = b->first / 64;
-		uint32_t first_free = UINT32_MAX, last_live_w = 0;
-		int any_live = 0;
+		uint32_t first_free = UINT32_MAX, last_live_w = 0, empty_w = 0;
+		int any_live = 0, in_empty = 0, run_had_dead = 0;
 		for (w = first_w; w < nw; w++) {
 			uint64_t dead = b->res[w] & ~b->mark[w];
 			uint64_t live;
+			int had_dead;
 			if (k == K_SYM && w == 0)
 				dead &= ~(uint64_t)2; /* ABSENT */
 			b->mark[w] = 0;
+			had_dead = dead != 0;
 			if (dead) {
 				b->res[w] &= ~dead;
 				b->used -= POPCOUNT64(dead);
@@ -1427,8 +1432,24 @@ static void gc_collect_inner(void)
 			}
 			live = b->res[w];
 			if (live) {
+				if (in_empty && run_had_dead) {
+					uint32_t lo = empty_w * 64u;
+					if (lo < b->first)
+						lo = b->first;
+					box_trim_pages(k, lo, w * 64u);
+				}
+				in_empty = 0;
+				run_had_dead = 0;
 				last_live_w = w;
 				any_live = 1;
+			} else {
+				if (!in_empty) {
+					empty_w = w;
+					in_empty = 1;
+					run_had_dead = 0;
+				}
+				if (had_dead)
+					run_had_dead = 1;
 			}
 			if (first_free == UINT32_MAX) {
 				uint64_t avail = ~live;
@@ -1522,6 +1543,289 @@ static void pos_tab_sweep(void)
 }
 
 size_t ctil_objects(void) { return live_count(); }
+
+static inline unsigned sc_cons_get(const uint8_t *st, uint32_t idx)
+{
+	return (st[idx >> 2] >> ((idx & 3u) * 2u)) & 3u;
+}
+
+static inline void sc_cons_set(uint8_t *st, uint32_t idx, unsigned val)
+{
+	uint32_t b = idx >> 2;
+	unsigned sh = (idx & 3u) * 2u;
+	st[b] = (uint8_t)((st[b] & ~(3u << sh)) | ((val & 3u) << sh));
+}
+
+static void sc_push(L **stk, size_t *n, size_t *cap, L o)
+{
+	if (o == NIL || o == ABSENT || IMMP(o))
+		return;
+	if (*n == *cap) {
+		size_t nc = *cap ? *cap * 2 : 65536;
+		L *ns = realloc(*stk, nc * sizeof *ns);
+		if (!ns) {
+			fputs("ctil: out of memory\n", stderr);
+			exit(2);
+		}
+		*stk = ns;
+		*cap = nc;
+	}
+	(*stk)[(*n)++] = o;
+}
+
+/* Sound whole-heap caller census before lowering: for each symbol index SI,
+ * out_caller[SI] is (fn_idx + 1) if SI is referenced ONLY inside the single non-macro,
+ * non-closure K_FN fn_idx (and nowhere in globals, plists, containers, macros, closures,
+ * entries, or shared cons cells), UINT32_MAX if pinned/multi-referenced, or 0 if unseen.
+ * out_sole_site[SI] is 1 when referenced at a single AST site in that sole caller.
+ * out_conses[SI] counts the exclusive cons cells of SYM_FN(sym)'s body. */
+void obj_sole_fn_callers(const L *entry_syms, int nentries, uint32_t **out_caller, uint8_t **out_sole_site,
+			 uint32_t **out_conses, uint8_t **out_pinned, uint32_t **out_fn_sym, uint32_t *out_fn_top,
+			 uint32_t *out_cap)
+{
+	uint32_t sym_top = g_box[K_SYM].top;
+	uint32_t cons_top = g_box[K_CONS].top;
+	uint32_t cons_first = g_box[K_CONS].first;
+	uint32_t fn_top = g_box[K_FN].top;
+	uint32_t *caller = calloc(sym_top ? sym_top : 1u, sizeof *caller);
+	uint8_t *sole_site = calloc(sym_top ? sym_top : 1u, sizeof *sole_site);
+	uint32_t *conses = calloc(sym_top ? sym_top : 1u, sizeof *conses);
+	uint8_t *pinned = calloc(sym_top ? sym_top : 1u, sizeof *pinned);
+	uint8_t *fn_pinned = calloc(fn_top ? fn_top : 1u, sizeof *fn_pinned);
+	uint8_t *cons_st = calloc((size_t)(cons_top + 3u) / 4u + 1u, 1u);
+	uint32_t *fn_sym = calloc(fn_top ? fn_top : 1u, sizeof *fn_sym);
+	L *stk = NULL, *pin_stk = NULL;
+	size_t stk_n = 0, stk_cap = 0, pin_n = 0, pin_cap = 0;
+	uint32_t *fn_vis = NULL;
+	size_t fn_vis_n = 0, fn_vis_cap = 0;
+	uint32_t i;
+	if (!caller || !sole_site || !conses || !pinned || !fn_pinned || !cons_st || !fn_sym) {
+		fputs("ctil: out of memory\n", stderr);
+		exit(2);
+	}
+	for (i = 0; i < sym_top; i++) {
+		L sym;
+		if (!BIT_GET(g_box[K_SYM].res, i))
+			continue;
+		sym = H_MAKE(K_SYM, i);
+		if ((SYM_FLAGS(sym) & SF_FBOUND) && !(SYM_FLAGS(sym) & (SF_MACRO | SF_SPECOP)) &&
+		    KIND(SYM_FN(sym)) == K_FN) {
+			L fn = SYM_FN(sym);
+			if (FN_ENV(fn) == NIL) {
+				uint32_t fi = H_IDX(fn);
+				if (fi < fn_top) {
+					if (fn_sym[fi] == 0)
+						fn_sym[fi] = i + 1u;
+					else
+						fn_sym[fi] = UINT32_MAX;
+				}
+			}
+		}
+	}
+	/* Pass 1: pin everything reachable from non-runtime-FN_BODY roots. */
+	for (i = 0; i < (uint32_t)nentries; i++)
+		if (SYMBOLP(entry_syms[i]) && H_IDX(entry_syms[i]) < sym_top) {
+			uint32_t si = H_IDX(entry_syms[i]);
+			caller[si] = UINT32_MAX;
+			sole_site[si] = 2;
+		}
+	for (i = 0; i < sym_top; i++) {
+		L sym;
+		if (!BIT_GET(g_box[K_SYM].res, i))
+			continue;
+		sym = H_MAKE(K_SYM, i);
+		if ((SYM_FLAGS(sym) & SF_BOUND) && strcmp(SYM_NAME(sym), "*CTIL-ENTRIES*") != 0 &&
+		    strcmp(SYM_NAME(sym), "*CTIL-ENGINES*") != 0)
+			sc_push(&pin_stk, &pin_n, &pin_cap, SYM_VALUE(sym));
+		if (SYM_PLIST(sym) != NIL && SYM_PLIST(sym) != ABSENT)
+			sc_push(&pin_stk, &pin_n, &pin_cap, SYM_PLIST(sym));
+	}
+	for (i = 0; i < fn_top; i++) {
+		L fn;
+		if (!BIT_GET(g_box[K_FN].res, i))
+			continue;
+		if (fn_sym[i] != 0 && fn_sym[i] != UINT32_MAX)
+			continue;
+		fn = H_MAKE(K_FN, i);
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_PARAMS(fn));
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_BODY(fn));
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_ENV(fn));
+		sc_push(&pin_stk, &pin_n, &pin_cap, FN_FENV(fn));
+	}
+	for (i = 0; i < g_box[K_VEC].top; i++) {
+		size_t j, n;
+		L *vp;
+		if (!BIT_GET(g_box[K_VEC].res, i))
+			continue;
+		n = g_objs.vec.n[i];
+		vp = g_objs.vec.p[i];
+		for (j = 0; j < n; j++)
+			sc_push(&pin_stk, &pin_n, &pin_cap, vp[j]);
+	}
+	for (i = 0; i < g_box[K_STRUCT].top; i++) {
+		size_t j, n;
+		L *sp;
+		if (!BIT_GET(g_box[K_STRUCT].res, i))
+			continue;
+		sc_push(&pin_stk, &pin_n, &pin_cap, g_objs.st.type[i]);
+		n = g_objs.st.n[i];
+		sp = g_objs.st.slots[i];
+		for (j = 0; j < n; j++)
+			sc_push(&pin_stk, &pin_n, &pin_cap, sp[j]);
+	}
+	for (i = 0; i < g_box[K_HASH].top; i++) {
+		size_t j, cap;
+		L *ks, *vs;
+		if (!BIT_GET(g_box[K_HASH].res, i))
+			continue;
+		cap = g_objs.h.cap[i];
+		ks = g_objs.h.keys[i];
+		vs = g_objs.h.vals[i];
+		for (j = 0; j < cap; j++)
+			if (ks[j] != ABSENT) {
+				sc_push(&pin_stk, &pin_n, &pin_cap, ks[j]);
+				sc_push(&pin_stk, &pin_n, &pin_cap, vs[j]);
+			}
+	}
+	/* Drain pin_stk with full transitive closure across symbols and K_FN bodies:
+	 * anything reachable (directly or transitively) from a macro, global, plist,
+	 * container, closure, or shared cons cell is pinned. */
+#define SC_PIN_DRAIN()                                                                                                 \
+	do {                                                                                                           \
+		while (pin_n > 0) {                                                                                    \
+			L po = pin_stk[--pin_n];                                                                       \
+			int pk;                                                                                        \
+			if (po == NIL || po == ABSENT || IMMP(po))                                                     \
+				continue;                                                                              \
+			pk = H_KIND(po);                                                                               \
+			if (pk == K_SYM) {                                                                             \
+				uint32_t psi = H_IDX(po);                                                              \
+				if (psi < sym_top) {                                                                   \
+					caller[psi] = UINT32_MAX;                                                      \
+					sole_site[psi] = 2;                                                            \
+					if (!pinned[psi]) {                                                            \
+						pinned[psi] = 1;                                                       \
+						if ((SYM_FLAGS(po) & SF_FBOUND) && KIND(SYM_FN(po)) == K_FN)           \
+							sc_push(&pin_stk, &pin_n, &pin_cap, SYM_FN(po));               \
+					}                                                                              \
+				}                                                                                      \
+			} else if (pk == K_CONS) {                                                                     \
+				uint32_t pci = H_IDX(po);                                                              \
+				if (pci >= cons_first && pci < cons_top && BIT_GET(g_box[K_CONS].res, pci) &&          \
+				    sc_cons_get(cons_st, pci) != 1u) {                                                 \
+					sc_cons_set(cons_st, pci, 1u);                                                 \
+					sc_push(&pin_stk, &pin_n, &pin_cap, CDR(po));                                  \
+					sc_push(&pin_stk, &pin_n, &pin_cap, CAR(po));                                  \
+				}                                                                                      \
+			} else if (pk == K_FN) {                                                                       \
+				uint32_t pfi = H_IDX(po);                                                              \
+				if (pfi < fn_top && BIT_GET(g_box[K_FN].res, pfi) && !fn_pinned[pfi]) {                \
+					fn_pinned[pfi] = 1;                                                            \
+					if (fn_sym[pfi] != 0 && fn_sym[pfi] != UINT32_MAX) {                           \
+						uint32_t psi = fn_sym[pfi] - 1u;                                       \
+						caller[psi] = UINT32_MAX;                                              \
+						sole_site[psi] = 2;                                                    \
+						pinned[psi] = 1;                                                       \
+					}                                                                              \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_PARAMS(po));                            \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_BODY(po));                              \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_ENV(po));                               \
+					sc_push(&pin_stk, &pin_n, &pin_cap, FN_FENV(po));                              \
+				}                                                                                      \
+			}                                                                                              \
+		}                                                                                                      \
+	} while (0)
+	SC_PIN_DRAIN();
+	/* Pass 2: walk each uniquely-bound runtime K_FN. */
+	for (i = 0; i < fn_top; i++) {
+		L fn;
+		uint32_t self_si, ccount = 0;
+		size_t v;
+		if (!BIT_GET(g_box[K_FN].res, i))
+			continue;
+		if (fn_sym[i] == 0 || fn_sym[i] == UINT32_MAX)
+			continue;
+		self_si = fn_sym[i] - 1u;
+		fn = H_MAKE(K_FN, i);
+		fn_vis_n = 0;
+		sc_push(&stk, &stk_n, &stk_cap, FN_FENV(fn));
+		sc_push(&stk, &stk_n, &stk_cap, FN_PARAMS(fn));
+		sc_push(&stk, &stk_n, &stk_cap, FN_BODY(fn));
+		while (stk_n > 0) {
+			L o = stk[--stk_n];
+			int k;
+			if (o == NIL || o == ABSENT || IMMP(o))
+				continue;
+			k = H_KIND(o);
+			if (k == K_SYM) {
+				uint32_t si = H_IDX(o);
+				if (si < sym_top && si != self_si) {
+					if (caller[si] == 0) {
+						caller[si] = i + 1u;
+						sole_site[si] = 1;
+					} else if (caller[si] == i + 1u) {
+						sole_site[si] = 2;
+					} else {
+						caller[si] = UINT32_MAX;
+						sole_site[si] = 2;
+					}
+				}
+			} else if (k == K_CONS) {
+				uint32_t ci = H_IDX(o);
+				unsigned st;
+				if (ci < cons_first || ci >= cons_top || !BIT_GET(g_box[K_CONS].res, ci))
+					continue;
+				st = sc_cons_get(cons_st, ci);
+				if (st == 1u)
+					continue;
+				if (st == 2u || st == 3u) {
+					/* Shared across two functions or DAG-shared within one: pin transitively. */
+					sc_push(&pin_stk, &pin_n, &pin_cap, o);
+					SC_PIN_DRAIN();
+					continue;
+				}
+				sc_cons_set(cons_st, ci, 3u);
+				if (fn_vis_n == fn_vis_cap) {
+					size_t nc = fn_vis_cap ? fn_vis_cap * 2 : 16384;
+					uint32_t *nv = realloc(fn_vis, nc * sizeof *nv);
+					if (!nv) {
+						fputs("ctil: out of memory\n", stderr);
+						exit(2);
+					}
+					fn_vis = nv;
+					fn_vis_cap = nc;
+				}
+				fn_vis[fn_vis_n++] = ci;
+				ccount++;
+				sc_push(&stk, &stk_n, &stk_cap, CDR(o));
+				sc_push(&stk, &stk_n, &stk_cap, CAR(o));
+			} else if (k == K_FN) {
+				uint32_t fi = H_IDX(o);
+				if (fi < fn_top && fi != i) {
+					sc_push(&pin_stk, &pin_n, &pin_cap, o);
+					SC_PIN_DRAIN();
+				}
+			}
+		}
+		for (v = 0; v < fn_vis_n; v++)
+			if (sc_cons_get(cons_st, fn_vis[v]) == 3u)
+				sc_cons_set(cons_st, fn_vis[v], 2u);
+		conses[self_si] = ccount;
+	}
+#undef SC_PIN_DRAIN
+	free(fn_vis);
+	free(pin_stk);
+	free(stk);
+	free(fn_pinned);
+	free(cons_st);
+	*out_caller = caller;
+	*out_sole_site = sole_site;
+	*out_conses = conses;
+	*out_pinned = pinned;
+	*out_fn_sym = fn_sym;
+	*out_fn_top = fn_top;
+	*out_cap = sym_top;
+}
 
 void gc_collect(void)
 {
