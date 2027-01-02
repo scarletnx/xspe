@@ -194,6 +194,15 @@ extern void (*CTIL_N(vk_flush_barriers_fn))(VkCommandBuffer cb);
 #define HASH_RING 8 /* the hashes made and not yet taken */
 #define TEXTURE_BINDINGS VKP_TEXTURE_SLOTS /* first non-sampler binding in the shader ABI */
 
+/* a sparse 3D texture (host_vkp_texture flag bit 4): which tiles of each level before the mip tail have memory */
+struct sparse_tiles {
+	uint32_t w, h, d, tail;      /* a tile's texels; the first level of the mip tail */
+	uint32_t mem_type, n, nmem, capmem;
+	VkDeviceSize block;          /* the bytes of a tile */
+	VkDeviceMemory *mem;
+	uint8_t *state;              /* of each tile, level after level: 0 none, 1 has memory, 2 asked for */
+};
+
 struct target {
 	VkImage image;
 	VkImageView view;
@@ -206,6 +215,7 @@ struct target {
 	uint32_t host_transfer;                  /* 1: created with VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT */
 	uint32_t poolable;                       /* 1: recyclable render target from host_vkp_image_layers */
 	struct gpu_slab_block slab_block;
+	struct sparse_tiles *tiles;              /* a 3D texture with memory for some of its tiles only, else NULL */
 };
 
 #define RASTER_PIPES 512 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsqueue.lisp 6; a machine's
@@ -426,6 +436,7 @@ static struct {
 	uint32_t vertex_attrib_divisor, vertex_attrib_zero_divisor, max_vertex_attrib_divisor;
 	int tex_bc, tex_astc_ldr, tex_etc2; /* compressed texture features enabled on P.dev */
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
+	int sparse_3d;                    /* sparse 3D images on, whose tiles without memory read as zeros */
 	int image_cube_array;             /* imageCubeArray on: SampledCubeArray / VK_IMAGE_VIEW_TYPE_CUBE_ARRAY */
 	int float64;                      /* shaderFloat64 on: 64-bit floats in them (the GS's HLE depth) */
 	int tess_shader;                  /* tessellationShader enabled on P.dev */
@@ -1348,6 +1359,14 @@ static void destroy_image(struct target *t)
 		gpu_slab_free(&P.img_slabs, &t->slab_block);
 	else if (t->mem)
 		vkFreeMemory(P.dev, t->mem, NULL);
+	if (t->tiles) {
+		uint32_t i;
+		for (i = 0; i < t->tiles->nmem; i++)
+			vkFreeMemory(P.dev, t->tiles->mem[i], NULL);
+		free(t->tiles->mem);
+		free(t->tiles->state);
+		free(t->tiles);
+	}
 	memset(t, 0, sizeof *t);
 }
 
@@ -3296,6 +3315,15 @@ static int make_device(void)
 	P.image_cube_array = has.imageCubeArray == VK_TRUE;
 	f2.features.vertexPipelineStoresAndAtomics = has.vertexPipelineStoresAndAtomics;
 	P.so_vertex_stores = has.vertexPipelineStoresAndAtomics == VK_TRUE;
+	{
+		VkPhysicalDeviceProperties sp;
+		vkGetPhysicalDeviceProperties(P.pd, &sp);
+		P.sparse_3d = has.sparseBinding && has.sparseResidencyImage3D && !key_off("sparseResidencyImage3D") &&
+			      sp.sparseProperties.residencyNonResidentStrict &&
+			      (qf[P.family].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);
+		f2.features.sparseBinding = P.sparse_3d ? VK_TRUE : VK_FALSE;
+		f2.features.sparseResidencyImage3D = P.sparse_3d ? VK_TRUE : VK_FALSE;
+	}
 #if defined(KIT_VK_FORMAT_PICK) && !defined(KIT_VK_DYNAMIC)
 	/* a spec or profile build samples the compressed formats the device has (present-pick-formats): enable them */
 	f2.features.textureCompressionBC = !key_off("textureCompressionBC") ? has.textureCompressionBC : VK_FALSE;
@@ -7168,8 +7196,252 @@ int32_t CTIL_N(host_vkp_dump)(const char *path)
 
 /* ---- textures (src/present/texture.lisp) ------------------------------------------------------ */
 
+/* BI on the queue, waited for: a submit does not wait for a bind before it by itself */
+static VkResult sparse_bind(const VkBindSparseInfo *bi)
+{
+	VkFenceCreateInfo fi;
+	VkFence fence = VK_NULL_HANDLE;
+	VkResult r;
+	memset(&fi, 0, sizeof fi);
+	fi.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+	r = vkCreateFence(P.dev, &fi, NULL, &fence);
+	if (r != VK_SUCCESS)
+		return r;
+	pthread_mutex_lock(&queue_lock);
+	r = vkQueueBindSparse(P.queue, 1, bi, fence);
+	pthread_mutex_unlock(&queue_lock);
+	if (r == VK_SUCCESS)
+		r = vkWaitForFences(P.dev, 1, &fence, VK_TRUE, UINT64_MAX);
+	vkDestroyFence(P.dev, fence, NULL);
+	return r;
+}
+
+/* SIZE bytes of memory for texture T, freed with it -> the memory, or VK_NULL_HANDLE */
+static VkDeviceMemory sparse_memory(struct target *t, VkDeviceSize size)
+{
+	struct sparse_tiles *s = t->tiles;
+	VkMemoryAllocateInfo ai;
+	VkDeviceMemory m = VK_NULL_HANDLE;
+	if (s->nmem == s->capmem) {
+		uint32_t cap = s->capmem ? s->capmem * 2u : 8u;
+		VkDeviceMemory *mem = (VkDeviceMemory *)realloc(s->mem, (size_t)cap * sizeof *mem);
+		if (!mem)
+			return VK_NULL_HANDLE;
+		s->mem = mem;
+		s->capmem = cap;
+	}
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	ai.allocationSize = size;
+	ai.memoryTypeIndex = s->mem_type;
+	if (vkAllocateMemory(P.dev, &ai, NULL, &m) != VK_SUCCESS &&
+	    (drain_rt_pool() == 0u || vkAllocateMemory(P.dev, &ai, NULL, &m) != VK_SUCCESS))
+		return VK_NULL_HANDLE;
+	s->mem[s->nmem++] = m;
+	t->mem_bytes += (uint64_t)size;
+	return m;
+}
+
+/* the tiles of LEVEL of T, each way; AT: the first one's place in the states */
+static void sparse_level(const struct target *t, uint32_t level, uint32_t n[3], uint32_t *at)
+{
+	const struct sparse_tiles *s = t->tiles;
+	uint32_t l;
+	*at = 0;
+	for (l = 0;; l++) {
+		uint32_t w = t->width >> l, h = t->height >> l, d = t->extent >> l;
+		n[0] = ((w ? w : 1u) + s->w - 1u) / s->w;
+		n[1] = ((h ? h : 1u) + s->h - 1u) / s->h;
+		n[2] = ((d ? d : 1u) + s->d - 1u) / s->d;
+		if (l == level)
+			return;
+		*at += n[0] * n[1] * n[2];
+	}
+}
+
+/* a 3D texture in image slot SLOT with memory for its mip tail alone -> 1, or 0 when the device has none such */
+static int sparse_texture(uint32_t slot, uint32_t width, uint32_t height, uint32_t depth, uint32_t levels,
+	uint32_t format, uint32_t flags)
+{
+	struct target *t = &P.img[slot];
+	struct sparse_tiles *s;
+	VkImageCreateInfo ii;
+	VkMemoryRequirements req;
+	VkSparseImageFormatProperties fp[4];
+	VkSparseImageMemoryRequirements sr[4];
+	uint32_t nfp = 4, nsr = 4, at, n[3];
+	int32_t type;
+	if (!P.sparse_3d || is_depth(format))
+		return 0;
+	memset(&ii, 0, sizeof ii);
+	ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+	ii.flags = VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT |
+		   ((flags & 4u) ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0);
+	ii.imageType = VK_IMAGE_TYPE_3D;
+	ii.format = (VkFormat)format;
+	ii.extent.width = width;
+	ii.extent.height = height;
+	ii.extent.depth = depth;
+	ii.mipLevels = levels ? levels : 1u;
+	ii.arrayLayers = 1;
+	ii.samples = VK_SAMPLE_COUNT_1_BIT;
+	ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+	ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+	vkGetPhysicalDeviceSparseImageFormatProperties(P.pd, ii.format, ii.imageType, ii.samples, ii.usage, ii.tiling,
+		&nfp, fp);
+	if (nfp != 1 || vkCreateImage(P.dev, &ii, NULL, &t->image) != VK_SUCCESS) {
+		memset(t, 0, sizeof *t);
+		return 0;
+	}
+	vkGetImageMemoryRequirements(P.dev, t->image, &req);
+	vkGetImageSparseMemoryRequirements(P.dev, t->image, &nsr, sr);
+	type = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	s = (struct sparse_tiles *)calloc(1, sizeof *s);
+	t->tiles = s;
+	/* one aspect and no metadata, else the image is made whole */
+	if (!s || type < 0 || nsr != 1 || sr[0].formatProperties.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT ||
+	    sr[0].formatProperties.imageGranularity.width > 1023u ||
+	    sr[0].formatProperties.imageGranularity.height > 1023u ||
+	    sr[0].formatProperties.imageGranularity.depth > 1023u) {
+		destroy_image(t);
+		return 0;
+	}
+	t->width = width;
+	t->height = height;
+	t->format = format;
+	t->layout = VK_IMAGE_LAYOUT_UNDEFINED;
+	t->extent = depth;
+	t->layers = 1;
+	t->levels = ii.mipLevels;
+	t->flags = flags | 8u;
+	s->w = sr[0].formatProperties.imageGranularity.width;
+	s->h = sr[0].formatProperties.imageGranularity.height;
+	s->d = sr[0].formatProperties.imageGranularity.depth;
+	s->tail = sr[0].imageMipTailFirstLod < t->levels ? sr[0].imageMipTailFirstLod : t->levels;
+	s->mem_type = (uint32_t)type;
+	s->block = req.alignment;
+	sparse_level(t, s->tail, n, &at);
+	s->n = at;
+	s->state = (uint8_t *)calloc(at ? at : 1u, 1);
+	if (!s->state) {
+		destroy_image(t);
+		return 0;
+	}
+	if (s->tail < t->levels && sr[0].imageMipTailSize) {
+		VkSparseMemoryBind b;
+		VkSparseImageOpaqueMemoryBindInfo ob;
+		VkBindSparseInfo bi;
+		memset(&b, 0, sizeof b);
+		memset(&ob, 0, sizeof ob);
+		memset(&bi, 0, sizeof bi);
+		b.resourceOffset = sr[0].imageMipTailOffset;
+		b.size = sr[0].imageMipTailSize;
+		b.memory = sparse_memory(t, b.size);
+		ob.image = t->image;
+		ob.bindCount = 1;
+		ob.pBinds = &b;
+		bi.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+		bi.imageOpaqueBindCount = 1;
+		bi.pImageOpaqueBinds = &ob;
+		if (b.memory == VK_NULL_HANDLE || sparse_bind(&bi) != VK_SUCCESS) {
+			destroy_image(t);
+			return 0;
+		}
+	}
+	if (slot == P.nimg)
+		P.nimg++;
+	return 1;
+}
+
+/* a tile's texels of LEVEL of sparse texture IMAGE, width | height << 10 | depth << 20; 0: the level has all its
+   memory */
+uint32_t CTIL_N(host_vkp_texture_tile)(uint32_t image, uint32_t level)
+{
+	const struct sparse_tiles *s = P.open && image && image <= P.nimg ? P.img[image - 1].tiles : NULL;
+	return s && level < s->tail ? s->w | s->h << 10 | s->d << 20 : 0u;
+}
+
+/* tile (X, Y, Z) of LEVEL of IMAGE is to have memory, from the next host_vkp_texture_tiles_bind on */
+void CTIL_N(host_vkp_texture_tile_want)(uint32_t image, uint32_t level, uint32_t x, uint32_t y, uint32_t z)
+{
+	uint32_t n[3], at;
+	if (!CTIL_N(host_vkp_texture_tile)(image, level))
+		return;
+	sparse_level(&P.img[image - 1], level, n, &at);
+	if (x < n[0] && y < n[1] && z < n[2]) {
+		uint8_t *s = &P.img[image - 1].tiles->state[at + (z * n[1] + y) * n[0] + x];
+		if (*s == 0)
+			*s = 2;
+	}
+}
+
+/* memory for the tiles of LEVEL of IMAGE that were asked for -> 0, or -1 when there is none (they stay without) */
+int32_t CTIL_N(host_vkp_texture_tiles_bind)(uint32_t image, uint32_t level)
+{
+	struct target *t;
+	struct sparse_tiles *s;
+	VkSparseImageMemoryBind *b;
+	VkSparseImageMemoryBindInfo ib;
+	VkBindSparseInfo bi;
+	VkDeviceMemory mem;
+	uint32_t n[3], at, i, total, want = 0, k = 0;
+	VkResult r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+	if (!CTIL_N(host_vkp_texture_tile)(image, level))
+		return 0;
+	t = &P.img[image - 1];
+	s = t->tiles;
+	sparse_level(t, level, n, &at);
+	total = n[0] * n[1] * n[2];
+	for (i = 0; i < total; i++)
+		want += s->state[at + i] == 2;
+	if (!want)
+		return 0;
+	b = (VkSparseImageMemoryBind *)calloc(want, sizeof *b);
+	mem = b ? sparse_memory(t, s->block * want) : VK_NULL_HANDLE;
+	if (mem != VK_NULL_HANDLE) {
+		uint32_t w = t->width >> level, h = t->height >> level, d = t->extent >> level;
+		w = w ? w : 1u;
+		h = h ? h : 1u;
+		d = d ? d : 1u;
+		for (i = 0; i < total; i++) {
+			uint32_t x = i % n[0] * s->w, y = i / n[0] % n[1] * s->h, z = i / (n[0] * n[1]) * s->d;
+			if (s->state[at + i] != 2)
+				continue;
+			b[k].subresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			b[k].subresource.mipLevel = level;
+			b[k].offset.x = (int32_t)x;
+			b[k].offset.y = (int32_t)y;
+			b[k].offset.z = (int32_t)z;
+			b[k].extent.width = w - x < s->w ? w - x : s->w;
+			b[k].extent.height = h - y < s->h ? h - y : s->h;
+			b[k].extent.depth = d - z < s->d ? d - z : s->d;
+			b[k].memory = mem;
+			b[k].memoryOffset = s->block * k;
+			k++;
+		}
+		memset(&ib, 0, sizeof ib);
+		memset(&bi, 0, sizeof bi);
+		ib.image = t->image;
+		ib.bindCount = want;
+		ib.pBinds = b;
+		bi.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+		bi.imageBindCount = 1;
+		bi.pImageBinds = &ib;
+		r = sparse_bind(&bi);
+	}
+	free(b);
+	if (r != VK_SUCCESS)
+		fail("memory for the tiles of a sparse 3D texture", r);
+	for (i = 0; i < total; i++)
+		if (s->state[at + i] == 2)
+			s->state[at + i] = r == VK_SUCCESS ? 1 : 0;
+	return r == VK_SUCCESS ? 0 : -1;
+}
+
 /* FLAGS: bit 0 cube (6 layers per cube), bit 1 3D, bit 2 a view may use another format of the
-   same size (sRGB) -> the image number, 0 on failure. The image starts UNDEFINED. */
+   same size (sRGB), bit 4 a 3D one whose tiles get their memory by host_vkp_texture_tiles_bind (0 when the device
+   has none such) -> the image number, 0 on failure. The image starts UNDEFINED. */
 uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t depth, uint32_t layers,
 	uint32_t levels, uint32_t format, uint32_t flags)
 {
@@ -7182,6 +7454,8 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 		return 0;
 	t = &P.img[slot];
 	memset(t, 0, sizeof *t);
+	if (flags & 16u)
+		return (flags & 2u) && sparse_texture(slot, width, height, depth, levels, format, flags & ~16u) ? slot + 1u : 0u;
 	{
 		uint32_t want_d = (flags & 2u) ? depth : 1u;
 		uint32_t want_lay = (flags & 2u) ? 1u : (layers ? layers : 1u);

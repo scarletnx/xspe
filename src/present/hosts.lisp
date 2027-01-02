@@ -262,6 +262,18 @@
   (present-ref-trace "texture" width height depth layers levels format flags)
   *ref-images*)
 
+;; a 3D texture with FLAGS bit 4 has memory only for the tiles that were asked for, and the others read as zeros and
+;; drop what is written to them. HOST-VKP-TEXTURE-TILE: a tile's texels at LEVEL, width | height << 10 | depth << 20,
+;; or 0 for a level (or a texture) that has all its memory. -TILE-WANT asks for a tile, -TILES-BIND gives those asked
+;; for at LEVEL their memory -> 0, or -1 when there is none
+(defhost host-vkp-texture-tile ((image u32) (level u32)) u32
+  (progn image level 0))
+(defhost host-vkp-texture-tile-want ((image u32) (level u32) (x u32) (y u32) (z u32)) nil
+  (present-ref-trace "texture-tile-want" image level x y z)
+  nil)
+(defhost host-vkp-texture-tiles-bind ((image u32) (level u32)) s32
+  (progn image level 0))
+
 ;; forget a texture's image
 (defhost host-vkp-image-free ((image u32)) nil
   (present-ref-trace "image-free" image)
