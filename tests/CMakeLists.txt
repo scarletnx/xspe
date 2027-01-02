@@ -77,8 +77,8 @@ if(XSPE_KIT_CC STREQUAL "ctil")
     set(xspe_lowcmp_image)
 endif()
 set(xspe_image_tests lower_atomic_aref lower_basic lower_cell_dispatch lower_divovf lower_flatdecode lower_fltwide
-    lower_gpustate lower_guestbyte lower_gvec lower_indep lower_localarr lower_memcopy lower_muls64 lower_mvshort lower_paged
-    lower_pt lower_rotate lower_setfmenv lower_sched_conc lower_statefs lower_statethr lower_text lower_vmapfuse
+    lower_gpustate lower_guestbyte lower_gvec lower_hostargs lower_indep lower_localarr lower_memcopy lower_muls64
+    lower_mvshort lower_paged lower_pt lower_rotate lower_setfmenv lower_sched_conc lower_statefs lower_statethr lower_text lower_vmapfuse
     lower_wide512 lower_wideldb lower_wmem)
 
 # The ECL oracle (off by default): every xspe_eval_test and xspe_lower_test
@@ -3206,6 +3206,10 @@ xspe_lower_test(muls64 ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/muls64.lis
 # than 128 bits must still trap
 xspe_lower_test(ashneg ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ashneg.lisp)
 xspe_lower_test(localarr ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/localarr.lisp)
+# calls of the host with 8 to 16 arguments, each with a value of its own: by C, and by the image of C bitcode, whose
+# translator has to read those past the eighth where ctil put them. No ECL oracle: the host's side, in C, prints them
+xspe_lower_test(hostargs NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/hostargs.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/lower/hostargs.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/hostargs.c)
 xspe_lower_test(text ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/text.lisp)
 # EBCDIC kit execution character set (IBM-1047 on generated C, ASCII guests; tools/ctil/resolute/common/charset.h)
 # by the build's compiler, or its own C (not the host layer's) by a gcc where that one has no IBM-1047 (Clang 23 has
