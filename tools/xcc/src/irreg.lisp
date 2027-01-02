@@ -35,9 +35,9 @@
   (reg +syms-cap+ (unsigned-byte 8)) (decl +syms-cap+) (hi +syms-cap+) (weight +syms-cap+ (unsigned-byte 64))
   ;; the candidates of the function, each call's position and weight, the labels seen so far
   (n) (sym +syms-cap+) (ncall) (cpos +calls-cap+) (cw +calls-cap+ (unsigned-byte 64)) (counter)
-  (nlab) (lname +gotos-cap+) (lpos +gotos-cap+)
+  (nlab) (lname +gotos-cap+) (lpos +gotos-cap+) (lbase)
   ;; the labels a later goto goes back to: the rest of the block after one is a loop's body
-  (nloop) (loopname +gotos-cap+)
+  (nloop) (loopname +gotos-cap+) (loopbase)
   ;; the calls' costs, summed up to each; the candidates' ranks
   (pre +pre-cap+ (unsigned-byte 64)) (rgain +syms-cap+ (unsigned-byte 64)) (rat +syms-cap+)
   ;; RI: each object register's live ranges, disjoint, in the order of their starts
@@ -65,7 +65,7 @@
 
 (defun ir-ra-begin ()
   "a function's walk starts"
-  (setf (ra n) 0 (ra ncall) 0 (ra counter) 0 (ra nlab) 0 (ra nloop) 0)
+  (setf (ra n) 0 (ra ncall) 0 (ra counter) 0 (ra nlab) 0 (ra nloop) 0 (ra lbase) 0 (ra loopbase) 0)
   0)
 
 (defun ir-vreg-live (v pos)
@@ -122,9 +122,21 @@
 ;;; (IR-RA-SCAN-...), so that IR-RA-LOOP-LABEL-P knows the labels that are loops' heads; then the walk says
 ;;; them again (IR-RA-LABEL, IR-RA-GOTO).
 
+(defmacro ir-ra-own-labels (&body forms)
+  "FORMS walk another function's body inside this one (its scan, its end and its walk): its labels are its own, whatever
+   their names"
+  (let ((labs (gensym)) (lbase (gensym)) (loops (gensym)) (loopbase (gensym)))
+    `(let ((,labs (ra nlab)) (,lbase (ra lbase)) (,loops (ra nloop)) (,loopbase (ra loopbase)))
+       (declare (type (unsigned-byte 32) ,labs ,lbase ,loops ,loopbase))
+       (setf (ra lbase) ,labs (ra loopbase) ,loops)
+       ,@forms
+       (setf (ra nlab) ,labs (ra lbase) ,lbase (ra nloop) ,loops (ra loopbase) ,loopbase))))
+
 (defun ir-ra-loop-label-p (name)
   (declare (type (unsigned-byte 32) name))
-  (dotimes (i (ra nloop) nil) (when (= (ra loopname i) name) (return-from ir-ra-loop-label-p t))))
+  (loop for i from (ra loopbase) below (ra nloop)
+        do (when (= (ra loopname i) name) (return-from ir-ra-loop-label-p t)))
+  nil)
 
 (defun ir-ra-scan-label (name)
   (declare (type (unsigned-byte 32) name))
@@ -134,14 +146,14 @@
 
 (defun ir-ra-scan-goto (name)
   (declare (type (unsigned-byte 32) name))
-  (dotimes (i (ra nlab))
-    (when (and (= (ra lname i) name) (not (ir-ra-loop-label-p name)) (< (ra nloop) +gotos-cap+))
-      (setf (ra loopname (ra nloop)) name (ra nloop) (+ (ra nloop) 1))))
+  (loop for i from (ra lbase) below (ra nlab)
+        do (when (and (= (ra lname i) name) (not (ir-ra-loop-label-p name)) (< (ra nloop) +gotos-cap+))
+             (setf (ra loopname (ra nloop)) name (ra nloop) (+ (ra nloop) 1))))
   0)
 
 (defun ir-ra-scan-end ()
   "the walk starts: it says the labels again"
-  (setf (ra nlab) 0)
+  (setf (ra nlab) (ra lbase))
   0)
 
 (defun ir-ra-label (name pos)
@@ -155,13 +167,13 @@
   "a jump at POS to the label NAME: if it is behind, what is used after the label and declared before it is
    live to the jump"
   (declare (type (unsigned-byte 32) name pos))
-  (dotimes (i (ra nlab))
-    (when (= (ra lname i) name)
-      (dotimes (st (ra n))
-        (let ((v (ra sym st)))
-          (declare (type (unsigned-byte 32) v))
-          (when (and (>= (ra hi v) (ra lpos i)) (< (ra decl v) (ra lpos i)))
-            (setf (ra hi v) pos))))))
+  (loop for i from (ra lbase) below (ra nlab)
+        do (when (= (ra lname i) name)
+             (dotimes (st (ra n))
+               (let ((v (ra sym st)))
+                 (declare (type (unsigned-byte 32) v))
+                 (when (and (>= (ra hi v) (ra lpos i)) (< (ra decl v) (ra lpos i)))
+                   (setf (ra hi v) pos))))))
   0)
 
 (defun ir-ra-call (pos depth)

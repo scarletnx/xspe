@@ -56,7 +56,7 @@
 (defun inline-copy-offset (s)
   "The callee-owned copy of a by-value parameter, or zero for a pointer binding."
   (declare (type (unsigned-byte 32) s))
-  (when (> (lw ninl) 0)
+  (when (> (lw ninl) (lw nspl))
     (let* ((k (- (lw ninl) 1)) (fn (sy decl (lw inl-sym k))))
       (dotimes (i (ca d fn))
         (when (= s (ca lst (+ (ca c fn) i)))

@@ -116,7 +116,7 @@
              (nonz (ir-new-label)))
         (declare (type (unsigned-byte 32) psz esz vexpr hk nonz))
         (unless (lw-ok) (return-from decl 0))
-        (if (> (lw ninl) 0)
+        (if (> (lw ninl) (lw nspl))
             (inl-bind s 0 (ir-frame-alloc psz psz))
             (setf (lw symoff s) (ir-frame-alloc psz psz)))
         (deep (+ db 2))
@@ -139,8 +139,8 @@
     (let ((size (objsize t0 "an object")))
       (declare (type (unsigned-byte 32) size))
       (unless (lw-ok) (return-from decl 0))
-      (if (> (lw ninl) 0)
-          ;; an inlined body's object: the next value register, else the frame (inl-scan counted it); its frame
+      (if (> (lw ninl) (lw nspl))
+          ;; an object of a body's copy: the next value register, else the frame (inl-scan counted it); its frame
           ;; place is its own, the function's object of the name (a body of itself) keeps its own (inl-bind)
           (let ((off (ir-frame-alloc size (sym-align s))))
             (declare (type (unsigned-byte 32) off))
@@ -372,7 +372,7 @@
         (dbg-note n 0))
       (cond
         ((= k +ca-block+)
-         (when (> (lw ninl) 0) (discard-inline-pointers n))
+         (when (> (lw ninl) (lw nspl)) (discard-inline-pointers n))
          ;; a compound statement's objects end with it: a sibling block after it takes their frame places again
          ;; (the frame is the function's deepest FLOC, FHIGH); a declaration of several names is a block too,
          ;; transparent (CA IV 1: pdecl's), whose objects live on
@@ -436,8 +436,8 @@
                  l2 (ir-new-label)                    ; continue: a for's step, else the test
                  l3 (ir-new-label)                    ; break
                  l4 (ir-new-label))                   ; the test
-           (when (or (= (lw nbrk) 64) (= (lw ncnt) 64))
-             (lrefuse "loops nested deeper than 64")
+           (when (or (= (lw nbrk) +loops-cap+) (= (lw ncnt) +loops-cap+))
+             (lrefuse "loops nested deeper than " (:udec +loops-cap+))
              (return-from lstmt 0))
            (when (= k +ca-for+) (lstmt a) (bail))
            (when (/= k +ca-do+) (ir-br l4))
@@ -497,8 +497,8 @@
          (let ((tp (ct-promote (ca ty a))) (sg 0) (db (lw db)) (cw 0) (bits 0))
            (declare (type (unsigned-byte 32) tp db cw bits) (type (unsigned-byte 8) sg))
            (setq *deflab* 0 l3 (ir-new-label))
-           (when (= (lw nbrk) 64)
-             (lrefuse "loops nested deeper than 64")
+           (when (= (lw nbrk) +loops-cap+)
+             (lrefuse "loops nested deeper than " (:udec +loops-cap+))
              (return-from lstmt 0))
            (need tp "a switch")
            ;; before TW's -1 for a type with no width in a register goes to CW
@@ -636,7 +636,7 @@
     (macrolet ((bail () '(unless (lw-ok) (setf (opt active) 0) (return-from lfunction 0))))
       (setf (lw fname) (+ (sy name s) 1))
       ;; a refusal (-k) may have left a body in place
-      (setf (lw ninl) 0 (lw db) 0)
+      (setf (lw ninl) 0 (lw nspl) 0 (lw db) 0)
       (inl-unbind 0)
       (setf (lw fty) (ct-unqual (ca ty fn)) (lw floc) 0 (lw fhigh) 0 (lw fsave) 0 (lw nbrk) 0 (lw ncnt) 0)
       (setf (lw ncu) 0 (lw sw-cu) 0 (lw hascu) (if (/= (sy cleanup s) 0) 1 0))
@@ -1360,6 +1360,9 @@
     (setf (lw fname) 0)
     ndead))
 
+(defvar *cc-fn* 0 "the function whose calls are counted; 0 in an object's initial value")
+(declaim (type (unsigned-byte 32) *cc-fn*))
+
 (defun count-calls-walk (n)
   "count direct call sites and mark address-taken (65535) for static functions in live AST subtree N"
   (declare (type (unsigned-byte 32) n))
@@ -1380,14 +1383,34 @@
       ((= k +ca-call+)
        (let ((f (ca a n)))
          (declare (type (unsigned-byte 32) f))
+         (when (and (/= *cc-fn* 0) (= (ca kind f) +ca-id+) (= (sy kind (ca iv f)) +cs-func+) (= (lw nodeaux n) 0))
+           (let ((last (lw lastcall *cc-fn*)))
+             (declare (type (unsigned-byte 32) last))
+             (setf (lw nodeaux n) (if (= last 0) n last) (lw lastcall *cc-fn*) n)))
          (if (and (= (ca kind f) +ca-id+) (= (sy kind (ca iv f)) +cs-func+)
                   (= (sy stclass (ca iv f)) +st-static+))
              (let ((s (ca iv f)))
                (declare (type (unsigned-byte 32) s))
+               (setf (lw caller s) *cc-fn*)
                (when (< (lw callcnt s) 65535)
-                 (setf (lw callcnt s) (+ (lw callcnt s) 1))))
+                 (setf (lw callcnt s) (+ (lw callcnt s) 1)))
+               ;; not as it is defined: a call for good
+               (when (and (/= (sy decl s) 0) (= (ca kind (sy decl s)) +ca-func+) (/= (ca d (sy decl s)) (ca c n)))
+                 (setf (lw callcnt s) 65535)))
              (count-calls-walk f)))
        (dotimes (i (ca c n)) (count-calls-walk (ca lst (+ (ca b n) i)))))
+      ((or (= k +ca-decl+) (= k +ca-gdecl+))
+       (count-calls-walk (ca a n))
+       (let ((s (ca iv n)))
+         (declare (type (unsigned-byte 32) s))
+         (when (and (/= s 0) (= (sy kind s) +cs-local+) (/= (sy val s) 0))
+           (count-calls-walk (ldb (byte 32 0) (sy val s))))
+         (when (and (/= s 0) (/= (sy kind s) +cs-func+) (/= (sy cleanup s) 0) (/= (sy cleanup s) #xFFFFFFFF))
+           ;; its call is written at each way out of the scope
+           (let ((c (sy cleanup s)))
+             (declare (type (unsigned-byte 32) c))
+             (count-calls-walk (ca a c))
+             (dotimes (i (ca c c)) (count-calls-walk (ca lst (+ (ca b c) i))))))))
       ((or (= k +ca-block+) (= k +ca-init+))
        (dotimes (i (ca b n)) (count-calls-walk (ca lst (+ (ca a n) i)))))
       ((= k +ca-for+)
@@ -1413,7 +1436,9 @@
          (when (= (lw live s) 1)
            (when (or (/= (sy ctor s) 0) (/= (logand (sy attr s) +cs-attr-used+) 0))
              (setf (lw callcnt s) 65535))
-           (count-calls-walk (ca a n)))))
+           (setq *cc-fn* s)
+           (count-calls-walk (ca a n))
+           (setq *cc-fn* 0))))
       ((or (= k +ca-decl+) (= k +ca-gdecl+))
        (when (and (/= (ca a n) 0) (or (= (lw gc-whole) 0) (= (lw live (ca iv n)) 1)))
          (count-calls-walk (ca a n))))))
@@ -1514,7 +1539,7 @@
           (lw nw) 0 (lw nlab) 0
           (lw host-const) 0 (lw tls-const) 0
           (lw fi) 0 (lw big-new) 0 (lw ngoto) 0 (lw gfirst) 0
-          (lw nbrk) 0 (lw ncnt) 0 (lw db) 0 (lw ninl) 0 (lw nisym) 0 (lw nfstart) 0 (lw nisy) 0 (lw nls) 0
+          (lw nbrk) 0 (lw ncnt) 0 (lw db) 0 (lw ninl) 0 (lw nspl) 0 (lw nisym) 0 (lw nfstart) 0 (lw nisy) 0 (lw nls) 0
           (rch n) 0)
     (ir-image-reset)
     (when (/= (tg-char-bits (lw tg)) 8)
@@ -1526,7 +1551,9 @@
       (lerr-lit ": not lowered: a big-endian target for a C++ or Rust file")
       (return-from cc-lower 0))
     (dotimes (s (sy n))
-      (setf (lw symoff s) +nooff+ (lw fnlab s) 0 (lw hasinit s) 0 (lw inbss s) 0 (lw def s) 0 (lw cinit s) 0 (lw live s) 0 (lw callcnt s) 0 (lw tinit s) 0))
+      (setf (lw symoff s) +nooff+ (lw fnlab s) 0 (lw hasinit s) 0 (lw inbss s) 0 (lw def s) 0 (lw cinit s) 0 (lw live s) 0 (lw callcnt s) 0 (lw tinit s) 0
+            (lw caller s) 0 (lw splice s) 0 (lw itself s) 0 (lw lastcall s) 0 (lw seen s) 0))
+    (setf (lw nseen) 0)
     (dotimes (n (ca n))
       (setf (lw nodeaux n) (if (= (ca kind n) +ca-str+) +nooff+ 0) (lw npos n) 0))
     (dotimes (j +defh-cap+) (setf (lw defh j) 0))
@@ -1555,6 +1582,7 @@
     (setq ndead (if (/= (logand flags +lower-gc+) 0) (reach-whole) (reach-statics)))
     (unless (lw-ok) (return-from cc-lower 0))
     (count-static-calls)
+    (splice-plan)
     (tls-layout)
     (unless (lw-ok) (return-from cc-lower 0))
     (when (/= (logand flags +lower-regs+) 0)
