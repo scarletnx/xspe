@@ -71,6 +71,9 @@
 (declaim (type u64 *opt-hook-verify* *opt-program* *opt-gpuwb* *opt-no-gpuwb* *opt-no-idle-skip*))
 (defparameter *opt-hook-verify* 0)
 (defparameter *opt-program* 0)                ; the program of a dump with several
+(declaim (type u64 *opt-program-from*) (type u32 *opt-user-channel*))
+(defparameter *opt-program-from* 0)           ; the index + 1 of the program that started this one
+(defparameter *opt-user-channel* arg-none)    ; what that one left for this one, in hex
 (defparameter *opt-gpuwb* 0)
 (defparameter *opt-no-gpuwb* 0)
 (defparameter *opt-no-idle-skip* 0)
@@ -100,6 +103,8 @@
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
        (:path "--update" *opt-update* "FILE" "an update's NSP or XCI, laid over the game's (default: the one IMAGE holds, if any)")
        (:number "--program" *opt-program* "N" "the program to run of a dump that holds several, a collection's (default 0: the first, its launcher)" :range (0 255))
+       (:number "--program-from" *opt-program-from* "N" "the program that started this one, plus 1: the kit gives it to itself when a program starts another (default 0: none)" :range (0 256))
+       (:path "--user-channel" *opt-user-channel* "HEX" "what that program left for this one, in hex: the kit gives it to itself (default: nothing)")
        (:path "--mod" *opt-mod* "DIR" "a mod folder (exefs/, romfs/) laid over the game's ExeFS and extracted RomFS; repeatable, later wins")
        (:path "--mods-dir" *opt-mods-dir* "DIR" "a parent folder of mod subdirectories (ScarletNX mods/ layout), applied in sorted order")
        (:setting "--save" "SAVE" "DIR" "save data root directory (default: FS-ROOT/nx/save)")
@@ -469,6 +474,139 @@
     (:boot-direct (machine-boot-direct))
     (t (machine-boot-program))))
 
+;;; ---- a program starts another one of its dump (am's ExecuteProgram) --------------------------------
+
+;; The next program gets a kit of its own, started when this run has ended, with this run's arguments and three
+;; that say which program it is, who started it and what was left for it (the user channel). am's names are
+;; found when these expand, as a build without the services has none
+(defmacro nx-am-var (name) (or (find-symbol name "OS.HORIZON.SERVICE") (error "no ~A in os.horizon.service" name)))
+(defmacro nx-am-call (name &rest args)
+  `(,(or (find-symbol name "OS.HORIZON.SERVICE") (error "no ~A in os.horizon.service" name)) ,@args))
+
+(defconstant +next-args-max+ 16000 "host-exec-run takes 16384 bytes")
+(defconstant +next-strings-max+ 31)
+(defconstant +next-channel-max+ 4096)
+
+(build-case
+  (:services
+   (declaim (type u32 *next-at* *next-len* *next-strings*))
+   (defparameter *next-at* 0)                 ; the next kit's arguments in staging memory
+   (defparameter *next-len* 0)                ; over +NEXT-ARGS-MAX+: they did not fit
+   (defparameter *next-strings* 0)
+
+   (defun nx-hex-digit (c)
+     "the value of the hex digit C, or 16"
+     (declare (type (signed-byte 32) c))
+     (cond ((and (>= c 48) (<= c 57)) (- c 48))
+           ((and (>= c 97) (<= c 102)) (- c 87))
+           (t 16)))
+
+   (defun nx-apply-program ()
+     "am is told which program of the dump this is, who started it, and what that one left for it"
+     (nx-am-call "AM-SET-PROGRAM" (wrap 32 *opt-program*) (wrap 32 *opt-program-from*))
+     (unless (= *opt-user-channel* arg-none)
+       (let* ((top *stage-top*) (at (stage-alloc +next-channel-max+)) (n 0) (ok 1))
+         (declare (type u32 top at n) (type u1 ok))
+         (loop
+           (let ((c (host-arg-byte *opt-user-channel* (* 2 n))))
+             (declare (type (signed-byte 32) c))
+             (when (< c 0) (return))
+             (let ((hi (nx-hex-digit c)) (lo (nx-hex-digit (host-arg-byte *opt-user-channel* (+ (* 2 n) 1)))))
+               (declare (type u32 hi lo))
+               (when (or (> hi 15) (> lo 15) (>= n +next-channel-max+))
+                 (setq ok 0)
+                 (return))
+               (mem-write 8 (+ at n) (logior (ash hi 4) lo))
+               (setq n (+ n 1)))))
+         (when (or (= ok 0) (= (nx-am-call "AM-CHANNEL-UNPACK" at n) 0))
+           (say 0 "nx: --user-channel is not one that this kit wrote: it is left empty"))
+         (setq *stage-top* top)))
+     nil)
+
+   (defun nx-next-byte (c)
+     "byte C after the next kit's arguments; a 0 ends a string"
+     (declare (type u8 c))
+     (if (>= *next-len* +next-args-max+)
+         (setq *next-len* (+ +next-args-max+ 1))
+         (progn (mem-write 8 (+ *next-at* *next-len*) c)
+                (setq *next-len* (+ *next-len* 1))))
+     (when (= c 0) (setq *next-strings* (+ *next-strings* 1)))
+     nil)
+
+   (defmacro nx-next-literal (text)
+     `(progn ,@(loop for c across text collect `(nx-next-byte ,(char-code c))) (nx-next-byte 0)))
+
+   (defun nx-next-number (v)
+     "V below 1000 in decimal, a string of its own"
+     (declare (type u32 v))
+     (when (>= v 100) (nx-next-byte (+ 48 (floor v 100))))
+     (when (>= v 10) (nx-next-byte (+ 48 (mod (floor v 10) 10))))
+     (nx-next-byte (+ 48 (mod v 10)))
+     (nx-next-byte 0))
+
+   (defun nx-next-copy-args ()
+     "this run's arguments but the three that this run gives anew"
+     (let ((i 0))
+       (declare (type u32 i))
+       (loop
+         (when (= (host-arg-byte i 0) -2) (return))
+         (if (or (arg-is i "--program") (arg-is i "--program-from") (arg-is i "--user-channel"))
+             (setq i (+ i 2))
+             (let ((k 0))
+               (declare (type u32 k))
+               (loop
+                 (let ((c (host-arg-byte i k)))
+                   (declare (type (signed-byte 32) c))
+                   (when (< c 0) (return))
+                   (nx-next-byte (ldb (byte 8 0) c))
+                   (setq k (+ k 1))))
+               (nx-next-byte 0)
+               (setq i (+ i 1)))))
+       nil))
+
+   (defun nx-next-channel (index)
+     "the user channel in hex; one that is too big is left out, and that is said"
+     (declare (type u32 index))
+     (let* ((at (stage-alloc +next-channel-max+)) (n (nx-am-call "AM-CHANNEL-PACK" at +next-channel-max+)))
+       (declare (type u32 at n))
+       (cond ((= n 0)
+              (say 0 "nx: the user channel is over " (udec +next-channel-max+) " bytes: program " (udec index)
+                   " starts without it"))
+             ((> n 4)
+              (nx-next-literal "--user-channel")
+              (dotimes (i n)
+                (let ((b (mem-read 8 (+ at i))))
+                  (declare (type u8 b))
+                  (nx-next-byte (+ (ash b -4) (if (> (ash b -4) 9) 87 48)))
+                  (nx-next-byte (+ (logand b 15) (if (> (logand b 15) 9) 87 48)))))
+              (nx-next-byte 0))))
+     nil)
+
+   (defun machine-exit-status ()
+     "the program ended by itself -> 0, or, when it asked for another one of its dump, the status of that one's run"
+     (if (= (nx-am-var "*AM-EXECUTE*") 0)
+         0
+         (let* ((index (- (nx-am-var "*AM-EXECUTE*") 1)) (name (stage-alloc 4096)) (n (host-program name 4096)) (r -1))
+           (declare (type u32 index name) (type (signed-byte 32) n r))
+           (setq *next-at* (stage-alloc 16384) *next-len* 0 *next-strings* 0)
+           (when (> n 0)
+             (dotimes (i n) (nx-next-byte (mem-read 8 (+ name i))))
+             (nx-next-byte 0)
+             (nx-next-copy-args)
+             (nx-next-literal "--program")
+             (nx-next-number index)
+             (nx-next-literal "--program-from")
+             (nx-next-number (+ (nx-am-var "*AM-PROGRAM*") 1))
+             (nx-next-channel index)
+             (when (and (<= *next-len* +next-args-max+) (<= *next-strings* +next-strings-max+))
+               (say 1 "nx: program " (udec index) " starts")
+               (setq r (host-exec-run *next-at* *next-len*))))
+           (when (< r 0)
+             (say 0 "nx: program " (udec index) " could not be started: run the kit again with --program " (udec index))
+             (setq r 1))
+           r))))
+  (t (defmacro nx-apply-program () nil)))
+
 (build-case
   (:boot-direct nil)
   (t
@@ -523,8 +661,9 @@
                    ;; the step that boots the kernel
                    (:services (nx-apply-a32-main)
                               (let ((d (program-game-dir p n)))
-                                (when (/= (horizon-boot *program-entry* d *game-dir-len* +stack-top+) 0)
-                                  (setq r fmt-e-unsupported))))
+                                (if (/= (horizon-boot *program-entry* d *game-dir-len* +stack-top+) 0)
+                                    (setq r fmt-e-unsupported)
+                                    (nx-apply-program))))
                    (t (let ((cpu *nx-cpu*))
                         (setf (a64-pc cpu) *program-entry*
                               (aref (a64-x cpu) 31) +stack-top+))))

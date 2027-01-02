@@ -96,7 +96,7 @@
 ;;;;     vi's non-shown layer slots (1..7), while recording calls refuse with
 ;;;;     capsrv's NotSupported (#x7FECE). ExecuteProgram validates kind/index
 ;;;;     (refusing kind 1 or >= 256 with TitleIdNotFound) and stops execution
-;;;;     like Exit (multi-program handover not wired yet). Additional state/
+;;;;     like Exit; the machine then starts that program. Additional state/
 ;;;;     control getters, GPU error handler, and Ounce layer/audio flags are
 ;;;;     ported and marked UNVERIFIED.
 ;;;;
@@ -408,6 +408,69 @@
       (dotimes (i (aref *am-st-size* s))
         (setf (aref *am-st-bytes* (+ (* c am-storage-bytes) i)) (am-st-get8 s i))))
     c))
+
+;; the user channel as bytes, for the run of the next program (sys/nx/main.lisp): words are little-endian, each
+;; storage is padded to 4 bytes
+(defun am-put-word (ea v)
+  (declare (type (unsigned-byte 32) ea v))
+  (dotimes (i 4) (mem-write 8 (+ ea i) (ldb (byte 8 (* 8 i)) v)))
+  nil)
+
+(defun am-get-word (ea)
+  (declare (type (unsigned-byte 32) ea))
+  (logior (mem-read 8 ea) (ash (mem-read 8 (+ ea 1)) 8) (ash (mem-read 8 (+ ea 2)) 16) (ash (mem-read 8 (+ ea 3)) 24)))
+
+(defun am-channel-clear ()
+  (dotimes (i *am-chan-count*) (am-storage-unref (aref *am-chan* i)))
+  (setq *am-chan-count* 0)
+  nil)
+
+(defun am-channel-pack (ea max)
+  "the user channel to staging memory at EA, at most MAX bytes: the count, then of each storage, the lowest first, its
+   size and its bytes -> the bytes written, or 0 when they do not fit"
+  (declare (type (unsigned-byte 32) ea max))
+  (let ((at 4))
+    (declare (type (unsigned-byte 32) at))
+    (when (< max 4) (return-from am-channel-pack 0))
+    (am-put-word ea *am-chan-count*)
+    (dotimes (i *am-chan-count* at)
+      (let* ((s (aref *am-chan* i))
+             (size (wrap 32 (aref *am-st-size* s)))              ; at most AM-STORAGE-BYTES
+             (room (logand (+ size 3) #xFFFFFFFC)))
+        (declare (type (unsigned-byte 32) s size room))
+        (when (> (+ at 4 room) max) (return-from am-channel-pack 0))
+        (am-put-word (+ ea at) size)
+        (dotimes (k room)
+          (mem-write 8 (+ ea at 4 k) (if (< k size) (am-st-get8 s k) 0)))
+        (setq at (+ at 4 room))))))
+
+(defun am-channel-unpack (ea n)
+  "the user channel from the N bytes at EA as AM-CHANNEL-PACK wrote them -> 1, or 0 when they are not that (the channel
+   is then empty)"
+  (declare (type (unsigned-byte 32) ea n))
+  (am-channel-clear)
+  (when (< n 4) (return-from am-channel-unpack 0))
+  (let ((count (am-get-word ea)) (at 4))
+    (declare (type (unsigned-byte 32) count at))
+    (when (> count am-user-channel) (return-from am-channel-unpack 0))
+    (dotimes (i count 1)
+      (let ((size (if (> (+ at 4) n) #xFFFFFFFF (am-get-word (+ ea at)))) (s am-storage-max))
+        (declare (type (unsigned-byte 32) size s))
+        (when (and (<= size am-storage-bytes) (<= (+ at 4 (logand (+ size 3) #xFFFFFFFC)) n))
+          (setq s (am-storage-new size)))
+        (when (= s am-storage-max)
+          (am-channel-clear)
+          (return-from am-channel-unpack 0))
+        (dotimes (k size) (am-st-set8 s k (mem-read 8 (+ ea at 4 k))))
+        (setf (aref *am-chan* i) s)
+        (setq *am-chan-count* (+ i 1)
+              at (+ at 4 (logand (+ size 3) #xFFFFFFFC)))))))
+
+(defun am-set-program (index from)
+  "this run's program INDEX, started by program FROM - 1 (0: by nobody)"
+  (declare (type (unsigned-byte 32) index from))
+  (setq *am-program* index *am-started-by* from)
+  nil)
 
 (defun am-storage-tmem (size m handle-only)
   "allocate a storage slot over transfer memory M (caller checked SIZE <= TMEM-SIZE) -> slot or AM-STORAGE-MAX"
@@ -1278,7 +1341,8 @@
   (setq count (am-clear-play-statistics statistics statistics-size))
   rc-ok)
 
-; UNVERIFIED: multi-program handover launcher not wired yet; kind 0 (< 256) and kind 2 record target program index and stop the current run like Exit, while kind 1 and out-of-range kinds return rc-am-title-id-not-found
+;; kind 0 (< 256) and kind 2 record the program to run next and stop the run like Exit; the machine starts that
+;; program when this run has ended, with the user channel. Kind 1 and others are refused
 (defipc-command "nn::am::service::IApplicationFunctions" 120 "ExecuteProgram"
   :args ((kind u32) (value u64))
   (cond ((or (and (= kind 0) (< value 256)) (= kind 2))
