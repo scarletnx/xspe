@@ -324,8 +324,9 @@
   :isa ppc
   :ref "[PPC64ELFV2] 3.5 (Relocation), 4.1 (e_flags); [PPCISA] Book II 1.8"
   :elf (:machine 21 :flags 2 :abs64 38 :call-reloc 10 :call-addend 0
-        :addr-reloc 252 :addr-off 2 :addr-addend 6
-        :addr-lo-reloc 250 :addr-lo-off 6 :addr-lo-addend 10
+        :addr-reloc 50 :addr-off 2 :addr-addend 0        ; R_PPC64_TOC16_HA and _LO: ADDIS and ADDI from r2
+        :addr-lo-reloc 48 :addr-lo-off 6 :addr-lo-addend 0
+        :toc-entry (:hi 252 :hi-off 2 :hi-addend 2 :lo 250 :lo-off 6 :lo-addend 6 :other #x60) ; 3.4.1, 2.3.2.1
         :addr-lo-pcrel nil :pad-byte 0 :nop-bytes ((#x60 #x00 #x00 #x00)))
   :entries
   ((:name :b24 :role :jump :insns (b)

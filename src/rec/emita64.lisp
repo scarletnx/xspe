@@ -1459,11 +1459,13 @@
   (declare (type u32 bytes slot) (ignore slot))
   (rec-a64-entry-sp 1 bytes)
   (rec-a64 (a64w stp-64-off :rt 29 :rt2 30 :rn +a64-zr+ :imm7 0))
-  (rec-a64-ctx 8 1 +a64-ip0+ (rec-gpr-off 255))
-  (rec-a64 (a64w str-64-uimm :rt +a64-ip0+ :rn +a64-zr+ :imm12 2))
-  (rec-a64 (a64w add-addsub-imm-64 :rd 29 :rn +a64-zr+ :sh 0 :imm12 0))
-  (rec-a64-add64-imm +a64-ip0+ 29 (+ bytes +a64-entry-save+))
-  (rec-store-gpr 255 +a64-ip0+)
+  (let ((sp (if (/= *rec-aot-pins* 0) (aref *rec-alias-regs* 0) +a64-ip0+)))
+    (declare (type u8 sp))
+    (when (= *rec-aot-pins* 0) (rec-load-gpr sp 255))
+    (rec-a64 (a64w str-64-uimm :rt sp :rn +a64-zr+ :imm12 2))
+    (rec-a64 (a64w add-addsub-imm-64 :rd 29 :rn +a64-zr+ :sh 0 :imm12 0))
+    (rec-a64-add64-imm sp 29 (+ bytes +a64-entry-save+))
+    (when (= *rec-aot-pins* 0) (rec-store-gpr 255 sp)))
   nil)
 
 (defun rec-aot-fresh-call (target kind)
@@ -1477,8 +1479,10 @@
 
 (defun rec-aot-fresh-leave (bytes)
   (declare (type u32 bytes))
-  (rec-a64 (a64w ldr-64-uimm :rt +a64-ip0+ :rn +a64-zr+ :imm12 2))
-  (rec-store-gpr 255 +a64-ip0+)
+  (if (/= *rec-aot-pins* 0)
+      (rec-a64 (a64w ldr-64-uimm :rt (aref *rec-alias-regs* 0) :rn +a64-zr+ :imm12 2))
+      (progn (rec-a64 (a64w ldr-64-uimm :rt +a64-ip0+ :rn +a64-zr+ :imm12 2))
+             (rec-store-gpr 255 +a64-ip0+)))
   (rec-a64 (a64w ldp-64-off :rt 29 :rt2 30 :rn +a64-zr+ :imm7 0))
   (rec-a64-entry-sp 0 bytes)
   (rec-a64 (a64w ret :rn 30))
@@ -1523,7 +1527,9 @@
 (defun rec-aot-direct-trampoline-call (stub blk-off tramp-off)
   (declare (type u32 stub blk-off tramp-off) (ignore tramp-off))
   (rec-emit-frame-in)
+  (rec-aot-sp-in)
   (rec-aot-direct-local-call stub blk-off)
+  (when (/= *rec-aot-result-reg* +no-reg+) (rec-store-gpr 0 *rec-aot-result-reg*))
   (rec-emit-pops)
   nil)
 
@@ -1539,6 +1545,29 @@
 (defun rec-aot-emit-link-return ()
   (rec-a64 (a64w ret :rn +a64-lr+))
   nil)
+
+(defun rec-aot-link-reg-p () t)
+
+(defun rec-aot-link-scratch-p (op)
+  "a remainder has its quotient in x30 (REC-AOT-EMIT-DIVIDE-EDGE)"
+  (declare (type u8 op))
+  (<= 6 op 7))
+
+(defun rec-aot-emit-link-put (base)
+  (declare (type u8 base))
+  (rec-a64-base-mem 8 0 +a64-lr+ base 0)
+  nil)
+
+(defun rec-aot-emit-link-get (base)
+  (declare (type u8 base))
+  (rec-a64-base-mem 8 1 +a64-lr+ base 0)
+  nil)
+
+(defun rec-aot-link-write-p (w)
+  "BL, BLR, and arithmetic with x30 as its result ([ARMARM] C4.1: bits 28 to 26 are 4, or 27 to 25 are 5)"
+  (declare (type u32 w))
+  (or (= (ldb (byte 6 26) w) #x25) (= (logand w #xFFFFFC1F) #xD63F0000)
+      (and (= (ldb (byte 5 0) w) 30) (or (= (ldb (byte 3 26) w) 4) (= (ldb (byte 3 25) w) 5)))))
 
 (defun rec-aot-callr-pointer (ra)
   "the function pointer in guest GPR RA to where the host call's own form takes it from (REC-AOT-HCALL-INDIRECT-CALL)"
@@ -1562,8 +1591,9 @@
         (rec-load-gpr dst g)))
   nil)
 
-;; the divide has no plan here (src/isa/cbc/int.lisp): all of it is this, and its own instruction raises for nothing. x30 is
-;; free within a function of an object, whose entry stored it (REC-AOT-EMIT-LINK-STORE)
+;; the divide has no plan here (src/isa/cbc/int.lisp): all of it is this, and its own instruction raises for nothing. A
+;; remainder takes x30 for its quotient: free within a function of an object whose entry stored it (REC-AOT-EMIT-LINK-STORE),
+;; and where it is the function's r254 the plan knows of it (REC-AOT-LINK-SCRATCH-P)
 (defun rec-aot-emit-divide-edge (insn)
   (declare (type u64 insn))
   (let* ((op (ldb (byte 8 56) insn)) (top (- (ash 8 (ldb (byte 2 52) insn)) 1)) (rd (ldb (byte 8 32) insn))
@@ -1583,12 +1613,13 @@
       (declare (type u32 over))
       (rec-aot-emit-stop)
       (rec-patch-rel32 over))
-    (if (= signed 1)
-        (rec-a64 (a64w sdiv-64 :rd +a64-lr+ :rn +a64-ip0+ :rm +a64-ip1+))
-        (rec-a64 (a64w udiv-64 :rd +a64-lr+ :rn +a64-ip0+ :rm +a64-ip1+)))
-    (if (>= op 6)
-        (rec-a64 (a64w msub-64 :rd +a64-ip0+ :rn +a64-lr+ :rm +a64-ip1+ :ra +a64-ip0+))
-        (rec-mov +a64-ip0+ +a64-lr+))
+    (let ((q (if (>= op 6) +a64-lr+ +a64-ip0+)))
+      (declare (type u8 q))
+      (if (= signed 1)
+          (rec-a64 (a64w sdiv-64 :rd q :rn +a64-ip0+ :rm +a64-ip1+))
+          (rec-a64 (a64w udiv-64 :rd q :rn +a64-ip0+ :rm +a64-ip1+))))
+    (when (>= op 6)
+      (rec-a64 (a64w msub-64 :rd +a64-ip0+ :rn +a64-lr+ :rm +a64-ip1+ :ra +a64-ip0+)))
     (when (< top 63)
       (rec-a64 (a64w ubfm-64 :rd +a64-ip0+ :rn +a64-ip0+ :n 1 :immr 0 :imms top)))
     (rec-store-gpr rd +a64-ip0+)

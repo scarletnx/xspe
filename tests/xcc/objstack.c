@@ -126,6 +126,10 @@ static long long name(type a, type b) { return (long long)(type)(a / b) * 1000 +
 DIV(div_i8, signed char) DIV(div_u8, unsigned char) DIV(div_i16, short) DIV(div_u16, unsigned short)
 DIV(div_i32, int) DIV(div_u32, unsigned) DIV(div_i64, long long) DIV(div_u64, unsigned long long)
 
+// a remainder in a function that calls nothing but by its tail, and between a call and a return
+__attribute__((noinline)) static unsigned common(unsigned a, unsigned b) { return b ? common(b, a % b) : a; }
+__attribute__((noinline)) static long digits(long n, long base) { return n ? digits(n / base, base) + n % base : 0; }
+
 int main(void)
 {
 	int v[9] = { 5, 3, 9, 1, 7, 2, 8, 6, 4 }, i;
@@ -138,6 +142,7 @@ int main(void)
 	printf("divides %lld %lld %lld %lld %lld %lld %lld %lld\n", div_i8(-100, 7), div_u8(200, 7), div_i16(-30000, 7),
 	       div_u16(60000, 7), div_i32(-2000000000, 7), div_u32(4000000000u, 7), div_i64(-4000000000000, -7),
 	       div_u64(0xFFFFFFFFFFFFFFF0u, 0x7000000000000001u));
+	printf("remainders %u %ld %ld\n", common(3528, 3780), digits(987654321, 10), digits(-255, 2));
 	printf("large %d, pair %.1f %ld, pointers %d\n", large(5), p.x, p.y, nest(100));
 	printf("labels %d, either %d %d\n", labels("\1\2\3\1\3\2"), either(5, 2), either(6, 3));
 	qsort(v, 9, sizeof *v, by_value);

@@ -50,7 +50,7 @@
 (defpackage :elfout
   (:use :cl :core)
   (:export #:elf-eh-byte #:elf-lsda-byte #:elf-eh-put4 #:+elf-eh+ #:+elf-lsda+ #:*elf-neh* #:*elf-nlsda*
-           #:elf-reset #:elf-set-tables #:elf-set-format #:elf-set-tls #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-define #:elf-find-defined-sym #:elf-find-at #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
+           #:elf-reset #:elf-set-tables #:elf-set-format #:elf-set-tls #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-set-other #:elf-sym-define #:elf-find-defined-sym #:elf-find-at #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-init-add #:elf-write #:elf-exec-write
            #:coff-write #:pe-exec-write #:pe-import-lib-add #:macho-write #:elf-arch-fact
            #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-tdata+ #:+elf-tbss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+ #:+elf-tls+
            #:+elf-eh-ea+ #:+elf-lsda-ea+ #:*elf-eh-ea* #:*elf-lsda-ea*
@@ -129,7 +129,7 @@
 ;; Demand-paged flat-memory backing for symbol, relocation, and unwind tables:
 ;; zero static .bss; physical pages are touched only for entries actually written.
 ;; Defaults preserve standalone unit-test layout; aot-plan-arena re-places them per image.
-(defconstant +elf-sym-ea+  #x05000000 "default 32B/sym: value(0) size(8) name(16) file(20) info(24) sec(25)")
+(defconstant +elf-sym-ea+  #x05000000 "default 32B/sym: value(0) size(8) name(16) file(20) info(24) sec(25) other(26)")
 (defconstant +elf-rel-ea+  #x05400000 "default 24B/rel: offset(0) addend(8) sym(16) type(20) sec(22)")
 (defconstant +elf-eh-ea+   #x06C00000 "default 8 MiB .eh_frame buffer (untouched when *elf-neh* = 0)")
 (defconstant +elf-lsda-ea+ #x07400000 "default 8 MiB .gcc_except_table buffer (untouched when *elf-nlsda* = 0)")
@@ -153,6 +153,7 @@
   nil)
 
 (declaim (inline elf-sym-value-at elf-sym-size-at elf-sym-name-at elf-sym-file-at elf-sym-info-at elf-sym-sec-at
+                 elf-sym-other-at elf-sym-set-other
                  elf-sym-set-value elf-sym-set-size elf-sym-set-name elf-sym-set-file elf-sym-set-info elf-sym-set-sec
                  elf-rel-offset-at elf-rel-addend-at elf-rel-sym-at elf-rel-type-at elf-rel-sec-at
                  elf-rel-set-offset elf-rel-set-addend elf-rel-set-sym elf-rel-set-type elf-rel-set-sec))
@@ -162,12 +163,15 @@
 (defun elf-sym-file-at  (k) (declare (type u32 k)) (mem-read 32 (+ *elf-sym-ea* (ash (the u64 k) 5) 20)))
 (defun elf-sym-info-at  (k) (declare (type u32 k)) (mem-read 8  (+ *elf-sym-ea* (ash (the u64 k) 5) 24)))
 (defun elf-sym-sec-at   (k) (declare (type u32 k)) (mem-read 8  (+ *elf-sym-ea* (ash (the u64 k) 5) 25)))
+(defun elf-sym-other-at (k) (declare (type u32 k)) (mem-read 8  (+ *elf-sym-ea* (ash (the u64 k) 5) 26)))
 (defun elf-sym-set-value (k v) (declare (type u32 k) (type u64 v)) (mem-write 64 (+ *elf-sym-ea* (ash (the u64 k) 5)) v) nil)
 (defun elf-sym-set-size  (k v) (declare (type u32 k) (type u64 v)) (mem-write 64 (+ *elf-sym-ea* (ash (the u64 k) 5) 8) v) nil)
 (defun elf-sym-set-name  (k v) (declare (type u32 k v)) (mem-write 32 (+ *elf-sym-ea* (ash (the u64 k) 5) 16) v) nil)
 (defun elf-sym-set-file  (k v) (declare (type u32 k v)) (mem-write 32 (+ *elf-sym-ea* (ash (the u64 k) 5) 20) v) nil)
 (defun elf-sym-set-info  (k v) (declare (type u32 k) (type u8 v)) (mem-write 8 (+ *elf-sym-ea* (ash (the u64 k) 5) 24) v) nil)
 (defun elf-sym-set-sec   (k v) (declare (type u32 k) (type u8 v)) (mem-write 8 (+ *elf-sym-ea* (ash (the u64 k) 5) 25) v) nil)
+(defun elf-sym-set-other (k v) "st_other of symbol K, 0 for one that nobody says it of"
+  (declare (type u32 k) (type u8 v)) (mem-write 8 (+ *elf-sym-ea* (ash (the u64 k) 5) 26) v) nil)
 (defun elf-rel-offset-at (k) (declare (type u32 k)) (mem-read 64 (+ *elf-rel-ea* (* 24 (the u64 k)))))
 (defun elf-rel-addend-at (k) (declare (type u32 k)) (mem-read 64 (+ *elf-rel-ea* (* 24 (the u64 k)) 8)))
 (defun elf-rel-sym-at    (k) (declare (type u32 k)) (mem-read 32 (+ *elf-rel-ea* (* 24 (the u64 k)) 16)))
@@ -389,6 +393,7 @@
       (setq *elf-failed* 1 *elf-nsyms* (+ k 1))
       (return-from elf-symbol 0))
     (elf-sym-set-name k (wrap 32 (elf-string name len)))
+    (elf-sym-set-other k 0)
     (elf-sym-set-info k (logior (ash (logand global 15) 4)
                                 (if (and (= section +elf-undef+) (/= kind +elf-tls+)) 0 kind)))
     (elf-sym-set-sec k section)
@@ -625,10 +630,12 @@
                        (elf-put 4 (+ at 4) (elf-sym-value-at k))
                        (elf-put 4 (+ at 8) (elf-sym-size-at k))
                        (mem-write 8 (+ at 12) (elf-sym-info-at k))
+                       (mem-write 8 (+ at 13) (elf-sym-other-at k))
                        (elf-put 2 (+ at 14) shndx))
                      (progn
                        (elf-put 4 at (elf-sym-name-at k))
                        (mem-write 8 (+ at 4) (elf-sym-info-at k))
+                       (mem-write 8 (+ at 5) (elf-sym-other-at k))
                        (elf-put 2 (+ at 6) shndx)
                        (elf-put 8 (+ at 8) (elf-sym-value-at k))
                        (elf-put 8 (+ at 16) (elf-sym-size-at k))))))
@@ -878,10 +885,12 @@
                          (elf-put 4 (+ at 4) (elf-sym-value-at k))
                          (elf-put 4 (+ at 8) (elf-sym-size-at k))
                          (mem-write 8 (+ at 12) (elf-sym-info-at k))
+                         (mem-write 8 (+ at 13) (elf-sym-other-at k))
                          (elf-put 2 (+ at 14) shndx))
                        (progn
                          (elf-put 4 at (elf-sym-name-at k))
                          (mem-write 8 (+ at 4) (elf-sym-info-at k))
+                         (mem-write 8 (+ at 5) (elf-sym-other-at k))
                          (elf-put 2 (+ at 6) shndx)
                          (elf-put 8 (+ at 8) (elf-sym-value-at k))
                          (elf-put 8 (+ at 16) (elf-sym-size-at k)))))

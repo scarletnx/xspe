@@ -269,24 +269,25 @@
 ;;; ---- state and guest memory accesses ----------------------------------------------------------------
 
 (defun rec-ppc-base-mem (size load r base off)
-  "load (LOAD 1, zero-extended) or store SIZE bytes (1/2/4/8) of register R at [BASE + OFF] (BASE =/= 0)"
+  "load (LOAD 1, zero-extended) or store SIZE bytes (1/2/4/8) of register R at [BASE + OFF] (BASE =/= 0), OFF 32 bits of a
+   signed displacement"
   (declare (type u8 size load r base) (type u32 off))
-  (if (and (< off 32768) (or (/= size 8) (= (logand off 3) 0)))
+  (if (and (< (wrap 32 (+ off #x8000)) #x10000) (or (/= size 8) (= (logand off 3) 0)))
       (rec-ppc
        (if (= load 1)
            (case size
-             (1 (ppcw lbz :rt r :ra base :d off))
-             (2 (ppcw lhz :rt r :ra base :d off))
-             (4 (ppcw lwz :rt r :ra base :d off))
-             (t (ppcw ld  :rt r :ra base :ds (ash off -2))))
+             (1 (ppcw lbz :rt r :ra base :d (ldb (byte 16 0) off)))
+             (2 (ppcw lhz :rt r :ra base :d (ldb (byte 16 0) off)))
+             (4 (ppcw lwz :rt r :ra base :d (ldb (byte 16 0) off)))
+             (t (ppcw ld  :rt r :ra base :ds (ldb (byte 14 2) off))))
            (case size
-             (1 (ppcw stb :rs r :ra base :d off))
-             (2 (ppcw sth :rs r :ra base :d off))
-             (4 (ppcw stw :rs r :ra base :d off))
-             (t (ppcw std :rs r :ra base :ds (ash off -2))))))
+             (1 (ppcw stb :rs r :ra base :d (ldb (byte 16 0) off)))
+             (2 (ppcw sth :rs r :ra base :d (ldb (byte 16 0) off)))
+             (4 (ppcw stw :rs r :ra base :d (ldb (byte 16 0) off)))
+             (t (ppcw std :rs r :ra base :ds (ldb (byte 14 2) off))))))
       (let ((addr (if (or (= base +ppc-ip0+) (and (= load 0) (= r +ppc-ip0+))) +ppc-ip1+ +ppc-ip0+)))
         (declare (type u8 addr))
-        (rec-mov-imm addr off)
+        (rec-mov-imm addr (wrap 64 (sext 32 off)))
         (rec-ppc (ppcw add :rt addr :ra base :rb addr))
         (rec-ppc-base-mem size load r addr 0)))
   nil)
@@ -346,6 +347,24 @@
            (32 (ppcw stwx :rs r :ra mb :rb addr))
            (t  (ppcw stdx :rs r :ra mb :rb addr))))))
   nil)
+
+(defun rec-ppc-ea (ra)
+  "the base register of a memory instruction for the guest address in RA: RA itself where the guest's addresses are the
+   host's (*REC-MEM-FLAT*), else ip0 = membase + RA"
+  (declare (type u8 ra))
+  (cond ((= *rec-mem-flat* 1) ra)
+        (t (rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb ra))
+           +ppc-ip0+)))
+
+(defun rec-ppc-ds-base (ra d)
+  "the base register of a DS-form instruction at the guest address RA + D, a signed 16-bit displacement: REC-PPC-EA's where
+   the word holds D, a multiple of 4, else ip0 with D added"
+  (declare (type u8 ra) (type u32 d))
+  (let ((base (rec-ppc-ea ra)))
+    (declare (type u8 base))
+    (cond ((= (logand d 3) 0) base)
+          (t (rec-ppc (ppcw addi :rt +ppc-ip0+ :ra base :si (logand d #xFFFF)))
+             +ppc-ip0+))))
 
 (defun rec-ppc-mem64-le-at (load r)
   "64-bit byte-reversed (LE) load (LOAD 1) or store of R at effective address in +ppc-ip0+ via lwbrx/stwbrx pair"
@@ -490,11 +509,22 @@
   (rec-ppc-ctr-branch +ppc-ip0+ 1)
   nil)
 
+(defun rec-ppc-frame-down ()
+  "allocate the PPC64 frame and save every callee-saved register in it"
+  (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds +ppc-frame-neg-ds+))
+  (rec-ppc-emit-callee-saves t)
+  nil)
+
+(defun rec-ppc-link-save ()
+  "LR to the caller's linkage area, before the frame"
+  (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
+  (rec-ppc (ppcw std :rs +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-lr-caller-off+ -2)))
+  nil)
+
 (defun rec-ppc-save-frame-body (chain-p)
   "allocate PPC64 frame, save callee-saved registers (+ chain slot when CHAIN-P = 1), and place ctx/membase"
   (declare (type u8 chain-p))
-  (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds +ppc-frame-neg-ds+))
-  (rec-ppc-emit-callee-saves t)
+  (rec-ppc-frame-down)
   (when (= chain-p 1)
     (rec-ppc (ppcw std :rs +ppc-a2+ :ra +ppc-sp+ :ds (ash +ppc-chain-slot+ -2))))
   (rec-mov (rec-reg :context) +ppc-a0+)
@@ -583,6 +613,7 @@
                              (= (host-rec-one-thread) 1))
                     (rec-ppc-stubs-init-one-thread))
                   (setq *rec-ppc-fb-rewind* 0))
+  :save-frame (progn (rec-ppc-link-save) (rec-ppc-frame-down))
   :alt-epilogue (if (and (= *rec-chain* 1) (= *rec-aot* 0) (/= *rec-ppc-epilogue-stub* 0))
                     (progn
                       (rec-emit-entry-slot-or-imm rec-ppc-base-mem +ppc-ip0+ (rec-reg :context) +rec-ent-ppc-epi+ *rec-ppc-epilogue-stub*)
@@ -598,8 +629,7 @@
                                 1 0)))
                     (rec-ppc-emit-prolog-call *rec-ppc-prolog-stub*)
                     (progn
-                      (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
-                      (rec-ppc (ppcw std :rs +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-lr-caller-off+ -2)))
+                      (rec-ppc-link-save)
                       (rec-ppc-save-frame-body *rec-chain*))))
 
 ;;; ---- direct block-to-block linking, cell repatch, and table probe -----------------------------------
@@ -1158,7 +1188,9 @@
 
 (define-rec-entry-call :a0 +ppc-a0+ :target +ppc-ip1+ :base-mem rec-ppc-base-mem
   :pre (setq *rec-br-kept* 0)
-  :aot (progn (rec-ppc-b 0 1) (rec-aot-note addr kind) (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0)))
+  ;; the linker writes the TOC's reload over the word after a call of a symbol; a call of a block has none
+  :aot (progn (rec-ppc-b 0 1) (rec-aot-note addr kind)
+              (unless (or (= kind 3) (= kind 8) (= kind 16)) (rec-ppc (ppcw ori :rs 0 :ra 0 :ui 0))))
   :pre-jit (rec-ppc (ppcw std :rs +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
   :call-reg (progn (rec-ppc-call-target) (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
                    (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))))
@@ -1277,15 +1309,50 @@
 
 ;; rec-aot-patch-branch is derived above by DEFINE-REC-RELOC-PATCHER from DEFABI-RELOCS + DEFINSN.
 
+;; the comparison of one predicate and the CR0 bit that says it: cmpw and cmpd read the low half or all of a register, so
+;; nothing is widened. The constant is one of the immediate's where either form holds it
+(defun rec-ppc-cmp-pred (pred wc ra rb imm-p imm)
+  "compare RA with RB, or with IMM (32 bits of a signed constant) where IMM-P is 1, for PRED of 0 to 9 in width class WC"
+  (declare (type u8 pred wc ra rb imm-p) (type u64 imm))
+  (let* ((l (if (= wc 3) 1 0)) (v (wrap 64 (sext 32 (ldb (byte 32 0) imm)))) (u (if (= l 1) v (ldb (byte 32 0) v))))
+    (declare (type u8 l) (type u64 v u))
+    (cond ((and (= imm-p 1) (< pred 6) (= v (wrap 64 (sext 16 (ldb (byte 16 0) v)))))
+           (rec-ppc (ppcw cmpi :bf 0 :l l :ra ra :si (ldb (byte 16 0) v))))
+          ((and (= imm-p 1) (or (< pred 2) (>= pred 6)) (< u #x10000))
+           (rec-ppc (ppcw cmpli :bf 0 :l l :ra ra :ui u)))
+          (t
+           (let ((b (if (= imm-p 1) +ppc-ip0+ rb)))
+             (declare (type u8 b))
+             (when (= imm-p 1) (rec-mov-imm +ppc-ip0+ v))
+             (if (>= pred 6)
+                 (rec-ppc (ppcw cmpl :bf 0 :l l :ra ra :rb b))
+                 (rec-ppc (ppcw cmp :bf 0 :l l :ra ra :rb b)))))))
+  nil)
+
+(defun rec-ppc-pred-bi (pred)
+  "the CR0 bit that PRED reads"
+  (declare (type u8 pred))
+  (case pred ((0 1) +ppc-bi-eq+) ((2 3 6 7) +ppc-bi-lt+) (t +ppc-bi-gt+)))
+
+(defun rec-ppc-pred-bo (pred)
+  "whether PRED is that bit set or clear"
+  (declare (type u8 pred))
+  (case pred ((0 2 5 6 9) +ppc-bo-true+) (t +ppc-bo-false+)))
+
 (define-rec-aot-branch-ops
   :jump (rec-ppc-b 0 0)
+  :cmp-branch-skip (progn (rec-ppc-cmp-pred pred wc ra rb imm-p imm)
+                          (rec-ppc-bc (rec-ppc-pred-bo pred) (rec-ppc-pred-bi pred) 0)
+                          *rec-pos*)
+  :cmp-branch (progn (rec-ppc-cmp-pred pred wc ra rb imm-p imm)
+                     (rec-ppc-bc (rec-ppc-pred-bo pred) (rec-ppc-pred-bi pred) 0)
+                     (rec-aot-note target kind))
   :cmp-npc-jne (progn (rec-mov-imm +ppc-ip0+ pc)
                       (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-ip0+))
                       (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
                       *rec-pos*)
   :branch-z (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
-                   (rec-ppc-bc (if (= nz 1) +ppc-bo-true+ +ppc-bo-false+) +ppc-bi-eq+ 8)
-                   (rec-ppc-b 0 0)
+                   (rec-ppc-bc (if (= nz 1) +ppc-bo-false+ +ppc-bo-true+) +ppc-bi-eq+ 0)
                    (rec-aot-note target kind))
   :branch-z-skip (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
                         (rec-ppc-bc (if (= nz 1) +ppc-bo-false+ +ppc-bo-true+) +ppc-bi-eq+ 0)
@@ -1298,19 +1365,74 @@
                 (4 (rec-ppc (ppcw extsw :rs +ppc-ret0+ :ra +ppc-ret0+)))
                 (5 (rec-ppc-clrldi +ppc-ret0+ +ppc-ret0+ 32))))
 
+;;; An address of the object is ADDIS and ADDI from a base: r2, where the ABI has a function make its table's address at its
+;;; start (DEFABI-RELOCS :toc-entry), else the place after BCL, which takes LR.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-ppc-toc-p () (and (core:abi-reloc-elf (host-abi) :toc-entry) t)))
+
+(defmacro rec-ppc-aot-base (r)
+  "the host GPR that an address of the object in R starts from, its instructions written"
+  (if (rec-ppc-toc-p)
+      `(progn ,r +ppc-toc+)
+      `(progn (rec-ppc (ppcw bc :bo 20 :bi 31 :bd 1 :aa 0 :lk 1))
+              (rec-ppc (ppcw mfspr :rt ,r :spr +ppc-spr-lr+))
+              ,r)))
+
+(defmacro rec-ppc-toc-in ()
+  "an entry's first two instructions: r2 from its own address, which its caller has in r12. AOT-TOC-ENTRY has their
+   relocations, and who has r2 right already starts past them"
+  (if (rec-ppc-toc-p)
+      `(progn (rec-ppc (ppcw addis :rt +ppc-toc+ :ra +ppc-ip1+ :si 0))
+              (rec-ppc (ppcw addi :rt +ppc-toc+ :ra +ppc-toc+ :si 0)))
+      nil))
+
 (defun rec-ppc-aot-addr (r sym)
-  "materialize the PC-relative address of AOT symbol SYM into register R via bcl; mflr; addis; addi (clobbers LR)"
+  "host GPR R = the address of the object's symbol SYM"
   (declare (type u8 r) (type u32 sym))
-  (rec-ppc (ppcw bc :bo 20 :bi 31 :bd 1 :aa 0 :lk 1))
-  (rec-ppc (ppcw mfspr :rt r :spr +ppc-spr-lr+))
-  (rec-ppc (ppcw addis :rt r :ra r :si 0))
+  (rec-ppc (ppcw addis :rt r :ra (rec-ppc-aot-base r) :si 0))
   (rec-aot-note sym 4)
   (rec-ppc (ppcw addi :rt r :ra r :si 0))
   nil)
 
 (defun rec-aot-jump-len () 4)
 
-(define-rec-fixed-frame-aot +ppc-ip1+)
+;; BC reaches 32 KiB, and B goes on from there
+(defun rec-aot-veneer-word () (ppcw b :li 0 :aa 0 :lk 0))
+
+(define-rec-fixed-frame-aot +ppc-ip1+ :custom-direct-entry t :custom-host-pointer t :custom-stack-args t)
+
+;; a host call whose arguments do not all have a register, or vary: below the blocks' frame a linkage area and a place for
+;; each argument, the eight in registers too, which the callee may store there. AOT-EMIT-HOST-MARSHAL counts them (0 for
+;; any other call), and the last is pushed first
+(declaim (type u32 *ppc-stack-slot*))
+(defparameter *ppc-stack-slot* 0 "the place above the next argument to push")
+
+(defun rec-ppc-stack-bytes (count)
+  (declare (type u32 count))
+  (logand (+ (ppc-abi-val :frame :linkage) (* 8 count) 15) #xFFFFFFF0))
+
+(defun rec-aot-stack-arg-pad (count)
+  (declare (type u32 count))
+  (setq *ppc-stack-slot* count)
+  (when (> count 0)
+    (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds (logand (ash (- (rec-ppc-stack-bytes count)) -2) #x3FFF))))
+  nil)
+
+(defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
+  (declare (type u16 g deref-bytes) (type u8 indirect wide) (ignore indirect deref-bytes wide))
+  (setq *ppc-stack-slot* (- *ppc-stack-slot* 1))
+  (if (< g 8)
+      (rec-load-gpr +ppc-ip0+ g)
+      (rec-aot-hcall-va-gpr +ppc-ip0+ g))
+  (rec-ppc-base-mem 8 0 +ppc-ip0+ +ppc-sp+ (+ (ppc-abi-val :frame :linkage) (* 8 *ppc-stack-slot*)))
+  nil)
+
+(defun rec-aot-drop-args (count)
+  (declare (type u32 count))
+  (when (> count 0)
+    (rec-ppc (ppcw addi :rt +ppc-sp+ :ra +ppc-sp+ :si (rec-ppc-stack-bytes count))))
+  nil)
 
 (define-rec-aot-dense-indirect
   :ctx rec-ppc-ctx :ip1 +ppc-ip1+ :a0 +ppc-a0+
@@ -1357,47 +1479,6 @@
     (unless sc (error "emitppc: no atomic SC strategy for width ~D" width))
     `(rec-ppc (ppcw ,(insn-name sc) :rs ,rs :ra 0 :rb ,rb))))
 
-(defun rec-ppc-bswap16 (dst src)
-  "DST = byte-swapped low 16 bits of SRC, upper bits 0 (DST /= SRC)"
-  (declare (type u8 dst src))
-  (rec-ppc (ppcw rlwinm :rs src :ra dst :sh 8 :mb 16 :me 23 :rc 0))
-  (rec-ppc (ppcw rlwimi :rs src :ra dst :sh 24 :mb 24 :me 31 :rc 0))
-  nil)
-
-(defun rec-ppc-bswap32 (dst src)
-  "DST = byte-swapped low 32 bits of SRC, upper 32 bits 0 (DST /= SRC)"
-  (declare (type u8 dst src))
-  (rec-ppc (ppcw rlwinm :rs src :ra dst :sh 8 :mb 0 :me 31 :rc 0))
-  (rec-ppc (ppcw rlwimi :rs src :ra dst :sh 24 :mb 0 :me 7 :rc 0))
-  (rec-ppc (ppcw rlwimi :rs src :ra dst :sh 24 :mb 16 :me 23 :rc 0))
-  nil)
-
-(defun rec-ppc-bswap64 (dst src t1 t2)
-  "DST = byte-swapped 64-bit SRC using temporaries T1, T2 (all distinct)"
-  (declare (type u8 dst src t1 t2))
-  (rec-ppc-bswap32 t1 src)
-  (rec-ppc-srdi t2 src 32)
-  (rec-ppc-bswap32 dst t2)
-  (rec-ppc (ppcw rldimi :rs t1 :ra dst :sh 0 :sh5 1 :mb 0 :rc 0))
-  nil)
-
-(define-rec-aot-mem-be
-  :base-mem rec-ppc-base-mem
-  :ip0 +ppc-ip0+ :ip1 +ppc-ip1+
-  :add-reg (rec-ppc (ppcw add :rt :dst :ra :a :rb :b))
-  :add-imm (rec-ppc (ppcw addi :rt :dst :ra :a :si (logand :imm #xFFFF)))
-  :fence (rec-ppc-lwsync)
-  :fast-alias t)
-
-(defun rec-ppc-bswap-le (wc dst src t1 t2)
-  "convert SRC to DST between host BE and CBC image order for WC (1=16b, 2=32b, 3=64b)"
-  (declare (type u8 wc dst src t1 t2))
-  (cond ((= *rec-aot-data-be* 1) (if (= wc 3) (rec-mov dst src) (ppc-narrow dst src (ash 8 wc))))
-        ((= wc 1) (rec-ppc-bswap16 dst src))
-        ((= wc 2) (rec-ppc-bswap32 dst src))
-        (t (rec-ppc-bswap64 dst src t1 t2)))
-  nil)
-
 (defun rec-ppc-aot-atomic-subword (op wc rd val)
   "8-bit (WC 0) or 16-bit (WC 1) atomic RMW/CAS in big-endian memory via 32-bit container LL/SC"
   (declare (type u8 op wc rd val))
@@ -1410,14 +1491,10 @@
     (rec-ppc (ppcw xori  :rs sh :ra sh :ui subm))
     (rec-ppc-sldi sh sh 3)
     (rec-mov-imm smask mask)
-    (unless (and (= wc 1) (= op #x25))
-      (if (and (= wc 1) (= *rec-aot-data-be* 0))
-          (progn (rec-ppc-bswap16 +ppc-r0+ val) (rec-ppc (ppcw slw :rs +ppc-r0+ :ra val :rb sh)))
-          (progn (rec-ppc (ppcw and :rs val :ra val :rb smask)) (rec-ppc (ppcw slw :rs val :ra val :rb sh)))))
+    (rec-ppc (ppcw and :rs val :ra val :rb smask))
+    (rec-ppc (ppcw slw :rs val :ra val :rb sh))
     (when (= op #x24)
-      (if (and (= wc 1) (= *rec-aot-data-be* 0))
-          (rec-ppc-bswap16 exp +ppc-a0+)
-          (rec-ppc (ppcw and :rs +ppc-a0+ :ra exp :rb smask)))
+      (rec-ppc (ppcw and :rs +ppc-a0+ :ra exp :rb smask))
       (rec-ppc (ppcw slw :rs exp :ra exp :rb sh)))
     (rec-ppc (ppcw slw :rs smask :ra smask :rb sh))
     (rec-ppc (ppcw sync))
@@ -1434,16 +1511,8 @@
           (rec-ppc (ppcw xor :rs +ppc-ip1+ :ra +ppc-ip0+ :rb +ppc-a0+))
           (rec-ppc (ppcw or  :rs +ppc-ip0+ :ra +ppc-ip0+ :rb val)))
         (#x25
-          (if (= wc 1)
-              (progn
-                (rec-ppc (ppcw srw :rs +ppc-a0+ :ra +ppc-ip0+ :rb sh))
-                (rec-ppc-bswap-le 1 +ppc-r0+ +ppc-ip0+ 0 0)
-                (rec-ppc (ppcw add :rt +ppc-ip0+ :ra +ppc-r0+ :rb val))
-                (rec-ppc-bswap-le 1 +ppc-r0+ +ppc-ip0+ 0 0)
-                (rec-ppc (ppcw slw :rs +ppc-r0+ :ra +ppc-r0+ :rb sh)))
-              (progn
-                (rec-ppc (ppcw add :rt +ppc-r0+ :ra +ppc-a0+ :rb val))
-                (rec-ppc (ppcw and :rs +ppc-r0+ :ra +ppc-r0+ :rb smask))))
+          (rec-ppc (ppcw add :rt +ppc-r0+ :ra +ppc-a0+ :rb val))
+          (rec-ppc (ppcw and :rs +ppc-r0+ :ra +ppc-r0+ :rb smask))
           (rec-ppc (ppcw xor :rs +ppc-ip1+ :ra +ppc-ip0+ :rb +ppc-a0+))
           (rec-ppc (ppcw or  :rs +ppc-ip0+ :ra +ppc-ip0+ :rb +ppc-r0+)))
         (#x26
@@ -1457,20 +1526,19 @@
       (when (= op #x24) (rec-patch-rel32 differ)))
     (rec-ppc (ppcw isync))
     (rec-ppc (ppcw srw :rs +ppc-a0+ :ra +ppc-ip1+ :rb sh))
-    (if (= wc 1)
-        (progn (rec-ppc-bswap-le 1 +ppc-a0+ +ppc-ip1+ 0 0) (rec-store-gpr rd +ppc-a0+))
-        (progn (ppc-narrow +ppc-ip1+ +ppc-ip1+ 8) (rec-store-gpr rd +ppc-ip1+)))
+    (ppc-narrow +ppc-ip1+ +ppc-ip1+ (ash 8 wc))
+    (rec-store-gpr rd +ppc-ip1+)
     (when (/= exp +no-reg+) (rec-temp-free exp +no-reg+))
     (rec-temp-free smask +no-reg+) (rec-temp-free sh +no-reg+) (rec-temp-free waddr +no-reg+))
   nil)
 
 (defun rec-aot-atomic-p (op wc)
-  "on big-endian PPC64: all fences and 1/2/4/8-byte atomics (native BE or byte-swapped LE) are native via LL/SC"
+  "on big-endian PPC64: all fences and 1/2/4/8-byte atomics are native via LL/SC"
   (declare (type u8 op wc) (ignore op wc))
   t)
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)
-  "emit PPC64 sequentially-consistent atomic (native BE when *REC-AOT-DATA-BE* = 1, else byte-swapped LE)"
+  "emit PPC64 sequentially-consistent atomic"
   (declare (type u8 op wc rd ra rb))
   (if (= op #x2A)
       (when (/= wc 3) (rec-ppc (ppcw sync)))
@@ -1482,26 +1550,19 @@
         (when (= *rec-mem-flat* 0) (rec-ppc (ppcw add :rt +ppc-ip0+ :ra (rec-reg :membase) :rb +ppc-ip0+)))
         (if (< wc 2)
             (rec-ppc-aot-atomic-subword op wc rd val)
-            (let ((newv (rec-temp)) (t1 (rec-temp)) (t2 (rec-temp)))
-              (declare (type u8 newv t1 t2))
-              (when (and (= *rec-aot-data-be* 0) (/= op #x25))
-                (rec-ppc-bswap-le wc newv val t1 t2)
-                (rec-mov val newv))
-              (when (= op #x24) (rec-ppc-bswap-le wc t1 +ppc-a0+ newv t2))
+            (let ((newv (rec-temp)))
+              (declare (type u8 newv))
               (rec-ppc (ppcw sync))
               (let ((again *rec-pos*) (differ 0))
                 (declare (type u32 again differ))
                 (if (= wc 2) (ppc-atomic-ll-word 32 +ppc-ip1+ +ppc-ip0+) (ppc-atomic-ll-word 64 +ppc-ip1+ +ppc-ip0+))
                 (case op
                   (#x24
-                    (rec-ppc (ppcw cmp :bf 0 :l (if (= wc 2) 0 1) :ra +ppc-ip1+ :rb t1))
+                    (rec-ppc (ppcw cmp :bf 0 :l (if (= wc 2) 0 1) :ra +ppc-ip1+ :rb +ppc-a0+))
                     (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
                     (setq differ *rec-pos*)
                     (rec-mov newv val))
-                  (#x25
-                    (rec-ppc-bswap-le wc +ppc-a0+ +ppc-ip1+ t1 t2)
-                    (rec-ppc (ppcw add :rt +ppc-a0+ :ra +ppc-a0+ :rb val))
-                    (rec-ppc-bswap-le wc newv +ppc-a0+ t1 t2))
+                  (#x25 (rec-ppc (ppcw add :rt newv :ra +ppc-ip1+ :rb val)))
                   (#x26 (rec-ppc (ppcw and :rs +ppc-ip1+ :ra newv :rb val)))
                   (#x27 (rec-ppc (ppcw or  :rs +ppc-ip1+ :ra newv :rb val)))
                   (#x28 (rec-ppc (ppcw xor :rs +ppc-ip1+ :ra newv :rb val)))
@@ -1510,9 +1571,8 @@
                 (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ (wrap 64 (- again *rec-pos*)))
                 (when (= op #x24) (rec-patch-rel32 differ)))
               (rec-ppc (ppcw isync))
-              (rec-ppc-bswap-le wc +ppc-a0+ +ppc-ip1+ newv t2)
-              (rec-store-gpr rd +ppc-a0+)
-              (rec-temp-free t2 +no-reg+) (rec-temp-free t1 +no-reg+) (rec-temp-free newv +no-reg+)))
+              (rec-store-gpr rd +ppc-ip1+)
+              (rec-temp-free newv +no-reg+)))
         (rec-temp-free val +no-reg+)))
   nil)
 
@@ -1543,9 +1603,270 @@
                              (rec-ppc (ppcw lwz :rt :ri :ra +ppc-sp+ :d +ppc-vscratch-slot+))
                              (rec-store-gpr g :ri)))
 
+;;; The entry for the host of an object's function (aot.lisp, aot-direct-thunk-try), and its fresh one. From sp up: the
+;;; linkage area, the context and memory registers, the state the entry makes, what it keeps past it and the bitcode's
+;;; stack. Below sp, the one frame that all the blocks run in (rec-emit-frame-in). A call of the bitcode is BL: the
+;;; function's first block puts LR into r254, as the bitcode has it, and its return takes it from there, so LR is free
+;;; for an address (rec-aot-emit-pcrel-addr).
+
+(defconstant +ppc-entry-keep+ (ppc-abi-val :frame :linkage) "where an entry keeps its caller's registers, from sp")
+(defconstant +ppc-entry-save+ (+ +ppc-entry-keep+ 16) "the bytes below an entry's state")
+(defconstant +ppc-param-save+ (+ (ppc-abi-val :frame :linkage) 64)
+  "from a caller's sp, the first stack argument: past the places of the eight that come in registers")
+
+(defun rec-aot-emit-pcrel-addr (reg addr)
+  "host GPR REG = the address of the object's ADDR (kind 14 past the ADDIS)"
+  (declare (type u8 reg) (type u64 addr))
+  (rec-ppc (ppcw addis :rt reg :ra (rec-ppc-aot-base reg) :si 0))
+  (rec-aot-note addr 14)
+  (rec-ppc (ppcw addi :rt reg :ra reg :si 0))
+  nil)
+
+(defun rec-ppc-lea (r base off)
+  "host GPR R = BASE + OFF (neither r0)"
+  (declare (type u8 r base) (type u32 off))
+  (if (< off 32768)
+      (rec-ppc (ppcw addi :rt r :ra base :si off))
+      (progn (rec-mov-imm r off)
+             (rec-ppc (ppcw add :rt r :ra base :rb r))))
+  nil)
+
+(defun rec-ppc-entry-bytes (total-bytes)
+  (declare (type u32 total-bytes))
+  (logand (+ total-bytes +ppc-entry-save+ 15) #xFFFFFFF0))
+
+(defun rec-ppc-entry-in (n)
+  "LR kept, and sp down by the N bytes of an entry, the back chain at its new place"
+  (declare (type u32 n))
+  (rec-ppc-link-save)
+  (if (<= n 32768)
+      (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds (logand (ash (- n) -2) #x3FFF)))
+      (progn (rec-mov-imm +ppc-ip0+ (wrap 64 (- n)))
+             (rec-ppc (ppcw stdux :rs +ppc-sp+ :ra +ppc-sp+ :rb +ppc-ip0+))))
+  nil)
+
+(defun rec-ppc-entry-out ()
+  "sp back by the chain, LR, and the return"
+  (rec-ppc (ppcw ld :rt +ppc-sp+ :ra +ppc-sp+ :ds 0))
+  (rec-ppc (ppcw ld :rt +ppc-r0+ :ra +ppc-sp+ :ds (ash +ppc-lr-caller-off+ -2)))
+  (rec-ppc (ppcw mtspr :rs +ppc-r0+ :spr +ppc-spr-lr+))
+  (rec-ppc-ret)
+  nil)
+
+(defun rec-aot-direct-enter (total-bytes sp-off)
+  (declare (type u32 total-bytes sp-off))
+  (rec-ppc-toc-in)
+  (rec-ppc-entry-in (rec-ppc-entry-bytes total-bytes))
+  (rec-ppc-base-mem 8 0 (rec-reg :context) +ppc-sp+ +ppc-entry-keep+)
+  (rec-ppc-base-mem 8 0 (rec-reg :membase) +ppc-sp+ (+ +ppc-entry-keep+ 8))
+  (rec-ppc-lea (rec-reg :context) +ppc-sp+ +ppc-entry-save+)
+  (rec-aot-direct-lea-ctx 255 sp-off)
+  ;; no exception, no stack of the host's kept, no limit (struct cbc: exc, sp_host, sp_limit)
+  (rec-mov-imm +ppc-ip0+ 0)
+  (rec-ppc-ctx 8 0 +ppc-ip0+ #x810)
+  (rec-ppc-ctx 8 0 +ppc-ip0+ #x828)
+  (rec-ppc-ctx 8 0 +ppc-ip0+ #x830)
+  nil)
+
+(defun rec-aot-direct-leave (total-bytes)
+  (declare (type u32 total-bytes) (ignore total-bytes))
+  (rec-ppc-base-mem 8 1 (rec-reg :context) +ppc-sp+ +ppc-entry-keep+)
+  (rec-ppc-base-mem 8 1 (rec-reg :membase) +ppc-sp+ (+ +ppc-entry-keep+ 8))
+  (rec-ppc-entry-out)
+  nil)
+
+(defun rec-aot-fresh-enter (bytes slot)
+  "a fresh entry's start (aot-fresh-entry): r255 kept, and then the top of BYTES (a multiple of 16) above what is kept"
+  (declare (type u32 bytes slot) (ignore slot))
+  (let ((n (rec-ppc-entry-bytes bytes)))
+    (declare (type u32 n))
+    (rec-ppc-entry-in n)
+    (if (/= *rec-aot-pins* 0)
+        (progn (rec-ppc-base-mem 8 0 (aref *rec-alias-regs* 0) +ppc-sp+ +ppc-entry-keep+)
+               (rec-ppc-lea (aref *rec-alias-regs* 0) +ppc-sp+ n))
+        (progn (rec-load-gpr +ppc-ip0+ 255)
+               (rec-ppc-base-mem 8 0 +ppc-ip0+ +ppc-sp+ +ppc-entry-keep+)
+               (rec-ppc-lea +ppc-ip0+ +ppc-sp+ n)
+               (rec-store-gpr 255 +ppc-ip0+))))
+  nil)
+
+(defun rec-aot-fresh-call (target kind)
+  "the fresh entry's call of TARGET, in a frame of the blocks' own below it: what they keep in registers is the caller's"
+  (declare (type u64 target) (type u8 kind))
+  (rec-ppc (ppcw stdu :rs +ppc-sp+ :ra +ppc-sp+ :ds +ppc-frame-neg-ds+))
+  (rec-ppc-b 0 1)
+  (rec-aot-note target kind)
+  (rec-ppc (ppcw addi :rt +ppc-sp+ :ra +ppc-sp+ :si +ppc-frame-size+))
+  nil)
+
+(defun rec-aot-fresh-leave (bytes)
+  (declare (type u32 bytes) (ignore bytes))
+  (if (/= *rec-aot-pins* 0)
+      (rec-ppc-base-mem 8 1 (aref *rec-alias-regs* 0) +ppc-sp+ +ppc-entry-keep+)
+      (progn (rec-ppc-base-mem 8 1 +ppc-ip0+ +ppc-sp+ +ppc-entry-keep+)
+             (rec-store-gpr 255 +ppc-ip0+)))
+  (rec-ppc-entry-out)
+  nil)
+
+(defun rec-ppc-entry-arg (slot-idx total-bytes)
+  "where the stack argument SLOT-IDX of an entry's caller is, from the state"
+  (declare (type u32 slot-idx total-bytes))
+  (+ (- (rec-ppc-entry-bytes total-bytes) +ppc-entry-save+) +ppc-param-save+ (* 8 slot-idx)))
+
+(define-rec-aot-direct-helpers :ppc
+  :lea-ctx-reg +ppc-ip1+
+  :lea-ctx-form (rec-ppc-lea +ppc-ip1+ (rec-reg :context) off)
+  :ctx-load64 (rec-ppc-ctx 8 1 :reg :off)
+  :ctx-store64 (rec-ppc-ctx 8 0 :reg :off)
+  :stack-tmp +ppc-ip0+
+  :stack-off-fn rec-ppc-entry-arg
+  :ret-load (progn (rec-ppc-ctx (min 8 bytes) 1 +ppc-ret0+ off)
+                   (when (= bytes 16) (rec-ppc-ctx 8 1 +ppc-a1+ (+ off 8))))
+  :fp-double-store (rec-ppc-fctx 64 0 hw off)
+  :fp-single-store (progn (rec-mov-imm +ppc-ip1+ 0)
+                          (rec-ppc-ctx 4 0 +ppc-ip1+ off)
+                          (rec-ppc-fctx 32 0 hw (+ off 4)))
+  :va-gpr-load (progn (rec-load-gpr dst (abi-number core::xcc :stack-args))
+                      (rec-ppc-base-mem 8 1 dst dst (* 8 (- g 8))))
+  :va-fp-load (progn (rec-load-gpr +ppc-ip0+ (abi-number core::xcc :stack-args))
+                     (let ((at (* 8 (- g 8))))
+                       (declare (type u32 at))
+                       (rec-ppc (if (= double 1)
+                                    (ppcw lfd :frt v :ra +ppc-ip0+ :d at)
+                                    (ppcw lfs :frt v :ra +ppc-ip0+ :d (+ at 4)))))))
+
+(defun rec-aot-direct-local-call (stub target-off)
+  (declare (type u32 stub target-off))
+  (let* ((at (+ stub *rec-pos*)) (far (if (> target-off at) (- target-off at) (- at target-off))))
+    (declare (type u32 at far))
+    (when (>= far #x2000000)
+      (host-write-string "cbcaot: an entry at .text+") (host-write-hex at 8) (host-write-string " is ") (host-write-udec far)
+      (host-write-string " bytes from its function, past a branch's 32 MiB") (host-newline)
+      (host-exit-status 2))
+    (rec-ppc-b (wrap 64 (- target-off at)) 1))
+  nil)
+
+(defun rec-aot-direct-trampoline-call (stub blk-off tramp-off)
+  (declare (type u32 stub blk-off tramp-off) (ignore tramp-off))
+  (rec-emit-frame-in)
+  (rec-aot-sp-in)
+  (rec-aot-direct-local-call stub blk-off)
+  (when (/= *rec-aot-result-reg* +no-reg+) (rec-store-gpr 0 *rec-aot-result-reg*))
+  (rec-emit-pops)
+  nil)
+
+(defun rec-ppc-gpr-to (dst g)
+  "guest GPR G, from its alias or the state, to DST"
+  (declare (type u8 dst) (type u16 g))
+  (let ((a (aref *rec-alias* g)))
+    (declare (type u8 a))
+    (if (/= a +no-reg+)
+        (rec-mov dst a)
+        (rec-load-gpr dst g)))
+  nil)
+
+(defun rec-aot-emit-link-store ()
+  "at a function's start: the host's return address, r254"
+  (rec-ppc (ppcw mfspr :rt +ppc-ip0+ :spr +ppc-spr-lr+))
+  (rec-store-gpr 254 +ppc-ip0+)
+  nil)
+
+(defun rec-aot-emit-link-load ()
+  (rec-ppc-gpr-to +ppc-ip0+ 254)
+  (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-lr+))
+  nil)
+
+(defun rec-aot-emit-link-return ()
+  (rec-ppc-ret)
+  nil)
+
+(macrolet ((toc () (rec-ppc-toc-p)))
+  (defun rec-aot-link-reg-p () "where an address of the object is no BCL (REC-PPC-AOT-BASE)" (toc)))
+
+(defun rec-aot-emit-link-put (base)
+  (declare (type u8 base))
+  (rec-ppc (ppcw mfspr :rt +ppc-ip0+ :spr +ppc-spr-lr+))
+  (rec-ppc-base-mem 8 0 +ppc-ip0+ base 0)
+  nil)
+
+(defun rec-aot-emit-link-get (base)
+  (declare (type u8 base))
+  (rec-ppc-base-mem 8 1 +ppc-ip0+ base 0)
+  (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-lr+))
+  nil)
+
+(defun rec-aot-link-write-p (w)
+  "B, BC, BCLR and BCCTR with LK"
+  (declare (type u32 w))
+  (and (= (logand w 1) 1) (case (ldb (byte 6 26) w) ((16 18 19) t) (t nil))))
+
+(declaim (type u16 *ppc-callr-ra*))
+(defparameter *ppc-callr-ra* 0 "the guest GPR that holds the pointer of the host call being written")
+
+(defun rec-aot-callr-pointer (ra)
+  "the function pointer in guest GPR RA to where the host call's own form takes it from (REC-AOT-HCALL-INDIRECT-CALL)"
+  (declare (type u16 ra))
+  (setq *ppc-callr-ra* ra)
+  (rec-aot-load-ind-target ra)
+  (rec-store-gpr ra +ppc-ip1+)
+  nil)
+
+(defun rec-aot-hcall-indirect-call ()
+  (setq *rec-br-kept* 0)
+  (rec-load-gpr +ppc-ip1+ *ppc-callr-ra*)
+  (rec-ppc (ppcw std :rs +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
+  (rec-ppc-call-target)
+  (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
+  (rec-ppc (ppcw ld :rt +ppc-toc+ :ra +ppc-sp+ :ds (ash +ppc-toc-save-slot+ -2)))
+  nil)
+
+(defun rec-aot-emit-stop ()
+  (rec-ppc (ppcw tw :to 31 :ra 0 :rb 0))
+  1)
+
+;; DIVD leaves the quotient of the least value by -1 undefined, as it does a divisor of 0 ([PPCISA] 3.3.9): the first is
+;; the value negated, which wraps
+(defun rec-aot-emit-divide-edge (insn)
+  (declare (type u64 insn))
+  (let* ((op (ldb (byte 8 56) insn)) (width (ash 8 (ldb (byte 2 52) insn))) (rd (ldb (byte 8 32) insn))
+         (signed (logand op 1)) (a (aref *rec-alias* rd)))
+    (declare (type u8 op width rd signed a))
+    (setq *rec-br-kept* 0)
+    (flet ((operand (dst g)
+             (declare (type u8 dst g))
+             (rec-ppc-gpr-to dst g)
+             (cond ((= width 64) nil)
+                   ((= signed 0) (ppc-narrow dst dst width))
+                   ((= width 8) (rec-ppc (ppcw extsb :rs dst :ra dst)))
+                   ((= width 16) (rec-ppc (ppcw extsh :rs dst :ra dst)))
+                   (t (rec-ppc (ppcw extsw :rs dst :ra dst))))
+             nil))
+      (operand +ppc-ip0+ (ldb (byte 8 16) insn))
+      (operand +ppc-ip1+ (ldb (byte 8 0) insn)))
+    (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip1+ :si 0))
+    (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 8)
+    (rec-aot-emit-stop)
+    (cond ((= signed 0) (rec-ppc (ppcw divdu :rt +ppc-r0+ :ra +ppc-ip0+ :rb +ppc-ip1+)))
+          ((< width 64) (rec-ppc (ppcw divd :rt +ppc-r0+ :ra +ppc-ip0+ :rb +ppc-ip1+)))
+          (t
+           (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip1+ :si #xFFFF))
+           (rec-ppc (ppcw neg :rt +ppc-r0+ :ra +ppc-ip0+))
+           (rec-ppc-bc +ppc-bo-true+ +ppc-bi-eq+ 8)
+           (rec-ppc (ppcw divd :rt +ppc-r0+ :ra +ppc-ip0+ :rb +ppc-ip1+))))
+    (if (>= op 6)
+        (progn (rec-ppc (ppcw mulld :rt +ppc-r0+ :ra +ppc-r0+ :rb +ppc-ip1+))
+               (rec-ppc (ppcw subf :rt +ppc-ip0+ :ra +ppc-r0+ :rb +ppc-ip0+)))
+        (rec-mov +ppc-ip0+ +ppc-r0+))
+    (when (< width 64) (ppc-narrow +ppc-ip0+ +ppc-ip0+ width))
+    (rec-store-gpr rd +ppc-ip0+)
+    (when (/= a +no-reg+)
+      (rec-mov a +ppc-ip0+)))
+  1)
+
 (define-rec-aot-thunk :ppc
   :save-base :call-area
-  :prologue (progn (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
+  :prologue (progn (rec-ppc-toc-in)
+                   (rec-ppc (ppcw mfspr :rt +ppc-r0+ :spr +ppc-spr-lr+))
                    (rec-ppc (ppcw std :rs +ppc-r0+ :ra :tf-sp :ds :tf-lr-off4))
                    (rec-ppc (ppcw stdu :rs :tf-sp :ra :tf-sp :ds :tf-neg-fb4-14)))
   :save-int (rec-ppc (ppcw std :rs :tf-r :ra :tf-sp :ds :tf-off4))

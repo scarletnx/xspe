@@ -12,7 +12,7 @@ foreach(f start.c sys.c malloc.c)
 endforeach()
 set(img "${OUT}/ppc64obj.exe")
 set(obj "${OUT}/ppc64obj.o")
-execute_process(COMMAND "${XCC}" --native --exe "${img}" "${SRC}/tests/xcc/exe.c" ${lib}
+execute_process(COMMAND "${XCC}" -t ppc64-elf --native --exe "${img}" "${SRC}/tests/xcc/exe.c" ${lib}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc --native --exe failed (${rc}):\n${out}${err}")
@@ -49,10 +49,11 @@ endforeach()
 if(bad)
     message(FATAL_ERROR "cbcaot_ppc64 ELF64 check failed:\n${bad}")
 endif()
-# Verify PPC64 unified param-slot hcall compiles, while reg-overflow hcalls, BE host objects, and ELFv1 thunks refuse by name
+# Verify PPC64 unified param-slot hcall compiles, a ninth argument goes to its place on the stack, past the links' 48
+# bytes and the eight registers' (std r11,112(r1)), and little-endian images and ELFv1 thunks refuse by name
 file(WRITE "${OUT}/ppc_hcall_ok.c"
     "extern int host_di(double x, int y);\nint main(void) { return host_di(1.5, 42); }\n")
-execute_process(COMMAND "${XCC}" --native --exe "${OUT}/ppc_hcall_ok.exe" "${OUT}/ppc_hcall_ok.c" ${lib}
+execute_process(COMMAND "${XCC}" -t ppc64-elf --native --exe "${OUT}/ppc_hcall_ok.exe" "${OUT}/ppc_hcall_ok.c" ${lib}
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc ppc_hcall_ok.c failed (${rc}):\n${o}${e}")
@@ -62,9 +63,9 @@ execute_process(COMMAND "${CBCAOT_PPC64}" "${OUT}/ppc_hcall_ok.exe"
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cbcaot_ppc64 unexpectedly refused host_di (${rc}):\n${e}")
 endif()
-function(check_ppc_refuse tag sym code extra_lib)
+function(check_ppc_refuse tag target sym code extra_lib)
     file(WRITE "${OUT}/${tag}.c" "${code}\n")
-    execute_process(COMMAND "${XCC}" --native --exe "${OUT}/${tag}.exe" "${OUT}/${tag}.c" ${extra_lib}
+    execute_process(COMMAND "${XCC}" ${target} --native --exe "${OUT}/${tag}.exe" "${OUT}/${tag}.c" ${extra_lib}
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "xcc ${tag}.c failed (${rc}):\n${o}${e}")
@@ -75,15 +76,29 @@ function(check_ppc_refuse tag sym code extra_lib)
         message(FATAL_ERROR "cbcaot_ppc64 failed to refuse ${tag} by name (rc=${rc}):\n${o}${e}")
     endif()
 endfunction()
-check_ppc_refuse(ppc_over9 host_over9
-    "extern int host_over9(int a,int b,int c,int d,int e,int f,int g,int h,int i); int main(void) { return host_over9(1,2,3,4,5,6,7,8,9); }" "${lib}")
-check_ppc_refuse(ppc_fp_slot_over host_d8i
-    "extern int host_d8i(double a,double b,double c,double d,double e,double f,double g,double h,int i); int main(void) { return host_d8i(1,2,3,4,5,6,7,8,9); }" "${lib}")
-check_ppc_refuse(ppc_be_obj host_be_var
+function(check_ppc_ninth tag code)
+    file(WRITE "${OUT}/${tag}.c" "${code}\n")
+    foreach(step "${XCC};-t;ppc64-elf;--native;--exe;${OUT}/${tag}.exe;${OUT}/${tag}.c;${lib}" "${CBCAOT_PPC64};${OUT}/${tag}.exe")
+        execute_process(COMMAND ${step} OUTPUT_FILE "${OUT}/${tag}.o" ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+        if(NOT rc EQUAL 0)
+            list(JOIN step " " line)
+            message(FATAL_ERROR "${line}\nended with ${rc}:\n${e}")
+        endif()
+    endforeach()
+    file(READ "${OUT}/${tag}.o" hex HEX)
+    if(NOT hex MATCHES "f9610070")
+        message(FATAL_ERROR "${tag}: no store of the ninth argument at 112(r1)")
+    endif()
+endfunction()
+check_ppc_ninth(ppc_over9
+    "extern int host_over9(int a,int b,int c,int d,int e,int f,int g,int h,int i); int main(void) { return host_over9(1,2,3,4,5,6,7,8,9); }")
+check_ppc_ninth(ppc_fp_slot_over
+    "extern int host_d8i(double a,double b,double c,double d,double e,double f,double g,double h,int i); int main(void) { return host_d8i(1,2,3,4,5,6,7,8,9); }")
+check_ppc_refuse(ppc_le_image "" "data is little-endian"
     "extern int host_be_var; int main(void) { return host_be_var; }" "${lib}")
-check_ppc_refuse(ppc_elfv1_thunk exp_elfv1_fn
+check_ppc_refuse(ppc_elfv1_thunk "-t;ppc64-elf" exp_elfv1_fn
     "int exp_elfv1_fn(int x) { return x + 1; }" "")
-# Verify PPC64 BE native LE byte-swapped 1/2/4/8-byte atomics compile cleanly
+# Verify 1/2/4/8-byte atomics compile cleanly
 file(WRITE "${OUT}/ppc_atomics.c"
     "static unsigned char a8; static unsigned short a16; static unsigned int a32; static unsigned long long a64;\n"
     "int main(void) {\n"
@@ -95,7 +110,7 @@ file(WRITE "${OUT}/ppc_atomics.c"
     "  return (int)(__atomic_fetch_add(&a8, 1, __ATOMIC_SEQ_CST) + __atomic_fetch_add(&a16, 1, __ATOMIC_SEQ_CST) +\n"
     "               __atomic_fetch_and(&a32, 3, __ATOMIC_SEQ_CST) + __atomic_fetch_add(&a64, 1, __ATOMIC_SEQ_CST));\n"
     "}\n")
-execute_process(COMMAND "${XCC}" --native --exe "${OUT}/ppc_atomics.exe" "${OUT}/ppc_atomics.c" ${lib}
+execute_process(COMMAND "${XCC}" -t ppc64-elf --native --exe "${OUT}/ppc_atomics.exe" "${OUT}/ppc_atomics.c" ${lib}
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc ppc_atomics.c failed (${rc}):\n${o}${e}")
@@ -103,5 +118,5 @@ endif()
 execute_process(COMMAND "${CBCAOT_PPC64}" "${OUT}/ppc_atomics.exe"
     OUTPUT_FILE "${OUT}/ppc_atomics.o" ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "cbcaot_ppc64 failed on PPC64 1/2/4/8-byte LE atomics (${rc}):\n${e}")
+    message(FATAL_ERROR "cbcaot_ppc64 failed on PPC64 1/2/4/8-byte atomics (${rc}):\n${e}")
 endif()

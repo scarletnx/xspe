@@ -202,43 +202,32 @@
               out))
       (nreverse out)))
 
-  ;; ---- derived zero-base (ra = 0) indexed loads and stores ----------------------------------------------
-  ;; X-form memory instructions compute (reg0 gpr ra) + rb: fixing ra = 0 derives flat register-indirect
-  ;; accesses directly from src/isa/ppc/ldst.lisp (for pairs without a separate base register).
+  ;; ---- derived zero-base (ra = 0) indexed loads and stores, and the wide space's ------------------------
+  ;; X-form memory instructions compute (reg0 gpr ra) + rb: with ra = 0 the address is rb alone. A guest's wide
+  ;; space (DEFMEM :space) is reached by the same instructions, its base the one register they need more.
 
-  (defparameter *ppc-ra0-mem-insns*
-    '(isa.ppc::lbzx isa.ppc::lhzx isa.ppc::lhax isa.ppc::lwzx isa.ppc::lwax isa.ppc::ldx
-      isa.ppc::lhbrx isa.ppc::lwbrx isa.ppc::ldbrx
-      isa.ppc::stbx isa.ppc::sthx isa.ppc::stwx isa.ppc::stdx
-      isa.ppc::sthbrx isa.ppc::stwbrx isa.ppc::stdbrx)
-    "X-form load/store instructions whose ra = 0 form is a flat register-indirect access")
+  (defun ppc-wmem (w a space) (let ((v (verify-space-load w a space))) (if (= w 8) v (bswap w v))))
+  (defun ppc-wstore (w a v space) (verify-space-store w a (if (= w 8) v (bswap w v)) space))
 
-  (defun ppc-ra0-mem-tiles (isa)
-    "register-indirect load/store tiles derived by symbolically executing X-form loads/stores with ra = 0"
-    (let ((*pure-fns* (ppu-readers)))
-      (loop for name in *ppc-ra0-mem-insns*
-            for insn = (find-insn isa name)
-            when insn
-              append (let* ((fixed '((isa.ppc::ra . 0)))
-                            (base (remove-if (lambda (a) (assoc (car a) fixed)) (guest-assumptions insn)))
-                            (ws (latest-writes (guest-writes insn (append fixed base))))
-                            (key (and (= (length ws) 1) (result-key (first ws) isa)))
-                            (e (and key (ppc-fold (sublis fixed (cdr (first ws)) :test #'equal)))))
-                       (when (and key (not (eq e :unknown)) (not (reads-other-state-p e isa))
-                                  (result-key-p key e))
-                         (let* ((store (eq (car key) :effect))
-                                (body (width-normal e insn key))
-                                (regs (loop for f in (insn-fields insn)
-                                            when (and (not (eq (first f) 'isa.ppc::ra))
-                                                      (tree-has (list :reg (first f)) body))
-                                              collect (first f)))
-                                (vars (mapcar (lambda (r) (cons (list :reg r) r)) regs)))
-                           (list (list :op (list :ra0 name)
-                                       :rkind (if store :effect :i64)
-                                       :params regs
-                                       :okinds (mapcar (lambda (r) (declare (ignore r)) :i64) regs)
-                                       :body (sublis vars body :test #'equal)
-                                       :traps nil :insn name :fixed fixed))))))))
+  (defun ppc-mem-tiles (base)
+    "of the base tiles BASE, the loads and stores at one register (:ra0 name), and all of them in the wide space (:wide op),
+     where a DS-form's displacement is any of 16 bits too (:disp name): one that the word cannot hold is added first"
+    (flet ((but (tl op &rest changes) (append (list* :op op changes) tl)))
+      (let* ((flat (remove-if-not (lambda (tl) (mentions-p (getf tl :body) '(mem-read mem-write))) base))
+             (ra0 (loop for tl in flat for i = (position 'isa.ppc::ra (getf tl :params))
+                        when (and i (member 'isa.ppc::rb (getf tl :params)))
+                          collect (flet ((rest-of (l) (append (subseq l 0 i) (nthcdr (1+ i) l))))
+                                    (but tl (list :ra0 (getf tl :op)) :params (rest-of (getf tl :params)) :okinds (rest-of (getf tl :okinds))
+                                         :body (let ((*uwidth-leaf* (lambda (x) (and (eq x 'isa.ppc::rb) 64))))
+                                                 (simp (subst 0 'isa.ppc::ra (getf tl :body))))
+                                         :fixed '((isa.ppc::ra . 0))))))
+             (disp (loop for tl in flat when (member 'isa.ppc::ds (getf tl :params))
+                           collect (but tl (list :disp (getf tl :op)) :params (subst 'isa.ppc::d 'isa.ppc::ds (getf tl :params))
+                                        :okinds (subst '(:field 16) '(:field 14) (getf tl :okinds) :test #'equal)
+                                        :body (subst 'isa.ppc::d '(ash isa.ppc::ds 2) (getf tl :body) :test #'equal)))))
+        (append ra0 (loop for tl in (append flat ra0 disp)
+                          collect (but tl (list :wide (getf tl :op))
+                                       :body (space-memory-body (getf tl :body) 'mem-read 'mem-write 'ppc-wmem 'ppc-wstore :wide)))))))
 
   ;; ---- derived comparison tiles via host-cmp.lisp over DEFREGS CR0 fields (SAT-proved) ------------------
 
@@ -506,11 +495,12 @@
     (or (gethash isa *ppc-tiles*)
         (let* ((fps (append (ppc-fp-tiles isa) (ppc-fcc-tiles isa)))
                (gpr-fps (ppc-scalar-gpr-fp-tiles fps))
-               (ts (append (ppc-base-tiles isa)
+               (base (ppc-base-tiles isa))
+               (ts (append base
                            (ppc-rlwinm-mask-tiles isa)
                            (ppc-imm-shift-tiles isa)
                            (ppc-shift5-tiles isa)
-                           (ppc-ra0-mem-tiles isa)
+                           (ppc-mem-tiles base)
                            (ppc-cc-tiles isa)
                            fps gpr-fps (ppc-fp-flag-tiles isa gpr-fps)))
                (idx (make-hash-table :test #'equal)))
@@ -581,7 +571,7 @@
     (let ((mem (if base
                    (list :order :be :read 'mem-read :write 'mem-write :address-width 64
                          :base base :offset-width (or offset-width 32))
-                   '(:order :be :read mem-read :write mem-write :address-width 64))))
+                   '(:order :be :read mem-read :write mem-write :address-width 64 :space-read ppc-wmem :space-write ppc-wstore))))
       (insn-host isa
                  :tiles (lambda () (ppc-tiles isa))
                  :cost (ppc-tile-cost isa)
@@ -776,4 +766,4 @@
     :join-xfer-cost ppc-join-xfer-cost
     :bind-target ppc-default-bind-target :unify-hook insn-unify-hook-64
     :operand ppc-operand-value :fenv (:denorm :preserve :nan :preserve)
-    :memory (:order :be :read mem-read :write mem-write :address-width 64)))
+    :memory (:order :be :read mem-read :write mem-write :address-width 64 :space-read ppc-wmem :space-write ppc-wstore)))

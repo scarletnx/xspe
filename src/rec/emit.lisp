@@ -202,6 +202,16 @@
 (defparameter *rec-aot-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535)
   "the frame's guest GPR of each alias register (*rec-alias-regs*' order), 65535 none")
 (defparameter *rec-aot-inner* 0 "where the block's prologue ends: its entry from its frame's blocks")
+(declaim (type u8 *rec-aot-pins* *rec-aot-result-reg*))
+(defparameter *rec-aot-result-reg* #xFF
+  "the host register that r0 comes back in from a call between an object's blocks (aot-one-frame-plan); +no-reg+ where it is in the state")
+(defparameter *rec-aot-pins* 0
+  "the first so many alias registers hold the same guest GPRs in every function of the object (aot.lisp, AOT-PIN-P), the
+   stack pointer first: what the state says of them is old")
+(defun rec-aot-sp-in ()
+  "in an entry's trampoline, its caller's registers kept: the stack pointer to the register that every function has it in"
+  (when (/= *rec-aot-pins* 0) (rec-load-gpr (aref *rec-alias-regs* 0) 255))
+  nil)
 (declaim (type u8 *rec-aot-ended*))
 (defparameter *rec-aot-ended* 0
   "1: an instruction the object writes itself (aot.lisp, rec-aot-own) ended the block with its own jumps")
@@ -229,9 +239,10 @@
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
                     rec-aot-emit-link-store rec-aot-emit-link-load rec-aot-emit-link-return rec-aot-callr-pointer
+                    rec-aot-link-reg-p rec-aot-link-scratch-p rec-aot-emit-link-put rec-aot-emit-link-get rec-aot-link-write-p
                     rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes rec-aot-text-align
                     rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p rec-aot-emit-atomic rec-aot-mem-be-p rec-aot-emit-mem-be rec-aot-veneer-word
-                    rec-aot-callr-outside))
+                    rec-aot-callr-outside rec-aot-cmp-branch-p rec-aot-emit-cmp-branch-skip rec-aot-emit-cmp-branch))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
   1)
@@ -261,6 +272,12 @@
 (defun rec-aot-emit-mem-be (op wc rd ra rb imm)
   "default stub for big-endian CBC load/store emission (overridden by BE host emitters)"
   (declare (type u8 op wc rd ra rb) (type (signed-byte 32) imm) (ignore op wc rd ra rb imm)) nil)
+;; a comparison and the branch on it as one (tools/cbcaot/cmpbr.lisp), on a host whose emitter says how
+(defun rec-aot-cmp-branch-p () nil)
+(defun rec-aot-emit-cmp-branch-skip (pred wc ra rb imm-p imm)
+  (declare (type u8 pred wc ra rb imm-p) (type u64 imm) (ignore pred wc ra rb imm-p imm)) 0)
+(defun rec-aot-emit-cmp-branch (pred wc ra rb imm-p imm target kind)
+  (declare (type u8 pred wc ra rb imm-p kind) (type u64 imm target) (ignore pred wc ra rb imm-p imm target kind)) nil)
 ;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
 (defun rec-aot-switch-p () nil)
 (defun rec-aot-emit-switch (x wide low n out)
@@ -281,6 +298,12 @@
 (defun rec-aot-emit-link-store () nil)
 (defun rec-aot-emit-link-load () nil)
 (defun rec-aot-emit-link-return () nil)
+;; and where that register is r254 itself through a function (aot.lisp, AOT-LINK-PLAN): to and from the word at BASE
+(defun rec-aot-link-reg-p () nil)
+(defun rec-aot-link-scratch-p (op) "is that register the host's own in what it writes for OP?" (declare (type u8 op) (ignore op)) nil)
+(defun rec-aot-emit-link-put (base) (declare (type u8 base) (ignore base)) nil)
+(defun rec-aot-emit-link-get (base) (declare (type u8 base) (ignore base)) nil)
+(defun rec-aot-link-write-p (w) "does the host's instruction word W write that register?" (declare (type u32 w) (ignore w)) nil)
 (defun rec-aot-callr-pointer (ra) (declare (type u16 ra) (ignore ra)) nil)
 (defun rec-aot-callr-flush-csave () nil)
 (defun rec-aot-callr-reload-post (ret-pc) (declare (type u64 ret-pc) (ignore ret-pc)) nil)
@@ -2201,6 +2224,8 @@
          (type (simple-array u32 (512)) *rec-aot-rel-pos*) (type (simple-array u64 (512)) *rec-aot-rel-addr*)
          (type (simple-array u8 (512)) *rec-aot-rel-kind*))
 (defparameter *rec-aot* 0 "1: blocks go to the ahead-of-time object (aot.lisp)")
+(declaim (type u8 *rec-aot-no-step*))
+(defparameter *rec-aot-no-step* 0 "1: nothing of the code may go by the interpreter's step: an object for a linker, which has none")
 (defparameter *rec-aot-nrel* 0 "the entry addresses the block being written holds")
 (defparameter *rec-aot-rel-pos* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
   "each one's place in *rec-code*: 256 for a block's own words, 256 for a table at its end (tools/cbcaot/switch.lisp)")
@@ -2214,7 +2239,7 @@
 (define-tls *rec-mem-flat*)
 (define-tls *rec-aot-data-be*)
 (defparameter *rec-mem-flat* 0)
-(defparameter *rec-aot-data-be* 0 "1 when AOT is translating a big-endian CBC image (flags bit 6) on a big-endian host")
+(defparameter *rec-aot-data-be* 0 "1: the image is big-endian and its loads and stores are REC-AOT-MEM-BE's, a host's whose build is not :cbc-be")
 ;; an ahead-of-time object's cbc_aot_table on a host with native calls: a block's word is its offset in .text + 1
 ;; and what a jump to it from outside its function's frame must know (emitx86.lisp, the enter stub)
 (defconstant +aot-in-fn+ #x80000000 "cbc_aot_table: the block is inside a function, not its first")

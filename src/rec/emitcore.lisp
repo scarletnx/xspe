@@ -1232,18 +1232,16 @@
        nil)))
 
 ;;; ---- shared native big-endian CBC load/store emitter (flags bit 6) --------------------------------
-;;; BY HAND: second lowering of CBC ld/st/lda/stl beside the derived little-endian one.
-;;; Wanted: image byte order as a fact of the CBC ISA declaration, with tilings proved for it.
+;;; BY HAND: second lowering of CBC ld/st/lda/stl, for the 32-bit big-endian hosts, whose translators read images of either
+;;; order. Wanted: the translator built with :cbc-be (src/isa/cbc/state.lisp) as the 64-bit PowerPC's is, and the host's
+;;; tiles of the wide space, so that the tilings are derived and proved.
 
-(defmacro define-rec-aot-mem-be (&key (pred t) base-mem ip0 ip1 add-reg add-imm fence
-                                      (membase-p '(= *rec-mem-flat* 0)) fast-alias)
+(defmacro define-rec-aot-mem-be (&key (pred t) base-mem ip0 add-reg fence (membase-p '(= *rec-mem-flat* 0)))
   "define REC-AOT-MEM-BE-P and REC-AOT-EMIT-MEM-BE for native big-endian CBC loads/stores (#x20..#x23)"
   (flet ((emit-add (d a b)
            (if (symbolp add-reg)
                `(,add-reg ,d ,a ,b)
-               (subst d :dst (subst a :a (subst b :b add-reg)))))
-         (emit-addi (d a im)
-           (subst d :dst (subst a :a (subst im :imm add-imm)))))
+               (subst d :dst (subst a :a (subst b :b add-reg))))))
     `(progn
        (defun rec-aot-mem-be-p ()
          "true when the host emitter provides native big-endian CBC load/store lowering (flags bit 6)"
@@ -1252,104 +1250,73 @@
        (defun rec-aot-emit-mem-be (op wc rd ra rb imm)
          "emit native big-endian load/store for CBC opcodes #x20 (ld), #x21 (st), #x22 (lda), #x23 (stl)"
          (declare (type u8 op wc rd ra rb) (type (signed-byte 32) imm))
-         ,(if fast-alias
-              `(let* ((sz (ash 1 (logand wc 3)))
-                      (load-p (if (or (= op #x20) (= op #x22)) 1 0))
-                      (a-alias (aref *rec-alias* ra))
-                      (base-r (if (/= a-alias +no-reg+) a-alias ,ip0)))
-                 (declare (type u8 sz load-p a-alias base-r))
-                 (when (= a-alias +no-reg+) (rec-load-gpr ,ip0 ra))
-                 (when (/= imm 0)
-                   ,(if add-imm
-                        (emit-addi ip0 'base-r 'imm)
-                        `(progn (rec-mov-imm ,ip1 (wrap 64 imm))
-                                ,(emit-add ip0 'base-r ip1)))
-                   (setq base-r ,ip0))
-                 (when ,membase-p
-                   ,(emit-add ip0 '(rec-reg :membase) 'base-r)
-                   (setq base-r ,ip0))
-                 (if (= load-p 1)
-                     (let* ((d-alias (aref *rec-alias* rd))
-                            (dst-r (if (/= d-alias +no-reg+) d-alias ,ip1)))
-                       (declare (type u8 d-alias dst-r))
-                       (,base-mem sz 1 dst-r base-r 0)
-                       ,@(when fence `((when (= op #x22) ,fence)))
-                       (if (/= d-alias +no-reg+)
-                           (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot d-alias))))
-                           (rec-store-gpr rd dst-r)))
-                     (let* ((b-alias (aref *rec-alias* rb))
-                            (val-r (if (/= b-alias +no-reg+) b-alias ,ip1)))
-                       (declare (type u8 b-alias val-r))
-                       (when (= b-alias +no-reg+) (rec-load-gpr ,ip1 rb))
-                       ,@(when fence `((when (= op #x23) ,fence)))
-                       (,base-mem sz 0 val-r base-r 0))))
-              `(let ((addr-r (rec-temp))
-                     (sz (ash 1 (logand wc 3)))
-                     (load-p (if (or (= op #x20) (= op #x22)) 1 0)))
-                 (declare (type u8 addr-r sz load-p))
-                 (let ((a (aref *rec-alias* ra)))
-                   (declare (type u8 a))
-                   (when (and (/= a +no-reg+) (logbitp (rec-alias-slot a) *rec-dirty*)) (rec-store-gpr ra a)))
-                 (when (and (= (rec-word-bytes) 4) (< (+ ra *rec-gpr-count*) *rec-gprs-held*))
-                   (let ((ah (aref *rec-alias* (+ ra *rec-gpr-count*))))
-                     (declare (type u8 ah))
-                     (when (and (/= ah +no-reg+) (logbitp (rec-alias-slot ah) *rec-dirty*))
-                       (rec-store-gpr (+ ra *rec-gpr-count*) ah))))
-                 (when (= load-p 0)
-                   (let ((b (aref *rec-alias* rb)))
-                     (declare (type u8 b))
-                     (when (and (/= b +no-reg+) (/= rb ra) (logbitp (rec-alias-slot b) *rec-dirty*))
-                       (rec-store-gpr rb b)))
-                   (when (and (= (rec-word-bytes) 4) (< (+ rb *rec-gpr-count*) *rec-gprs-held*))
-                     (let ((bh (aref *rec-alias* (+ rb *rec-gpr-count*))))
-                       (declare (type u8 bh))
-                       (when (and (/= bh +no-reg+) (/= rb ra) (logbitp (rec-alias-slot bh) *rec-dirty*))
-                         (rec-store-gpr (+ rb *rec-gpr-count*) bh)))))
-                 (rec-load-gpr addr-r ra)
-                 (when (/= imm 0)
-                   (rec-mov-imm ,ip0 (if (= (rec-word-bytes) 8) (wrap 64 imm) (wrap 32 imm)))
-                   ,(emit-add 'addr-r 'addr-r ip0))
-                 (when ,membase-p
-                   ,(emit-add 'addr-r '(rec-reg :membase) 'addr-r))
-                 (if (= load-p 1)
+         (let ((addr-r (rec-temp))
+               (sz (ash 1 (logand wc 3)))
+               (load-p (if (or (= op #x20) (= op #x22)) 1 0)))
+           (declare (type u8 addr-r sz load-p))
+           (let ((a (aref *rec-alias* ra)))
+             (declare (type u8 a))
+             (when (and (/= a +no-reg+) (logbitp (rec-alias-slot a) *rec-dirty*)) (rec-store-gpr ra a)))
+           (when (and (= (rec-word-bytes) 4) (< (+ ra *rec-gpr-count*) *rec-gprs-held*))
+             (let ((ah (aref *rec-alias* (+ ra *rec-gpr-count*))))
+               (declare (type u8 ah))
+               (when (and (/= ah +no-reg+) (logbitp (rec-alias-slot ah) *rec-dirty*))
+                 (rec-store-gpr (+ ra *rec-gpr-count*) ah))))
+           (when (= load-p 0)
+             (let ((b (aref *rec-alias* rb)))
+               (declare (type u8 b))
+               (when (and (/= b +no-reg+) (/= rb ra) (logbitp (rec-alias-slot b) *rec-dirty*))
+                 (rec-store-gpr rb b)))
+             (when (and (= (rec-word-bytes) 4) (< (+ rb *rec-gpr-count*) *rec-gprs-held*))
+               (let ((bh (aref *rec-alias* (+ rb *rec-gpr-count*))))
+                 (declare (type u8 bh))
+                 (when (and (/= bh +no-reg+) (/= rb ra) (logbitp (rec-alias-slot bh) *rec-dirty*))
+                   (rec-store-gpr (+ rb *rec-gpr-count*) bh)))))
+           (rec-load-gpr addr-r ra)
+           (when (/= imm 0)
+             (rec-mov-imm ,ip0 (if (= (rec-word-bytes) 8) (wrap 64 imm) (wrap 32 imm)))
+             ,(emit-add 'addr-r 'addr-r ip0))
+           (when ,membase-p
+             ,(emit-add 'addr-r '(rec-reg :membase) 'addr-r))
+           (if (= load-p 1)
+               (progn
+                 (if (and (= sz 8) (= (rec-word-bytes) 4))
                      (progn
-                       (if (and (= sz 8) (= (rec-word-bytes) 4))
-                           (progn
-                             (,base-mem 4 1 ,ip0 addr-r 0)
-                             (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off (+ rd *rec-gpr-count*)))
-                             (,base-mem 4 1 ,ip0 addr-r 4)
-                             (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off rd)))
-                           (progn
-                             (,base-mem sz 1 ,ip0 addr-r 0)
-                             (rec-store-gpr rd ,ip0)
-                             (when (= (rec-word-bytes) 4)
-                               (rec-mov-imm ,ip0 0)
-                               (rec-store-gpr (+ rd *rec-gpr-count*) ,ip0))))
-                       ,@(when fence `((when (= op #x22) ,fence))))
+                       (,base-mem 4 1 ,ip0 addr-r 0)
+                       (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off (+ rd *rec-gpr-count*)))
+                       (,base-mem 4 1 ,ip0 addr-r 4)
+                       (,base-mem 4 0 ,ip0 (rec-reg :context) (rec-gpr-off rd)))
                      (progn
-                       ,@(when fence `((when (= op #x23) ,fence)))
-                       (if (and (= sz 8) (= (rec-word-bytes) 4))
-                           (progn
-                             (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off (+ rb *rec-gpr-count*)))
-                             (,base-mem 4 0 ,ip0 addr-r 0)
-                             (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off rb))
-                             (,base-mem 4 0 ,ip0 addr-r 4))
-                           (progn
-                             (rec-load-gpr ,ip0 rb)
-                             (,base-mem sz 0 ,ip0 addr-r 0)))))
-                 (when (= load-p 1)
-                   (let ((d (aref *rec-alias* rd)))
-                     (declare (type u8 d))
-                     (when (/= d +no-reg+)
-                       (rec-load-gpr d rd)
-                       (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot d))))))
-                   (when (and (= (rec-word-bytes) 4) (< (+ rd *rec-gpr-count*) *rec-gprs-held*))
-                     (let ((dh (aref *rec-alias* (+ rd *rec-gpr-count*))))
-                       (declare (type u8 dh))
-                       (when (/= dh +no-reg+)
-                         (rec-load-gpr dh (+ rd *rec-gpr-count*))
-                         (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot dh))))))))
-                 (rec-temp-free addr-r +no-reg+)))
+                       (,base-mem sz 1 ,ip0 addr-r 0)
+                       (rec-store-gpr rd ,ip0)
+                       (when (= (rec-word-bytes) 4)
+                         (rec-mov-imm ,ip0 0)
+                         (rec-store-gpr (+ rd *rec-gpr-count*) ,ip0))))
+                 ,@(when fence `((when (= op #x22) ,fence))))
+               (progn
+                 ,@(when fence `((when (= op #x23) ,fence)))
+                 (if (and (= sz 8) (= (rec-word-bytes) 4))
+                     (progn
+                       (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off (+ rb *rec-gpr-count*)))
+                       (,base-mem 4 0 ,ip0 addr-r 0)
+                       (,base-mem 4 1 ,ip0 (rec-reg :context) (rec-gpr-off rb))
+                       (,base-mem 4 0 ,ip0 addr-r 4))
+                     (progn
+                       (rec-load-gpr ,ip0 rb)
+                       (,base-mem sz 0 ,ip0 addr-r 0)))))
+           (when (= load-p 1)
+             (let ((d (aref *rec-alias* rd)))
+               (declare (type u8 d))
+               (when (/= d +no-reg+)
+                 (rec-load-gpr d rd)
+                 (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot d))))))
+             (when (and (= (rec-word-bytes) 4) (< (+ rd *rec-gpr-count*) *rec-gprs-held*))
+               (let ((dh (aref *rec-alias* (+ rd *rec-gpr-count*))))
+                 (declare (type u8 dh))
+                 (when (/= dh +no-reg+)
+                   (rec-load-gpr dh (+ rd *rec-gpr-count*))
+                   (setq *rec-dirty* (logior *rec-dirty* (ash 1 (rec-alias-slot dh))))))))
+           (rec-temp-free addr-r +no-reg+))
          nil))))
 
 ;;; ---- shared RAM/window/host-store accessors, AOT branch/ret ops, and direct-entry helpers ----------
@@ -1396,9 +1363,10 @@
        ,host-store-body
        nil)))
 
-(defmacro define-rec-aot-branch-ops (&key jump cmp-npc-jne branch-z-skip branch-z extend-ret)
+(defmacro define-rec-aot-branch-ops (&key jump cmp-npc-jne branch-z-skip branch-z cmp-branch-skip cmp-branch extend-ret)
   "define REC-AOT-EMIT-JUMP, REC-AOT-CMP-NPC-JNE, REC-AOT-EMIT-BRANCH-Z-SKIP, REC-AOT-EMIT-BRANCH-Z,
-   and REC-AOT-EXTEND-RET from host single-instruction primitives"
+   REC-AOT-EMIT-CMP-BRANCH-SKIP and REC-AOT-EMIT-CMP-BRANCH (tools/cbcaot/cmpbr.lisp), and REC-AOT-EXTEND-RET
+   from host single-instruction primitives"
   `(progn
      ,@(when jump
          `((defun rec-aot-emit-jump (pc kind)
@@ -1422,6 +1390,19 @@
              "branch directly to TARGET (noted as KIND) when REG /= 0 (NZ = 1) or REG = 0 (NZ = 0)"
              (declare (type u8 reg nz kind) (type u64 target))
              ,branch-z
+             nil)))
+     ,@(when cmp-branch-skip
+         `((defun rec-aot-cmp-branch-p () t)
+           (defun rec-aot-emit-cmp-branch-skip (pred wc ra rb imm-p imm)
+             "emit a skip branch when PRED (CORE:LOOPRES-CMP-BRANCH-COND, 0 to 9) holds of RA and RB, or of RA and IMM where
+              IMM-P is 1, in width class WC (2 = 32 bits, 3 = 64) -> patch pos"
+             (declare (type u8 pred wc ra rb imm-p) (type u64 imm) (ignorable imm-p imm))
+             ,cmp-branch-skip)))
+     ,@(when cmp-branch
+         `((defun rec-aot-emit-cmp-branch (pred wc ra rb imm-p imm target kind)
+             "branch directly to TARGET (noted as KIND) when PRED holds (REC-AOT-EMIT-CMP-BRANCH-SKIP)"
+             (declare (type u8 pred wc ra rb imm-p kind) (type u64 imm target))
+             ,cmp-branch
              nil)))
      ,@(when extend-ret
          `((defun rec-aot-extend-ret (kind)

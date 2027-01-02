@@ -861,22 +861,20 @@
     (when (>= e *rec-aot-extra-n*) (setq *rec-aot-extra-n* (wrap 8 (1+ e)))))
   1)
 
-(defun rec-frame-assign-plain (plan ngpr ecap)
-  "install the top NGPR planned guest GPRs from PLAN into host callee-saved *rec-aot-plan* and up to ECAP
-   extra borrowed scratch slots (*rec-aot-extra-*)"
-  (declare (type (simple-array u16 (16)) plan) (type u32 ngpr ecap))
-  (dotimes (k (min ngpr *rec-nalias*))
-    (setf (aref *rec-aot-plan* k) (aref plan k)))
-  (when (> ngpr *rec-nalias*)
-    (let ((ne (min (- ngpr *rec-nalias*) ecap)))
-      (declare (type u32 ne))
-      (setq *rec-aot-extra-n* (wrap 8 ne))
-      (dotimes (e ne)
-        (let ((sidx (- (- +rec-nscratch+ 1) e)))
-          (declare (type u32 sidx))
-          (setf (aref *rec-aot-extra-gpr* e) (aref plan (+ *rec-nalias* e))
-                (aref *rec-aot-extra-idx* e) (wrap 8 sidx)
-                (aref *rec-aot-extra-reg* e) (aref *rec-scratch* sidx))))))
+(defun rec-frame-assign-plain (plan ngpr ecap &optional (from 0))
+  "install the top NGPR planned guest GPRs from PLAN into host callee-saved *rec-aot-plan*, from place FROM on, and the
+   others into the free ones of ECAP extra borrowed scratch slots (*rec-aot-extra-*); 65535 is one that has its place"
+  (declare (type (simple-array u16 (16)) plan) (type u32 ngpr ecap from))
+  (let ((np from))
+    (declare (type u32 np))
+    (dotimes (k ngpr)
+      (let ((g (aref plan k)))
+        (declare (type u32 g))
+        (cond ((= g 65535) nil)
+              ((< np *rec-nalias*)
+               (setf (aref *rec-aot-plan* np) (wrap 16 g))
+               (setq np (1+ np)))
+              (t (rec-frame-extra-take g 0 ecap))))))
   nil)
 
 (defun rec-frame-assign-partitioned (plan ngpr ecap sp-slot csave-lo csave-hi wts callr-wts)

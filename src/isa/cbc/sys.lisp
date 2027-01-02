@@ -306,14 +306,14 @@
 ;; -ENOSYS, each time. The other calls pass registers and byte strings only
 (defmacro cbc-sys-records-guard (k &body call)
   (if (member :cbc-be (core::build-features))
-      `(if (member ,k '(8 15 16 21 26 27 29 35 36 44 51 52 54 55 58 61 65 67 68 69 70 71 72 73 74 76 77 78 79
-                        80 83 84))
-           (progn (host-write-string "cbc sys ")
-                  (host-write-udec ,k)
-                  (host-write-string ": not converted for a big-endian image, whose memory records it reads or writes: -ENOSYS")
-                  (host-newline)
-                  (- +sys-enosys+))
-           (progn ,@call))
+      `(case ,k
+         ((8 15 16 21 26 27 29 35 36 44 51 52 54 55 58 61 65 67 68 69 70 71 72 73 74 76 77 78 79 80 83 84)
+          (host-write-string "cbc sys ")
+          (host-write-udec ,k)
+          (host-write-string ": not converted for a big-endian image, whose memory records it reads or writes: -ENOSYS")
+          (host-newline)
+          (- +sys-enosys+))
+         (t ,@call))
       `(progn ,@call)))
 
 ;; every effect of a call, declared: the call may read and write any of the bitcode's memory and reads its

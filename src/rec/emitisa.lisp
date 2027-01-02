@@ -889,7 +889,7 @@
   `(define-rec-aot-mem-be
      :pred (rec-host-be-p)
      :base-mem rec-isa-base-mem
-     :ip0 +isa-ip0+ :ip1 +isa-ip1+
+     :ip0 +isa-ip0+
      :add-reg rec-isa-add
      :fence ,(isa-acq-rel-fence-form)
      :membase-p (rec-membase-active-p)))
