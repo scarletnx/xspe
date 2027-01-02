@@ -29,6 +29,10 @@ int np_find(const char *s, size_t n, nview *v)
 void worker_fail(const char *msg) { (void)msg; }
 void bc_mark_proto(uint32_t id) { (void)id; }
 void bc_post_gc(void) {}
+void bc_release_all(void) {}
+const char *eval_active_fn_name(void) { return NULL; }
+void ctil_committed_check(const char *step) { (void)step; }
+const char *lowering_fn = "?";
 char *print_to_string(L x, int escape)
 {
 	static char empty[] = "";
@@ -77,11 +81,11 @@ static void check(int cond, const char *what)
 
 static void check_aligned_and_zero(unsigned char *p, size_t n, const char *what)
 {
-	size_t i;
+	size_t i, pmask = ctil_os_page_size() - 1u;
 	check(p != NULL, what);
 	if (!p)
 		return;
-	check(((uintptr_t)p & (uintptr_t)4095u) == 0, what);
+	check(((uintptr_t)p & (uintptr_t)pmask) == 0, what);
 	for (i = 0; i < n; i++) {
 		if (p[i] != 0) {
 			fprintf(stderr, "valloc_test: FAIL: %s non-zero byte at offset %zu (0x%02x)\n", what, i,
@@ -100,14 +104,16 @@ int main(void)
 	size_t odd_sz = 3u * 65536u + 137u;        /* 3 full 64 KiB chunks + partial tail */
 	static const size_t touch_order[] = {0, 15, 7, 3, 12, 1, 14, 8, 5, 10, 2, 13, 6, 9, 4, 11};
 
-	/* 1. 0-byte allocation: non-NULL, 4096-byte aligned, zero-initialized, writable */
+	/* 1. 0-byte allocation: non-NULL, OS-page-size aligned, zero-initialized, writable */
 	z = (unsigned char *)ctil_valloc(0);
 	check(z != NULL, "ctil_valloc(0) returns non-NULL");
 	if (z) {
-		check(((uintptr_t)z & (uintptr_t)4095u) == 0, "ctil_valloc(0) is 4096-byte aligned");
+		check(((uintptr_t)z & (uintptr_t)(ctil_os_page_size() - 1u)) == 0,
+		      "ctil_valloc(0) is OS-page-size aligned");
 		check(z[0] == 0, "ctil_valloc(0) first byte is zero");
 		z[0] = 0xA5u;
 		check(z[0] == 0xA5u, "ctil_valloc(0) first byte is writable");
+		ctil_vfree(z, 0);
 	}
 
 	/* 2. Alignment and zero-initialization across small, page-boundary, and unaligned sizes */
@@ -122,6 +128,7 @@ int main(void)
 			check(p[0] == (unsigned char)(0x10u + i), "first byte write/readback");
 			if (sz > 1)
 				check(p[sz - 1] == (unsigned char)(0x80u + i), "last byte write/readback");
+			ctil_vfree(p, sz);
 		}
 	}
 
@@ -160,7 +167,27 @@ int main(void)
 		check(odd[0] == 0x11u && odd[65536u] == 0x22u && odd[2u * 65536u] == 0x33u &&
 			      odd[odd_sz - 1u] == 0x44u,
 		      "3*64KiB+137 arena readback");
+		ctil_vfree(odd, odd_sz);
 	}
+	if (big)
+		ctil_vfree(big, big_sz);
+
+	/* 4b. Slot reuse across > WIN_VALLOC_MAX_ARENAS (128) alloc/free cycles */
+	for (i = 0; i < 300u; i++) {
+		unsigned char *p = (unsigned char *)ctil_valloc(65536u);
+		check(p != NULL && p[0] == 0 && p[65535u] == 0, "slot-reuse cycle zero-init");
+		if (p) {
+			p[0] = (unsigned char)(i & 0xFFu);
+			p[65535u] = (unsigned char)((i ^ 0x5Au) & 0xFFu);
+			check(p[0] == (unsigned char)(i & 0xFFu) &&
+				      p[65535u] == (unsigned char)((i ^ 0x5Au) & 0xFFu),
+			      "slot-reuse cycle write/readback");
+			ctil_vfree(p, 65536u);
+		}
+	}
+#ifdef CTIL_WIN32_VALLOC
+	check(win_valloc_narenas <= WIN_VALLOC_MAX_ARENAS, "Win32 arena table reuses freed slots");
+#endif
 
 #ifdef CTIL_WIN32_VALLOC
 	/* 5. Win32 VEH demand-commit, GetLastError preservation, DEP/execute guard, and pass-through */

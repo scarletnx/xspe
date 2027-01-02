@@ -83,7 +83,8 @@ static void usage(void)
 	      "       @FILE reads whitespace-separated arguments from FILE (quotes kept)\n"
 	      "  interleaved with FILE...: --package-alias FROM=TO, --package-alias FROM=, --package-alias-clear\n"
 	      "  options of every mode: --workers N, --set NAME=VALUE, --cache-bin DIR, --cache-src DIR, --time,\n"
-	      "                         --memory, --gc-stats, --gc-stress N, --independent serial|workers|lanes|gpu|all,\n"
+	      "                         --memory, --max-committed-mib N, --gc-stats, --gc-stress N,\n"
+	      "                         --independent serial|workers|lanes|gpu|all,\n"
 	      "                         --indep-debug, --plan-debug, --recognise, --multi-target, --gpu-plan,\n"
 	      "                         --gpu-cal FILE, --profile FILE [--profile-us N],\n"
 	      "                         --gpu-backends all|none|LIST (vk,amdgpu,amdgpu_gfx9,d3dkmt_nv),\n"
@@ -509,8 +510,8 @@ int ctil_cache_verify;
  * profile: on stderr after the run is kept, or with no cache), and --set, which is an input each time the Lisp
  * reads it (%SETTING), not before. Every other option is an input with its last value, the options in one order:
  * an option added to take_options is part of the key until it is put here */
-static const char *const unkeyed_options[] = {"--workers", "--time", "--memory", "--profile", "--profile-us", "--set",
-					      "--cache-bin", "--cache-src", NULL};
+static const char *const unkeyed_options[] = {"--workers", "--time", "--memory", "--max-committed-mib", "--profile",
+					      "--profile-us", "--set", "--cache-bin", "--cache-src", NULL};
 
 /* option A (with its value V, or NULL) among the key's options unless it is one of unkeyed_options */
 static void key_option_into(char ***lines, int *nlines, const char *a, const char *v)
@@ -599,7 +600,12 @@ void ctil_take_options_into(int *argc, char **argv, struct ctil_opts *opt, int *
 				*time_on = 1;
 		} else if (!strcmp(a, "--memory"))
 			opt->memory = 1;
-		else if (!strcmp(a, "--gc-stats"))
+		else if (v && !strcmp(a, "--max-committed-mib")) {
+			opt->max_committed_mib = opt_count(a, v, 1, 1048576);
+			if (opt == &ctil_opt)
+				ctil_set_memory_budget((uint64_t)opt->max_committed_mib << 20);
+			i++;
+		} else if (!strcmp(a, "--gc-stats"))
 			opt->gc_stats = 1;
 		else if (!strcmp(a, "--indep-debug"))
 			opt->indep_debug = 1;
@@ -764,6 +770,7 @@ static int run(int argc, char **argv)
 			fprintf(stderr, "ctil: cannot write stdout\n");
 			return 1;
 		}
+		ctil_committed_check("exit");
 		return 0;
 	}
 #ifdef CTIL_DYNAMIC_LISP
@@ -804,6 +811,7 @@ static int run(int argc, char **argv)
 			return 0;
 		}
 		ctil_init_runtime();
+		digest_set_forms_needed(!do_check || ctil_setting("search-cache") != NULL);
 		if (ctil_opt.gpu_cal && !ctil_gpu_load_cal(ctil_opt.gpu_cal))
 			ctil_error(ABSENT, "--gpu-cal %s: cannot read calibration", ctil_opt.gpu_cal);
 		ctil_load_started_with(prelude);
@@ -827,6 +835,7 @@ static int run(int argc, char **argv)
 			ctil_time_report();
 			prof_report();
 		}
+		ctil_committed_check("exit");
 		return 0;
 	}
 	if (!strcmp(argv[1], "--emit") && argc >= 3) {
@@ -889,6 +898,7 @@ static int run(int argc, char **argv)
 			}
 		}
 		ctil_init_runtime();
+		digest_set_forms_needed(ctil_setting("search-cache") != NULL);
 		if (ctil_opt.gpu_cal && !ctil_gpu_load_cal(ctil_opt.gpu_cal))
 			ctil_error(ABSENT, "--gpu-cal %s: cannot read calibration", ctil_opt.gpu_cal);
 		ctil_load_started_with(prelude);
@@ -929,6 +939,7 @@ static int run(int argc, char **argv)
 			ctil_time_report();
 			prof_report();
 		}
+		ctil_committed_check("exit");
 		return 0;
 	}
 	if ((!strcmp(argv[1], "--cbc") || !strcmp(argv[1], "--cbc-native")) && argc >= 3) {
@@ -997,7 +1008,7 @@ static int run(int argc, char **argv)
 				ctil_time_note("lower-cbc", outp, ctil_now_us() - t0);
 		}
 		{
-			int bad = (fflush(out) != 0) | (ferror(out) != 0);
+			int bad = (int)(fflush(out) != 0) | (int)(ferror(out) != 0);
 			if (fclose(out) != 0 || bad) {
 				fprintf(stderr, "ctil: cannot write %s\n", outp);
 				return 1;
@@ -1009,6 +1020,7 @@ static int run(int argc, char **argv)
 			ctil_time_report();
 			prof_report();
 		}
+		ctil_committed_check("exit");
 		return 0;
 	}
 	usage();
@@ -1028,7 +1040,7 @@ static int is_mux_invocation(int argc, char **argv)
 		if ((!strcmp(a, "--workers") || !strcmp(a, "--set") || !strcmp(a, "--cache-bin") ||
 		     !strcmp(a, "--cache-src") || !strcmp(a, "--gc-stress") || !strcmp(a, "--independent") ||
 		     !strcmp(a, "--gpu-cal") || !strcmp(a, "--gpu-backends") || !strcmp(a, "--gpu-devices") ||
-		     !strcmp(a, "--profile") ||
+		     !strcmp(a, "--profile") || !strcmp(a, "--max-committed-mib") || !strcmp(a, "--word-bits") ||
 		     !strcmp(a, "--profile-us") || !strcmp(a, "--emit-parts")) &&
 		    i + 1 < argc)
 			i++;

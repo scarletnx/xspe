@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/seq_boundp_var.lisp:<line>: BOUNDP at run time requires a quoted symbol: (BOUNDP CORE::*X*)
+ctil: <src>/tests/reject/seq_boundp_var.lisp:<line>: BOUNDP at run time requires a quoted symbol (in MAIN): (BOUNDP CORE::*X*)
 [exit 1]

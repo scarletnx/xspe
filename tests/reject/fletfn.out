@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/fletfn.lisp:<line>: #'SQ: a local function is no value at run time: (FLET ((CORE::SQ (CORE::X) (* CORE::X CORE::X))) (CORE:HOST-WRITE-DEC (CORE::FF-CALL #'CORE::SQ 3)))
+ctil: <src>/tests/reject/fletfn.lisp:<line>: #'SQ: a local function is no value at run time (in MAIN): (FLET ((CORE::SQ (CORE::X) (* CORE::X CORE::X))) (CORE:HOST-WRITE-DEC (CORE::FF-CALL #'CORE::SQ 3)))
 [exit 1]

@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/kwnil.lisp:<line>: a keyword compared with a value of no run-time type (a keyword or nil has none: a keyword is never nil): (EQ (CORE::KN-PICK CORE::*KN*) :ONE)
+ctil: <src>/tests/reject/kwnil.lisp:<line>: a keyword compared with a value of no run-time type (a keyword or nil has none: a keyword is never nil) (in MAIN): (EQ (CORE::KN-PICK CORE::*KN*) :ONE)
 [exit 1]

@@ -143,8 +143,10 @@ file(WRITE ${OUT}/names.lisp "(defpackage :names-user (:use :cl :names-q))
 ")
 foreach(pass "|expanded\n(0 0 0)\n" "|(0 0 0)\n" " #:pipeline-name #:pipeline-name-2 #:pipeline-name-3|expanded\n(1 1 1)\n"
         " #:pipeline-name #:pipeline-name-2 #:pipeline-name-3|(1 1 1)\n")
-    string(REGEX MATCH "^[^|]*" exports "${pass}")
-    string(REGEX REPLACE "^[^|]*[|]" "" want "${pass}")
+    string(FIND "${pass}" "|" bar)
+    string(SUBSTRING "${pass}" 0 ${bar} exports)
+    math(EXPR after_bar "${bar} + 1")
+    string(SUBSTRING "${pass}" ${after_bar} -1 want)
     file(WRITE ${OUT}/names-package.lisp "(defpackage :names-q\n  (:use :cl)\n  (:export #:names-y${exports}))\n")
     execute_process(COMMAND ${CTIL} --set search-cache=${OUT}/cache --eval ${CORE} ${OUT}/names-package.lisp ${OUT}/names.lisp
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)

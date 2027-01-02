@@ -32,6 +32,17 @@ const char *ctil_argv0;
 
 static L cur_err_form = ABSENT;
 
+static int digest_forms_needed = 1;
+
+void digest_set_forms_needed(int needed)
+{
+	digest_forms_needed = needed;
+}
+
+void digest_release_forms(void)
+{
+}
+
 static uint64_t dig_call(const char *name, const uint64_t *a, uint64_t fallback)
 {
 	const struct ctil_engine_entry *e = engine_entry("DIGESTCORE", name);
@@ -314,8 +325,7 @@ uint32_t digc_host_obj_line(uint32_t x) { return OBJ_LINE(x); }
 
 void digc_host_obj_set_loc(uint32_t x, uint32_t f, uint32_t l)
 {
-	OBJ_FILE(x) = (unsigned short)f;
-	OBJ_LINE(x) = l;
+	obj_set_pos(x, (unsigned short)f, l);
 }
 
 uint32_t digc_host_file_name_to_buf(uint32_t f, uint32_t slot)
@@ -427,14 +437,14 @@ void ctil_form_file_end(long seg)
 long ctil_form_begin(long seg, const void *bytes, size_t n)
 {
 	uint32_t ulen = check_u32_size(n, "form");
-	uint32_t useg = seg > 0 ? check_u32_size((size_t)seg, "segment index") : 0;
+	uint32_t useg = (digest_forms_needed && seg > 0) ? check_u32_size((size_t)seg, "segment index") : 0;
 	uint32_t off = 0;
 	if (useg > 0 && (size_t)useg < seg_bufs_cap && seg_bufs[useg]) {
 		const unsigned char *p = (const unsigned char *)bytes;
 		if (p < seg_bufs[useg])
 			ctil_error(cur_err_form, "%%form-digest: form pointer precedes segment buffer");
 		off = check_u32_size((size_t)(p - seg_bufs[useg]), "form offset");
-	} else {
+	} else if (useg > 0) {
 		set_buf(0, bytes, ulen);
 	}
 	return (long)dig_call3("DIG-FORM-BEGIN", (uint64_t)useg, (uint64_t)off, (uint64_t)ulen, 0);
@@ -763,6 +773,8 @@ DEF(p_form_digest)
 	size_t nn, nt;
 	const char *name = string_arg(A0, &nn, form);
 	const char *tag = string_arg(A1, &nt, form);
+	if (!digest_forms_needed)
+		ctil_error(form, "%%form-digest: per-form digest tracking is disabled");
 	cur_err_form = form;
 	set_buf(0, name, nn);
 	set_buf(1, tag, nt);

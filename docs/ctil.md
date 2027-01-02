@@ -624,6 +624,12 @@ allowed inside `@FILE` and included in the run cache key and
                    first, on stderr when ctil ends
 --memory           what ctil holds when a program is read, lowered and
                    written, on stderr (--emit, and no kept run taken)
+--max-committed-mib N
+                   hard zero-overcommit committed-memory ceiling in MiB:
+                   sizes GC thresholds to the budget, keeps form positions
+                   sparse (reporting the function's first line with a note),
+                   and exits 2 if peak resident or 64 KiB-page committed
+                   memory exceeds N
 --gc-stats         each collection on stderr
 --gc-stress N      a collection every N allocations (to test the GC)
 --independent P    the plans an independent loop may have: serial,

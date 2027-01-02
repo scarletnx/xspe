@@ -1,2 +1,2 @@
-ctil: <src>/src/core/pt.lisp:<line>: DEFPTFMT TRE: a :SMALL page is smaller than what an entry of the level :PD covers: a gap: (ERROR "~A: a ~S page is smaller than what an entry of the level ~S covers: a gap" WHO PAGE LNAME)
+ctil: <src>/src/core/pt.lisp:<line>: DEFPTFMT TRE: a :SMALL page is smaller than what an entry of the level :PD covers: a gap (in PT-MAKE-TREE): (ERROR "~A: a ~S page is smaller than what an entry of the level ~S covers: a gap" WHO PAGE LNAME)
 [exit 1]
