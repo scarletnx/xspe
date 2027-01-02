@@ -310,15 +310,16 @@
   nil)
 
 (defun soc-ram-changed ()
-  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* and *A64-UPPER-NG* on carveout, reset, or
-   state change"
+  "invalidate all cores' L0 fetch and data caches and resync *A64-EXCL-MASK* and *A64-UPPER-NG* on per-turn resume
+   or non-carveout MC writes (leaves cached A57 blocks intact)"
   (dotimes (n +ccplex-cores+) (a64-upper-ng-note (aref *ccplex* n)))
   (a64-fetch-flush-all)
   (a64-data-flush-all)
   (ccplex-sync-excl-mask))
 
 (defun soc-ram-replaced ()
-  "RAM holds other bytes (a reset, a loaded state): the recompiled code goes too"
+  "RAM bytes or security rules changed (reset, state load, MC carveouts, SE_TZRAM_SECURITY): drop cached A57 blocks
+   and links, then flush L0 caches"
   (a64-code-changed #xFFFFFFFFFFFFFFFF)
   (setq *a64-upper-ng* 0)               ; SOC-RAM-CHANGED finds it again in the TLBs, now and after a load
   (soc-ram-changed))

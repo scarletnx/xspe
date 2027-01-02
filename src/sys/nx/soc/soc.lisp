@@ -2371,10 +2371,27 @@
   0)
 
 (defun soc-se-write (off v mask)
-  "SE_CRYPTO_SECURITY (008h) is locked by PMC_SEC_DISABLE (F4h) bit 0"
+  "SE_CRYPTO_SECURITY (008h) is locked by PMC_SEC_DISABLE (F4h) bit 0;
+   SE_TZRAM_SECURITY (004h) changes TZRAM access rules and drops cached A57 blocks and links"
   (declare (type u32 off v mask))
-  (unless (and (= off #x008) (logbitp 0 (dev-reg *pmc* #x0F4)))
-    (tse-write-ns *se* off v mask *soc-ns*))
+  (let ((old (if (= off #x004) (dev-reg *se* #x004) 0)))
+    (declare (type u32 old))
+    (unless (and (= off #x008) (logbitp 0 (dev-reg *pmc* #x0F4)))
+      (tse-write-ns *se* off v mask *soc-ns*))
+    (when (and (= off #x004) (/= (dev-reg *se* #x004) old))
+      (soc-ram-replaced)))
+  nil)
+
+(defun soc-mc-write (off v mask)
+  "MC register write: a TZDRAM or carveout register change drops cached A57 blocks and links too"
+  (declare (type u32 off v mask))
+  (let* ((carve (tmc-region-reg-p off))
+         (old (if carve (dev-reg *mc* off) 0)))
+    (declare (type u32 old))
+    (tmc-write-ns *mc* off v mask *soc-ns*)
+    (if (and carve (/= (dev-reg *mc* off) old))
+        (soc-ram-replaced)
+        (soc-ram-changed)))
   nil)
 
 (defun soc-emc-write (off v mask)
@@ -2619,16 +2636,14 @@
      :write (soc-se-write off v mask))
   (mc #x70019000 #x1000
      :read (tmc-read *mc* off)
-     :write (tmc-write-ns *mc* off v mask *soc-ns*)
-     :after-write (soc-ram-changed))
+     :write (soc-mc-write off v mask))
   (emc #x7001B000 #x1000
      :read (temc-read *emc0* off)
      :write (soc-emc-write off v mask))
   (mc01 #x7001C000 #x2000
      :read (tmc-read *mc* off)
-     :write (tmc-write-ns *mc* off v mask *soc-ns*)
-     :mirror #x1000
-     :after-write (soc-ram-changed))
+     :write (soc-mc-write off v mask)
+     :mirror #x1000)
   (emc0 #x7001E000 #x1000
      :read (temc-read *emc0* off)
      :write (temc-write *emc0* off v mask))
@@ -2723,12 +2738,13 @@
 
 (declaim (notinline soc-ram-changed))
 (defun soc-ram-changed ()
-  "hook called when RAM access rules (MC carveouts, reset, state load) change; overridden by CCPLEX"
+  "hook called on per-turn resume or non-carveout MC writes; overridden by CCPLEX (does not drop A57 code)"
   nil)
 
 (declaim (notinline soc-ram-replaced))
 (defun soc-ram-replaced ()
-  "hook called when RAM's bytes change all at once (reset, state load); overridden by CCPLEX"
+  "hook called when RAM bytes or security rules (reset, state load, MC carveouts, SE_TZRAM_SECURITY) change;
+   overridden by CCPLEX to drop cached A57 blocks and links"
   (soc-ram-changed))
 
 (defun soc-ram-fetch-direct-p (pa-page ns)

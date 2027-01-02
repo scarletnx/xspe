@@ -199,15 +199,25 @@
            (and (>= pa start)
                 (< (- pa start) (ash mb 20)))))))
 
-(defun tmc-dram-denied-p (m pa ns)
-  "true if non-secure access (NS /= 0) to physical DRAM address PA falls in TZDRAM or a locked carveout (UNVERIFIED)"
-  (declare (type tegra-mc m) (type u64 pa) (type u32 ns))
-  (and (/= ns 0)
-       (or (tmc-dram-region-hit-p pa (dev-reg m #x070) (dev-reg m #x9BC) (dev-reg m #x074))
-           (and (logbitp 0 (dev-reg m #x678))
-                (tmc-dram-region-hit-p pa (dev-reg m #x670) (dev-reg m #x9D4) (dev-reg m #x674)))
-           (and (logbitp 0 (dev-reg m #x9AC))
-                (tmc-dram-region-hit-p pa (dev-reg m #x9A0) (dev-reg m #x9A8) (dev-reg m #x9A4))))))
+(defmacro define-tmc-regions (&rest regions)
+  "the regions of DRAM that the non-secure world may not reach, each (base base-hi size-mb &optional ctrl), the offsets
+   of its registers: from CTRL's bit 0 on, or always where it has none (UNVERIFIED)"
+  `(progn
+     (defun tmc-dram-denied-p (m pa ns)
+       "true if non-secure access (NS /= 0) to physical DRAM address PA falls in TZDRAM or a locked carveout"
+       (declare (type tegra-mc m) (type u64 pa) (type u32 ns))
+       (and (/= ns 0)
+            (or ,@(loop for (base hi size ctrl) in regions
+                        for hit = `(tmc-dram-region-hit-p pa (dev-reg m ,base) (dev-reg m ,hi) (dev-reg m ,size))
+                        collect (if ctrl `(and (logbitp 0 (dev-reg m ,ctrl)) ,hit) hit)))))
+     (defun tmc-region-reg-p (off)
+       "true when TMC-DRAM-DENIED-P reads the register at OFF"
+       (declare (type u32 off))
+       (case (logand off #xFFC) (,(remove nil (apply #'append regions)) t) (t nil)))))
+(define-tmc-regions
+  (#x070 #x9BC #x074)                   ; TZDRAM
+  (#x670 #x9D4 #x674 #x678)             ; the secure carve-out
+  (#x9A0 #x9A8 #x9A4 #x9AC))            ; the MTS carve-out
 
 ;;; ---- the SMMU ([AMS] libmesosphere kern_k_device_page_table.cpp, the way
 ;;; Horizon's kernel builds its tables; the T210 TRM "SMMU" not read:

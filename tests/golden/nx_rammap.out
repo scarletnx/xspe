@@ -1,0 +1,15 @@
+ok MC SMMU_TLB_FLUSH does not drop all A57 code
+ok soc-state-resume does not drop all A57 code
+ok MC TZDRAM CFG0/CFG1 change invalidates all A57 code
+tegra mc: non-secure write to 070h denied
+ok denied NS write to MC TZDRAM does not invalidate A57 code
+ok MC01 mirror CFG3 change invalidates all A57 code
+ok MC SEC carveout setup and lock invalidates all A57 code
+ok write to already-locked carveout does not invalidate A57 code
+ok denied NS write to SE_TZRAM_SECURITY does not invalidate A57 code
+ok unrelated SE register write does not invalidate A57 code
+ok SE_TZRAM_SECURITY 1->0 invalidates all A57 code
+ok no-op SE_TZRAM_SECURITY 0->0 does not invalidate A57 code
+ok page-only invalidations remain zero
+nx_rammap: all passed
+[exit 0]
