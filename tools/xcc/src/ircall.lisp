@@ -82,7 +82,7 @@
    or R(0) with the value loaded from the caller's area"
   (declare (type (unsigned-byte 32) i w))
   (if (< i +maxarg+)
-      i
+      (progn (opt-note-arg i w) i)
       (progn (ir-load w (rr 0) +r-va+ (* 8 (- i +maxarg+)))
              (rr 0))))
 
