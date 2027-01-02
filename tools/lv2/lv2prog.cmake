@@ -16,7 +16,7 @@
 #   xspe_lv2_imports(OUT_INPUT SRC)   the files it reads to write lv2imp.S, the firmware functions that the program's C
 #                               files declare (LV2_PRX), those files its setting callers (tools/lv2/lv2imp.lisp)
 #   xspe_lv2_program(OUT CTIL CTIL_OPTS CC LLD SRC CFLAGS... -- SOURCES...)   in a script: OUT from SOURCES and
-#                               start.c, lv2nums.h and lv2imp.S made beside it
+#                               start.c, lv2nums.h and lv2imp.S made beside it; a source that is an object is linked as it is
 # There is no C library, which __STDC_HOSTED__ 0 says to the files that ask, but not by -ffreestanding: that takes from
 # the compiler what it knows of memcpy, trunc and the others too, and each word of guest memory is a memcpy of 4 bytes,
 # which was then a call that copied byte by byte.
@@ -76,10 +76,13 @@ endfunction()
 function(xspe_lv2_program out ctil ctil_opts cc lld src)
     set(flags)
     set(srcs ${src}/tools/ctil/resolute/lv2/start.c)
+    set(objs)
     set(in_src FALSE)
     foreach(a ${ARGN})
         if(a STREQUAL "--")
             set(in_src TRUE)
+        elseif(in_src AND a MATCHES "\\.o$")
+            list(APPEND objs ${a})
         elseif(in_src)
             list(APPEND srcs ${a})
         else()
@@ -91,7 +94,6 @@ function(xspe_lv2_program out ctil ctil_opts cc lld src)
     xspe_lv2_generate(${dir}/lv2nums.h "${ctil}" "${ctil_opts}" ${src} "" "" "${input}")
     xspe_lv2_imports(input ${src})
     xspe_lv2_generate(${dir}/lv2imp.S "${ctil}" "${ctil_opts}" ${src} callers "${srcs}" "${input}")
-    set(objs)
     foreach(s ${srcs} ${dir}/lv2imp.S)
         get_filename_component(b ${s} NAME_WE)
         set(o ${out}.${b}.o)

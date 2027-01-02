@@ -243,6 +243,14 @@ if(XSPE_MACHINE STREQUAL "ps3" AND NOT XSPE_MODE STREQUAL "lle" AND TARGET ${XSP
                     -P ${xspe_tests}/lv2/core.cmake)
             set_tests_properties(lv2_${t} PROPERTIES TIMEOUT 200)
         endforeach()
+        # lv2_object: an object of xcc's bitcode prints in this kit what clang's of the same source does (object.cmake)
+        if(TARGET cbcaot_ppc64v2 AND TARGET xcc)
+            add_test(NAME lv2_object
+                COMMAND ${CMAKE_COMMAND} ${lv2_core_args} -DCTIL_OPTS=@${xspe_ctil_optdir}/lv2_object.rsp
+                    -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot_ppc64v2>
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lv2_object -P ${xspe_tests}/lv2/object.cmake)
+            set_tests_properties(lv2_object PROPERTIES TIMEOUT 200)
+        endif()
         # lv2_spawn: two programs that start each other (spawn.cmake); hle's sysPrxForUser says which is to start
         if(XSPE_MODE STREQUAL "hle")
             add_test(NAME lv2_spawn
