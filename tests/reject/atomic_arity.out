@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/atomic_arity.lisp:<line>: ATOMIC-SET-AREF takes 3 arguments: (CORE:ATOMIC-SET-AREF CORE::*A* 0)
+ctil: <src>/tests/reject/atomic_arity.lisp:<line>: ATOMIC-SET-AREF takes 3 arguments (in MAIN): (CORE:ATOMIC-SET-AREF CORE::*A* 0)
 [exit 1]

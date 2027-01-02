@@ -163,7 +163,7 @@ void assign_spec_sections(spec **esps, L *ecnames, int nent)
 		int is_cold = core_list_has("*CTIL-COLD-FNS*", s->sym);
 		int is_hot = core_alist_u32("*CTIL-HOT-FNS*", s->sym, NULL);
 		uint64_t loops = 0, total_ops = 0, loop_ops = 0;
-		size_t clen = s->code ? strlen(s->code) : 0;
+		size_t clen = s->code_len;
 		uint32_t est_bytes = (uint32_t)(clen / 12u) + 32u;
 		uint32_t est_uops;
 		if (clen > 5u * 1024u * 1024u)
@@ -430,4 +430,20 @@ void pass_fn_end(void)
 	pass_fn_top = f->up;
 	f->up = pass_fn_free;
 	pass_fn_free = f;
+}
+
+int pass_spec_no_gpu_kern(const spec *s)
+{
+	int d;
+	if (lowering_engine || s->is_recursive || s->has_text_host)
+		return 1;
+	if (s->ret && (s->ret->k == LT_F64 || s->ret->k == LT_STR || s->ret->k == LT_STRUCT ||
+		       (s->ret->k == LT_INT && s->ret->bits > 64)))
+		return 1;
+	if (s->facts) {
+		for (d = 0; d < PF_DEPTHS; d++)
+			if (s->facts->n[PF_HOST][d] || s->facts->n[PF_WIDE][d])
+				return 1;
+	}
+	return 0;
 }

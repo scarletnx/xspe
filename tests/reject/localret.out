@@ -1,2 +1,2 @@
-ctil: <src>/tools/ctil/lisp/prelude.lisp:<line>: BYTES returns a local array (MAKE-ARRAY), whose storage ends with the function: #<FUNCTION CORE::BYTES>
+ctil: <src>/tests/reject/localret.lisp:<line>: BYTES returns a local array (MAKE-ARRAY), whose storage ends with the function (in BYTES): #<FUNCTION CORE::BYTES>
 [exit 1]

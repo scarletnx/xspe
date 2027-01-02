@@ -61,7 +61,22 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun build-setting (name)
     #+ctil (cl::%setting name)
-    #-ctil (progn name nil)))
+    #-ctil (progn name nil))
+  (defvar *grown* nil "the capacities that CAP-GROW gave in a wide build")
+  (defconstant +image-bytes+ (ash 1 31) "an image's code and data lie below this (docs: small code model)")
+  (defun cap (name default &optional (prefix (string-downcase (package-name *package*))))
+    "the capacity NAME: the build's --set PREFIX-NAME=N, else DEFAULT"
+    (let ((s (build-setting (format nil "~A-~A" prefix name))))
+      (if s (parse-integer s) default)))
+  (defun cap-grow (name default &optional (per 16) (prefix (string-downcase (package-name *package*))))
+    "the capacity NAME of a list that grows with the program: the build's --set, else, where PREFIX-wide says that the
+     host has 64-bit addresses, more than an image of +IMAGE-BYTES+ can come from: the room is addresses alone, and
+     memory comes as it is used (DEFINE-VALLOC). On a narrower host DEFAULT. Never a list that is cleared whole, or
+     that a hash is sized by. PER: an entry for so many of the image's bytes, more where its rows would pass an
+     array's 2^31"
+    (if (build-setting (format nil "~A-wide" prefix))
+        (let ((n (cap name (floor +image-bytes+ per) prefix))) (pushnew n *grown*) n)
+        (cap name default prefix))))
 
 (defmacro defstore (name var &rest slots)
   "the struct NAME and the one global VAR that holds it: an engine's store (docs/ctil.md,
@@ -78,6 +93,51 @@
        (defstruct (,name (:conc-name ,(intern (format nil "~A-" name)))) ,@(mapcar #'slot slots))
        (declaim (type ,name ,var))
        (defvar ,var (,(intern (format nil "MAKE-~A" name)))))))
+
+(defmacro defaccess (name var)
+  "(NAME slot) the counter SLOT of the store in VAR, (NAME slot i) element I of its array SLOT, as
+   ctil's RDS and HPS"
+  (let ((pkg *package*))
+    `(defmacro ,name (slot &optional (index nil index-p))
+       (let ((reader (intern (format nil "~A-~A" ',name slot) ,pkg)))
+         (if index-p `(aref (,reader ,',var) ,index) `(,reader ,',var))))))
+
+;; A store whose lists grow with the program (CAP-GROW) passes 2^32 bytes as one struct, which is more than a C
+;; compiler takes (this one's sizes and offsets have 32 bits, MSVC's 31), and an engine or valloc struct above 256 MiB
+;; passes LV2's single address-area unit. Its grown or >= 64 MiB arrays are globals of their own then.
+(defmacro defstore-grown (name var &rest slots)
+  "DEFSTORE, but each array with as many entries as a CAP-GROW capacity in a wide build (or >= 64 MiB so no single
+   store struct passes 256 MiB) is the global *NAME-SLOT*, which its reader NAME-SLOT gives"
+  (let ((pkg *package*))
+    (labels ((slot-bytes (s)
+             (if (not (second s))
+                 0
+                 (let ((n (symbol-value (second s)))
+                       (ty (or (third s) '(unsigned-byte 32))))
+                   (* n (cond ((or (equal ty '(unsigned-byte 8)) (equal ty '(signed-byte 8))
+                                   (eq ty 'u8) (eq ty 's8)) 1)
+                              ((or (equal ty '(unsigned-byte 16)) (equal ty '(signed-byte 16))
+                                   (eq ty 'u16) (eq ty 's16)) 2)
+                              ((or (equal ty '(unsigned-byte 64)) (equal ty '(signed-byte 64))
+                                   (eq ty 'u64) (eq ty 's64) (eq ty 'double-float) (eq ty 'f64)) 8)
+                              (t 4))))))
+           (grown-p (s)
+             (and (second s)
+                  (or (and *grown* (>= (symbol-value (second s)) (reduce #'min *grown*)))
+                      (>= (slot-bytes s) (* 64 1024 1024))))))
+      `(progn
+         (defstore ,name ,var ,@(remove-if #'grown-p slots))
+         ,@(mapcan (lambda (s)
+                     (destructuring-bind (slot size &optional (type '(unsigned-byte 32))) s
+                       (let ((array (intern (format nil "*~A-~A*" name slot) pkg))
+                             (n (symbol-value size)))
+                         `((declaim (type (simple-array ,type (,n)) ,array))
+                           (defparameter ,array (make-array ,n :element-type ',type
+                                                            :initial-element ,(coerce 0 type)))
+                           (defmacro ,(intern (format nil "~A-~A" name slot) pkg) (store)
+                             (declare (ignore store))
+                             ',array)))))
+                   (remove-if-not #'grown-p slots))))))
 
 (defvar *ctil-state* nil
   "The machine's state, for save states: package names (strings) and symbols.")

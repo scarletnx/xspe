@@ -33,11 +33,13 @@
 #endif
 #endif
 
-#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+#if defined(CTIL_CELL_PPE) || defined(__CELLOS_LV2__)
+#define CTIL_LV2_VALLOC 1
+#elif defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 #define CTIL_WIN32_VALLOC 1
 #endif
 
-#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__)) && \
+#if !defined(_WIN32) && !defined(CTIL_LV2_VALLOC) && (defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__)) && \
     !defined(__DJGPP__) && !defined(__MSDOS__)
 #if !defined(__xspe_cc__)
 #define CTIL_POSIX_MMAP 1
@@ -48,7 +50,7 @@
 #endif
 #endif
 
-#if defined(CTIL_WIN32_VALLOC) || defined(CTIL_POSIX_MMAP)
+#if defined(CTIL_LV2_VALLOC) || defined(CTIL_WIN32_VALLOC) || defined(CTIL_POSIX_MMAP)
 #define CTIL_VALLOC_OBJS 1
 #endif
 
@@ -59,7 +61,13 @@
  * needs most (nx hle keeps 48 million), get what the struct has room for under 2 GiB: one object's largest
  * size with some compilers, and an x86-64 displacement's reach. Elsewhere it is about 1 GiB ---- */
 #ifndef CTIL_MAX_CONS
-#if defined(CTIL_VALLOC_OBJS) && UINTPTR_MAX > 0xFFFFFFFFu
+#if defined(CTIL_LV2_VALLOC) || defined(CTIL_PAGES_ON_FAULT)
+/* On Cell LV2 (32-bit user VA of 1280 MiB in 256 MiB sys_mmapper areas despite LP64 pointers),
+ * keep struct ctil_objs within three 256 MiB areas (<= 768 MiB) so at least two 256 MiB areas
+ * (512 MiB) stay free for bitmaps, bc_vm, engine arenas, pos_tab, guest window, and RSX screen:
+ * ~474 MiB non-cons + 128 MiB cons = ~602 MiB <= 768 MiB (whereas 3 << 25 is ~1242 MiB). */
+#define CTIL_MAX_CONS (1u << 24)
+#elif defined(CTIL_VALLOC_OBJS) && UINTPTR_MAX > 0xFFFFFFFFu
 #define CTIL_MAX_CONS (3u << 25)
 #else
 #define CTIL_MAX_CONS (3u << 24)

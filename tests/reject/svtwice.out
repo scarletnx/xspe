@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/svtwice.lisp:<line>: the vector of this global holds one struct at elements 0 and 1: an array element is a struct's storage, not a reference: CORE::*SV-PTS*
+ctil: <src>/tests/reject/svtwice.lisp:<line>: the vector of this global holds one struct at elements 0 and 1: an array element is a struct's storage, not a reference (in MAIN): CORE::*SV-PTS*
 [exit 1]

@@ -43,6 +43,9 @@ typedef struct spec {
 	char *proto;
 	int pgtab;      /* its DEFINE-PAGED cache is used (1, lw_call) and declared (2, pg_table) */
 	char *par;      /* the functions its independent loops' workers run (lw_independent), before it */
+	uint64_t code_off, par_off;
+	size_t code_len, par_len;
+	uint8_t has_code, has_par, code_blocks_inline;
 	struct pfacts *facts; /* what its body does, counted as it was lowered (pf_..., lw_independent) */
 	int has_text_host;    /* directly calls text/diagnostic output hosts (*CTIL-TEXT-HOSTS* / format) */
 	int sec_cls;          /* solver section placement: 0 default (.text), 1 hot (.stext), -1 cold */
@@ -73,6 +76,8 @@ typedef struct gvar {
 	int is_volatile;
 	int8_t in_engine_arena;
 	int8_t in_valloc;
+	int engine_arena;
+	unsigned engine_field;
 	int valloc_arena;
 	unsigned valloc_field;
 	const char *host_cname;
@@ -218,6 +223,8 @@ extern struct ts_store *ts_st;
 extern uint32_t *ts_slot;
 extern uint32_t ts_cap;
 extern spec *specs;
+void spec_emit_code(const spec *s, FILE *dst);
+void spec_emit_par(const spec *s, FILE *dst);
 sym_specs *specs_of(L sym, int make);
 extern gvar *gvars;
 extern sbuf structs_out;
@@ -244,6 +251,7 @@ char *flt_lit(double v, int dbl);
 L memo_get(L form, int tag);
 void memo_put(L form, int tag, L val);
 void lower_release_memos(void);
+void lower_release_spec_bodies(void);
 L mexpand(L form, L fenv);
 L mexpand1(L form, L fenv);
 int body_assigns_list(L forms, L sym, L fenv, int depth);

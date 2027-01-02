@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/mvmix.lisp:<line>: MULTIPLE-VALUE-BIND: no type holds the values this form gives: its branches give values of different types, or none: (CORE::MM-PICK CORE::*MM*)
+ctil: <src>/tests/reject/mvmix.lisp:<line>: MULTIPLE-VALUE-BIND: no type holds the values this form gives: its branches give values of different types, or none (in MAIN): (CORE::MM-PICK CORE::*MM*)
 [exit 1]

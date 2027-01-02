@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/seq_impure_iv.lisp:<line>: REDUCE with impure :INITIAL-VALUE over a transformed sequence view is not supported: (REDUCE #'+ (REVERSE CORE::*A*) :INITIAL-VALUE (PROGN (SETF (AREF CORE::*A* 0) 99) 0))
+ctil: <src>/tests/reject/seq_impure_iv.lisp:<line>: REDUCE with impure :INITIAL-VALUE over a transformed sequence view is not supported (in MAIN): (REDUCE #'+ (REVERSE CORE::*A*) :INITIAL-VALUE (PROGN (SETF (AREF CORE::*A* 0) 99) 0))
 [exit 1]

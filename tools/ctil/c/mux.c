@@ -1048,6 +1048,8 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 				}
 				/* Warm forked child */
 				ctil_opt = j->opt;
+				if (ctil_opt.max_committed_mib > 0)
+					ctil_set_memory_budget((uint64_t)ctil_opt.max_committed_mib << 20);
 				if (!j->workers_explicit && max_slots > 1) {
 					long sub = global_workers / max_slots;
 					ctil_opt.workers = sub >= 1 ? sub : 1;
@@ -1089,6 +1091,7 @@ static int run_jobs_fork(mux_job *jobs, int njobs, long global_workers, int nsha
 						ctil_time_report();
 						prof_report();
 					}
+					ctil_committed_check("exit");
 				} else {
 					runcache_abort();
 				}

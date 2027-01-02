@@ -1,2 +1,2 @@
-ctil: <src>/tests/reject/indepset.lisp:<line>: an independent loop assigns the outer variable S: each worker would change a copy (docs/ctil.md, "Independent loops"): (DOTIMES (CORE::I CORE::N) (DECLARE (CORE:INDEPENDENT)) (CORE:HOST-WRITE-UDEC CORE::I) (SETQ CORE::S (+ CORE::S CORE::I)))
+ctil: <src>/tests/reject/indepset.lisp:<line>: an independent loop assigns the outer variable S: each worker would change a copy (docs/ctil.md, "Independent loops") (in IND-SUM): (DOTIMES (CORE::I CORE::N) (DECLARE (CORE:INDEPENDENT)) (CORE:HOST-WRITE-UDEC CORE::I) (SETQ CORE::S (+ CORE::S CORE::I)))
 [exit 1]

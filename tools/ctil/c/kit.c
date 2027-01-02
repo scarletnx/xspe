@@ -213,8 +213,27 @@ static long gzero_stores(sbuf *b, const char *lhs, L v, lt *t, L sname, long cou
 		    !is_wide_t(t->elem)) {
 			size_t w = pv_size(PVEC_TYPE(v));
 			const unsigned char *base = (const unsigned char *)PVEC_P(v);
-			if (!PVEC_DIRTY(v) || !base)
+			if (!PVEC_DIRTY(v))
 				return count;
+			if (!base) {
+				if (n <= 0 || pv_zero_at(v, 0))
+					return count;
+				if (n >= GZERO_RUN) {
+					if (count >= GZERO_MAX)
+						return -1;
+					sb_printf(b, "\tfor (size_t i = 0; i < %ld; i++)\n\t\t%s[i] = ", n, lhs);
+					emit_init(b, arr_ref(v, 0), t->elem, form);
+					sb_add(b, ";\n");
+					return count + 1;
+				}
+				for (i = 0; i < n; i++) {
+					count = gzero_stores(b, fmt("%s[%ld]", lhs, i), arr_ref(v, 0), t->elem,
+							     ABSENT, count, form);
+					if (count < 0)
+						return -1;
+				}
+				return count;
+			}
 			for (i = 0; i < n; i = j) {
 				const unsigned char *pi = base + (size_t)i * w;
 				/* fast-skip contiguous all-zero bytes (common for large zeroed packed arrays) */
@@ -382,15 +401,13 @@ static int spec_can_inline_part(const spec *s)
 {
 	if (ctil_opt.no_inline_shared)
 		return 0;
-	return !s->par && s->code && !s->is_recursive && !s->has_text_host &&
-	       s->sec_cls >= 0 && pass_spec_attr(s)[0] == '\0' &&
-	       strstr(s->code, "static ") == NULL &&
-	       strstr(s->code, "__attribute__") == NULL;
+	return !s->has_par && s->has_code && !s->is_recursive && !s->has_text_host &&
+	       s->sec_cls >= 0 && pass_spec_attr(s)[0] == '\0' && !s->code_blocks_inline;
 }
 
 static int spec_is_tiny_inline(const spec *s)
 {
-	return spec_can_inline_part(s) && strlen(s->code) <= CTIL_INLINE_TINY_MAX_BYTES;
+	return spec_can_inline_part(s) && s->code_len <= CTIL_INLINE_TINY_MAX_BYTES;
 }
 
 static uint64_t spec_loop_count(const spec *s)
@@ -472,7 +489,7 @@ static void promote_cross_part_inlines(spec **sarr, const size_t *pstart, const 
 		s->local_part = 0;
 		s->local_inline = 0;
 		s->force_inline = 0;
-		clen[s->id] = s->code ? strlen(s->code) : 0;
+		clen[s->id] = s->code_len;
 		loops[s->id] = spec_loop_count(s);
 		hosts[s->id] = spec_host_count(s);
 	}
@@ -660,7 +677,7 @@ static void mark_single_tu_inlines(void)
 		by_id[s->id] = s;
 		s->local_inline = 0;
 		s->force_inline = 0;
-		clen[s->id] = s->code ? strlen(s->code) : 0;
+		clen[s->id] = s->code_len;
 		loops[s->id] = spec_loop_count(s);
 		hosts[s->id] = spec_host_count(s);
 	}
@@ -742,48 +759,19 @@ static int spec_cname_cmp(const void *a, const void *b)
 	return strcmp(sa->cname, sb->cname);
 }
 
-static void emit_pfx_buf_write_if_changed(const char *src, size_t len, sbuf *pfx_buf, const char *path)
-{
-	const unsigned char *p = (const unsigned char *)src;
-	const unsigned char *end = p + len;
-	const unsigned char *hit;
-	size_t plen = strlen(ctil_prefix);
-	pfx_buf->n = 0;
-	while ((hit = memchr(p, (unsigned char)PFX[0], (size_t)(end - p))) != NULL) {
-		if (hit > p)
-			sb_addn(pfx_buf, (const char *)p, (size_t)(hit - p));
-		sb_addn(pfx_buf, ctil_prefix, plen);
-		sb_addn(pfx_buf, "_", 1);
-		p = hit + 1;
-	}
-	if (end > p)
-		sb_addn(pfx_buf, (const char *)p, (size_t)(end - p));
-	if (ctil_write_if_changed(path, pfx_buf->p ? pfx_buf->p : "", pfx_buf->n) != 0)
-		ctil_error(ABSENT, "cannot write %s", path);
-}
-
 static void emit_pfx_write_if_changed(FILE *src, const char *path)
 {
-	long sz;
-	size_t n;
-	char *buf;
-	sbuf pfx_buf = {0, 0, 0};
-	if (fflush(src) != 0 || ferror(src) || fseek(src, 0, SEEK_END) != 0 || (sz = ftell(src)) < 0) {
+	FILE *dst = ctil_tmpfile();
+	int wrc;
+	if (!dst) {
 		fclose(src);
-		ctil_error(ABSENT, "cannot write a temporary file (full disk or quota; TMPDIR chooses its place)");
+		ctil_error(ABSENT, "cannot make a temporary file");
 	}
-	rewind(src);
-	n = (size_t)sz;
-	buf = malloc(n ? n : 1);
-	if (!buf || (n && fread(buf, 1, n, src) != n)) {
-		free(buf);
-		fclose(src);
-		ctil_error(ABSENT, "cannot read temporary file for %s", path);
-	}
+	emit_pfx_copy(src, dst);
 	fclose(src);
-	emit_pfx_buf_write_if_changed(buf, n, &pfx_buf, path);
-	free(buf);
-	free(pfx_buf.p);
+	wrc = ctil_write_tmp_if_changed(dst, path);
+	if (fclose(dst) != 0 || wrc != 0)
+		ctil_error(ABSENT, "cannot write %s", path);
 }
 
 static int gvar_has_tls(void)
@@ -1276,7 +1264,7 @@ void emit_parts(FILE *out, lowered *p)
 			if (s->inline_part)
 				continue;
 			orig_sarr[i] = s;
-			sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
+			sbytes[i] = s->code_len + s->par_len + 128;
 			total_bytes += sbytes[i];
 			i++;
 		}
@@ -1417,13 +1405,19 @@ void emit_parts(FILE *out, lowered *p)
 	if (all_sarr) {
 		for (i = 0; i < nall; i++) {
 			s = all_sarr[i];
-			if (s->inline_part)
-				fprintf(tmp, "static inline %s%s\n{\n%s}\n\n", spec_inline_attr(s), spec_proto_nostatic(s), s->code);
+			if (s->inline_part) {
+				fprintf(tmp, "static inline %s%s\n{\n", spec_inline_attr(s), spec_proto_nostatic(s));
+				spec_emit_code(s, tmp);
+				fputs("}\n\n", tmp);
+			}
 		}
 	} else {
 		for (s = specs; s; s = s->next) {
-			if (s->inline_part)
-				fprintf(tmp, "static inline %s%s\n{\n%s}\n\n", spec_inline_attr(s), spec_proto_nostatic(s), s->code);
+			if (s->inline_part) {
+				fprintf(tmp, "static inline %s%s\n{\n", spec_inline_attr(s), spec_proto_nostatic(s));
+				spec_emit_code(s, tmp);
+				fputs("}\n\n", tmp);
+			}
 		}
 	}
 	emit_pfx_write_if_changed(tmp, sh_path);
@@ -1455,73 +1449,60 @@ void emit_parts(FILE *out, lowered *p)
 		spec *sp = sarr[i];
 		if (sp->inline_part)
 			continue;
-		if (sp->par)
-			fputs(sp->par, tmp);
+		if (sp->has_par)
+			spec_emit_par(sp, tmp);
 		if (sp->local_inline)
-			fprintf(tmp, "static inline %s%s\n{\n%s}\n\n", spec_inline_attr(sp), spec_proto_nostatic(sp), sp->code);
+			fprintf(tmp, "static inline %s%s\n{\n", spec_inline_attr(sp), spec_proto_nostatic(sp));
 		else if (sp->local_part)
-			fprintf(tmp, "%s%s\n{\n%s}\n\n", pass_spec_attr(sp), sp->proto, sp->code);
+			fprintf(tmp, "%s%s\n{\n", pass_spec_attr(sp), sp->proto);
 		else
-			fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n%s}\n\n", pass_spec_attr(sp), spec_proto_nostatic(sp), sp->code);
+			fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n", pass_spec_attr(sp), spec_proto_nostatic(sp));
+		spec_emit_code(sp, tmp);
+		fputs("}\n\n", tmp);
 	}
 	fputs(p->wrappers.p ? p->wrappers.p : "", tmp);
 	emit_pfx_copy(tmp, out);
 	fclose(tmp);
-	/* 4. Parts 1..N-1: <stem>_p<p>.c (assembled in-memory, no temp files) */
-	{
-		sbuf part_buf = {0, 0, 0}, pfx_buf = {0, 0, 0};
-		for (part = 1; part < nparts; part++) {
-			int emitted = 0;
-			ctil_part_path(ctil_opt.emit_out_path, part, part_path, sizeof part_path);
-			part_buf.n = 0;
-			sb_printf(&part_buf,
-				  "/* Generated by ctil from the description (part %d of %d). Do not edit. */\n",
-				  part, nparts);
-			sb_printf(&part_buf, "#include \"%s\"\n\n", sh_base);
-			for (i = pstart[part]; i < pend[part]; i++) {
-				spec *sp = sarr[i];
-				if (sp->inline_part || !sp->local_part)
-					continue;
-				if (sp->local_inline) {
-					sb_add(&part_buf, "static inline ");
-					sb_add(&part_buf, spec_inline_attr(sp));
-					sb_add(&part_buf, spec_proto_nostatic(sp));
-				} else {
-					sb_add(&part_buf, pass_spec_attr(sp));
-					sb_add(&part_buf, sp->proto);
-				}
-				sb_add(&part_buf, ";\n");
-			}
-			sb_add(&part_buf, "\n");
-			for (i = pstart[part]; i < pend[part]; i++) {
-				spec *sp = sarr[i];
-				if (sp->inline_part)
-					continue;
-				emitted = 1;
-				if (sp->par)
-					sb_add(&part_buf, sp->par);
-				if (sp->local_inline) {
-					sb_add(&part_buf, "static inline ");
-					sb_add(&part_buf, spec_inline_attr(sp));
-					sb_add(&part_buf, spec_proto_nostatic(sp));
-				} else if (sp->local_part) {
-					sb_add(&part_buf, pass_spec_attr(sp));
-					sb_add(&part_buf, sp->proto);
-				} else {
-					sb_add(&part_buf, "CTIL_PART_VIS ");
-					sb_add(&part_buf, pass_spec_attr(sp));
-					sb_add(&part_buf, spec_proto_nostatic(sp));
-				}
-				sb_add(&part_buf, "\n{\n");
-				sb_add(&part_buf, sp->code);
-				sb_add(&part_buf, "}\n\n");
-			}
-			if (!emitted)
-				sb_printf(&part_buf, "typedef int ctil_empty_part_%d_;\n", part);
-			emit_pfx_buf_write_if_changed(part_buf.p, part_buf.n, &pfx_buf, part_path);
+	/* 4. Parts 1..N-1: <stem>_p<p>.c (streamed through temporary files with zero full-file malloc) */
+	for (part = 1; part < nparts; part++) {
+		int emitted = 0;
+		ctil_part_path(ctil_opt.emit_out_path, part, part_path, sizeof part_path);
+		tmp = ctil_tmpfile();
+		if (!tmp)
+			ctil_error(ABSENT, "cannot make a temporary file");
+		setvbuf(tmp, NULL, _IOFBF, 65536);
+		fprintf(tmp, "/* Generated by ctil from the description (part %d of %d). Do not edit. */\n",
+			part, nparts);
+		fprintf(tmp, "#include \"%s\"\n\n", sh_base);
+		for (i = pstart[part]; i < pend[part]; i++) {
+			spec *sp = sarr[i];
+			if (sp->inline_part || !sp->local_part)
+				continue;
+			if (sp->local_inline)
+				fprintf(tmp, "static inline %s%s;\n", spec_inline_attr(sp), spec_proto_nostatic(sp));
+			else
+				fprintf(tmp, "%s%s;\n", pass_spec_attr(sp), sp->proto);
 		}
-		free(part_buf.p);
-		free(pfx_buf.p);
+		fprintf(tmp, "\n");
+		for (i = pstart[part]; i < pend[part]; i++) {
+			spec *sp = sarr[i];
+			if (sp->inline_part)
+				continue;
+			emitted = 1;
+			if (sp->has_par)
+				spec_emit_par(sp, tmp);
+			if (sp->local_inline)
+				fprintf(tmp, "static inline %s%s\n{\n", spec_inline_attr(sp), spec_proto_nostatic(sp));
+			else if (sp->local_part)
+				fprintf(tmp, "%s%s\n{\n", pass_spec_attr(sp), sp->proto);
+			else
+				fprintf(tmp, "CTIL_PART_VIS %s%s\n{\n", pass_spec_attr(sp), spec_proto_nostatic(sp));
+			spec_emit_code(sp, tmp);
+			fputs("}\n\n", tmp);
+		}
+		if (!emitted)
+			fprintf(tmp, "typedef int ctil_empty_part_%d_;\n", part);
+		emit_pfx_write_if_changed(tmp, part_path);
 	}
 	free(sarr);
 	free(sbytes);
@@ -1547,6 +1528,10 @@ int pass_program(FILE *out, lowered *p)
 	}
 	if (ctil_opt.emit_host_h && !p->engine)
 		emit_host_header(ctil_opt.emit_host_h);
+	bc_release_all();
+	lower_release_memos();
+	lower_release_spec_bodies();
+	gc_collect();
 	assign_spec_sections(p->sps, p->cnames, p->n);
 	if (ctil_opt.emit_parts <= 1 || p->engine || !ctil_opt.emit_out_path) {
 		if (!p->engine)

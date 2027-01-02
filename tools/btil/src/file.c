@@ -225,27 +225,92 @@ int ctil_write_if_changed(const char *path, const void *data, size_t n)
 
 int ctil_write_tmp_if_changed(FILE *src, const char *path)
 {
-	long sz;
-	size_t n;
-	unsigned char *buf;
-	int rc;
+	unsigned char a[65536], b[65536];
+	FILE *oldf, *f;
+	char *tmp;
+	size_t got;
+	int werr = 0, cerr;
 	if (fflush(src) != 0 || ferror(src))
 		return -1;
-	if (fseek(src, 0, SEEK_END) != 0)
-		return -1;
-	sz = ftell(src);
-	if (sz < 0)
-		return -1;
 	rewind(src);
-	n = (size_t)sz;
-	buf = malloc(n ? n : 1);
-	if (!buf)
+	oldf = fopen(path, "rb");
+	if (oldf) {
+		int same = 1;
+		for (;;) {
+			size_t na = fread(a, 1, sizeof a, src);
+			size_t nb = fread(b, 1, sizeof b, oldf);
+			if (na != nb || (na && memcmp(a, b, na) != 0)) {
+				same = 0;
+				break;
+			}
+			if (na == 0)
+				break;
+		}
+		if (ferror(src) || ferror(oldf))
+			same = 0;
+		fclose(oldf);
+		if (same)
+			return 0;
+		rewind(src);
+	}
+	tmp = malloc(strlen(path) + 32);
+	if (!tmp)
 		return -1;
-	if (n && fread(buf, 1, n, src) != n) {
-		free(buf);
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	sprintf(tmp, "%s.%ld.tmp", path, (long)_getpid());
+#else
+	sprintf(tmp, "%s.%ld.tmp", path, (long)getpid());
+#endif
+	f = fopen(tmp, "wb");
+	if (!f) {
+		free(tmp);
+		f = fopen(path, "wb");
+		if (!f)
+			return -1;
+		while ((got = fread(a, 1, sizeof a, src)) > 0)
+			if (fwrite(a, 1, got, f) != got) {
+				werr = 1;
+				break;
+			}
+		if (ferror(src))
+			werr = 1;
+		cerr = (fclose(f) != 0);
+		return (werr || cerr) ? -1 : 0;
+	}
+	while ((got = fread(a, 1, sizeof a, src)) > 0)
+		if (fwrite(a, 1, got, f) != got) {
+			werr = 1;
+			break;
+		}
+	if (ferror(src))
+		werr = 1;
+	cerr = (fclose(f) != 0);
+	if (werr || cerr) {
+		remove(tmp);
+		free(tmp);
 		return -1;
 	}
-	rc = ctil_write_if_changed(path, buf, n);
-	free(buf);
-	return rc;
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
+	if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
+#else
+	if (rename(tmp, path) != 0) {
+#endif
+		remove(tmp);
+		free(tmp);
+		rewind(src);
+		f = fopen(path, "wb");
+		if (!f)
+			return -1;
+		while ((got = fread(a, 1, sizeof a, src)) > 0)
+			if (fwrite(a, 1, got, f) != got) {
+				werr = 1;
+				break;
+			}
+		if (ferror(src))
+			werr = 1;
+		cerr = (fclose(f) != 0);
+		return (werr || cerr) ? -1 : 0;
+	}
+	free(tmp);
+	return 0;
 }
