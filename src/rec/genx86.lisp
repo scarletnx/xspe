@@ -34,14 +34,35 @@
      instruction's conditions hold (DIV: isel's :traps)?"
     (getf (funcall (find-symbol (if (rec-i386-p) "I386-TILE-OF" "X86-TILE-OF") :isel) op) :traps))
 
+  (defvar *float-form-tiles* nil "((form . tile) ...) of FLOAT-FORM-IN-VECTORS's forms")
+
   (defun tile-lookup (op)
     "the host's tile OP (x86.lisp's or i386.lisp's), or nil"
-    (funcall (find-symbol (if (rec-i386-p) "I386-TILE-OF" "X86-TILE-OF") :isel) op))
+    (or (cdr (assoc op *float-form-tiles*)) (funcall (find-symbol (if (rec-i386-p) "I386-TILE-OF" "X86-TILE-OF") :isel) op)))
 
   (defun tile-of (op)
     "the host's tile OP (the register map's :host: x86.lisp's or i386.lisp's)"
     (or (tile-lookup op)
         (error "no ~(~A~) tile ~S" (rec-host-key) op)))
+  (defun float-form-in-vectors (op)
+    "the form for OP, isel's (:xmm FORM) of a scalar float form on general registers, with its floats in XMM registers, and
+     whether its result is in one (what stands above it there is the first operand's): of the forms of OP's body one that
+     writes over no operand, where there is one"
+    (flet ((dest (o) (find-if (lambda (x) (member (fifth x) '(:w :rw))) (x86f-operands (rec-find-form (second o))))))
+      (let* ((tile (tile-of op)) (params (getf tile :params))
+             (tl (or (find-if (lambda (y)
+                                (and (equal (getf y :widths) (getf tile :widths)) (eql (getf y :rwidth) (getf tile :rwidth))
+                                     (eq (fifth (dest (getf y :op))) :w)
+                                     (equal (sublis (mapcar #'cons (getf y :params) params) (getf y :body)) (getf tile :body))))
+                              (isel::x86-scalar-gpr-tiles))
+                     tile))
+             (name (second (getf tl :op))) (vec-p (not (isel::x86-xmm-to-gpr-p op))))
+        (unless (assoc name *float-form-tiles*)
+          (push (list name :op name :rkind (if vec-p :v128 :i64) :params (getf tl :params) :body (getf tl :body)
+                      :okinds (loop for k in (getf tl :okinds) for w in (getf tl :widths) collect (if w :v128 k)))
+                *float-form-tiles*))
+        (values name vec-p nil))))
+
   (defun rec-find-form (name)
     "the host's form NAME (read in any package), which the build's host CPU
      runs: on IA-32 the build model has it (src/isa/i386/model.lisp)"
@@ -83,7 +104,7 @@
           v
           (setf (gethash op *op-steps*)
                 (and (not (eq op :when))
-                     (not (and (consp op) (member (car op) '(:mem :smem :xmm :fpflags))))
+                     (not (and (consp op) (member (car op) '(:mem :smem :fpflags))))
                      (isel::x86-tile-steps op (tile-of op) #'rec-find-form))))))
   (defun fixed-temps (op)
     "the scratch registers a tile with fixed registers takes beyond its operands' (GEN-STEPS): its
@@ -435,7 +456,7 @@
   (defun rec-x86-op-feature-mask (op)
     "runtime *REC-HOST-FEATURES* bitmask required by a single x86-64 tile :op OP"
     (cond ((symbolp op) (rec-x86-form-feature-mask op))
-          ((and (consp op) (member (car op) '(:xmm :fpflags :mem :smem)))
+          ((and (consp op) (member (car op) '(:fpflags :mem :smem)))
            (rec-x86-form-feature-mask (second op)))
           ((and (consp op) (eq (car op) :when)) 0)
           (t (let ((steps (op-steps op)) (sm 0))
@@ -503,20 +524,6 @@
               `(rec-x86 (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm))
               `(rec-x86-byte (rec-form-exact ,name) ,(role :reg) ,(role :rm) ,(role :vvvv) ,(role :imm)
                              ,b8 0 0))))))
-
-  (defun gen-x86-gpr-xmm-move (to-xmm width dst src)
-    "emit GPR<->XMM scalar move: VEX vmovq/vmovd when :avx is built and allowed by *REC-HOST-FEATURES*, else SSE2 movq/movd"
-    (let ((vex (if to-xmm
-                   (if (= width 64) 'isa.x86::vmovq.xmm.r64/m64 'isa.x86::vmovd.xmm.r32/m32)
-                   (if (= width 64) 'isa.x86::vmovq.r64/m64.xmm 'isa.x86::vmovd.r32/m32.xmm)))
-          (sse (if to-xmm
-                   (if (= width 64) 'isa.x86::movq.xmm.r/m64 'isa.x86::movd.xmm.r/m32)
-                   (if (= width 64) 'isa.x86::movq.r/m64.xmm 'isa.x86::movd.r/m32.xmm))))
-      (if (and (not (rec-i386-p)) (x86-form-host-p vex))
-          `(if (rec-x86-has-feature-p :avx)
-               ,(gen-x86-form-call vex (list dst src))
-               ,(gen-x86-form-call sse (list dst src)))
-          (gen-x86-form-call sse (list dst src)))))
 
   (defun commutative-2-expr-p (expr a b)
     "true when a 2-operand scalar tile body EXPR is symmetric in parameters A and B"
@@ -734,58 +741,41 @@
                                 :keep-mid (and fv-prod t))
                    (when (and fv-prod mid) (setf (third fv-prod) mid))
                    res))))))
-      ((and (consp (second p)) (member (car (second p)) '(:xmm :fpflags)))
-       ;; scalar float form on values in general registers (:xmm form) or MXCSR flag tile (:fpflags form)
-       (destructuring-bind ((x name &rest mode) rkind okinds &rest children) (cdr p)
-         (declare (ignore mode rkind children))
-         (let* ((tile (tile-of (second p)))
+      ((and (consp (second p)) (eq (car (second p)) :fpflags))
+       ;; the MXCSR flags that a float form raises: the form runs into a register that is dropped
+       (destructuring-bind (op rkind okinds &rest children) (cdr p)
+         (declare (ignore rkind children))
+         (let* ((tile (tile-of op))
                 (params (getf tile :params))
-                (widths (getf tile :widths))
                 (args (funcall operands p))
-                (form (rec-find-form name))
+                (form (rec-find-form (second op)))
                 (ops (x86f-operands form))
                 (dest (find-if (lambda (o) (member (fifth o) '(:w :rw))) ops))
-                (xs (loop for w in widths collect (and w (funcall new-var 'u8))))
                 (di (position (first dest) params))
-                (flags (eq x :fpflags))
-                (v128-in (and flags (some (lambda (k) (eq k :v128)) okinds)))
-                (bounce (and v128-in (> +rec-nvalias-extra+ 0)
+                (bounce (and (member :v128 okinds) (> +rec-nvalias-extra+ 0)
                              (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 0)))
                 (call-args (gen-vlow-bounce bounce args okinds new-var emit))
-                (d (if (and di (nth di xs)) (nth di xs) (funcall new-var 'u8)))
-                (to-gpr (and (not flags) (not (eq (third dest) 'isa.x86::vec))))
+                (d (funcall new-var 'u8))
                 (r (funcall new-var 'u8)))
-           (loop for a in args for w in widths for x in xs
-                 when w
-                   do (funcall emit `(setq ,x (rec-vtemp)))
-                      (funcall emit (gen-x86-gpr-xmm-move t w x a))
-                      (funcall emit `(rec-temp-free ,a 255)))
-           (unless (member d xs)
-             (funcall emit `(setq ,d ,(or (find-if #'identity xs) '(rec-vtemp))))
-             (when (and v128-in di (eq (fifth dest) :rw))
-               (funcall emit `(rec-vmov ,d ,(nth di call-args)))))
-           (when (or to-gpr flags)
-             (funcall emit `(setq ,r (rec-dest ,want 255 255 255))))
-           (when flags
-             (funcall emit `(rec-fp-status-clear ,r (rec-state-off rec-scratch) ,(getf tile :status-reset))))
+           (funcall emit `(setq ,d (rec-vtemp)))
+           (when (and di (eq (fifth dest) :rw))
+             (funcall emit `(rec-vmov ,d ,(nth di call-args))))
+           (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
+           (funcall emit `(rec-fp-status-clear ,r (rec-state-off rec-scratch) ,(getf tile :status-reset)))
            (funcall emit (gen-x86-form-call
-                          name
+                          (second op)
                           (mapcar (lambda (o)
                                     (let ((i (position (first o) params)))
-                                      (cond ((eq o dest) (if (or to-gpr (and flags (not (eq (third dest) 'isa.x86::vec)))) r d))
-                                            (i (or (nth i xs) (nth i call-args)))
+                                      (cond ((eq o dest) (if (eq (third dest) 'isa.x86::vec) d r))
+                                            (i (nth i call-args))
                                             ((eq (third o) 'isa.x86::vec) d)
                                             (t 0))))
                                   ops)))
-           (when flags (mapc emit (status-read-forms tile r)))
-           (unless (or to-gpr flags)
-             (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-             (funcall emit (gen-x86-gpr-xmm-move nil (if (eql (getf tile :rwidth) 32) 32 64) r d)))
-           (loop for a in args for ca in call-args for w in widths for k in okinds
-                 unless (or w (and (consp k) (eq (car k) :imm)))
+           (mapc emit (status-read-forms tile r))
+           (loop for a in args for ca in call-args for k in okinds
+                 unless (and (consp k) (eq (car k) :imm))
                    do (funcall emit (if (eq k :v128) `(rec-vtemp-free ,ca 255) `(rec-temp-free ,a ,r))))
-           (dolist (x (remove-duplicates (cons d (remove nil xs))))
-             (funcall emit `(rec-vtemp-free ,x 255)))
+           (funcall emit `(rec-vtemp-free ,d 255))
            r)))
       ((and (consp (second p)) (not (member (car (second p)) '(:mem :smem))))
        (error "no emitter for the plan node ~S" (second p)))
@@ -910,7 +900,7 @@
       (if (and (eq (car plan) :op)
                (> +rec-nvalias-extra+ 0)
                (not (eq op :when))
-               (not (and (consp op) (member (car op) '(:cc :cf :cfout :ofout :out :div :cfout1 :ofout1 :xmm)))))
+               (not (and (consp op) (member (car op) '(:cc :cf :cfout :ofout :out :div :cfout1 :ofout1)))))
           (let* ((name (if (consp op) (second op) op))
                  (form (rec-find-form name)))
             (if (= (isa.x86::x86e isa.x86::evex (isa.x86::x86f-enc form)) 0)

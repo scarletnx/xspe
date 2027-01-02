@@ -165,13 +165,105 @@
         (let ((body (walk (cons 'progn (isel::insn-canon insn)))))
           (and found body)))))
 
+  ;; ---- scalar floats in the vector registers ----
+  ;; isel plans a scalar float form ((:xmm FORM)) and the flags that it raises ((:fpflags FORM)) on general registers, the one
+  ;; place where every guest's floats may be: each operand costs a move there and the result one back. Where a vector
+  ;; register has the operand, or one wants the result, the form works on the vector registers themselves
+  ;; (FLOAT-FORM-IN-VECTORS, the host's) and the moves go.
+
+  (defvar *float-moves* (make-hash-table :test 'equal) "(host width from to) -> FLOAT-MOVE's plan, of the leaf (:slot moved)")
+
+  (defun float-move (w from to x)
+    "the plan of kind TO for the low W bits of X, a plan of kind FROM, and zeros above them: the host's cheapest, isel's"
+    (let* ((ih (host-layer (rec-host-key) :isel-host)) (key (list ih w from to)) (leaf '(:slot moved)))
+      (subst x (list :leaf leaf)
+             (or (gethash key *float-moves*)
+                 (setf (gethash key *float-moves*)
+                       (isel::with-isel-host ((isel::isel-host ih))
+                         (let ((isel::*uwidth-leaf* (lambda (x) (and (equal x leaf) (if (eq from :v128) 128 64)))))
+                           (or (nth-value 1 (isel::cover (isel::simp (if (and (eq from :i64) (= w 64)) leaf `(bit-field ,leaf 0 ,w)))
+                                                         to nil (make-hash-table :test 'equal)))
+                               (error "~S: no plan moves ~D bits of a float from ~S to ~S" ih w from to))))))
+             :test #'equal)))
+
+  (defun float-move-width (plan from to)
+    "how many low bits PLAN's form, from one register of kind FROM to one of kind TO, moves with zeros above; nil: another"
+    (let ((tile (and (eq (car plan) :op) (not (eq (second plan) :when)) (eq (third plan) to) (equal (fourth plan) (list from))
+                     (tile-of (second plan)))))
+      (when tile
+        (let ((body (isel::simp (getf tile :body))) (x (first (getf tile :params))))
+          (cond ((eq body x) 64)
+                ((and (consp body) (eq (car body) 'wrap) (eq (third body) x)) (min 64 (second body)))
+                ((and (consp body) (eq (car body) 'bit-field) (eq (second body) x) (eql (third body) 0)) (fourth body)))))))
+
+  (defun floats-in-vectors (writes)
+    "WRITES, isel's ((target . plan) ...), their scalar float forms on the vector registers. A part that several plans
+     read stays one part"
+    (let ((memo (make-hash-table :test 'eq)) (lows (make-hash-table :test 'eq)) (forms (make-hash-table :test 'eq)))
+      (labels ((rebuild (p kids) (if (every #'eq kids (cddddr p)) p (append (subseq p 0 4) kids)))
+               (form (p)
+                 ;; (node width zeros-above) of a float form with its result in a vector register, (node) in a general one
+                 (if (and (eq (car p) :op) (consp (second p))
+                          (or (eq (car (second p)) :xmm) (and (eq (car (second p)) :fpflags) (member :i64 (fourth p)))))
+                     (multiple-value-bind (v hit) (gethash p forms)
+                       (if hit v (setf (gethash p forms) (form-1 p))))
+                     nil))
+               (form-1 (p)
+                 (destructuring-bind (op rkind okinds &rest kids) (cdr p)
+                   (declare (ignore rkind))
+                   (multiple-value-bind (f vec-p zeros-p) (if (eq (car op) :xmm) (float-form-in-vectors op) op)
+                     (when f
+                       (let ((tile (tile-of op)))
+                         (cons (list* :op f (if vec-p :v128 :i64)
+                                      (loop for k in okinds for w in (getf tile :widths) collect (if w :v128 k))
+                                      (loop for c in kids for w in (getf tile :widths) collect (if w (low c w) (walk c))))
+                               (and vec-p (list (getf tile :rwidth) zeros-p))))))))
+               (low (p w)
+                 ;; a vector register with P's low W bits, anything above them
+                 (let ((kept (gethash p lows)))
+                   (or (and kept (>= (car kept) w) (cdr kept))
+                       (let ((v (low-1 p w))) (setf (gethash p lows) (cons w v)) v))))
+               (low-1 (p w)
+                 (let ((n (float-move-width p :v128 :i64)) (f (form p)))
+                   (cond ((and n (>= n w)) (walk (fifth p)))
+                         ((and (cdr f) (>= (second f) w)) (first f))
+                         ((and (eq (car p) :static) (third p) (fourth p))
+                          (list :static (second p) (low (third p) w) (low (fourth p) w)))
+                         (t (float-move 64 :i64 :v128 (walk p))))))
+               (from-float-p (p)
+                 ;; does P, in a general register, come from a float form's vector register?
+                 (if (eq (car p) :static) (some (lambda (c) (and c (from-float-p c))) (cddr p)) (and (cdr (form p)) t)))
+               (moved (p kid n)
+                 ;; the move P of N bits into a vector register, of KID
+                 (if (eq (car kid) :static)
+                     (list* :static (second kid) (mapcar (lambda (c) (and c (moved p c n))) (cddr kid)))
+                     (let ((f (form kid)))
+                       (cond ((null (cdr f)) (rebuild p (list (walk kid))))
+                             ((and (third f) (<= (second f) n)) (first f))
+                             (t (float-move (min n (second f)) :v128 :v128 (first f)))))))
+               (walk (p)
+                 (cond ((or (atom p) (member (car p) '(:leaf :call))) p)
+                       (t (multiple-value-bind (v hit) (gethash p memo)
+                            (if hit v (setf (gethash p memo) (walk-1 p)))))))
+               (walk-1 (p)
+                 (if (eq (car p) :static)
+                     (list* :static (second p) (mapcar #'walk (cddr p)))
+                     (let ((f (form p)) (n (float-move-width p :i64 :v128)))
+                       (cond ((cdr f) (float-move (second f) :v128 :i64 (first f)))
+                             (f (first f))
+                             ((and n (from-float-p (fifth p))) (moved p (fifth p) n))
+                             (t (rebuild p (mapcar #'walk (cddddr p)))))))))
+        (mapcar (lambda (w) (cons (car w) (walk (cdr w)))) writes))))
+
   (defun rec-emitter-variants (isa name variants fits-p)
     "VARIANTS of ISA's instruction NAME as its emitter is written from them (FITS-P: FITS-ON's)"
     ;; the guards of a variant that has very many, as the few cases they leave out
     (let ((fields (insn-fields (find-insn isa name))))
-      (setq variants (mapcar (lambda (v) (list* (first v) (guards-worked-out (second v) fields) (cddr v))) variants)))
-    ;; one that does not fit in parts that may, and one that fits through the spill area alone where its parts need none
-    (let ((isel::*prove-isa* isa)) (variants-split-spilled (variants-fitted variants fits-p))))
+      (setq variants (mapcar (lambda (v) (list* (first v) (guards-worked-out (second v) fields)
+                                                (if (fboundp 'float-form-in-vectors) (floats-in-vectors (third v)) (third v)) (cdddr v)))
+                             variants)))
+    ;; one that does not fit in parts that may, and one that is cheaper in parts
+    (let ((isel::*prove-isa* isa)) (variants-split-cheaper (variants-fitted variants fits-p))))
 
   (defun rec-post-baseline-names (guest isa plans)
     "the instructions of PLANS whose fitting variants all require post-baseline CPU features"

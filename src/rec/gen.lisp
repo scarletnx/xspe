@@ -35,10 +35,11 @@
 ;;;;                       a static value from the block's constant pool
 ;;;;                       (rec-vconst-in hi lo); the form's result
 ;;;;                       (rec-vdest ...)
-;;;;   float on GPRs       (:xmm form): each float operand VMOVQ (VMOVD) into
-;;;;                       an XMM temporary, the form, its result VMOVQ (VMOVD)
-;;;;                       back into a general register (XMM-NODE)
-;;;;   float flags         (:fpflags form): the same, MXCSR's flags cleared
+;;;;   float on GPRs       (:xmm form) of isel's plans: FLOATS-IN-VECTORS
+;;;;                       (guest.lisp) made it the form on vector registers;
+;;;;                       a host without it (PowerPC) moves each operand into
+;;;;                       one, and the result back
+;;;;   float flags         (:fpflags form): MXCSR's flags cleared
 ;;;;                       before the form and MXCSR read after it
 ;;;;                       through the scratch word, the spill area's last
 ;;;;                       slot (REC-SCRATCH-OFF-FORM)
@@ -737,15 +738,16 @@
                        (when (and base (= (cdr base) 128)) (car base))))))))))
 
   (defun float-form-p (plan)
-    "is form PLAN a scalar float form on general registers (XMM-NODE: genx86.lisp)?"
+    "is form PLAN a scalar float form on general registers, or the flags of a float form?"
     (and (consp (second plan)) (member (car (second plan)) '(:xmm :fpflags)) t))
 
   (defun form-vec-temps (plan)
     "the vector scratch registers form PLAN, whose own result is in none, holds while it runs: an XMM register
-     per float operand of a scalar float form on general registers, one when it has none; else the copies its
-     operands need"
+     per float operand that a general register has of a scalar float form, one when it has none; else the copies
+     its operands need"
     (if (float-form-p plan)
-        (+ (max 1 (count-if #'identity (getf (tile-of (second plan)) :widths)))
+        (+ (max 1 (loop for w in (getf (tile-of (second plan)) :widths) for k in (fourth plan)
+                        count (and w (not (eq k :v128)))))
            (non-evex-vec-bounce-count plan))
         (non-evex-vec-bounce-count plan)))
 
@@ -787,7 +789,7 @@
                              (dolist (i order)
                                (destructuring-bind (n h) (nth i needs)
                                  (setq need (max need (+ held n)) held (+ held h))))
-                             ;; a scalar float form on general registers (XMM-NODE): an XMM register per float
+                             ;; a scalar float form on general registers: a vector register per float
                              ;; operand (one when it has none), whose general registers are free after them; the
                              ;; result in one of those, or beside an operand that is no float
                              (if (float-form-p plan)
@@ -5380,14 +5382,41 @@
   (defparameter *variant-split-depth* 4
     "the most static tests VARIANTS-STATIC-SPLIT takes a variant apart on (2^n variants at most)")
 
-  (defun variants-static-split (variants)
-    "VARIANTS, each with static choices taken apart: for a test of its plans' static choices, a variant
+  (defun writes-first-static-test (writes)
+    "the first test that WRITES' plans' static choices meet, or nil"
+    (first (plans-static-tests writes)))
+
+  (defun writes-twice-static-test (writes)
+    "the first static test under which two choices of WRITES' plans compute one part, or nil: they never share it, for a
+     choice's branch is written by itself (PATH-USES)"
+    (let ((ids (isel::plan-id-table (mapcar #'cdr writes))) (parts (make-hash-table :test 'equal)) (seen (make-hash-table :test 'eq)))
+      (labels ((note (p test truth choice met)
+                 (when (and (consp p) (not (member (car p) '(:leaf :call))) (not (gethash p met)))
+                   (setf (gethash p met) t)
+                   (if (eq (car p) :static)
+                       (progn (note (third p) test truth choice met) (note (fourth p) test truth choice met))
+                       (let* ((key (list test truth (gethash p ids))) (other (gethash key parts)))
+                         (when (and other (/= other choice)) (return-from writes-twice-static-test test))
+                         (setf (gethash key parts) choice)
+                         (dolist (c (cddddr p)) (note c test truth choice met))))))
+               (walk (p)
+                 (when (and (consp p) (not (member (car p) '(:leaf :call))) (not (gethash p seen)))
+                   (setf (gethash p seen) t)
+                   (when (eq (car p) :static)
+                     (loop for truth in '(t nil) for branch in (cddr p)
+                           do (note branch (second p) truth (gethash p ids) (make-hash-table :test 'eq))))
+                   (mapc #'walk (if (eq (car p) :static) (cddr p) (cddddr p))))))
+        (dolist (w writes) (walk (cdr w)))
+        nil)))
+
+  (defun variants-static-split (variants &optional (test-of #'writes-first-static-test))
+    "VARIANTS, each with static choices taken apart: for a test of its plans' static choices (TEST-OF its writes), a variant
      under the test with each choice's then branch and one under its negation with the else branches
      (a branch with no plan: no variant), to *VARIANT-SPLIT-DEPTH* tests. The fields are known when the
      instruction is translated, so the emitter of each holds the plans its fields take alone: what one
      instruction's plans share is then shared (VARIANT-SHARE), where the choices kept it apart"
     (labels ((split (v depth)
-               (let ((test (and (< depth *variant-split-depth*) (first (plans-static-tests (third v))))))
+               (let ((test (and (< depth *variant-split-depth*) (funcall test-of (third v)))))
                  (if (null test)
                      (list v)
                      (loop for truth in '(t nil)
@@ -5411,12 +5440,15 @@
       (declare (ignore order writes))
       (and fits (consp plan) (getf (cdr plan) :spill) t)))
 
-  (defun variants-split-spilled (variants)
-    "VARIANTS, one whose plans need the spill area (VARIANT-SPILLS-P) taken apart on its static choices
-     (VARIANTS-STATIC-SPLIT) where each part then fits without it. To fit is not to be cheap: a value that several
-     choices read is computed in each of them, and a part has it once (the VU's ADD: 8.7 KiB whole, 1.7 a part)"
+  (defun variants-split-cheaper (variants)
+    "VARIANTS, one that fits but is dear whole taken apart on its static choices (VARIANTS-STATIC-SPLIT) where each part
+     fits without the spill area: one whose plans need that area (VARIANT-SPILLS-P), and one whose choices on one test
+     compute the same part (WRITES-TWICE-STATIC-TEST), on that test alone. A value that several choices read is computed
+     in each of them, and a part has it once (the VU's ADD: 8.7 KiB whole, 1.7 a part)"
     (loop for v in variants
-          append (let ((parts (and (variant-spills-p v) (variants-static-split (list v)))))
+          append (let ((parts (cond ((variant-spills-p v) (variants-static-split (list v)))
+                                    ((writes-twice-static-test (third v))
+                                     (variants-static-split (list v) #'writes-twice-static-test)))))
                    (if (and parts (every #'variant-fits-p parts) (notany #'variant-spills-p parts)) parts (list v)))))
 
   (defun variant-fits-p (variant)

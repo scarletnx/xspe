@@ -33,6 +33,11 @@
     "the A64 tile OP (src/isel/a64.lisp and a64vec.lisp)"
     (isel::a64-tile-of op))
 
+  (defun float-form-in-vectors (op)
+    "the form of OP, isel's (:xmm FORM) of a scalar float form on general registers; whether its result is in a V register;
+     whether it clears the rest of it, as every write of Sd or Dd does [ARMv8A C1.2.5]"
+    (let ((vec-p (and (getf (tile-of op) :rwidth) t))) (values (second op) vec-p vec-p)))
+
   (define-rec-gen-defaults :tied t)
 
   (defun result-in-operand-p (plan)
@@ -140,53 +145,6 @@
                  (funcall emit `(rec-a64-shift7 ,(if (eq (second (second p)) :left) 1 0) ,r ,(first args) ,(second args)))
                  (free-operands args (fourth p) r 255)
                  r))
-             (fp-node ()
-               (let* ((tile (tile-of (second p)))
-                      (inner-op (second (second p)))
-                      (inner-tile (tile-of inner-op))
-                      (widths (getf tile :widths))
-                      (rwidth (getf tile :rwidth))
-                      (okinds (fourth p))
-                      (args (funcall operands p))
-                      (vtemps nil)
-                      (vargs (loop for a in args for w in widths
-                                   collect (if w
-                                               (let ((v (funcall new-var 'u8)))
-                                                 (funcall emit `(setq ,v (rec-vtemp)))
-                                                 (funcall emit `(rec-g2f ,w ,v ,a))
-                                                 (push v vtemps)
-                                                 v)
-                                               a)))
-                      (r (funcall new-var 'u8)))
-                 (setq vtemps (nreverse vtemps))
-                 (flet ((vdest ()
-                          (or (first vtemps)
-                              (let ((v (funcall new-var 'u8)))
-                                (funcall emit `(setq ,v (rec-vtemp)))
-                                (push v vtemps)
-                                v))))
-                   (cond
-                     ((and (consp inner-op) (eq (car inner-op) :fcc))
-                      (funcall emit `(rec-a64 ,(a64-fcc-word inner-tile (first vargs) (second vargs))))
-                      (if rwidth
-                          (let ((vr (vdest)))
-                            (funcall emit `(rec-a64 ,(a64-fconsumer-word inner-tile vr vargs)))
-                            (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                            (funcall emit `(rec-f2g ,rwidth ,r ,vr)))
-                          (progn
-                            (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                            (funcall emit `(rec-a64 ,(a64-fconsumer-word inner-tile r vargs))))))
-                     (rwidth
-                      (let ((vr (vdest)))
-                        (funcall emit `(rec-a64 ,(a64-form-word inner-tile vr vargs)))
-                        (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                        (funcall emit `(rec-f2g ,rwidth ,r ,vr))))
-                     (t
-                      (funcall emit `(setq ,r (rec-dest ,want 255 255 255)))
-                      (funcall emit `(rec-a64 ,(a64-form-word inner-tile r vargs))))))
-                 (dolist (v vtemps) (funcall emit `(rec-vtemp-free ,v 255)))
-                 (free-operands args okinds r 255)
-                 r))
              (form-node ()
                (let* ((tile (tile-of (second p)))
                       (rkind (third p))
@@ -211,7 +169,6 @@
       (cond
         ((and (consp (second p)) (eq (car (second p)) :cc)) (cc-node))
         ((and (consp (second p)) (eq (car (second p)) :fcc)) (fcc-node))
-        ((and (consp (second p)) (eq (car (second p)) :xmm)) (fp-node))
         ((and (consp (second p)) (eq (car (second p)) :mem)) (mem-node))
         ((and (consp (second p)) (eq (car (second p)) :smem)) (smem-node))
         ((and (consp (second p)) (eq (car (second p)) :shift7)) (shift7-node))

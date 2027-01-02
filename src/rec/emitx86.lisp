@@ -325,7 +325,7 @@
   (rec-host-case :x86-64 (#x1F80) :i386 (0)))
 
 (defun rec-fp-status-clear (r off reset)
-  "the float status word (MXCSR) with its flags cleared, before a flag tile's form (genx86.lisp's XMM-NODE):
+  "the float status word (MXCSR) with its flags cleared, before a flag tile's form (genx86.lisp):
    loads RESET directly from the literal pool (LDMXCSR [rip+disp32]) to avoid a scratch store-to-load stall"
   (declare (type u8 r) (type u32 off) (type u64 reset) (ignorable r off reset))
   (rec-host-case :x86-64 ((rec-fp-mode-load (wrap 32 reset))
