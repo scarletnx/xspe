@@ -3174,10 +3174,10 @@
                  *aot-save-k*)))))
 
 ;;; ---- veneers for short branches -------------------------------------------------------------------
-;; A conditional branch reaches less far (A64: 1 MiB) than .text may be long. Before bytes go into .text, each
-;; branch that could not reach past them, and does not reach a target already written, is turned to a jump
-;; written here, which reaches all of .text; the code before it goes on past it. Once more at the end: a branch of
-;; the last MiB may go back further than it reaches.
+;; A conditional branch reaches less far (A64: 1 MiB, PowerPC: 32 KiB) than .text may be long. Before bytes go into
+;; .text, each branch that could not reach past them, and does not reach a target already written, is turned to a
+;; jump written here, which reaches all of .text; the code before it goes on past it. Once more at the end: a branch
+;; near .text's end may go back further than it reaches.
 
 (defconstant +aot-veneer-slack+ 1024
   "bytes that may come before the bytes that AOT-VENEERS is told of: an alignment, --place's padding (448) and

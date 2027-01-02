@@ -1325,15 +1325,14 @@
                           (rec-ppc-bc (rec-ppc-pred-bo pred) (rec-ppc-pred-bi pred) 0)
                           *rec-pos*)
   :cmp-branch (progn (rec-ppc-cmp-pred pred wc ra rb imm-p imm)
-                     (rec-ppc-bc-long (rec-ppc-pred-bo pred) (rec-ppc-pred-bi pred))
+                     (rec-ppc-bc (rec-ppc-pred-bo pred) (rec-ppc-pred-bi pred) 0)
                      (rec-aot-note target kind))
   :cmp-npc-jne (progn (rec-mov-imm +ppc-ip0+ pc)
                       (rec-ppc (ppcw cmp :bf 0 :l 1 :ra +ppc-ip1+ :rb +ppc-ip0+))
                       (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
                       *rec-pos*)
   :branch-z (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
-                   (rec-ppc-bc (if (= nz 1) +ppc-bo-true+ +ppc-bo-false+) +ppc-bi-eq+ 8)
-                   (rec-ppc-b 0 0)
+                   (rec-ppc-bc (if (= nz 1) +ppc-bo-false+ +ppc-bo-true+) +ppc-bi-eq+ 0)
                    (rec-aot-note target kind))
   :branch-z-skip (progn (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra reg :si 0))
                         (rec-ppc-bc (if (= nz 1) +ppc-bo-false+ +ppc-bo-true+) +ppc-bi-eq+ 0)
@@ -1377,6 +1376,9 @@
   nil)
 
 (defun rec-aot-jump-len () 4)
+
+;; BC reaches 32 KiB, and B goes on from there
+(defun rec-aot-veneer-word () (ppcw b :li 0 :aa 0 :lk 0))
 
 (define-rec-fixed-frame-aot +ppc-ip1+ :custom-direct-entry t :custom-host-pointer t :custom-stack-args t)
 
