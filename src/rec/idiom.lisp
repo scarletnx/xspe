@@ -1708,9 +1708,8 @@
                                     `(let ,fbinds
                                        (declare (ignorable ,@fnames))
                                        (idiom-sym-sub64 ,rd ,ra ,rb)))))))
-                       ;; 2h. Comparisons producing 1/0: (IF (op lhs rhs2) 1 0)
-                       ((and (consp rhs) (eq (car rhs) 'if) (= (length rhs) 4)
-                             (eql (third rhs) 1) (eql (fourth rhs) 0)
+                       ;; 2h. Comparisons producing 1/0: (B2I (op lhs rhs2))
+                       ((and (consp rhs) (symbolp (car rhs)) (string= (symbol-name (car rhs)) "B2I")
                              (consp (second rhs)) (symbolp (car (second rhs))) (= (length (second rhs)) 3))
                         (let* ((cmp (second rhs))
                                (op (symbol-name (car cmp)))

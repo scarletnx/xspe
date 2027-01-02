@@ -39,7 +39,7 @@
      FIELD the constant's: nil 32 bits, signed; (:S N) or (:U N) N bits, signed or not")
 
   (defparameter *window-operators*
-    '(+ - * logand logior logxor lognot ash wrap sext if = /= < <= > >= reg)
+    '(+ - * logand logior logxor lognot ash wrap sext if b2i = /= < <= > >= reg)
     "the operators of an integer value a window is made of")
 
   (defun window-narrow-p () "has the host immediates of 16 bits?" (member :narrow-constants (core::build-features)))

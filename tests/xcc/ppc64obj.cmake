@@ -120,3 +120,47 @@ execute_process(COMMAND "${CBCAOT_PPC64}" "${OUT}/ppc_atomics.exe"
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cbcaot_ppc64 failed on PPC64 1/2/4/8-byte atomics (${rc}):\n${e}")
 endif()
+
+# A comparison as a value is the condition register's bit moved to a register, not a 1 and a 0 with a choice between them,
+# which takes a mask where the host has no conditional move: no LI, NEG or ANDC in the functions of compare.c
+if(NOT OBJDUMP)
+    message(STATUS "ppc64obj: no llvm-objdump, the code of a comparison is not checked")
+    return()
+endif()
+file(WRITE "${OUT}/compare.c" "int compare_less(int a, int b) { return a < b; }
+int compare_sum(unsigned a, unsigned b, unsigned c) { return (a < b) + (b == c); }
+long compare_long(long a, long b) { return a <= b; }
+int compare_not(int a, int b) { return a != b; }
+int main(int n, char **v) { return compare_less(n, 5) + compare_sum(n, 3, 3) + (int)compare_long(n, 9) + compare_not(n, 1); }\n")
+execute_process(COMMAND "${XCC}" -O2 --native --exe "${OUT}/compare.exe" "${OUT}/compare.c" ${lib}
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc compare.c failed (${rc}):\n${o}${e}")
+endif()
+execute_process(COMMAND "${CBCAOT_PPC64}" "${OUT}/compare.exe"
+    OUTPUT_FILE "${OUT}/compare.o" ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "cbcaot_ppc64 compare.c failed (${rc}):\n${e}")
+endif()
+execute_process(COMMAND "${OBJDUMP}" -d --no-show-raw-insn "${OUT}/compare.o" OUTPUT_VARIABLE dis ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "${OBJDUMP} compare.o failed (${rc}):\n${e}")
+endif()
+foreach(fn compare_less compare_sum compare_long compare_not)
+    string(FIND "${dis}" "<${fn}.cbc>:\n" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "no ${fn}.cbc in the disassembly")
+    endif()
+    string(SUBSTRING "${dis}" ${at} -1 text)
+    string(FIND "${text}" "\n\n" end)
+    string(SUBSTRING "${text}" 0 ${end} text)
+    if(NOT text MATCHES "\tm[ft]o?crf? |\tcntlz")
+        string(APPEND bad "${fn} takes no bit of the condition register:\n${text}\n")
+    endif()
+    if(text MATCHES "\t(li|neg|andc)[ \t]")
+        string(APPEND bad "${fn} makes its 1 and its 0 and chooses:\n${text}\n")
+    endif()
+endforeach()
+if(bad)
+    message(FATAL_ERROR "${bad}")
+endif()
