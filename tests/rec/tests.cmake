@@ -2098,6 +2098,10 @@ endif()
 xspe_eval_test(rec_unfit ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
     ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_t}/unfit.lisp)
+# scalar float forms on the vector registers, without the moves of isel's spelling on general ones
+xspe_eval_test(rec_floatvec ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
+    ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp
+    ${rec_core}/space.lisp ${rec_gen} ${rec_core}/genx86.lisp ${rec_core}/guest.lisp ${rec_t}/floatvec.lisp)
 # which trap conditions may be tested before the instruction's call
 xspe_eval_test(rec_calltrap ${XSPE_CORE} ${XSPE_SPU} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${rec_core}/package.lisp
     ${rec_core}/regmap.lisp ${rec_t}/unfitm.lisp ${rec_core}/hosts.lisp ${rec_core}/emit.lisp ${rec_emitx86} ${rec_core}/vec.lisp

@@ -1,0 +1,48 @@
+the low 64 bits from i64 to v128: (movq n)
+the low 32 bits from i64 to v128: (movd n)
+the low 64 bits from v128 to i64: (movq n)
+the low 32 bits from v128 to i64: (movd n)
+the low 64 bits from v128 to v128: (movq n)
+the low 32 bits from v128 to v128: (low32 n)
+a sum of doubles, zeros above it:
+  (:rf v d)
+    from (movq (addsd (movq n) (movq m)))
+    to   (movq (addsd n m))
+a sum of singles:
+  (:rf v d)
+    from (movd (addss (movd n) (movd m)))
+    to   (low32 (addss n m))
+its bits are read by a test too:
+  (:rf v d)
+    from (movq (addsd (movq n) (movq m)))
+    to   (movq (addsd n m))
+  (:trap)
+    from (shr (addsd (movq n) (movq m)) 52)
+    to   (shr (movq (addsd n m)) 52)
+one sum for both: T
+the sum of a sum:
+  (:rf v d)
+    from (movq (addsd (addsd (movq n) (movq m)) (movq a)))
+    to   (movq (addsd (addsd n m) a))
+an operand that a general register has:
+  (:rf v d)
+    from (movq (addsd (movq n) x))
+    to   (movq (addsd n (movq x)))
+an operand that a field chooses:
+  (:rf v d)
+    from (movq (addsd (if (= q 0) (movq n) (movq m)) (movq m)))
+    to   (movq (addsd (if (= q 0) n m) m))
+single or double by a field:
+  (:rf v d)
+    from (if (= sz 0) (movd (addss (movd n) (movd m))) (movq (addsd (movq n) (movq m))))
+    to   (if (= sz 0) (low32 (addss n m)) (movq (addsd n m)))
+the flags that a sum raises:
+  (:trap)
+    from (addsd (movq n) (movq m))
+    to   (addsd n m)
+the test that two choices on one sum meet: (= sz 0), one choice alone: nil
+no float form: as it was:
+  (:gpr d)
+    from (shr (movq n) 52)
+    to   (shr (movq n) 52)
+[exit 0]
